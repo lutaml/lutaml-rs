@@ -1,4 +1,11 @@
 # lutaml-rs
+
+## XML dependency
+
+The `xml` feature uses moxml-rs at revision
+[`3712b6f`](https://github.com/lutaml/moxml-rs/commit/3712b6ff5b461fc286514b74680bee5442adcc7e).
+The native crate and the MML WebAssembly example lock the same revision.
+
 ## JSON profile
 
 This crate consumes the `portable-exact-json-v1` profile of the LutaML
