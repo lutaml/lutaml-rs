@@ -907,7 +907,7 @@ fn emitted_function_names_cannot_alias_across_models() {
 
 #[test]
 fn nested_model_keeps_braces_only_when_a_member_was_set() {
-    let marker = model(
+    let mut marker = model(
         "Marker",
         vec![
             attribute("present", BuiltinType::String),
@@ -930,6 +930,7 @@ fn nested_model_keeps_braces_only_when_a_member_was_set() {
             ),
         ],
     );
+    marker.custom_initialize = true;
     let document = model(
         "Document",
         vec![reference("child", "Marker@default")],
@@ -976,6 +977,14 @@ fn nothing_set_or_null_is_omitted() {
     marker.present = models::Presence::Null;
     doc.child = models::Presence::Value(Box::new(marker));
     assert_eq!(write_Document_json(&doc).unwrap(), "{}");
+}
+
+#[test]
+fn decoding_empty_child_bypasses_custom_initializer() {
+    let error = models::Marker::construct(()).unwrap_err();
+    assert_eq!(error.reason, "custom_initialize");
+    let doc = json_codecs::read_Document_json(r#"{"child":{}}"#).unwrap();
+    assert!(matches!(doc.child, models::Presence::Value(_)));
 }
 
 #[test]
