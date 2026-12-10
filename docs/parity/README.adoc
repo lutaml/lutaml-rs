@@ -1,0 +1,119 @@
+= Ruby / Rust parity inventory
+
+`inventory.yaml` tracks the model and serialization surface requested by
+https://github.com/lutaml/lutaml/issues/1033[lutaml#1033].
+It is a reviewed inventory, not generated output or a claim that all Ruby specs
+have been replayed. Stable feature IDs are the join keys for the c3 harness.
+Do not rename an ID when its implementation or status changes.
+
+== Baselines and evidence
+
+The `baseline` object pins the inspected Ruby `origin/main`, Rust `origin/main`
+and local `issue-1033/rust-lml` (https://github.com/lutaml/lutaml-rs/pull/8[PR #8])
+commits. Sources were read with `git show REF:path`; no branch checkout was needed.
+The two Rust commits have identical trees (`git diff` is empty). Thus the JSON
+and XML codecs, serialization hooks and model-choice validation from PR #8 are
+already credited on main, not listed as work to redo.
+
+`ruby_sources` paths refer to the pinned Ruby repository, not this checkout.
+`rust_evidence` paths refer to the pinned Rust trees; they identify implementation
+and existing tests, not fresh test results. `scope` records supported subsets and
+remaining gaps. Each entry links the open parity umbrella task; replace it with a
+more specific open task when one is assigned. A passing entry can retain the
+umbrella reference for regression tracking.
+
+Every file under `lib/lutaml/model/type/` has its own entry, including the Value
+extension base and Ruby allocation guard. Format entries have `ruby_directory`
+for coverage checks. `hash_format` is the Ruby directory for the Hash format;
+`key_value` is shared format infrastructure; `lml` is also included. `model` is
+model infrastructure, not a format directory. This is a model/format inventory,
+not a catalog of every UML, diagram, CLI or schema-generation API in Ruby.
+
+== Status values
+
+[cols="1,4",options="header"]
+|===
+|Status |Meaning
+|passing
+|The complete declared feature scope passes matched Ruby/Rust cases on the
+recorded baseline and target profile. A synthetic Rust test alone is insufficient.
+|partial
+|Some implementation or portable contract exists, but behavior, options, formats
+or corpus coverage are incomplete. A named type requiring a lexical binding is
+partial, not a working builtin codec.
+|missing
+|No equivalent executable feature was found in the inspected Rust surface.
+An explicit unsupported-feature refusal does not count as support.
+|ruby-host-only
+|The feature is intrinsically a Ruby host mechanism, with a reason in `scope`.
+This is not a waiver for portable user-visible behavior: Liquid, for example,
+remains missing rather than being excluded just because Ruby uses a gem.
+|===
+
+No broad entry is initially `passing`: current focused tests and portable-exact
+profiles do not establish the complete Ruby behavior of any of these broad rows.
+In particular, schema YAML input is not a generated YAML model codec, and neutral
+Hash storage is not proof of Ruby Hash-format parity. Unimplemented formats'
+scopes include their mapping, parse, emission and option behavior; JSON generator
+options and XML document/content options are tracked separately.
+
+== c3 harness update contract
+
+The c3 harness is follow-up work; this change does not install or claim to run it.
+It should consume IDs from this file and associate each with explicit expected
+case IDs, Ruby revision, Rust revision, format, backend and target profile.
+
+. Validate the inventory structure and source coverage before executing cases.
+. Compare matched Ruby and Rust cases for values, output and rejection behavior.
+  Keep native Ruby and portable-exact profiles distinct; never count an omitted,
+  unsupported or skipped case as passing.
+. Update `status`, `scope` and `rust_evidence` only from recorded results. Promote
+  to `passing` only when every expected case for the declared scope executes and
+  passes. Mixed coverage remains `partial`; missing implementations remain
+  `missing`. Keep reviewed `ruby-host-only` exclusions outside the pass denominator.
+. Record result artifact paths and case/profile identifiers in `rust_evidence`.
+  Update the pinned baselines together with a reviewed source-coverage diff.
+  New type files and format directories require new entries, not silent omission.
+. Preserve stable IDs, Ruby sources and task references. Report failures against
+  the feature's open task; do not erase entries or narrow scope to obtain a pass.
+
+== Focused inventory check
+
+Run from this repository with Ruby and a local Ruby lutaml checkout. This checks
+YAML parsing, required fields, unique IDs, status vocabulary, source paths,
+Rust evidence paths and exhaustive type/format coverage without running a suite.
+Set `LUTAML_RUBY` to the Ruby checkout. The format directory list deliberately
+includes shared key/value infrastructure and LML; a newly added top-level
+non-format directory needs human classification rather than silent exclusion.
+
+[source,sh]
+----
+LUTAML_RUBY=/path/to/lutaml ruby -ryaml -ropen3 <<'RUBY'
+data = YAML.safe_load_file('docs/parity/inventory.yaml')
+rows = data.fetch('features')
+raise 'duplicate IDs' unless rows.map { |r| r.fetch('id') }.uniq.size == rows.size
+statuses = %w[passing partial missing ruby-host-only]
+rows.each do |row|
+  %w[id area status open_task scope].each do |key|
+    raise "empty #{key}" unless row.fetch(key).is_a?(String) && !row[key].empty?
+  end
+  raise 'invalid status' unless statuses.include?(row['status'])
+  raise 'missing sources' if row.fetch('ruby_sources').empty?
+  row.fetch('rust_evidence').each { |path| raise path unless File.file?(path) }
+end
+repo = ENV.fetch('LUTAML_RUBY')
+ref = data.fetch('baseline').fetch('ruby_commit')
+files, status = Open3.capture2('git', '-C', repo, 'ls-tree', '-r', '--name-only', ref)
+raise 'cannot read Ruby baseline' unless status.success?
+files = files.lines.map(&:strip)
+sources = rows.flat_map { |r| r.fetch('ruby_sources') }
+raise 'unknown Ruby source' unless (sources - files).empty?
+types = files.grep(%r{\Alib/lutaml/model/type/})
+raise "missing types: #{types - sources}" unless (types - sources).empty?
+dirs = files.grep(%r{\Alib/lutaml/[^/]+/}).map { |p| p.split('/')[0, 3].join('/') }.uniq
+formats = dirs - ['lib/lutaml/model']
+covered = rows.filter_map { |r| r['ruby_directory'] }
+raise "format mismatch: #{formats - covered}, #{covered - formats}" unless formats.sort == covered.sort
+puts "OK: #{rows.size} features, #{types.size} type files, #{formats.size} format directories"
+RUBY
+----
