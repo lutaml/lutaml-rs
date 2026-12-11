@@ -10,7 +10,7 @@ name = "lutaml_rs_native"
 crate-type = ["cdylib"]
 
 [dependencies]
-lutaml-rs = { path = "../..", default-features = false, features = ["generator"] }
+lutaml-rs = { path = "../..", default-features = false, features = ["runtime"] }
 magnus = "=0.8.4"
 serde = { version = "=1.0.219", features = ["derive"] }
 serde_json = { version = "=1.0.140", features = ["arbitrary_precision", "preserve_order"] }
