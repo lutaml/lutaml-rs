@@ -1,0 +1,35 @@
+use lutaml_rs::{
+    codecs::RustJsonEmitter,
+    generator::{model_names, RustEmitter},
+    lml, InputFormat, JsonCodecEmitter, ModelEmitter, TypeBindings,
+};
+use std::{env, fs, path::PathBuf};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let fixture = "../../tests/fixtures/ruby_portable_interop.json";
+    println!("cargo:rerun-if-changed={fixture}");
+    let fixture: serde_json::Value = serde_json::from_slice(&fs::read(fixture)?)?;
+    let bundle = lml::load_bundle(&serde_json::to_vec(&fixture["bundle"])?, InputFormat::Json)?;
+    let record = &model_names(&bundle)?["Interop::Rec@default"];
+    let bindings = TypeBindings::new();
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR set by Cargo"));
+
+    for (path, source) in RustEmitter
+        .generate_models(&bundle, &bindings)?
+        .into_iter()
+        .chain(RustJsonEmitter.generate_json_codecs(&bundle, &bindings)?)
+    {
+        fs::write(out.join(path), source)?;
+    }
+
+    fs::write(
+        out.join("wiring.rs"),
+        format!(
+            "#[allow(dead_code)] #[path = \"models.rs\"] mod models;\n\
+             #[allow(dead_code)] #[path = \"json_codecs.rs\"] mod json_codecs;\n\
+             use models::{record} as Record;\n\
+             use json_codecs::{{read_{record}_json as read_record, write_{record}_json as write_record}};\n"
+        ),
+    )?;
+    Ok(())
+}
