@@ -51,16 +51,21 @@ RSpec.describe LutamlRs do
     JSON.parse(File.read(path))
   end
 
-  it 'validates the portable fixture bundle' do
-    expect(described_class.validate_bundle(JSON.generate(fixture.fetch('bundle')))).to be(true)
+  it 'reports the compiled fixture identity and canonical checksum' do
+    wire = fixture.fetch('bundle')
+    bundle = Lutaml::Model::Lml::Bundle.new(
+      roots: wire.fetch('roots'), models: wire.fetch('models'),
+      value_types: wire.fetch('value_types'), capabilities: wire.fetch('capabilities')
+    )
+
+    expect(described_class.validate_bundle).to eq(
+      id: wire.fetch('roots').first, version: wire.fetch('lml_bundle'), checksum: bundle.checksum
+    )
   end
 
-  it 'rejects a bundle whose nested model is missing' do
-    bundle = fixture.fetch('bundle')
-    bundle.fetch('models').delete('Interop::Tag@default')
-
-    expect { described_class.validate_bundle(JSON.generate(bundle)) }
-      .to raise_error(ArgumentError, /Interop::Tag/)
+  it 'takes no runtime bundle input' do
+    expect { described_class.validate_bundle(JSON.generate(fixture.fetch('bundle'))) }
+      .to raise_error(ArgumentError, /wrong number of arguments/)
   end
 
   it 'matches the Ruby serializer for the same record byte for byte' do
