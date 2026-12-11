@@ -1,0 +1,767 @@
+# Reviewed feature inventory; see README.adoc for status and c3 update rules.
+schema_version: 1
+baseline:
+  ruby_repository: "https://github.com/lutaml/lutaml"
+  ruby_ref: "origin/main"
+  ruby_commit: "93248625632808726fa4a55e2c6bf051cb467faa"
+  rust_main_commit: "04d184633444b91444d0f66f06c50052276694fb"
+  rust_pr8_ref: "issue-1033/rust-lml"
+  rust_pr8_commit: "2b29c9bf8af641707faac1653e7dfc8ebe69e941"
+  rust_pr8_url: "https://github.com/lutaml/lutaml-rs/pull/8"
+features:
+  - id: "type.base64-binary"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/base64_binary.rb", "spec/lutaml/model/type/base64_binary_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "type.boolean"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/boolean.rb", "spec/lutaml/model/type/boolean_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
+
+  - id: "type.date"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/date.rb", "spec/lutaml/model/type/date_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "type.date-time"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/date_time.rb", "spec/lutaml/model/type/date_time_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "type.date-time-with-timezone"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/date_time_with_timezone.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "type.date-with-timezone"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/date_with_timezone.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "type.day-time-duration"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/day_time_duration.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "type.decimal"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/decimal.rb", "spec/lutaml/model/type/decimal_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
+
+  - id: "type.duration"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/duration.rb", "spec/lutaml/model/type/duration_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "type.email-address"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/email_address.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "type.float"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/float.rb", "spec/lutaml/model/type/float_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
+
+  - id: "type.g-day"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/g_day.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "No corresponding builtin implementation in the inspected Rust contract/generator."
+    rust_evidence: ["src/contracts.rs"]
+
+  - id: "type.g-month"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/g_month.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "No corresponding builtin implementation in the inspected Rust contract/generator."
+    rust_evidence: ["src/contracts.rs"]
+
+  - id: "type.g-month-day"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/g_month_day.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "No corresponding builtin implementation in the inspected Rust contract/generator."
+    rust_evidence: ["src/contracts.rs"]
+
+  - id: "type.g-year"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/g_year.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "No corresponding builtin implementation in the inspected Rust contract/generator."
+    rust_evidence: ["src/contracts.rs"]
+
+  - id: "type.g-year-month"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/g_year_month.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "No corresponding builtin implementation in the inspected Rust contract/generator."
+    rust_evidence: ["src/contracts.rs"]
+
+  - id: "type.hash"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/hash.rb", "spec/lutaml/model/type/hash_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
+
+  - id: "type.hex-binary"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/hex_binary.rb", "spec/lutaml/model/type/hex_binary_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "type.hostname"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/hostname.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "type.id-refs"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/id_refs.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "No corresponding builtin implementation in the inspected Rust contract/generator."
+    rust_evidence: ["src/contracts.rs"]
+
+  - id: "type.integer"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/integer.rb", "spec/lutaml/model/type/integer_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
+
+  - id: "type.ip-v4-address"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/ip_v4_address.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "type.ip-v6-address"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/ip_v6_address.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "type.metaschema-pattern"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/metaschema_pattern.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "No corresponding builtin implementation in the inspected Rust contract/generator."
+    rust_evidence: ["src/contracts.rs"]
+
+  - id: "type.nm-tokens"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/nm_tokens.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "No corresponding builtin implementation in the inspected Rust contract/generator."
+    rust_evidence: ["src/contracts.rs"]
+
+  - id: "type.non-negative-integer"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/non_negative_integer.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
+
+  - id: "type.positive-integer"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/positive_integer.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
+
+  - id: "type.qname"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/qname.rb", "spec/lutaml/model/type/qname_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
+
+  - id: "type.reference"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/reference.rb", "spec/lutaml/model/type/reference_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
+
+  - id: "type.string"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/string.rb", "spec/lutaml/model/type/string_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
+
+  - id: "type.symbol"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/symbol.rb", "spec/lutaml/model/type/symbol_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
+
+  - id: "type.time"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/time.rb", "spec/lutaml/model/type/time_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "type.time-without-date"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/time_without_date.rb", "spec/lutaml/model/type/time_without_date_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "type.token"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/token.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
+
+  - id: "type.uninitialized-class-guard"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/uninitialized_class_guard.rb"]
+    status: "ruby-host-only"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Ruby class allocation guard, not a portable value type."
+    rust_evidence: []
+
+  - id: "type.uri"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/uri.rb", "spec/lutaml/model/type/uri_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "type.uri-reference"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/uri_reference.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "type.uuid"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/uuid.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "type.value"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/value.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Ruby custom value superclass; Rust type bindings provide part of the extension contract."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "type.year-month-duration"
+    area: "types"
+    ruby_sources: ["lib/lutaml/model/type/year_month_duration.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+
+  - id: "collections"
+    area: "collections"
+    ruby_sources: ["lib/lutaml/model/collection.rb", "spec/lutaml/model/collection_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Bounded vectors and cardinality checks exist; lazy and Ruby collection APIs remain unaudited."
+    rust_evidence: ["src/generator/mod.rs", "tests/generator.rs"]
+
+  - id: "custom-collections"
+    area: "collections"
+    ruby_sources: ["lib/lutaml/model/collection.rb", "spec/lutaml/model/custom_collection_spec.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Custom collection class bindings are explicitly refused by code generation."
+    rust_evidence: ["src/generator/mod.rs"]
+
+  - id: "polymorphism"
+    area: "polymorphism"
+    ruby_sources: ["lib/lutaml/model/attribute.rb", "spec/lutaml/model/polymorphic_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Declared model discriminators work; rule-only and polymorphic-map forms still refuse."
+    rust_evidence: ["src/codecs/README.md", "tests/json.rs"]
+
+  - id: "union"
+    area: "compositors"
+    ruby_sources: ["lib/lutaml/model/union.rb", "spec/lutaml/model/union_spec.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Ruby union member selection, casting and serialization need a portable implementation."
+    rust_evidence: []
+
+  - id: "choice"
+    area: "compositors"
+    ruby_sources: ["lib/lutaml/model/choice.rb", "spec/lutaml/model/lml_model_choices_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "PR #8 source-produced model-choice oracle and generated validation exist; broader Ruby choice coverage remains."
+    rust_evidence: ["src/generator/model_choices.rs", "tests/model_choices.rs"]
+
+  - id: "sequence"
+    area: "compositors"
+    ruby_sources: ["lib/lutaml/model/sequence.rb", "spec/lutaml/model/sequence_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "XML projection lowers sequence groups; full Ruby compositor parity remains unverified."
+    rust_evidence: ["src/xml/projection.rs", "tests/xml_projection.rs"]
+
+  - id: "defaults"
+    area: "values"
+    ruby_sources: ["lib/lutaml/model/attribute.rb", "spec/lutaml/model/mutable_default_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Explicit apply_defaults and provenance exist; Ruby callable and mutable default semantics need coverage."
+    rust_evidence: ["tests/xml_defaults.rs", "tests/json.rs"]
+
+  - id: "value-policy"
+    area: "values"
+    ruby_sources: ["lib/lutaml/model/value_policy.rb", "spec/lutaml/model/value_policy_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Absent/null/value and default provenance exist; all Ruby policy combinations need a corpus."
+    rust_evidence: ["src/contracts.rs", "tests/json.rs"]
+
+  - id: "render-nil"
+    area: "rendering"
+    ruby_sources: ["lib/lutaml/model/render_policy.rb", "spec/lutaml/model/render_nil_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "JSON/XML nil rendering implemented; remaining formats and combinations need parity."
+    rust_evidence: ["tests/json.rs", "tests/xml_runtime.rs"]
+
+  - id: "render-empty"
+    area: "rendering"
+    ruby_sources: ["lib/lutaml/model/render_policy.rb", "spec/lutaml/model/render_empty_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "JSON/XML empty rendering implemented; remaining formats and combinations need parity."
+    rust_evidence: ["tests/json.rs", "tests/xml_runtime.rs"]
+
+  - id: "render-default"
+    area: "rendering"
+    ruby_sources: ["lib/lutaml/model/render_policy.rb", "spec/lutaml/model/value_policy_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Generated JSON/XML default suppression uses provenance."
+    rust_evidence: ["tests/json.rs", "tests/xml_defaults.rs"]
+
+  - id: "value-map"
+    area: "transforms"
+    ruby_sources: ["lib/lutaml/model/serialize/value_mapping.rb", "spec/lutaml/model/value_map_spec.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Ruby from/to value_map conversion of empty/nil/omitted values has no equivalent codec implementation."
+    rust_evidence: ["src/contracts.rs", "src/codecs/mod.rs"]
+
+  - id: "transforms"
+    area: "transforms"
+    ruby_sources: ["lib/lutaml/model/value_transformer.rb", "spec/lutaml/model/value_transformation_comprehensive_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Named Rust bindings and hooks provide extension points; Ruby blocks are not automatically translated."
+    rust_evidence: ["src/contracts.rs", "src/codecs/README.md"]
+
+  - id: "serialization-hooks"
+    area: "transforms"
+    ruby_sources: ["lib/lutaml/model/lml/handwritten_serialization.rb", "spec/lutaml/model/lml_serialization_hook_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "PR #8 JSON/XML hooks exist; nested hooked JSON models are refused."
+    rust_evidence: ["tests/json.rs", "tests/xml_hooks.rs"]
+
+  - id: "validation"
+    area: "validation"
+    ruby_sources: ["lib/lutaml/model/validation.rb", "spec/lutaml/model/validation_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Generated required/type/cardinality validation exists; full Ruby validation behavior needs coverage."
+    rust_evidence: ["src/generator/mod.rs", "tests/generator.rs"]
+
+  - id: "validation-framework"
+    area: "validation"
+    ruby_sources: ["lib/lutaml/model/validation_framework.rb", "spec/lutaml/model/validation/validation_framework_spec.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Profiles, rules, reports and remediation framework have no portable implementation."
+    rust_evidence: []
+
+  - id: "register"
+    area: "resolution"
+    ruby_sources: ["lib/lutaml/model/register.rb", "spec/lutaml/model/register_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Static bundle model resolution exists; dynamic registration/import behavior is not equivalent."
+    rust_evidence: ["src/lml/validate/graph.rs"]
+
+  - id: "namespace"
+    area: "resolution"
+    ruby_sources: ["lib/lutaml/model/register/namespace_binding.rb", "spec/lutaml/model/namespace_versioning_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Static namespaces survive graph import and XML projection; dynamic Ruby namespace binding remains."
+    rust_evidence: ["src/xml/projection.rs", "tests/xml_projection.rs"]
+
+  - id: "type-substitution"
+    area: "resolution"
+    ruby_sources: ["lib/lutaml/model/type_substitution.rb", "spec/lutaml/model/type_substitution_spec.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Runtime register-scoped type substitution needs dedicated implementation and cases."
+    rust_evidence: []
+
+  - id: "liquid"
+    area: "liquid"
+    ruby_sources: ["lib/lutaml/model/liquefiable.rb", "spec/lutaml/model/liquefiable_spec.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Liquid drops, mappings and indexed access are user-visible features still to port."
+    rust_evidence: []
+
+  - id: "custom-adapters"
+    area: "adapters"
+    ruby_sources: ["lib/lutaml/model/serialization_adapter.rb", "spec/lutaml/model/json_adapter_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Rust codec/emitter contracts exist; Ruby adapter registration and arbitrary formats are not portable automatically."
+    rust_evidence: ["src/contracts.rs", "src/xml/contract.rs"]
+
+  - id: "restriction.length"
+    area: "validation"
+    ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Audit length against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+
+  - id: "restriction.min-length"
+    area: "validation"
+    ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Audit min_length against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+
+  - id: "restriction.max-length"
+    area: "validation"
+    ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Audit max_length against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+
+  - id: "restriction.pattern"
+    area: "validation"
+    ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Audit pattern against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+
+  - id: "restriction.min-inclusive"
+    area: "validation"
+    ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Audit min_inclusive against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+
+  - id: "restriction.max-inclusive"
+    area: "validation"
+    ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Audit max_inclusive against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+
+  - id: "restriction.min-exclusive"
+    area: "validation"
+    ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Audit min_exclusive against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+
+  - id: "restriction.max-exclusive"
+    area: "validation"
+    ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Audit max_exclusive against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+
+  - id: "restriction.total-digits"
+    area: "validation"
+    ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Audit total_digits against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+
+  - id: "restriction.fraction-digits"
+    area: "validation"
+    ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Audit fraction_digits against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+
+  - id: "restriction.white-space"
+    area: "validation"
+    ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Audit white_space against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+
+  - id: "format.json"
+    area: "formats"
+    ruby_sources: ["lib/lutaml/json.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Generated serde JSON readers/writers, aliases, keyed collections and hooks exist; Ruby native numeric and generator options remain outside full parity."
+    rust_evidence: ["src/codecs/README.md", "tests/json.rs"]
+    ruby_directory: "lib/lutaml/json"
+
+  - id: "format.hash"
+    area: "formats"
+    ruby_sources: ["lib/lutaml/hash_format.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "NeutralHash values exist; Ruby to_hash/from_hash mappings and options need dedicated parity."
+    rust_evidence: ["src/values/mod.rs", "tests/json.rs"]
+    ruby_directory: "lib/lutaml/hash_format"
+
+  - id: "format.jsonl"
+    area: "formats"
+    ruby_sources: ["lib/lutaml/jsonl.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Line streams, blank-line skipping, invalid-line warnings and configured JSON adapter delegation."
+    rust_evidence: []
+    ruby_directory: "lib/lutaml/jsonl"
+
+  - id: "format.yaml"
+    area: "formats"
+    ruby_sources: ["lib/lutaml/yaml.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "LML YAML input exists, not a general generated model YAML codec; safe-load types and dump options remain."
+    rust_evidence: ["src/lml/yaml.rs"]
+    ruby_directory: "lib/lutaml/yaml"
+
+  - id: "format.yamls"
+    area: "formats"
+    ruby_sources: ["lib/lutaml/yamls.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Multi-document streams, nil-document skipping, split fallback, aliases and invalid-document handling."
+    rust_evidence: []
+    ruby_directory: "lib/lutaml/yamls"
+
+  - id: "format.toml"
+    area: "formats"
+    ruby_sources: ["lib/lutaml/toml.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Model TOML mappings, arrays/tables, datetime values and toml-rb/tomlib/teptris adapter options."
+    rust_evidence: []
+    ruby_directory: "lib/lutaml/toml"
+
+  - id: "format.xml"
+    area: "formats"
+    ruby_sources: ["lib/lutaml/xml.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Generated XML codecs and moxml binding exist; all Ruby mapping/engine options remain to be compared."
+    rust_evidence: ["src/xml/reader_emitter.rs", "src/xml/writer_emitter.rs", "tests/xml_runtime.rs"]
+    ruby_directory: "lib/lutaml/xml"
+
+  - id: "format.jsonld"
+    area: "formats"
+    ruby_sources: ["lib/lutaml/jsonld.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Linked-data context, IDs, type terms and configured JSON adapter options."
+    rust_evidence: []
+    ruby_directory: "lib/lutaml/jsonld"
+
+  - id: "format.yamlld"
+    area: "formats"
+    ruby_sources: ["lib/lutaml/yamlld.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Linked-data mapping and YAML representation/options."
+    rust_evidence: []
+    ruby_directory: "lib/lutaml/yamlld"
+
+  - id: "format.rdf"
+    area: "formats"
+    ruby_sources: ["lib/lutaml/rdf.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Graph statements, IRIs, literals, language/datatype, namespaces and member mappings."
+    rust_evidence: []
+    ruby_directory: "lib/lutaml/rdf"
+
+  - id: "format.turtle"
+    area: "formats"
+    ruby_sources: ["lib/lutaml/turtle.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "RDF graph parsing/emission and register selection; adapter parse/write options are currently ignored in Ruby."
+    rust_evidence: []
+    ruby_directory: "lib/lutaml/turtle"
+
+  - id: "format.key-value"
+    area: "formats"
+    ruby_sources: ["lib/lutaml/key_value.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Shared key/value aliases, root/child mapping, render policies and transformations; only JSON execution is credited."
+    rust_evidence: ["src/codecs/mod.rs", "tests/json.rs"]
+    ruby_directory: "lib/lutaml/key_value"
+
+  - id: "format.lml"
+    area: "formats"
+    ruby_sources: ["lib/lutaml/lml.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Neutral JSON/YAML graph loading and static generation exist; textual LML parser and full executor behavior are separate gaps."
+    rust_evidence: ["src/lml/mod.rs", "tests/lml.rs"]
+    ruby_directory: "lib/lutaml/lml"
+
+  - id: "xml.namespaces"
+    area: "xml"
+    ruby_sources: ["lib/lutaml/xml/mapping.rb", "spec/lutaml/model/namespace_versioning_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Namespace URI/prefix, default namespace, qualification and placement have Rust support; full Ruby option combinations remain unverified."
+    rust_evidence: ["src/xml/moxml_binding.rs", "tests/xml_runtime.rs"]
+
+  - id: "xml.mixed"
+    area: "xml"
+    ruby_sources: ["lib/lutaml/xml/mapping.rb", "spec/lutaml/model/mixed_content_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Mixed text and element content have Rust support; full Ruby option combinations remain unverified."
+    rust_evidence: ["src/xml/moxml_binding.rs", "tests/xml_runtime.rs"]
+
+  - id: "xml.ordered"
+    area: "xml"
+    ruby_sources: ["lib/lutaml/xml/mapping.rb", "spec/lutaml/model/ordered_content_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Ordered instance tokens and element replay have Rust support; full Ruby option combinations remain unverified."
+    rust_evidence: ["src/xml/moxml_binding.rs", "tests/xml_runtime.rs"]
+
+  - id: "xml.cdata"
+    area: "xml"
+    ruby_sources: ["lib/lutaml/xml/mapping.rb", "spec/lutaml/model/map_content_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "CDATA text/element mapping and lexical boundaries have Rust support; full Ruby option combinations remain unverified."
+    rust_evidence: ["src/xml/moxml_binding.rs", "tests/xml_runtime.rs"]
+
+  - id: "xml.processing-instructions"
+    area: "xml"
+    ruby_sources: ["lib/lutaml/xml/mapping.rb", "spec/lutaml/model/processing_instruction_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Processing instruction target/data and token preservation have Rust support; full Ruby option combinations remain unverified."
+    rust_evidence: ["src/xml/moxml_binding.rs", "tests/xml_runtime.rs"]
+
+  - id: "json.generator-options"
+    area: "json"
+    ruby_sources: ["lib/lutaml/json/generator_options.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "pretty; allow_duplicate_key, allow_nan, array_nl, as_json, ascii_only, buffer_initial_length, depth, indent, max_nesting, object_nl, script_safe, sort_keys, space, space_before, strict; derived JSON::State options and escape_slash alias."
+    rust_evidence: []
+
+  - id: "xml.document-options"
+    area: "xml"
+    ruby_sources: ["lib/lutaml/xml/document.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "XML declaration, encoding, doctype, indentation, root/no_root, attributes/content, raw/map_all and schema location require option-by-option parity."
+    rust_evidence: ["src/xml/moxml_binding.rs", "tests/xml_runtime.rs"]
+
+  - id: "adapters.engine-selection"
+    area: "adapters"
+    ruby_sources: ["lib/lutaml/model/adapter_resolver.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Ruby standard/oj/multi_json/yeptris, YAML/yeptris, TOML/teptris and XML/leptris engine selection is not supplied by current Rust codecs."
+    rust_evidence: []
