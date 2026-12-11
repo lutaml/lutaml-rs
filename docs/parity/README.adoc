@@ -59,9 +59,10 @@ options and XML document/content options are tracked separately.
 
 == c3 harness update contract
 
-The c3 harness is follow-up work; this change does not install or claim to run it.
-It should consume IDs from this file and associate each with explicit expected
-case IDs, Ruby revision, Rust revision, format, backend and target profile.
+The c3 harness in `tests/parity.rs` consumes IDs from this file and associates
+them with explicit expected case IDs, Ruby revision, Rust revision, format,
+backend and target profile. Its report is evidence for reviewed inventory
+updates, not an automatic rewrite of these statuses.
 
 . Validate the inventory structure and source coverage before executing cases.
 . Compare matched Ruby and Rust cases for values, output and rejection behavior.
@@ -117,3 +118,109 @@ raise "format mismatch: #{formats - covered}, #{covered - formats}" unless forma
 puts "OK: #{rows.size} features, #{types.size} type files, #{formats.size} format directories"
 RUBY
 ----
+
+== Running the Rust corpus harness
+
+[source,sh]
+----
+cargo test --test parity
+----
+
+This runs only the parity integration target. Because the crate's default feature
+set omits XML, the test starts the same target with `--features xml` to replay
+both JSON and XML. `cargo test --features xml --test parity` avoids that extra
+invocation. Generated consumers use the existing `tests/support/mod.rs` helper
+from rust-lml, the public artifact API, and its offline Cargo build/cache.
+Dependencies must be available locally (run `cargo fetch` if needed).
+
+Results are written to `target/parity/report.json` and
+`target/parity/summary.md`. The report includes all 32 expected case IDs,
+actually executed IDs, individual failures, profiles, source revisions, and all
+inventory feature IDs. IDs in the report are qualified by package to avoid
+collisions. Every indexed case is required for its declared wire profile;
+unsupported formats and generation failures are failed, unexecuted cases.
+Exporter refusals are retained against their inventory features and also count
+as failures. Features without cases are `uncovered`, never `passing`.
+Reviewed host-only exclusions remain `ruby-host-only` when they have no cases.
+
+A feature's report status describes only its listed corpus cases. It does not
+promote the broader reviewed inventory status or change `inventory.yaml`.
+Native Ruby wire expectations and portable-exact JSON expectations are retained
+on each case; a portable result is never substituted for a native expectation.
+The test fails for corrupt packages, invalid associations, accounting/comparison
+regressions, or regressions of the established passing core/preservation floor.
+Known parity gaps remain visible as `failed` in the report without requiring the
+Rust implementation to acquire those features in this harness change.
+
+Each case uses its unmodified LML model declaration plus its transitive model
+references. An unsupported sibling model cannot block another model's replay.
+The runner checks parsed data as well as serialized output: `bytes` means exact
+bytes, `data` means decoded JSON values for JSON cases, and `xml_tree` means
+expanded element/attribute names and ordered text according to the corpus's
+`expanded-names-text-v1` profile. That profile retains whitespace, including
+pretty-print indentation, and merges adjacent text/CDATA nodes. Byte or tree
+mismatches are recorded without normalizing away the Ruby expectation.
+Rejections compare the portable reason, model ID, format and location, retaining
+the full Rust error in the report; Ruby exception class names are host-specific.
+The data projection reads typed floats as JSON numbers, as the Ruby oracle does;
+integer and decimal data remain exact strings. Preservation's state cases also
+inspect generated field presence and applied-default provenance.
+
+== Corpus provenance and refresh
+
+The vendored `core`, `preservation` and `parity` packages are byte-identical copies
+of `spec/fixtures/lml_conformance/` in lutaml/lutaml at
+`5a7389c7df2faae911d42949c9c5ac30c0965ff4` (c2 exporter branch).
+`tests/fixtures/lutaml_corpus/source.json` pins that revision and each manifest's
+SHA-256. Before replay, every manifest and every payload (including both schema
+encodings) is verified, and schema/case semantic checksums must agree.
+The source revisions inside the original indexes are also preserved.
+
+Feature IDs read from lutaml-rs `docs/parity/inventory.yaml` @
+`206aae74e4bfdde79adf18eca33d6b4b9d852693` (c1, now on main).
+The exporter index retains its original inventory revision; the harness validates
+all exported tags and refusals against this checkout's authoritative inventory.
+The older core/preservation packages have no tags, so `tests/support/parity.rs`
+contains explicit case-to-inventory associations. Unknown new cases or tags fail
+validation; this association table is not a replacement inventory.
+
+Never hand-edit the generated corpus files. In a Ruby checkout regenerate them
+with `bundle exec ruby scripts/lml/export_conformance.rb`,
+`bundle exec ruby scripts/lml/export_preservation.rb`, and
+`bundle exec ruby scripts/lml/export_parity_corpus.rb --inventory /path/to/lutaml-rs`.
+Review and commit the exporter output in that repository first. To refresh the
+vendored bytes and their provenance from an approved commit, run this from the
+Rust checkout (set the three inputs to the reviewed revisions and checkout):
+
+[source,sh]
+----
+LUTAML_RUBY=/path/to/lutaml \
+CORPUS_REVISION=5a7389c7df2faae911d42949c9c5ac30c0965ff4 \
+INVENTORY_REVISION=206aae74e4bfdde79adf18eca33d6b4b9d852693 python3 - <<'PY'
+import hashlib, json, os, pathlib, subprocess
+repo = os.environ['LUTAML_RUBY']
+revision = subprocess.check_output(
+    ['git', '-C', repo, 'rev-parse', os.environ['CORPUS_REVISION']], text=True).strip()
+root = pathlib.Path('tests/fixtures/lutaml_corpus')
+pins = {}
+for package in ('core', 'preservation', 'parity'):
+    destination = root / package
+    destination.mkdir(parents=True, exist_ok=True)
+    for name in ('manifest.json', 'index.json', 'schema.json', 'schema.yaml'):
+        data = subprocess.check_output([
+            'git', '-C', repo, 'show',
+            f'{revision}:spec/fixtures/lml_conformance/{package}/{name}'])
+        (destination / name).write_bytes(data)
+        if name == 'manifest.json':
+            pins[package] = 'sha256:' + hashlib.sha256(data).hexdigest()
+(root / 'source.json').write_text(json.dumps({
+    'repository': 'https://github.com/lutaml/lutaml', 'revision': revision,
+    'path': 'spec/fixtures/lml_conformance',
+    'inventory_revision': os.environ['INVENTORY_REVISION'], 'manifests': pins
+}, indent=2) + '\n')
+PY
+cargo test --test parity
+----
+
+Review the new report and feature associations with the changed source cases.
+Build artifacts under `target/` are not vendored or committed.
