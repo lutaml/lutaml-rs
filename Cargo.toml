@@ -47,3 +47,6 @@ wasm-bindgen = { version = "=0.2.100", optional = true }
 serde-wasm-bindgen = { version = "=0.6.5", optional = true }
 unsafe-libyaml = { version = "=0.2.11", optional = true }
 moxml = { git = "https://github.com/lutaml/moxml-rs", rev = "3712b6ff5b461fc286514b74680bee5442adcc7e", optional = true }
+
+[dev-dependencies]
+wasm-bindgen-test = "=0.3.50"
