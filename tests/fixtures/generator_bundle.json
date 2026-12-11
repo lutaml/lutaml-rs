@@ -1,0 +1,24 @@
+{
+  "lml_bundle": 1,
+  "roots": ["Book@default"],
+  "models": {
+    "Book@default": {
+      "lml": 2,
+      "model": "Book",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "title",
+          "type": {"kind": "builtin", "name": "string"},
+          "required": true,
+          "collection": false,
+          "default": {"present": false},
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {}
+    }
+  },
+  "value_types": {},
+  "capabilities": []
+}
