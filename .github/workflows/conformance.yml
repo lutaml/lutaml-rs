@@ -133,6 +133,7 @@ jobs:
       - name: Verify pins and execute every required wasm case in both runtimes
         env:
           CHROME_BIN: ${{ steps.chrome.outputs.chrome-path }}
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
         shell: bash
         run: |
           python3 - <<'PY'
@@ -143,6 +144,7 @@ jobs:
                   ['cargo', 'fmt', '--manifest-path', 'examples/model-wasm/Cargo.toml', '--check'],
                   ['cargo', 'clippy', '--locked', '--manifest-path', 'examples/model-wasm/Cargo.toml', '--lib', '--', '-D', 'warnings'],
                   ['cargo', 'build', '--locked', '--release', '--manifest-path', 'examples/model-wasm/Cargo.toml', '--target', 'wasm32-unknown-unknown'],
+                  ['cargo', 'test', '--locked', '--manifest-path', 'examples/model-wasm/Cargo.toml', '--target', 'wasm32-unknown-unknown', '--test', 'wasm'],
                   ['node', '--test', 'tests/wasm_json/loader.test.mjs'],
                   ['node', 'examples/model-wasm/package.mjs'],
                   ['node', 'tests/wasm_json/run.mjs'],
