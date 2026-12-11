@@ -1,0 +1,6 @@
+/.bundle/
+/Gemfile.lock
+/target/
+/tmp/
+/lib/lutaml_rs/*.so
+/lib/lutaml_rs/*.bundle
