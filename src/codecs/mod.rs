@@ -612,6 +612,14 @@ impl JsonCodecEmitter for RustJsonEmitter {
                     member(&mut out, a, id, &names, false)?;
                 }
                 writeln!(out, "data.insert({}.into(),v);}}", q(&a.name)).unwrap();
+                if a.initialize_empty && matches!(a.default, DefaultValue::Absent) {
+                    writeln!(
+                        out,
+                        "else {{ data.insert({}.into(), Value::Array(Vec::new())); }}",
+                        q(&a.name)
+                    )
+                    .unwrap();
+                }
             }
             out.push_str("Ok(Value::Object(data))}\n");
             writeln!(out,"#[allow(non_snake_case)]\nfn encode_{name}(input:Value)->ContractResult<Value>{{let mut data=object(input,{})?;let mut wire=Map::new();",q(id)).unwrap();
