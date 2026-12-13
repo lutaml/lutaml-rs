@@ -80,6 +80,30 @@ fn unfinished_types_and_facets_link_to_tagged_follow_up_cards() {
 }
 
 #[test]
+fn executable_and_declarative_transforms_keep_named_contract_rejections() {
+    use lutaml_rs::{lml, ErrorReason, InputFormat};
+
+    let package = &packages()[1];
+    let id = "LmlPreservation::States@default";
+    for (key, declaration) in [
+        ("transform", json!({"proc": "->(value) { value.strip }"})),
+        ("transform", json!({"import": "strip"})),
+        ("with", json!({"from": {"nil": "omitted"}})),
+    ] {
+        let mut schema = package.schema.clone();
+        schema["models"][id]["mappings"]["json"]["rules"][0][key] = declaration;
+        let bytes = serde_json::to_vec(&schema).unwrap();
+        let Err(error) = lml::load(&bytes, InputFormat::Json) else {
+            panic!("{key} unexpectedly accepted");
+        };
+        assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+        assert!(error
+            .location
+            .ends_with(&format!("/mappings/json/rules/0/{key}")));
+    }
+}
+
+#[test]
 fn manifests_pin_every_byte_before_replay() {
     assert!(packages()
         .iter()
@@ -406,6 +430,35 @@ fn replay_model(
         } else {
             ""
         };
+        if format == "json" {
+            let standard_check = if model_id == "LmlPreservation::States@default" {
+                format!("if input == \"{{}}\" {{ let standard = json_codecs::read_{name}_json(input).unwrap(); assert_eq!(json_codecs::write_{name}_json(&standard).unwrap(), \"{{}}\"); }}")
+            } else {
+                String::new()
+            };
+            arms += &format!(
+                r#""json" => {{
+                {standard_check}
+                let ruby = matches!(case["wire_profile"].as_str(), Some("ruby-native" | "ruby-native-v1"));
+                match if ruby {{
+                    json_codecs::read_{name}_json_ruby(input)
+                }} else {{ json_codecs::read_{name}_json(input) }} {{
+                    Ok(m) => {{ {authored} {capture}
+                        let output = if ruby {{
+                            json_codecs::write_{name}_json_ruby(&m)
+                        }} else {{ json_codecs::write_{name}_json(&m) }};
+                        match output {{
+                            Ok(output) => json!({{"data":data,"output":output}}),
+                            Err(e) => json!({{"error":e}}),
+                        }}
+                    }},
+                    Err(e) => json!({{"error":e}}),
+                }}
+            }},
+"#
+            );
+            continue;
+        }
         arms += &format!("{format:?} => match {format}_codecs::read_{name}_{format}({input}) {{ Ok(m) => {{ {authored} {capture} match {format}_codecs::write_{name}_{format}(&m) {{ Ok(output) => json!({{\"data\":data,\"output\":output}}), Err(e) => json!({{\"error\":e}}) }} }}, Err(e) => json!({{\"error\":e}}) }},\n");
     }
     let output_path = root().join(format!("target/parity/consumer-{serial}.json"));
@@ -497,6 +550,10 @@ fn replay_corpus() {
             let id = case["id"].as_str().unwrap();
             let unsupported = match case["format"].as_str().unwrap() {
                 "json" | "xml" => "required case was not executed".to_owned(),
+                "yaml" if id == "sample-defaults" => {
+                    "no generated Rust YAML codec; tracked by YAML codec for generated models"
+                        .to_owned()
+                }
                 format => {
                     format!("no generated Rust {format} codec; required case was not executed")
                 }
@@ -529,8 +586,7 @@ fn replay_corpus() {
     )
     .unwrap();
     fs::write(directory.join("summary.md"), markdown(&report)).unwrap();
-    // These matched portable cases are already covered on main. New gaps remain failures in the
-    // report, while regressions of this established floor fail the integration test as well.
+    // Keep the established passing floor and the Ruby JSON presence cases green.
     for id in [
         "core/core-json-invalid",
         "core/core-json-portable-exact",
@@ -540,6 +596,10 @@ fn replay_corpus() {
         "preservation/cardinality-missing",
         "preservation/typed-enum-invalid",
         "preservation/imported-context",
+        "preservation/state-absent",
+        "preservation/state-null",
+        "preservation/state-empty",
+        "preservation/state-explicit-default",
     ] {
         let row = report["cases"]
             .as_array()
@@ -547,7 +607,10 @@ fn replay_corpus() {
             .iter()
             .find(|c| c["id"] == id)
             .unwrap();
-        assert_eq!(row["status"], "passing", "baseline regression: {row}");
+        assert_eq!(
+            row["status"], "passing",
+            "required passing case regressed: {row}"
+        );
     }
     let vase = report["cases"]
         .as_array()
