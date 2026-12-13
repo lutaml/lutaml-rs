@@ -101,6 +101,7 @@ fn fixture() -> Bundle {
         min: 0,
         max: Some(3),
         class_binding: None,
+        sort: None,
     };
     let mut selected = reference("selected", "Item@default");
     selected.discriminator = Some(Discriminator {
@@ -151,6 +152,7 @@ fn fixture() -> Bundle {
         min: 0,
         max: None,
         class_binding: None,
+        sort: None,
     };
     let mut root = model(
         "Root",
@@ -1389,6 +1391,7 @@ fn nested_provenance_bundle() -> Bundle {
             min: 0,
             max: None,
             class_binding: None,
+            sort: None,
         };
         let mut absent = attribute("absent_child", BuiltinType::String);
         absent.value_type = TypeRef::Model {

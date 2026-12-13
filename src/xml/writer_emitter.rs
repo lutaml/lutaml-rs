@@ -224,9 +224,14 @@ pub(super) fn emit_writer(out: &mut String, p: &Plan) {
             "let _ = order;\n Err(rt::fail(ErrorReason::UnsupportedMapping, {id}, None, None, \"\", \"the model has no root element\"))"
         ),
     };
+    let sort = if p.sort {
+        "let mut sorted = v.clone(); sorted.__lml_sort_collections(); let v = &sorted;"
+    } else {
+        ""
+    };
     writeln!(
         out,
-        "fn write_{name}_root{g}(v: &{name}, order: Option<&[super::contracts::ContentToken]>{cp}) -> ContractResult<String> {{\n v.validate_shape().map_err(|e| rt::fail(ErrorReason::NotSerializable, e.model_id, (!e.attribute.is_empty()).then_some(e.attribute), None, \"/output\", e.reason))?;\n let el = {{ {root} }}?;\n rt::to_xml({id}, el)\n}}"
+        "fn write_{name}_root{g}(v: &{name}, order: Option<&[super::contracts::ContentToken]>{cp}) -> ContractResult<String> {{\n v.validate_shape().map_err(|e| rt::fail(ErrorReason::NotSerializable, e.model_id, (!e.attribute.is_empty()).then_some(e.attribute), None, \"/output\", e.reason))?;\n {sort}let el = {{ {root} }}?;\n rt::to_xml({id}, el)\n}}"
     )
     .unwrap();
     if p.hooked {

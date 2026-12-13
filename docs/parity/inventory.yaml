@@ -337,6 +337,14 @@ features:
     scope: "Bounded vectors and cardinality checks exist; lazy and Ruby collection APIs remain unaudited."
     rust_evidence: ["src/generator/mod.rs", "tests/generator.rs"]
 
+  - id: "collections.sorting"
+    area: "collections"
+    ruby_sources: ["lib/lutaml/model/collection.rb", "spec/lutaml/model/custom_collection_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Stable declarative sorting by a string, token, or integer member in generated JSON and XML. Ruby-proc ordering requires the Ruby host. Rust collections are plain Vec; order is enforced at read/write boundaries."
+    rust_evidence: ["src/generator/mod.rs", "tests/collection_sorting.rs", "tests/support/parity_collections.rs"]
+
   - id: "custom-collections"
     area: "collections"
     ruby_sources: ["lib/lutaml/model/collection.rb", "spec/lutaml/model/custom_collection_spec.rb"]
@@ -382,7 +390,7 @@ features:
     ruby_sources: ["lib/lutaml/model/attribute.rb", "spec/lutaml/model/mutable_default_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "The Ruby JSON profile applies declarative defaults to absent fields and keeps provenance. YAML SampleModel defaults need the generated YAML codec; callable and mutable default semantics need coverage."
+    scope: "The Ruby JSON profile applies declarative defaults to absent fields and keeps provenance. YAML SampleModel defaults are blocked by Generator: neutral hash defaults for generated models; callable and mutable default semantics need coverage."
     rust_evidence: ["tests/xml_defaults.rs", "tests/json.rs", "tests/parity.rs"]
 
   - id: "value-policy"
@@ -625,17 +633,17 @@ features:
     ruby_sources: ["lib/lutaml/yaml.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "LML YAML input exists, not a general generated model YAML codec; safe-load types and dump options remain."
-    rust_evidence: ["src/lml/yaml.rs"]
+    scope: "Generated model YAML reads and writes use optional yeptris. The pinned SampleModel cases need generator support for neutral hash defaults. Ruby YAML 1.1 resolution and Psych output bytes remain open."
+    rust_evidence: ["src/codecs/yaml.rs", "tests/yaml.rs", "tests/parity.rs"]
     ruby_directory: "lib/lutaml/yaml"
 
   - id: "format.yamls"
     area: "formats"
     ruby_sources: ["lib/lutaml/yamls.rb"]
-    status: "missing"
+    status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Multi-document streams, nil-document skipping, split fallback, aliases and invalid-document handling."
-    rust_evidence: []
+    scope: "Generated multi-document reads and writes use yeptris. The Vase oracle passes byte-for-byte, and null documents are skipped. Ruby YAML 1.1 resolution and broader stream recovery parity remain open."
+    rust_evidence: ["src/codecs/yaml.rs", "tests/yaml.rs", "tests/parity.rs"]
     ruby_directory: "lib/lutaml/yamls"
 
   - id: "format.toml"

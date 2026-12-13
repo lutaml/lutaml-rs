@@ -354,7 +354,7 @@ pub fn case_result(
     json!({"id": format!("{}/{}", package.name, case["id"].as_str().unwrap()), "case_id":case["id"],
         "package":package.name, "feature_ids":case["feature_ids"], "model_id":case["model_id"],
         "format":case["format"], "comparison":case["comparison"], "wire_profile":case["wire_profile"], "data_profile":case["data_profile"],
-        "backend":match case["format"].as_str() {Some("xml") => Some("moxml"), Some("json" | "hash" | "jsonl") => Some("generated-json"), _ => None}, "target_profile":"rust-native",
+        "backend":match case["format"].as_str() {Some("xml") => Some("moxml"), Some("json" | "hash" | "jsonl") => Some("generated-json"), Some("yaml" | "yamls") if cfg!(feature = "yaml") => Some("yeptris"), _ => None}, "target_profile":"rust-native",
         "ruby_revision":package.index["source_revision"], "executed":actual.is_some(),
         "status":if error.is_none() {"passing"} else {"failed"}, "detail":error, "actual":actual})
 }
@@ -431,4 +431,69 @@ pub fn markdown(report: &Value) -> String {
         );
     }
     out
+}
+
+#[cfg(feature = "yaml")]
+#[cfg_attr(not(feature = "xml"), allow(dead_code))]
+pub fn yaml_consumer(
+    name: &str,
+    artifacts: &lutaml_rs::artifacts::Artifacts,
+    extra: &[(&str, &str)],
+    tests: &str,
+) -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dir = root.join("target").join(name);
+    let src = dir.join("src");
+    let xml = if artifacts.files.contains_key("xml_codecs.rs") {
+        "\"xml\""
+    } else {
+        ""
+    };
+    std::fs::create_dir_all(&src).map_err(|e| e.to_string())?;
+    for (path, contents) in &artifacts.files {
+        if path != "manifest.json" && path != "mod.rs" {
+            std::fs::write(src.join(path), contents).map_err(|e| e.to_string())?;
+        }
+    }
+    for (path, contents) in extra {
+        std::fs::write(src.join(path), contents).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(
+        src.join("lib.rs"),
+        format!("{}\n{tests}", artifacts.files["mod.rs"]),
+    )
+    .map_err(|e| e.to_string())?;
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        format!(
+            r#"
+[package]
+name = {name:?}
+version = "0.0.0"
+edition = "2021"
+[features]
+yaml = ["lutaml-rs/yaml", "dep:yeptris"]
+[dependencies]
+lutaml-rs = {{ path = {}, default-features = false, features = [{xml}] }}
+serde = {{ version = "=1.0.219", features = ["derive"] }}
+serde_json = {{ version = "=1.0.140", features = ["arbitrary_precision", "preserve_order"] }}
+yeptris = {{ version = "=0.6.106", optional = true }}
+"#,
+            serde_json::to_string(root.to_str().unwrap()).unwrap()
+        ),
+    )
+    .map_err(|e| e.to_string())?;
+    let output = std::process::Command::new(env!("CARGO"))
+        .args(["test", "--offline", "--features", "yaml", "--manifest-path"])
+        .arg(dir.join("Cargo.toml"))
+        .env("CARGO_TARGET_DIR", root.join("target/parity-yaml-build"))
+        .output()
+        .map_err(|e| e.to_string())?;
+    let log = dir.join("test-output.log");
+    std::fs::write(&log, [output.stdout, output.stderr].concat()).map_err(|e| e.to_string())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!("consumer failed; see {}", log.display()))
+    }
 }

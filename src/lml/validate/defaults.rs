@@ -63,12 +63,35 @@ pub(super) fn attribute(n: &Node, at: &str) -> ContractResult<()> {
     if collection != &Node::Bool(false) {
         keys(
             collection,
-            &["min", "max", "class"],
+            &["min", "max", "class", "sort"],
             &pointer(at, "collection"),
         )?;
         bounds(collection, &pointer(at, "collection"))?;
         if let Some(c) = collection.get("class") {
             string(c, &format!("{at}/collection/class"))?;
+        }
+        if let Some(sort) = collection.get("sort") {
+            let loc = format!("{at}/collection/sort");
+            keys(sort, &["by", "direction", "ties", "missing"], &loc)?;
+            attribute_name(text(sort, "by", &loc)?, &format!("{loc}/by"))?;
+            for (key, allowed) in [
+                ("direction", &["asc", "desc"][..]),
+                ("ties", &["input_order"][..]),
+                ("missing", &["last"][..]),
+            ] {
+                if !allowed.contains(&text(sort, key, &loc)?) {
+                    return Err(invalid(
+                        &pointer(&loc, key),
+                        "unsupported collection sort policy",
+                    ));
+                }
+            }
+            if typ.get("kind").and_then(Node::string) != Some("model")
+                || collection.get("class").is_some()
+                || n.get("discriminator").is_some()
+            {
+                return Err(invalid(&loc, "sort requires a plain model collection"));
+            }
         }
     }
     let absent = Node::Object(vec![("present".into(), Node::Bool(false))]);
