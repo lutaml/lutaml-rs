@@ -76,7 +76,7 @@ pub(super) fn packages(inventory: &Value) -> Vec<Package> {
 pub(super) fn choice_arm(name: &str) -> String {
     format!(
         r#""json" => {{
-        let codes = |wire: &str| match json_codecs::read_{name}_json(wire) {{
+        let codes = |wire: &str| match json_codecs::read_{name}_json_ruby(wire) {{
             Ok(value) => match value.validate() {{
                 Ok(()) => json!([]),
                 Err(error) => json!([error.reason]),
@@ -89,7 +89,7 @@ pub(super) fn choice_arm(name: &str) -> String {
         }};
         let mut model: models::{name} = serde_json::from_str(input).unwrap();
         model.apply_defaults().unwrap();
-        let output = json_codecs::write_{name}_json(&model).unwrap();
+        let output = json_codecs::write_{name}_json_ruby(&model).unwrap();
         json!({{"data":[codes(input),codes(&output)],"output":output}})
     }},"#
     )
@@ -160,5 +160,36 @@ pub(super) fn unsupported_union(package: &Package, inventory: &Value) -> Value {
     let mut result = case_result(package, &case, Some(&json!({"error":error})), None);
     result["detail"] =
         json!("unknown_type; follow-up: Union declarations: LML loader + Rust emitter support");
+    result
+}
+
+pub(super) fn unsupported_sorting(package: &Package) -> Value {
+    use lutaml_rs::{
+        contracts::{ErrorReason, ModelEmitter},
+        generator::RustEmitter,
+        lml, InputFormat, TypeBindings,
+    };
+
+    let model = "LmlPreservation::Bounded@default";
+    let mut schema = model_schema(&package.schema, model);
+    // The Ruby fixture's ordering is bound to this class. LML can name
+    // the class, but cannot express its declarative descending id sort.
+    schema["models"][model]["attributes"][0]["collection"]["class"] =
+        json!("CustomCollection::OrderedItemCollection");
+    let bytes = serde_json::to_vec(&schema).unwrap();
+    let snapshot = lml::load(&bytes, InputFormat::Json).unwrap();
+    let error = RustEmitter
+        .generate_models(&snapshot.bundle().unwrap(), &TypeBindings::new())
+        .expect_err("declarative collection sorting still requires a portable representation");
+    assert_eq!(error.reason, ErrorReason::MissingTypeBinding);
+    let case = json!({
+        "id": "declarative-collection-sorting", "model_id": model,
+        "feature_ids": ["collections"], "format": "json",
+        "comparison": "data", "wire_profile": "portable-exact-v1"
+    });
+    let mut result = case_result(package, &case, Some(&json!({"error":error})), None);
+    result["detail"] = json!(
+        "missing_type_binding; follow-up: Collection sorting: LML representation, loader and Rust emitter support"
+    );
     result
 }

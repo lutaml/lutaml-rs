@@ -342,6 +342,7 @@ fn replay_model(
         } else {
             "input"
         };
+        let profile = if format == "json" { "_ruby" } else { "" };
         let mut capture = "let mut data = serde_json::to_value(&m).unwrap();\n".to_owned();
         for attr in model["attributes"].as_array().unwrap() {
             let key = attr["name"].as_str().unwrap();
@@ -372,16 +373,24 @@ fn replay_model(
             }
         }
         let reread = if cases.iter().any(|case| case["reread"] == true) {
-            format!("assert_eq!(json_codecs::read_{name}_json(&output).unwrap(), m);")
+            format!("assert_eq!(json_codecs::read_{name}_json_ruby(&output).unwrap(), m);")
         } else {
             String::new()
         };
         let authored = if model_id == "LmlPreservation::States@default" {
-            "let authored: serde_json::Map<String, Value> = serde_json::from_str(input).unwrap();"
+            "let authored: serde_json::Map<String, Value> = serde_json::from_str(input).unwrap();
+             if authored.is_empty() {
+                 let standard = json_codecs::read_LmlPreservation_States_json(input).unwrap();
+                 assert!(matches!(standard.items, models::Presence::Absent));
+                 assert!(matches!(standard.fallback, models::Presence::Absent));
+                 assert_eq!(json_codecs::write_LmlPreservation_States_json(&standard).unwrap(), \"{}\");
+                 assert_eq!(json_codecs::write_LmlPreservation_States_json(&m).unwrap(),
+                     \"{\\\"fallback\\\":\\\"default\\\",\\\"items\\\":[]}\");
+             }"
         } else {
             ""
         };
-        arms += &format!("{format:?} => match {format}_codecs::read_{name}_{format}({input}) {{ Ok(m) => {{ {authored} {capture} match {format}_codecs::write_{name}_{format}(&m) {{ Ok(output) => {{ {reread} json!({{\"data\":data,\"output\":output}}) }}, Err(e) => json!({{\"error\":e}}) }} }}, Err(e) => json!({{\"error\":e}}) }},\n");
+        arms += &format!("{format:?} => match {format}_codecs::read_{name}_{format}{profile}({input}) {{ Ok(m) => {{ {authored} {capture} match {format}_codecs::write_{name}_{format}{profile}(&m) {{ Ok(output) => {{ {reread} json!({{\"data\":data,\"output\":output}}) }}, Err(e) => json!({{\"error\":e}}) }} }}, Err(e) => json!({{\"error\":e}}) }},\n");
     }
     let output_path = root().join(format!("target/parity/consumer-{serial}.json"));
     if output_path.exists() {
@@ -500,6 +509,7 @@ fn replay_corpus() {
         &packages[1],
         &feature_inventory(),
     ));
+    results.push(parity_collections::unsupported_sorting(&packages[1]));
     let revision = std::process::Command::new("git")
         .current_dir(root())
         .args(["rev-parse", "HEAD"])
@@ -541,7 +551,10 @@ fn replay_corpus() {
         matches!(
             row["package"].as_str(),
             Some("model-choices" | "polymorphic-kennel")
-        ) || row["id"] == "preservation/state-null"
+        ) || row["id"]
+            .as_str()
+            .unwrap()
+            .starts_with("preservation/state-")
             || row["id"] == "preservation/ruby-method-class-binding"
     }) {
         assert_eq!(
