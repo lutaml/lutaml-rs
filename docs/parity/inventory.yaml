@@ -382,8 +382,8 @@ features:
     ruby_sources: ["lib/lutaml/model/attribute.rb", "spec/lutaml/model/mutable_default_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Explicit apply_defaults and provenance exist; Ruby callable and mutable default semantics need coverage."
-    rust_evidence: ["tests/xml_defaults.rs", "tests/json.rs"]
+    scope: "The Ruby JSON profile applies declarative defaults to absent fields and keeps provenance. YAML SampleModel defaults need the generated YAML codec; callable and mutable default semantics need coverage."
+    rust_evidence: ["tests/xml_defaults.rs", "tests/json.rs", "tests/parity.rs"]
 
   - id: "value-policy"
     area: "values"
@@ -391,15 +391,15 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
     scope: "Absent/null/value and default provenance exist; all Ruby policy combinations need a corpus."
-    rust_evidence: ["src/contracts.rs", "tests/json.rs"]
+    rust_evidence: ["src/contracts.rs", "tests/json.rs", "tests/parity.rs"]
 
   - id: "render-nil"
     area: "rendering"
     ruby_sources: ["lib/lutaml/model/render_policy.rb", "spec/lutaml/model/render_nil_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "JSON/XML nil rendering implemented; remaining formats and combinations need parity."
-    rust_evidence: ["tests/json.rs", "tests/xml_runtime.rs"]
+    scope: "The Ruby JSON profile renders absent members as nil where the mapping requests it. Remaining formats and policy combinations need parity."
+    rust_evidence: ["tests/json.rs", "tests/xml_runtime.rs", "tests/parity.rs"]
 
   - id: "render-empty"
     area: "rendering"
@@ -407,7 +407,7 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
     scope: "JSON/XML empty rendering implemented; remaining formats and combinations need parity."
-    rust_evidence: ["tests/json.rs", "tests/xml_runtime.rs"]
+    rust_evidence: ["tests/json.rs", "tests/xml_runtime.rs", "tests/parity.rs"]
 
   - id: "render-default"
     area: "rendering"
@@ -415,14 +415,14 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
     scope: "Generated JSON/XML default suppression uses provenance."
-    rust_evidence: ["tests/json.rs", "tests/xml_defaults.rs"]
+    rust_evidence: ["tests/json.rs", "tests/xml_defaults.rs", "tests/parity.rs"]
 
   - id: "value-map"
     area: "transforms"
     ruby_sources: ["lib/lutaml/model/serialize/value_mapping.rb", "spec/lutaml/model/value_map_spec.rb"]
     status: "missing"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Ruby from/to value_map conversion of empty/nil/omitted values has no equivalent codec implementation."
+    scope: "Ruby from/to value_map conversion needs an LML representation. The with declaration returns UnsupportedMapping pending Transforms and value maps: LML bundle representation, validator and Rust emitter support."
     rust_evidence: ["src/contracts.rs", "src/codecs/mod.rs"]
 
   - id: "transforms"
@@ -430,8 +430,16 @@ features:
     ruby_sources: ["lib/lutaml/model/value_transformer.rb", "spec/lutaml/model/value_transformation_comprehensive_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Named Rust bindings and hooks provide extension points; Ruby blocks are not automatically translated."
+    scope: "Declarative transforms need an LML representation and return UnsupportedMapping pending Transforms and value maps: LML bundle representation, validator and Rust emitter support."
     rust_evidence: ["src/contracts.rs", "src/codecs/README.md"]
+
+  - id: "transforms.ruby-proc"
+    area: "transforms"
+    ruby_sources: ["lib/lutaml/model/value_transformer.rb", "spec/lutaml/model/value_transformation_comprehensive_spec.rb"]
+    status: "ruby-host-only"
+    open_task: "None (permanent Ruby host exclusion)"
+    scope: "Transform logic lives in a Ruby proc."
+    rust_evidence: ["src/lml/validate/mod.rs", "tests/parity.rs"]
 
   - id: "serialization-hooks"
     area: "transforms"
