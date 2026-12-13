@@ -44,10 +44,21 @@ fn legacy_tags(package: &str, id: &str) -> Result<Vec<String>> {
         }
         ("preservation", "ordered-tree" | "ordered-bytes") => &["format.xml", "xml.ordered"],
         ("preservation", "cdata-bytes") => &["format.xml", "xml.cdata"],
-        (
-            "preservation",
-            "state-absent" | "state-null" | "state-empty" | "state-explicit-default",
-        ) => &["defaults", "render-nil", "render-empty", "collections"],
+        ("preservation", "state-absent" | "state-empty") => &[
+            "defaults",
+            "render-default",
+            "render-nil",
+            "render-empty",
+            "value-policy",
+            "collections",
+        ],
+        ("preservation", "state-null" | "state-explicit-default") => &[
+            "defaults",
+            "render-nil",
+            "render-empty",
+            "value-policy",
+            "collections",
+        ],
         ("preservation", "cardinality-valid" | "cardinality-invalid" | "cardinality-missing") => {
             &["collections", "validation"]
         }

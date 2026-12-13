@@ -961,7 +961,13 @@ fn emit_keyed(
     out.push_str("}Ok(Value::Array(items))}\n");
     writeln!(out,"#[allow(non_snake_case)]\nfn key_{parent}(input:Value,_ruby:bool)->ContractResult<Value>{{let items=input.as_array().ok_or_else(||failure(ErrorReason::InvalidDocument,{}, {}, \"/output\", \"keyed collection requires array\"))?;let mut result=Map::new();for item in items{{let mut item=object(item.clone(),{})?;let key=item.remove({}).and_then(|v|v.as_str().map(str::to_owned)).ok_or_else(||failure(ErrorReason::InvalidDocument,{}, {}, \"/output\", \"key member requires string\"))?;",q(id),q(&k.attribute.name),q(id),q(key),q(id),q(key)).unwrap();
     if keyonly {
-        writeln!(out, "let body=encode_{child}(Value::Object(item),_ruby)?;").unwrap();
+        let key_rule = rules(k.child).into_iter().find(|rule| rule.to == *key);
+        if let Some(wire_key) = key_rule.and_then(|rule| rule.key.into_iter().next()) {
+            // The map key is supplied by the envelope, not by the child body.
+            writeln!(out, "let mut body=encode_{child}(Value::Object(item),_ruby)?; if _ruby {{ if let Value::Object(body)=&mut body {{ body.remove({}); }} }}", q(&wire_key)).unwrap();
+        } else {
+            writeln!(out, "let body=encode_{child}(Value::Object(item),_ruby)?;").unwrap();
+        }
     } else {
         out.push_str("let mut body=Value::Null; let mut has_value=false;\n");
         for (member, path) in &k.paths {
