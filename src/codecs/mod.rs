@@ -1,5 +1,7 @@
 //! Compile per-model JSON transformations into Rust functions. Generated models
 //! remain static types; JSON values below are transient codec buffers only.
+#[cfg(feature = "yaml")]
+pub mod yaml;
 use crate::contracts::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -425,6 +427,17 @@ impl JsonCodecEmitter for RustJsonEmitter {
         bundle: &Bundle,
         bindings: &TypeBindings,
     ) -> ContractResult<SourceMap> {
+        self.generate_key_codecs(bundle, bindings, false)
+    }
+}
+
+impl RustJsonEmitter {
+    fn generate_key_codecs(
+        &self,
+        bundle: &Bundle,
+        bindings: &TypeBindings,
+        yaml: bool,
+    ) -> ContractResult<SourceMap> {
         // Sharing the actual model emitter validation prevents a codec artifact that
         // claims successful support for a type the static model cannot represent.
         crate::generator::RustEmitter.generate_models(bundle, bindings)?;
@@ -617,6 +630,10 @@ impl JsonCodecEmitter for RustJsonEmitter {
                     .as_ref()
                     .is_some_and(|k| k.root && k.attribute.name == a.name)
                 {
+                    #[cfg(feature = "yaml")]
+                    if yaml {
+                        yaml::numeric_member(&mut out, a, id, false);
+                    }
                     member(&mut out, a, id, &names, false)?;
                 }
                 writeln!(out, "data.insert({}.into(),v);}}", q(&a.name)).unwrap();
@@ -658,6 +675,10 @@ impl JsonCodecEmitter for RustJsonEmitter {
                         writeln!(out, "if !v.is_null(){{v=key_{name}(v,_ruby)?;}}").unwrap();
                     } else {
                         member(&mut out, a, id, &names, true)?;
+                        #[cfg(feature = "yaml")]
+                        if yaml {
+                            yaml::numeric_member(&mut out, a, id, true);
+                        }
                     }
                     writeln!(out, "wire.insert({}.into(),v);}}", q(&rule.key[0])).unwrap();
                 }
@@ -666,6 +687,10 @@ impl JsonCodecEmitter for RustJsonEmitter {
                 }
                 out.push_str("Ok(Value::Object(wire))}\n");
             }
+        }
+        if yaml {
+            #[cfg(feature = "yaml")]
+            return yaml::finish(bundle, &names, out);
         }
         Ok(BTreeMap::from([("json_codecs.rs".into(), out)]))
     }
