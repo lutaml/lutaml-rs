@@ -3,6 +3,9 @@
 #[path = "support/parity.rs"]
 mod parity;
 #[cfg(feature = "xml")]
+#[path = "support/parity_collections.rs"]
+mod parity_collections;
+#[cfg(feature = "xml")]
 #[allow(dead_code)]
 mod support;
 
@@ -367,11 +370,16 @@ fn replay_model(
         if !cases.iter().any(|c| c["format"] == format) {
             continue;
         }
+        if cases.iter().any(|case| case["choice_validation"] == true) {
+            arms += &parity_collections::choice_arm(&name);
+            continue;
+        }
         let input = if format == "xml" {
             "input.as_bytes()"
         } else {
             "input"
         };
+        let profile = if format == "json" { "_ruby" } else { "" };
         let mut capture = "let mut data = serde_json::to_value(&m).unwrap();\n".to_owned();
         for attr in model["attributes"].as_array().unwrap() {
             let key = attr["name"].as_str().unwrap();
@@ -401,12 +409,25 @@ fn replay_model(
                     &format!("if data.get({key:?}).is_none() {{ data[{key:?}] = Value::Null; }}\n");
             }
         }
+        let reread = if cases.iter().any(|case| case["reread"] == true) {
+            format!("assert_eq!(json_codecs::read_{name}_json_ruby(&output).unwrap(), m);")
+        } else {
+            String::new()
+        };
         let authored = if model_id == "LmlPreservation::States@default" {
-            "let authored: serde_json::Map<String, Value> = serde_json::from_str(input).unwrap();"
+            "let authored: serde_json::Map<String, Value> = serde_json::from_str(input).unwrap();
+             if authored.is_empty() {
+                 let standard = json_codecs::read_LmlPreservation_States_json(input).unwrap();
+                 assert!(matches!(standard.items, models::Presence::Absent));
+                 assert!(matches!(standard.fallback, models::Presence::Absent));
+                 assert_eq!(json_codecs::write_LmlPreservation_States_json(&standard).unwrap(), \"{}\");
+                 assert_eq!(json_codecs::write_LmlPreservation_States_json(&m).unwrap(),
+                     \"{\\\"fallback\\\":\\\"default\\\",\\\"items\\\":[]}\");
+             }"
         } else {
             ""
         };
-        arms += &format!("{format:?} => match {format}_codecs::read_{name}_{format}({input}) {{ Ok(m) => {{ {authored} {capture} match {format}_codecs::write_{name}_{format}(&m) {{ Ok(output) => json!({{\"data\":data,\"output\":output}}), Err(e) => json!({{\"error\":e}}) }} }}, Err(e) => json!({{\"error\":e}}) }},\n");
+        arms += &format!("{format:?} => match {format}_codecs::read_{name}_{format}{profile}({input}) {{ Ok(m) => {{ {authored} {capture} match {format}_codecs::write_{name}_{format}{profile}(&m) {{ Ok(output) => {{ {reread} json!({{\"data\":data,\"output\":output}}) }}, Err(e) => json!({{\"error\":e}}) }} }}, Err(e) => json!({{\"error\":e}}) }},\n");
     }
     let output_path = root().join(format!("target/parity/consumer-{serial}.json"));
     if output_path.exists() {
@@ -459,7 +480,8 @@ fn replay_corpus() {
     for file in ["report.json", "summary.md"] {
         let _ = fs::remove_file(directory.join(file));
     }
-    let packages = packages();
+    let mut packages = packages();
+    packages.extend(parity_collections::packages(&feature_inventory()));
     let mut results = Vec::new();
     let mut refusals = Vec::new();
     let mut serial = 0;
@@ -497,6 +519,10 @@ fn replay_corpus() {
             let id = case["id"].as_str().unwrap();
             let unsupported = match case["format"].as_str().unwrap() {
                 "json" | "xml" => "required case was not executed".to_owned(),
+                "yaml" => {
+                    "no generated Rust YAML codec; follow-up: YAML codec for generated models"
+                        .to_owned()
+                }
                 format => {
                     format!("no generated Rust {format} codec; required case was not executed")
                 }
@@ -512,6 +538,15 @@ fn replay_corpus() {
             refusals.extend(rows.iter().cloned());
         }
     }
+    results.push(parity_collections::ruby_method_collection(
+        &packages[1],
+        &feature_inventory(),
+    ));
+    results.push(parity_collections::unsupported_union(
+        &packages[1],
+        &feature_inventory(),
+    ));
+    results.push(parity_collections::unsupported_sorting(&packages[1]));
     let revision = std::process::Command::new("git")
         .current_dir(root())
         .args(["rev-parse", "HEAD"])
@@ -548,6 +583,21 @@ fn replay_corpus() {
             .find(|c| c["id"] == id)
             .unwrap();
         assert_eq!(row["status"], "passing", "baseline regression: {row}");
+    }
+    for row in report["cases"].as_array().unwrap().iter().filter(|row| {
+        matches!(
+            row["package"].as_str(),
+            Some("model-choices" | "polymorphic-kennel")
+        ) || row["id"]
+            .as_str()
+            .unwrap()
+            .starts_with("preservation/state-")
+            || row["id"] == "preservation/ruby-method-class-binding"
+    }) {
+        assert_eq!(
+            row["status"], "passing",
+            "collection/choice regression: {row}"
+        );
     }
     let vase = report["cases"]
         .as_array()
