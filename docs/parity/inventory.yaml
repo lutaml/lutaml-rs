@@ -340,9 +340,9 @@ features:
   - id: "custom-collections"
     area: "collections"
     ruby_sources: ["lib/lutaml/model/collection.rb", "spec/lutaml/model/custom_collection_spec.rb"]
-    status: "missing"
+    status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Custom collection class bindings are explicitly refused by code generation."
+    scope: "Custom collection classes whose behavior lives in Ruby methods require the Ruby host."
     rust_evidence: ["src/generator/mod.rs"]
 
   - id: "polymorphism"
@@ -350,7 +350,7 @@ features:
     ruby_sources: ["lib/lutaml/model/attribute.rb", "spec/lutaml/model/polymorphic_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Declared model discriminators work; rule-only and polymorphic-map forms still refuse."
+    scope: "Declared and rule-level model discriminators work; polymorphic-map forms still refuse."
     rust_evidence: ["src/codecs/README.md", "tests/json.rs"]
 
   - id: "union"
