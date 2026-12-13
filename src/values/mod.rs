@@ -69,6 +69,16 @@ pub fn integer_in_range(input: &str, positive: bool) -> bool {
     }
 }
 
+/// Ruby's Metaschema hostname accepts nonempty text without outer ASCII
+/// whitespace or an embedded newline. It does not impose DNS label rules.
+pub fn valid_hostname(text: &str) -> bool {
+    let whitespace = |byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
+    let bytes = text.as_bytes();
+    bytes.first().is_some_and(|byte| !whitespace(*byte))
+        && bytes.last().is_some_and(|byte| !whitespace(*byte))
+        && !bytes.contains(&b'\n')
+}
+
 /// Read a plain decimal lexical form without converting through f64.
 pub fn parse_decimal(input: &str) -> ContractResult<BigRational> {
     let (negative, unsigned) = unsigned(input);
@@ -453,6 +463,16 @@ pub fn validate_decimal_facets(
 #[cfg(test)]
 mod builtin_restriction_parity {
     use super::*;
+
+    #[test]
+    fn hostname_matches_ruby_ascii_whitespace_and_line_rules() {
+        for text in ["例.example", "two words", "a\rb", "\u{00a0}", "a\u{000b}b"] {
+            assert!(valid_hostname(text), "{text:?}");
+        }
+        for text in ["", " leading", "trailing\t", "a\nb", "\u{000b}host"] {
+            assert!(!valid_hostname(text), "{text:?}");
+        }
+    }
 
     #[test]
     fn integer_domains_are_exact_and_treat_signed_zero_as_zero() {

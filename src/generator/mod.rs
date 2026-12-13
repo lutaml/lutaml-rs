@@ -283,6 +283,7 @@ fn builtin(t: &BuiltinType, id: &str, field: &str) -> ContractResult<String> {
         BuiltinType::String | BuiltinType::Token | BuiltinType::Symbol | BuiltinType::Reference => {
             "String"
         }
+        BuiltinType::Hostname => "String",
         BuiltinType::Boolean => "bool",
         t if t.is_integer() => "ExactInteger",
         BuiltinType::Decimal | BuiltinType::Rational => "ExactDecimal",
@@ -308,7 +309,7 @@ pub(crate) fn builtin_binding<'a>(
     name: &BuiltinType,
     bindings: &'a TypeBindings,
 ) -> Option<&'a TypeBinding> {
-    if builtin(name, "", "").is_ok() {
+    if *name != BuiltinType::Hostname && builtin(name, "", "").is_ok() {
         return None;
     }
     let wire = serde_json::to_value(name).ok()?;
@@ -400,6 +401,7 @@ struct AttrPlan {
     bounds: Option<(u64, Option<u64>)>,
     /// Some(true) requires a positive integer; Some(false) permits zero.
     integer_min: Option<bool>,
+    hostname: bool,
     nested_validate: bool,
     /// Wire-form JSON of the default, when one is declared.
     default_wire: Option<String>,
@@ -587,7 +589,7 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                 }
                 // Validate each literal against the declared scalar before emitting.
                 for value in values {
-                    validate_literal(a, &enum_literal(a, value), id, bundle)?;
+                    validate_literal(a, &enum_literal(a, value), id, bundle, bindings)?;
                 }
                 let en = format!("{name}_{}_Enum", member_identifier(&a.name));
                 if !type_names.insert(en.clone()) {
@@ -611,7 +613,7 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
             }
             let mut default_wire = None;
             if let DefaultValue::Present(v) = &a.default {
-                validate_default(a, v, id, bundle)?;
+                validate_default(a, v, id, bundle, bindings)?;
                 default_wire = Some(serde_json::to_string(&wire_default(a, v)).unwrap());
             }
             if a.initialize_empty && matches!(a.collection, Collection::Scalar(_)) {
@@ -645,6 +647,15 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                 } else {
                     None
                 },
+                hostname: a.enumeration.is_none()
+                    && a.reference.is_none()
+                    && matches!(
+                        a.value_type,
+                        TypeRef::Builtin {
+                            name: BuiltinType::Hostname
+                        }
+                    )
+                    && builtin_binding(&BuiltinType::Hostname, bindings).is_none(),
                 bounds: if choice_attribute(m, &a.name) {
                     None
                 } else {
@@ -975,6 +986,24 @@ fn emit_model(output: &mut String, model: &ModelPlan, optional_serde: bool) {
                 .unwrap();
             }
         }
+        if a.hostname {
+            let check = format!(
+                r"let whitespace = |byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
+                let bytes = v.as_bytes();
+                if bytes.first().is_none_or(|byte| whitespace(*byte))
+                    || bytes.last().is_none_or(|byte| whitespace(*byte))
+                    || bytes.contains(&b'\n') {{ return Err({err}); }}"
+            );
+            if a.bounded {
+                writeln!(output, "if let Presence::Value(values)=&self.{field} {{ for v in values {{ {check} }} }}").unwrap();
+            } else {
+                writeln!(
+                    output,
+                    "if let Presence::Value(v)=&self.{field} {{ {check} }}"
+                )
+                .unwrap();
+            }
+        }
         if !output.is_empty() {
             let helper = format!("__lml_validate_field_{index}");
             let parameter = if a.nested_validate {
@@ -1234,6 +1263,7 @@ fn validate_literal(
     v: &NeutralValue,
     id: &str,
     bundle: &Bundle,
+    bindings: &TypeBindings,
 ) -> ContractResult<()> {
     // A named value type's default is a literal of its base type (Ruby `xml:lang` defaults to "en").
     let resolved;
@@ -1265,6 +1295,15 @@ fn validate_literal(
             },
             NeutralValue::String(_),
         ) => true,
+        (
+            TypeRef::Builtin {
+                name: BuiltinType::Hostname,
+            },
+            NeutralValue::String(s),
+        ) => {
+            builtin_binding(&BuiltinType::Hostname, bindings).is_some()
+                || crate::values::valid_hostname(s)
+        }
         (TypeRef::Builtin { name }, NeutralValue::String(s)) if name.is_integer() => match name {
             BuiltinType::PositiveInteger => crate::values::integer_in_range(s, true),
             BuiltinType::NonNegativeInteger => crate::values::integer_in_range(s, false),
@@ -1310,6 +1349,7 @@ fn validate_default(
     v: &NeutralValue,
     id: &str,
     bundle: &Bundle,
+    bindings: &TypeBindings,
 ) -> ContractResult<()> {
     if matches!(v, NeutralValue::Null) {
         return if a.required {
@@ -1346,7 +1386,7 @@ fn validate_default(
         _ => std::slice::from_ref(v),
     };
     for v in values {
-        validate_literal(a, v, id, bundle)?;
+        validate_literal(a, v, id, bundle, bindings)?;
         if a.enumeration
             .as_ref()
             .is_some_and(|vs| !vs.iter().any(|entry| same_enum_literal(a, entry, v)))
@@ -1518,7 +1558,31 @@ mod builtin_restriction_parity {
     }
 
     #[test]
-    fn generated_integer_domain_checks_run_for_scalars_and_collections() {
+    fn hostname_literals_validate_and_explicit_bindings_keep_precedence() {
+        let mut model = bundle("hostname");
+        model.models.get_mut("Numbers@default").unwrap().attributes[0].default =
+            DefaultValue::Present(NeutralValue::String(" host".into()));
+        assert_eq!(
+            RustEmitter
+                .generate_models(&model, &TypeBindings::new())
+                .unwrap_err()
+                .reason,
+            ErrorReason::NonSerializableDefault
+        );
+        let bindings = TypeBindings::from([(
+            "builtin:hostname".into(),
+            TypeBinding {
+                rust_type: "CustomHostname".into(),
+                codec: Some("hostname_codec".into()),
+            },
+        )]);
+        let source = RustEmitter.generate_models(&model, &bindings).unwrap();
+        assert!(source["models.rs"].contains("Presence<CustomHostname>"));
+        assert!(!source["models.rs"].contains("let whitespace"));
+    }
+
+    #[test]
+    fn generated_builtin_checks_run_for_scalars_and_collections() {
         // Compile the emitted source in an independent consumer: source-string
         // assertions alone cannot prove that the runtime checks work.
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -1530,6 +1594,7 @@ mod builtin_restriction_parity {
         for (module, builtin) in [
             ("positive", "positive_integer"),
             ("nonnegative", "non_negative_integer"),
+            ("hostname", "hostname"),
         ] {
             let generated = RustEmitter
                 .generate_models(&bundle(builtin), &TypeBindings::new())
@@ -1564,6 +1629,24 @@ fn domains() {
     let null: positive::Numbers = serde_json::from_str(r#"{"number":null,"items":[]}"#).unwrap();
     null.validate().unwrap();
 }
+#[test]
+fn hostnames() {
+    for text in ["x", "例.example", "two words", "a\rb", "\u{00a0}"] {
+        let wire = serde_json::json!({"number":text,"items":[text]});
+        let model: hostname::Numbers = serde_json::from_value(wire).unwrap();
+        model.validate_shape().unwrap();
+    }
+    for text in ["", " leading", "trailing\t", "a\nb", "\u{000b}host"] {
+        for field in ["number", "items"] {
+            let value = if field == "items" { serde_json::json!(["ok",text]) } else { serde_json::json!(text) };
+            let model: hostname::Numbers = serde_json::from_value(serde_json::json!({field:value})).unwrap();
+            let error = model.validate_shape().unwrap_err();
+            assert_eq!(error.reason, "invalid_document");
+            assert_eq!(error.attribute, field);
+        }
+    }
+}
+
 "##);
         std::fs::write(dir.join("src/lib.rs"), source).unwrap();
         std::fs::write(dir.join("Cargo.toml"), "[package]\nname=\"integer-domain-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nserde={version=\"=1.0.219\",features=[\"derive\"]}\nserde_json={version=\"=1.0.140\",features=[\"arbitrary_precision\",\"preserve_order\"]}\n").unwrap();

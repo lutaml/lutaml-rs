@@ -158,8 +158,8 @@ features:
     ruby_sources: ["lib/lutaml/model/type/hostname.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+    scope: "Generated models enforce Ruby Metaschema hostname lexical validation for string inputs. Ruby object-to-string coercion and matched corpus coverage remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "tests/generator.rs"]
 
   - id: "type.id-refs"
     area: "types"
