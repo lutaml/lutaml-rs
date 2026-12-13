@@ -283,6 +283,7 @@ fn builtin(t: &BuiltinType, id: &str, field: &str) -> ContractResult<String> {
         BuiltinType::String | BuiltinType::Token | BuiltinType::Symbol | BuiltinType::Reference => {
             "String"
         }
+        BuiltinType::Hostname => "String",
         BuiltinType::Boolean => "bool",
         t if t.is_integer() => "ExactInteger",
         BuiltinType::Decimal | BuiltinType::Rational => "ExactDecimal",
@@ -308,7 +309,7 @@ pub(crate) fn builtin_binding<'a>(
     name: &BuiltinType,
     bindings: &'a TypeBindings,
 ) -> Option<&'a TypeBinding> {
-    if builtin(name, "", "").is_ok() {
+    if *name != BuiltinType::Hostname && builtin(name, "", "").is_ok() {
         return None;
     }
     let wire = serde_json::to_value(name).ok()?;
@@ -398,6 +399,9 @@ struct AttrPlan {
     required: bool,
     bounded: bool,
     bounds: Option<(u64, Option<u64>)>,
+    /// Some(true) requires a positive integer; Some(false) permits zero.
+    integer_min: Option<bool>,
+    hostname: bool,
     nested_validate: bool,
     /// Wire-form JSON of the default, when one is declared.
     default_wire: Option<String>,
@@ -585,7 +589,7 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                 }
                 // Validate each literal against the declared scalar before emitting.
                 for value in values {
-                    validate_literal(a, &enum_literal(a, value), id, bundle)?;
+                    validate_literal(a, &enum_literal(a, value), id, bundle, bindings)?;
                 }
                 let en = format!("{name}_{}_Enum", member_identifier(&a.name));
                 if !type_names.insert(en.clone()) {
@@ -609,7 +613,7 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
             }
             let mut default_wire = None;
             if let DefaultValue::Present(v) = &a.default {
-                validate_default(a, v, id, bundle)?;
+                validate_default(a, v, id, bundle, bindings)?;
                 default_wire = Some(serde_json::to_string(&wire_default(a, v)).unwrap());
             }
             if a.initialize_empty && matches!(a.collection, Collection::Scalar(_)) {
@@ -630,6 +634,28 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                 shaped_ty: shape(a, &ty),
                 required: a.required,
                 bounded: bounds.is_some(),
+                integer_min: if a.enumeration.is_none() && a.reference.is_none() {
+                    match a.value_type {
+                        TypeRef::Builtin {
+                            name: BuiltinType::PositiveInteger,
+                        } => Some(true),
+                        TypeRef::Builtin {
+                            name: BuiltinType::NonNegativeInteger,
+                        } => Some(false),
+                        _ => None,
+                    }
+                } else {
+                    None
+                },
+                hostname: a.enumeration.is_none()
+                    && a.reference.is_none()
+                    && matches!(
+                        a.value_type,
+                        TypeRef::Builtin {
+                            name: BuiltinType::Hostname
+                        }
+                    )
+                    && builtin_binding(&BuiltinType::Hostname, bindings).is_none(),
                 bounds: if choice_attribute(m, &a.name) {
                     None
                 } else {
@@ -943,6 +969,41 @@ fn emit_model(output: &mut String, model: &ModelPlan, optional_serde: bool) {
                 .unwrap();
             }
         }
+        if let Some(positive) = a.integer_min {
+            let condition = if positive {
+                "text.starts_with('-') || zero"
+            } else {
+                "text.starts_with('-') && !zero"
+            };
+            let check = format!("let text=v.as_str(); let digits=text.trim_start_matches(['-','+']); let zero=digits.bytes().all(|d|d==b'0'); if {condition} {{ return Err({err}); }}");
+            if a.bounded {
+                writeln!(output, "if let Presence::Value(values)=&self.{field} {{ for v in values {{ {check} }} }}").unwrap();
+            } else {
+                writeln!(
+                    output,
+                    "if let Presence::Value(v)=&self.{field} {{ {check} }}"
+                )
+                .unwrap();
+            }
+        }
+        if a.hostname {
+            let check = format!(
+                r"let whitespace = |byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
+                let bytes = v.as_bytes();
+                if bytes.first().is_none_or(|byte| whitespace(*byte))
+                    || bytes.last().is_none_or(|byte| whitespace(*byte))
+                    || bytes.contains(&b'\n') {{ return Err({err}); }}"
+            );
+            if a.bounded {
+                writeln!(output, "if let Presence::Value(values)=&self.{field} {{ for v in values {{ {check} }} }}").unwrap();
+            } else {
+                writeln!(
+                    output,
+                    "if let Presence::Value(v)=&self.{field} {{ {check} }}"
+                )
+                .unwrap();
+            }
+        }
         if !output.is_empty() {
             let helper = format!("__lml_validate_field_{index}");
             let parameter = if a.nested_validate {
@@ -1202,6 +1263,7 @@ fn validate_literal(
     v: &NeutralValue,
     id: &str,
     bundle: &Bundle,
+    bindings: &TypeBindings,
 ) -> ContractResult<()> {
     // A named value type's default is a literal of its base type (Ruby `xml:lang` defaults to "en").
     let resolved;
@@ -1233,28 +1295,36 @@ fn validate_literal(
             },
             NeutralValue::String(_),
         ) => true,
-        (TypeRef::Builtin { name }, NeutralValue::String(s)) if name.is_integer() => {
-            let d = s.strip_prefix('-').unwrap_or(s);
-            !d.is_empty() && d.bytes().all(|c| c.is_ascii_digit())
+        (
+            TypeRef::Builtin {
+                name: BuiltinType::Hostname,
+            },
+            NeutralValue::String(s),
+        ) => {
+            builtin_binding(&BuiltinType::Hostname, bindings).is_some()
+                || crate::values::valid_hostname(s)
         }
+        (TypeRef::Builtin { name }, NeutralValue::String(s)) if name.is_integer() => match name {
+            BuiltinType::PositiveInteger => crate::values::integer_in_range(s, true),
+            BuiltinType::NonNegativeInteger => crate::values::integer_in_range(s, false),
+            _ => crate::values::is_exact_integer(s),
+        },
         (TypeRef::Builtin { name }, NeutralValue::Signed(_) | NeutralValue::Unsigned(_))
             if name.is_integer() =>
         {
-            true
+            let text = serde_json::to_string(v).unwrap();
+            match name {
+                BuiltinType::PositiveInteger => crate::values::integer_in_range(&text, true),
+                BuiltinType::NonNegativeInteger => crate::values::integer_in_range(&text, false),
+                _ => true,
+            }
         }
         (
             TypeRef::Builtin {
                 name: BuiltinType::Decimal | BuiltinType::Rational,
             },
             NeutralValue::String(s),
-        ) => {
-            let d = s.strip_prefix('-').unwrap_or(s);
-            let parts: Vec<_> = d.split('.').collect();
-            parts.len() <= 2
-                && parts
-                    .iter()
-                    .all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit()))
-        }
+        ) => crate::values::is_exact_decimal(s),
         (
             TypeRef::Builtin {
                 name: BuiltinType::Float,
@@ -1279,6 +1349,7 @@ fn validate_default(
     v: &NeutralValue,
     id: &str,
     bundle: &Bundle,
+    bindings: &TypeBindings,
 ) -> ContractResult<()> {
     if matches!(v, NeutralValue::Null) {
         return if a.required {
@@ -1315,7 +1386,7 @@ fn validate_default(
         _ => std::slice::from_ref(v),
     };
     for v in values {
-        validate_literal(a, v, id, bundle)?;
+        validate_literal(a, v, id, bundle, bindings)?;
         if a.enumeration
             .as_ref()
             .is_some_and(|vs| !vs.iter().any(|entry| same_enum_literal(a, entry, v)))
@@ -1426,5 +1497,173 @@ impl PargBindingEmitter for RustEmitter {
             writeln!(output,"pub fn {function}({})->Result<{model_name},ValidationError>{{ let mut value={model_name}{{ {} }}; value.apply_defaults()?; value.validate_shape()?; Ok(value) }}",args.join(", "),assignments.join(", ")).unwrap();
         }
         Ok(BTreeMap::from([("parg_bindings.rs".into(), output)]))
+    }
+}
+
+#[cfg(test)]
+mod builtin_restriction_parity {
+    use super::*;
+    use serde_json::json;
+
+    fn bundle(name: &str) -> Bundle {
+        serde_json::from_value(json!({"lml_bundle":1,"roots":["Numbers@default"],"models":{
+            "Numbers@default":{"lml":2,"model":"Numbers","register":"default","attributes":[
+                {"name":"number","type":{"kind":"builtin","name":name}},
+                {"name":"items","type":{"kind":"builtin","name":name},"collection":{"min":0,"max":null}}
+            ]}
+        },"value_types":{},"capabilities":[]})).unwrap()
+    }
+
+    #[test]
+    fn exact_literals_share_the_runtime_lexical_rules() {
+        for (name, good, bad) in [
+            ("integer", vec!["+1", "-0", "001"], vec!["1.", ".5", "1e2"]),
+            (
+                "decimal",
+                vec!["+1", "-.5", ".5", "5.", "+01.20"],
+                vec![".", "1e2", " 1"],
+            ),
+            ("positive_integer", vec!["+1", "001"], vec!["0", "-0", "-1"]),
+            (
+                "non_negative_integer",
+                vec!["0", "-0", "+001"],
+                vec!["-1", "1.", "1e2"],
+            ),
+        ] {
+            for (inputs, accepted) in [(good, true), (bad, false)] {
+                for input in inputs {
+                    let mut b = bundle(name);
+                    b.models.get_mut("Numbers@default").unwrap().attributes[0].default =
+                        DefaultValue::Present(NeutralValue::String(input.into()));
+                    let result = RustEmitter.generate_models(&b, &TypeBindings::new());
+                    assert_eq!(result.is_ok(), accepted, "{name}: {input}");
+                    if let Err(error) = result {
+                        assert_eq!(error.reason, ErrorReason::NonSerializableDefault);
+                    }
+                }
+            }
+        }
+        for name in ["positive_integer", "non_negative_integer"] {
+            let mut b = bundle(name);
+            b.models.get_mut("Numbers@default").unwrap().attributes[0].enumeration =
+                Some(vec![NeutralValue::Signed(-1)]);
+            assert_eq!(
+                RustEmitter
+                    .generate_models(&b, &TypeBindings::new())
+                    .unwrap_err()
+                    .reason,
+                ErrorReason::NonSerializableDefault
+            );
+        }
+    }
+
+    #[test]
+    fn hostname_literals_validate_and_explicit_bindings_keep_precedence() {
+        let mut model = bundle("hostname");
+        model.models.get_mut("Numbers@default").unwrap().attributes[0].default =
+            DefaultValue::Present(NeutralValue::String(" host".into()));
+        assert_eq!(
+            RustEmitter
+                .generate_models(&model, &TypeBindings::new())
+                .unwrap_err()
+                .reason,
+            ErrorReason::NonSerializableDefault
+        );
+        let bindings = TypeBindings::from([(
+            "builtin:hostname".into(),
+            TypeBinding {
+                rust_type: "CustomHostname".into(),
+                codec: Some("hostname_codec".into()),
+            },
+        )]);
+        let source = RustEmitter.generate_models(&model, &bindings).unwrap();
+        assert!(source["models.rs"].contains("Presence<CustomHostname>"));
+        assert!(!source["models.rs"].contains("let whitespace"));
+    }
+
+    #[test]
+    fn generated_builtin_checks_run_for_scalars_and_collections() {
+        // Compile the emitted source in an independent consumer: source-string
+        // assertions alone cannot prove that the runtime checks work.
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let dir = root
+            .join("target")
+            .join(format!("integer-domain-consumer-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        let mut source = String::new();
+        for (module, builtin) in [
+            ("positive", "positive_integer"),
+            ("nonnegative", "non_negative_integer"),
+            ("hostname", "hostname"),
+        ] {
+            let generated = RustEmitter
+                .generate_models(&bundle(builtin), &TypeBindings::new())
+                .unwrap();
+            source.push_str(&format!("mod {module} {{ {} }}\n", generated["models.rs"]));
+        }
+        source.push_str(r##"
+#[test]
+fn domains() {
+    for text in ["1", "+001", "900719925474099312345678901234567890"] {
+        let wire = serde_json::json!({"number":text,"items":[text]});
+        let p: positive::Numbers = serde_json::from_value(wire.clone()).unwrap();
+        p.validate().unwrap(); p.validate_shape().unwrap();
+        let n: nonnegative::Numbers = serde_json::from_value(wire).unwrap();
+        n.validate().unwrap();
+    }
+    for text in ["0", "-000", "-1", "-90071992547409931234567890"] {
+        for field in ["number", "items"] {
+            let value = if field == "items" { serde_json::json!(["1",text]) } else { serde_json::json!(text) };
+            let wire = serde_json::json!({field:value});
+            let p: positive::Numbers = serde_json::from_value(wire.clone()).unwrap();
+            let err = p.validate().unwrap_err();
+            assert_eq!(err.reason, "invalid_document");
+            assert_eq!(err.model_id, "Numbers@default");
+            assert_eq!(err.attribute, field);
+            assert!(p.validate_shape().is_err());
+            let n: nonnegative::Numbers = serde_json::from_value(wire).unwrap();
+            assert_eq!(n.validate().is_ok(), text == "0" || text == "-000");
+        }
+    }
+    positive::Numbers::default().validate().unwrap();
+    let null: positive::Numbers = serde_json::from_str(r#"{"number":null,"items":[]}"#).unwrap();
+    null.validate().unwrap();
+}
+#[test]
+fn hostnames() {
+    for text in ["x", "例.example", "two words", "a\rb", "\u{00a0}"] {
+        let wire = serde_json::json!({"number":text,"items":[text]});
+        let model: hostname::Numbers = serde_json::from_value(wire).unwrap();
+        model.validate_shape().unwrap();
+    }
+    for text in ["", " leading", "trailing\t", "a\nb", "\u{000b}host"] {
+        for field in ["number", "items"] {
+            let value = if field == "items" { serde_json::json!(["ok",text]) } else { serde_json::json!(text) };
+            let model: hostname::Numbers = serde_json::from_value(serde_json::json!({field:value})).unwrap();
+            let error = model.validate_shape().unwrap_err();
+            assert_eq!(error.reason, "invalid_document");
+            assert_eq!(error.attribute, field);
+        }
+    }
+}
+
+"##);
+        std::fs::write(dir.join("src/lib.rs"), source).unwrap();
+        std::fs::write(dir.join("Cargo.toml"), "[package]\nname=\"integer-domain-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nserde={version=\"=1.0.219\",features=[\"derive\"]}\nserde_json={version=\"=1.0.140\",features=[\"arbitrary_precision\",\"preserve_order\"]}\n").unwrap();
+        let result = std::process::Command::new(env!("CARGO"))
+            .args(["test", "--offline", "--manifest-path"])
+            .arg(dir.join("Cargo.toml"))
+            .env(
+                "CARGO_TARGET_DIR",
+                root.join("target/integer-domain-consumer-build"),
+            )
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
     }
 }

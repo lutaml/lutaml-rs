@@ -1,0 +1,124 @@
+= Open builtin parity follow-up cards
+
+These cards track work deferred from the builtin attribute types and restriction
+validation card under https://github.com/lutaml/lutaml/issues/1033[lutaml#1033].
+The inventory links to individual cards by anchor. Feature IDs match the inventory.
+
+[[calendar]]
+== Calendar and clock codecs
+
+Status:: Open
+Feature IDs:: type.date, type.date-time, type.date-with-timezone, type.date-time-with-timezone, type.time, type.time-without-date
+Done when:: Match Ruby calendar validation, offsets, fractional seconds and wire rendering. Make the existing PersonScalars JSON case pass and add timezone boundary cases.
+
+[[partial-calendar]]
+== Partial calendar codecs
+
+Status:: Open
+Feature IDs:: type.g-day, type.g-month, type.g-month-day, type.g-year, type.g-year-month
+Done when:: Declare the partial calendar builtins and compare valid, invalid and timezone-bearing lexemes with Ruby.
+
+[[durations]]
+== Duration codecs
+
+Status:: Open
+Feature IDs:: type.duration, type.day-time-duration, type.year-month-duration
+Done when:: Match duration component syntax, subtype restrictions and Ruby round trips.
+
+[[binary]]
+== Binary codecs
+
+Status:: Open
+Feature IDs:: type.base64-binary, type.hex-binary
+Done when:: Choose the byte representation and replay Ruby JSON and XML cases for encoded bytes, padding and invalid data.
+
+[[uri]]
+== URI codecs
+
+Status:: Open
+Feature IDs:: type.uri, type.uri-reference
+Done when:: Match Ruby parsing and serialization for absolute URIs, relative references and invalid input.
+
+[[qname]]
+== QName codec
+
+Status:: Open
+Feature IDs:: type.qname
+Done when:: Resolve prefixes and namespaces and replay Ruby cases for expanded names, serialization and invalid names.
+
+[[email]]
+== Email address codec
+
+Status:: Open
+Feature IDs:: type.email-address
+Done when:: Match Ruby email lexical acceptance and rejection and replay wire cases.
+
+[[ip]]
+== IP address codecs
+
+Status:: Open
+Feature IDs:: type.ip-v4-address, type.ip-v6-address
+Done when:: Match Ruby IPv4 and IPv6 patterns, including embedded IPv4 and link-local zones.
+
+[[uuid]]
+== UUID codec
+
+Status:: Open
+Feature IDs:: type.uuid
+Done when:: Match Ruby acceptance of version 4 and 5 UUIDs with the standard variant and preserve wire spelling.
+
+[[identifier-lists]]
+== Identifier list codecs
+
+Status:: Open
+Feature IDs:: type.id-refs, type.nm-tokens
+Done when:: Define list representation and match Ruby tokenization, whitespace and invalid-member handling.
+
+[[tokens]]
+== Token and Metaschema pattern parity
+
+Status:: Open
+Feature IDs:: type.token, type.metaschema-pattern
+Done when:: Match Unicode token lexical rules and validate the shared Metaschema pattern behavior.
+
+[[numeric]]
+== Ruby native numeric casts
+
+Status:: Open
+Feature IDs:: type.integer, type.positive-integer, type.non-negative-integer, type.decimal, type.float
+Done when:: Replay native numeric casts, bounds and format cases while preserving portable exact values.
+
+[[scalar]]
+== Ruby native scalar casts
+
+Status:: Open
+Feature IDs:: type.boolean, type.hash, type.string, type.symbol, type.reference, type.hostname
+Done when:: Replay Ruby native coercion and serialization for these builtins, including hostname object-to-string coercion.
+
+[[custom-values]]
+== Custom value type parity
+
+Status:: Open
+Feature IDs:: type.value
+Done when:: Extend portable declarations or trusted bindings and replay supported custom values against the Ruby corpus.
+
+[[string-facets]]
+== Runtime string facets
+
+Status:: Open
+Feature IDs:: restriction.pattern, restriction.length, restriction.min-length, restriction.max-length, restriction.white-space
+Done when:: Implement cast-time whitespace and runtime length and pattern checks for named values. Review any regex dependency here and compare Ruby errors.
+
+[[ordered-facets]]
+== Runtime ordered facets
+
+Status:: Open
+Feature IDs:: restriction.min-inclusive, restriction.max-inclusive, restriction.min-exclusive, restriction.max-exclusive
+Done when:: Enforce typed numeric and temporal bounds on generated named values and compare inclusive and exclusive boundary errors.
+
+[[digit-facets]]
+== Runtime digit facets
+
+Status:: Open
+Feature IDs:: restriction.total-digits, restriction.fraction-digits
+Done when:: Apply significant and fractional digit checks to generated named values and compare Ruby error results.
