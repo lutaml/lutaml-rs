@@ -337,6 +337,14 @@ features:
     scope: "Bounded vectors and cardinality checks exist; lazy and Ruby collection APIs remain unaudited."
     rust_evidence: ["src/generator/mod.rs", "tests/generator.rs"]
 
+  - id: "collections.sorting"
+    area: "collections"
+    ruby_sources: ["lib/lutaml/model/collection.rb", "spec/lutaml/model/custom_collection_spec.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Declarative sorting by an item attribute, ascending or descending, on initialization and collection mutation. Portable LML metadata and generated Rust support are not implemented; Ruby-proc ordering remains host-only."
+    rust_evidence: ["tests/support/parity_collections.rs", "tests/parity.rs"]
+
   - id: "custom-collections"
     area: "collections"
     ruby_sources: ["lib/lutaml/model/collection.rb", "spec/lutaml/model/custom_collection_spec.rb"]

@@ -130,6 +130,23 @@ fn manifests_pin_every_byte_before_replay() {
     }
 }
 
+#[cfg(feature = "xml")]
+#[test]
+fn declarative_sorting_is_reported_separately_from_host_only_collections() {
+    let case = parity_collections::unsupported_sorting(&packages()[1]);
+    let report = report(&feature_inventory(), vec![case], vec![], json!({}));
+    let feature = |id: &str| {
+        report["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == id)
+            .unwrap()
+    };
+    assert_eq!(feature("collections.sorting")["status"], "failed");
+    assert_eq!(feature("custom-collections")["status"], "ruby-host-only");
+}
+
 #[test]
 fn missing_required_cases_and_unknown_tags_are_rejected() {
     let all = packages();

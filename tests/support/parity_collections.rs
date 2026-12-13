@@ -184,7 +184,7 @@ pub(super) fn unsupported_sorting(package: &Package) -> Value {
     assert_eq!(error.reason, ErrorReason::MissingTypeBinding);
     let case = json!({
         "id": "declarative-collection-sorting", "model_id": model,
-        "feature_ids": ["collections"], "format": "json",
+        "feature_ids": ["collections.sorting"], "format": "json",
         "comparison": "data", "wire_profile": "portable-exact-v1"
     });
     let mut result = case_result(package, &case, Some(&json!({"error":error})), None);
