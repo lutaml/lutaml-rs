@@ -179,12 +179,7 @@ pub(super) fn typed_value(value: &Node, typ: &Node, at: &str) -> ContractResult<
             "boolean" => matches!(value, Node::Bool(_)),
             // Ruby exports integer defaults as JSON numbers and refuses strings.
             name if INTEGER_BUILTINS.contains(&name) => {
-                matches!(value, Node::Number(v) if (v.as_i64().is_some() || v.as_u64().is_some())
-                && match name {
-                    "positive_integer" => crate::values::integer_in_range(&v.to_string(), true),
-                    "non_negative_integer" => crate::values::integer_in_range(&v.to_string(), false),
-                    _ => true,
-                })
+                matches!(value, Node::Number(v) if v.as_i64().is_some() || v.as_u64().is_some())
             }
             "float" => value.string().is_some_and(crate::values::canonical_float),
             "hash" => matches!(value, Node::Object(_)),
@@ -229,6 +224,11 @@ fn enum_equal(a: &Node, b: &Node, typ: &Node) -> bool {
 /// Integer enum literals are typed schema metadata, not instance wire values.
 /// Their bounded JSON integer spelling remains numeric in the immutable tree.
 pub(super) fn enum_value(value: &Node, typ: &Node, at: &str) -> ContractResult<()> {
+    if is_integer_name(typ)
+        && matches!(value,Node::Number(v) if v.as_i64().is_some()||v.as_u64().is_some())
+    {
+        return Ok(());
+    }
     typed_value(value, typ, at)
 }
 pub(super) fn value_type(n: &Node, at: &str) -> ContractResult<()> {
@@ -240,17 +240,9 @@ pub(super) fn value_type(n: &Node, at: &str) -> ContractResult<()> {
         match key.as_str() {
             "length" | "min_length" | "max_length" | "total_digits" | "fraction_digits" => {
                 bounded(value, &loc)?;
-                if key == "total_digits" && value.integer() == Some(0) {
-                    return Err(invalid(&loc, "total_digits must be positive"));
-                }
             }
-            "pattern" => {
+            "pattern" | "white_space" => {
                 string(value, &loc)?;
-            }
-            "white_space" => {
-                if !matches!(string(value, &loc)?, "preserve" | "replace" | "collapse") {
-                    return Err(invalid(&loc, "unknown white_space mode"));
-                }
             }
             "min_inclusive" | "max_inclusive" | "min_exclusive" | "max_exclusive" => {
                 if !value.string().is_some_and(|s| exact(s, true)) {
@@ -278,41 +270,6 @@ pub(super) fn value_type(n: &Node, at: &str) -> ContractResult<()> {
         ) {
             if min > max {
                 return Err(invalid(&pointer(at, "facets"), "inconsistent facet bounds"));
-            }
-        }
-    }
-    if let Some(length) = facets.get("length").and_then(Node::integer) {
-        if facets
-            .get("min_length")
-            .and_then(Node::integer)
-            .is_some_and(|min| length < min)
-            || facets
-                .get("max_length")
-                .and_then(Node::integer)
-                .is_some_and(|max| length > max)
-        {
-            return Err(invalid(
-                &pointer(at, "facets"),
-                "length is outside min/max_length",
-            ));
-        }
-    }
-    // Every lower/upper pair must admit a value. Checking all pairs preserves
-    // conjunctive bounds, including a weaker inclusive and tighter exclusive bound.
-    for lower in ["min_inclusive", "min_exclusive"] {
-        for upper in ["max_inclusive", "max_exclusive"] {
-            if let (Some(lo), Some(hi)) = (
-                facets.get(lower).and_then(Node::string),
-                facets.get(upper).and_then(Node::string),
-            ) {
-                let lo = crate::values::parse_decimal(lo)?;
-                let hi = crate::values::parse_decimal(hi)?;
-                if lo > hi || (lo == hi && (lower == "min_exclusive" || upper == "max_exclusive")) {
-                    return Err(invalid(
-                        &pointer(at, "facets"),
-                        "ordered bounds define an empty interval",
-                    ));
-                }
             }
         }
     }
@@ -449,101 +406,5 @@ pub(super) fn validate_member(
             validate_one(item, &pointer(at, &i.to_string()))?;
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod builtin_restriction_parity {
-    use crate::{
-        contracts::{ErrorReason, InputFormat},
-        lml::load,
-    };
-    use serde_json::{json, Value};
-
-    fn definition(facets: Value) -> Vec<u8> {
-        let base = if facets.get("length").is_some() || facets.get("white_space").is_some() {
-            "string"
-        } else {
-            "decimal"
-        };
-        serde_json::to_vec(
-            &json!({"lml_bundle":1,"roots":[],"models":{},"value_types":{
-            "Restricted":{"base":base,"facets":facets}
-        },"capabilities":[]}),
-        )
-        .unwrap()
-    }
-
-    #[test]
-    fn contradictory_facets_and_unknown_whitespace_are_rejected_at_their_location() {
-        for (facets, suffix) in [
-            (json!({"length":2,"min_length":3}), ""),
-            (json!({"length":4,"max_length":3}), ""),
-            (json!({"min_inclusive":"2","max_inclusive":"1"}), ""),
-            (json!({"min_exclusive":"1","max_inclusive":"1.00"}), ""),
-            (json!({"min_inclusive":"1","max_exclusive":"1"}), ""),
-            (
-                json!({"min_inclusive":"0","min_exclusive":"2","max_inclusive":"2"}),
-                "",
-            ),
-            (
-                json!({"min_inclusive":"9007199254740993.0002","max_inclusive":"9007199254740993.0001"}),
-                "",
-            ),
-            (json!({"white_space":"trim"}), "/white_space"),
-            (json!({"total_digits":0}), "/total_digits"),
-        ] {
-            let error = load(&definition(facets), InputFormat::Json).unwrap_err();
-            assert_eq!(error.reason, ErrorReason::InvalidDocument);
-            assert_eq!(
-                error.location,
-                format!("/value_types/Restricted/facets{suffix}")
-            );
-        }
-        for facets in [
-            json!({"length":3,"min_length":3,"max_length":3}),
-            json!({"min_inclusive":"1","max_inclusive":"1.00"}),
-            json!({"min_exclusive":"1","max_exclusive":"1.0000000000000001"}),
-            json!({"white_space":"preserve"}),
-            json!({"white_space":"replace"}),
-            json!({"white_space":"collapse"}),
-            json!({"total_digits":1,"fraction_digits":0}),
-        ] {
-            load(&definition(facets), InputFormat::Json).unwrap();
-        }
-    }
-
-    #[test]
-    fn restricted_integer_defaults_and_enums_enforce_the_builtin_domain() {
-        for (name, value, accepted) in [
-            ("positive_integer", 0, false),
-            ("positive_integer", -1, false),
-            ("positive_integer", 1, true),
-            ("non_negative_integer", -1, false),
-            ("non_negative_integer", 0, true),
-            ("integer", -1, true),
-        ] {
-            for key in ["default", "values"] {
-                let mut attr = json!({"name":"number","type":{"kind":"builtin","name":name}});
-                attr[key] = if key == "default" {
-                    json!({"present":true,"value":value})
-                } else {
-                    json!([value])
-                };
-                let doc =
-                    json!({"lml":2,"model":"Numbers","register":"default","attributes":[attr]});
-                let result = load(&serde_json::to_vec(&doc).unwrap(), InputFormat::Json);
-                assert_eq!(result.is_ok(), accepted, "{name}: {key} {value}");
-                if let Err(error) = result {
-                    assert_eq!(error.reason, ErrorReason::NonSerializableDefault);
-                    let suffix = if key == "default" {
-                        "default/value"
-                    } else {
-                        "values/0"
-                    };
-                    assert!(error.location.ends_with(suffix), "{}", error.location);
-                }
-            }
-        }
     }
 }
