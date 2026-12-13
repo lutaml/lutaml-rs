@@ -606,7 +606,7 @@ fn replay_corpus() {
                 })
             {
                 row["detail"] = json!(format!(
-                    "{}. Follow-up: Generate models with neutral hash defaults",
+                    "{}. Follow-up: Generator: neutral hash defaults for generated models",
                     row["detail"].as_str().unwrap()
                 ));
             }
