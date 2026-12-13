@@ -55,6 +55,7 @@ pub(super) fn packages(inventory: &Value) -> Vec<Package> {
             schema: kennel,
             index: json!({"cases":kennel_cases}),
         },
+        sorting_package(),
     ];
     for package in &packages {
         for case in package.index["cases"].as_array().unwrap() {
@@ -71,6 +72,36 @@ pub(super) fn packages(inventory: &Value) -> Vec<Package> {
         }
     }
     packages
+}
+
+fn sorting_package() -> Package {
+    // Ruby custom_collection_spec.rb supplies the input and descending order
+    // for a collection declared with ordered by: :id, order: :desc.
+    let input = json!([
+        {"id":"3", "name":"Item 3", "description":"Description 3"},
+        {"id":"1", "name":"Item 1", "description":"Description 1"},
+        {"id":"2", "name":"Item 2", "description":"Description 2"}
+    ]);
+    let sorted = json!([input[0], input[2], input[1]]);
+    let expected = json!({"items":sorted, "plain":input});
+    Package {
+        name: "collection-sorting".into(),
+        schema: serde_json::from_str(include_str!("../fixtures/collection_sorting.json")).unwrap(),
+        index: json!({
+            "source_revision": "93248625632808726fa4a55e2c6bf051cb467faa",
+            "cases": [{
+                "id": "descending-id",
+                "model_id": "SortedItems@default",
+                "feature_ids": ["collections.sorting"],
+                "format": "json",
+                "comparison": "data",
+                "wire_profile": "ruby-native-v1",
+                "input": json!({"items":input, "plain":input}).to_string(),
+                "expected_data": expected,
+                "expected_output": expected.to_string()
+            }]
+        }),
+    }
 }
 
 pub(super) fn choice_arm(name: &str) -> String {
@@ -172,24 +203,21 @@ pub(super) fn unsupported_sorting(package: &Package) -> Value {
 
     let model = "LmlPreservation::Bounded@default";
     let mut schema = model_schema(&package.schema, model);
-    // The Ruby fixture's ordering is bound to this class. LML can name
-    // the class, but cannot express its declarative descending id sort.
+    // A Ruby class name alone carries no portable sort declaration.
     schema["models"][model]["attributes"][0]["collection"]["class"] =
         json!("CustomCollection::OrderedItemCollection");
     let bytes = serde_json::to_vec(&schema).unwrap();
     let snapshot = lml::load(&bytes, InputFormat::Json).unwrap();
     let error = RustEmitter
         .generate_models(&snapshot.bundle().unwrap(), &TypeBindings::new())
-        .expect_err("declarative collection sorting still requires a portable representation");
+        .expect_err("a class name alone does not supply sort metadata");
     assert_eq!(error.reason, ErrorReason::MissingTypeBinding);
     let case = json!({
         "id": "declarative-collection-sorting", "model_id": model,
-        "feature_ids": ["collections"], "format": "json",
+        "feature_ids": ["collections.sorting"], "format": "json",
         "comparison": "data", "wire_profile": "portable-exact-v1"
     });
     let mut result = case_result(package, &case, Some(&json!({"error":error})), None);
-    result["detail"] = json!(
-        "missing_type_binding; follow-up: Collection sorting: LML representation, loader and Rust emitter support"
-    );
+    result["detail"] = json!("missing_type_binding; class name has no portable sort declaration");
     result
 }

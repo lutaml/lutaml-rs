@@ -154,6 +154,23 @@ fn manifests_pin_every_byte_before_replay() {
     }
 }
 
+#[cfg(feature = "xml")]
+#[test]
+fn declarative_sorting_is_reported_separately_from_host_only_collections() {
+    let case = parity_collections::unsupported_sorting(&packages()[1]);
+    let report = report(&feature_inventory(), vec![case], vec![], json!({}));
+    let feature = |id: &str| {
+        report["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == id)
+            .unwrap()
+    };
+    assert_eq!(feature("collections.sorting")["status"], "failed");
+    assert_eq!(feature("custom-collections")["status"], "ruby-host-only");
+}
+
 #[test]
 fn missing_required_cases_and_unknown_tags_are_rejected() {
     let all = packages();
@@ -624,7 +641,6 @@ fn replay_corpus() {
         &packages[1],
         &feature_inventory(),
     ));
-    results.push(parity_collections::unsupported_sorting(&packages[1]));
     let revision = std::process::Command::new("git")
         .current_dir(root())
         .args(["rev-parse", "HEAD"])
@@ -665,7 +681,7 @@ fn replay_corpus() {
     for row in report["cases"].as_array().unwrap().iter().filter(|row| {
         matches!(
             row["package"].as_str(),
-            Some("model-choices" | "polymorphic-kennel")
+            Some("model-choices" | "polymorphic-kennel" | "collection-sorting")
         ) || row["id"]
             .as_str()
             .unwrap()

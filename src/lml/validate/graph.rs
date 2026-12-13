@@ -181,6 +181,37 @@ pub(super) fn validate_refs(attr: &Node, bundle: &Node, at: &str) -> ContractRes
             &format!("{at}/type/id"),
         )?;
     }
+    if let Some(sort) = attr.get("collection").and_then(|c| c.get("sort")) {
+        let model = bundle
+            .get("models")
+            .unwrap()
+            .get(typ.get("id").unwrap().string().unwrap())
+            .unwrap();
+        let by = sort.get("by").unwrap().string();
+        let key = model
+            .get("attributes")
+            .unwrap()
+            .array()
+            .unwrap()
+            .iter()
+            .find(|key| key.get("name").and_then(Node::string) == by);
+        let supported = key.is_some_and(|key| {
+            let typ = key.get("type").unwrap();
+            key.get("collection")
+                .is_none_or(|c| c == &Node::Bool(false))
+                && key.get("values").is_none()
+                && typ.get("kind").and_then(Node::string) == Some("builtin")
+                && typ.get("name").and_then(Node::string).is_some_and(|name| {
+                    matches!(name, "string" | "token") || INTEGER_BUILTINS.contains(&name)
+                })
+        });
+        if !supported {
+            return Err(invalid(
+                &format!("{at}/collection/sort/by"),
+                "sort key must name a scalar string, token, or integer member",
+            ));
+        }
+    }
     if kind == "value" {
         let id = typ.get("id").unwrap().string().unwrap();
         let def = bundle.get("value_types").unwrap().get(id).ok_or_else(|| {
