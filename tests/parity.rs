@@ -363,7 +363,7 @@ fn replay_model(
     let name = model_names(&bundle).map_err(|e| e.to_string())?[model_id].clone();
     let model = &schema["models"][model_id];
     let mut arms = String::new();
-    for format in ["json", "xml"] {
+    for format in ["json", "hash", "jsonl", "xml"] {
         if !cases.iter().any(|c| c["format"] == format) {
             continue;
         }
@@ -372,7 +372,7 @@ fn replay_model(
         } else {
             "input"
         };
-        let mut capture = "let mut data = serde_json::to_value(&m).unwrap();\n".to_owned();
+        let mut capture = "let mut data = serde_json::to_value(m).unwrap();\n".to_owned();
         for attr in model["attributes"].as_array().unwrap() {
             let key = attr["name"].as_str().unwrap();
             let field = member_identifier(key);
@@ -406,8 +406,64 @@ fn replay_model(
         } else {
             ""
         };
-        arms += &format!("{format:?} => match {format}_codecs::read_{name}_{format}({input}) {{ Ok(m) => {{ {authored} {capture} match {format}_codecs::write_{name}_{format}(&m) {{ Ok(output) => json!({{\"data\":data,\"output\":output}}), Err(e) => json!({{\"error\":e}}) }} }}, Err(e) => json!({{\"error\":e}}) }},\n");
+        let capture =
+            format!("let capture = |m: &models::{name}| {{ {authored} {capture} data }};");
+        let (read, write, data) = match format {
+            "hash" => (
+                format!("json_codecs::read_{name}_hash(case[\"input\"].as_object().unwrap())"),
+                format!("json_codecs::write_{name}_hash(&m)"),
+                "capture(&m)",
+            ),
+            "jsonl" => (
+                format!("json_codecs::read_{name}_jsonl(input, |line,e| panic!(\"unexpected JSONL warning at {{line}}: {{e}}\"))"),
+                format!("json_codecs::write_{name}_jsonl(&m)"),
+                "Value::Array(m.iter().map(capture).collect())",
+            ),
+            "json" => (
+                format!("if ruby {{ json_codecs::read_{name}_json_ruby(input) }} else {{ json_codecs::read_{name}_json(input) }}"),
+                format!("if ruby {{ json_codecs::write_{name}_json_ruby(&m) }} else {{ json_codecs::write_{name}_json(&m) }}"),
+                "capture(&m)",
+            ),
+            "xml" => (
+                format!("xml_codecs::read_{name}_xml({input})"),
+                format!("xml_codecs::write_{name}_xml(&m)"),
+                "capture(&m)",
+            ),
+            _ => unreachable!(),
+        };
+        arms += &format!(
+            r#"{format:?} => {{ {capture}
+            match {read} {{
+                Ok(m) => match {write} {{
+                    Ok(output) => json!({{"data":{data},"output":output}}),
+                    Err(e) => json!({{"error":e}}),
+                }},
+                Err(e) => json!({{"error":e}}),
+            }}
+        }},"#
+        );
     }
+    let jsonl_options_test = if cases.iter().any(|c| c["id"] == "vase-jsonl") {
+        format!(
+            r#"
+#[test] fn jsonl_blank_and_bad_lines() {{
+    let mut warnings = Vec::new();
+    let records = json_codecs::read_{name}_jsonl(
+        " \r\n{{\"height\":12.5}}\r\n{{ invalid\n\n{{\"height\":4.25}}",
+        |line, _| warnings.push(line),
+    ).unwrap();
+    assert_eq!(warnings, [3]);
+    assert_eq!(json_codecs::write_{name}_jsonl(&records).unwrap(),
+        "{{\"height\":12.5}}\n{{\"height\":4.25}}");
+    assert!(json_codecs::read_{name}_jsonl("{{\"height\":false}}", |_, _| {{
+        panic!("a model error was reported as a syntax warning");
+    }}).is_err());
+}}
+"#
+        )
+    } else {
+        String::new()
+    };
     let output_path = root().join(format!("target/parity/consumer-{serial}.json"));
     if output_path.exists() {
         fs::remove_file(&output_path).map_err(|e| e.to_string())?;
@@ -417,11 +473,17 @@ fn replay_model(
 #[cfg(test)] mod parity_replay {{
 use super::*;
 use serde_json::{{json, Value}};
+{jsonl_options_test}
 #[test] fn replay() {{
  let cases: Vec<Value> = serde_json::from_str(include_str!("cases.json")).unwrap();
  let mut results = serde_json::Map::new();
  for case in cases {{
-  let input = case["input"].as_str().unwrap();
+  let input = case["input"].as_str().unwrap_or_default();
+  let ruby = case["wire_profile"] == "ruby-native-v1"
+      || matches!(case["id"].as_str(), Some(
+          "state-absent" | "state-null" | "state-empty" | "state-explicit-default"
+          | "typed-enum-valid" | "typed-enum-invalid"
+      ));
   let actual = std::panic::catch_unwind(|| match case["format"].as_str().unwrap() {{ {arms} other => panic!("unsupported format {{other}}") }})
     .unwrap_or_else(|_| json!({{"error":{{"reason":"harness_panic"}}}}));
   results.insert(case["id"].as_str().unwrap().to_owned(), actual);
@@ -467,7 +529,10 @@ fn replay_corpus() {
         let cases = package.index["cases"].as_array().unwrap();
         let mut groups: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
         for case in cases {
-            if matches!(case["format"].as_str(), Some("json" | "xml")) {
+            if matches!(
+                case["format"].as_str(),
+                Some("json" | "hash" | "jsonl" | "xml")
+            ) {
                 groups
                     .entry(case["model_id"].as_str().unwrap())
                     .or_default()
@@ -496,7 +561,7 @@ fn replay_corpus() {
         for case in cases {
             let id = case["id"].as_str().unwrap();
             let unsupported = match case["format"].as_str().unwrap() {
-                "json" | "xml" => "required case was not executed".to_owned(),
+                "json" | "hash" | "jsonl" | "xml" => "required case was not executed".to_owned(),
                 format => {
                     format!("no generated Rust {format} codec; required case was not executed")
                 }
@@ -529,15 +594,24 @@ fn replay_corpus() {
     )
     .unwrap();
     fs::write(directory.join("summary.md"), markdown(&report)).unwrap();
-    // These matched portable cases are already covered on main. New gaps remain failures in the
-    // report, while regressions of this established floor fail the integration test as well.
+    // Keep the established passing floor and assert the newly supported Ruby round trips.
+    // Other gaps remain visible in the report.
     for id in [
+        "core/core-json",
+        "parity/vase-json",
+        "parity/vase-hash",
+        "parity/vase-jsonl",
         "core/core-json-invalid",
         "core/core-json-portable-exact",
         "preservation/cdata-bytes",
         "preservation/cardinality-valid",
         "preservation/cardinality-invalid",
         "preservation/cardinality-missing",
+        "preservation/state-absent",
+        "preservation/state-null",
+        "preservation/state-empty",
+        "preservation/state-explicit-default",
+        "preservation/typed-enum-valid",
         "preservation/typed-enum-invalid",
         "preservation/imported-context",
     ] {

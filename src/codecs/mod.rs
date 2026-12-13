@@ -267,6 +267,7 @@ fn transformed(
     encode: bool,
 ) -> ContractResult<()> {
     let direction = if encode { "encode" } else { "decode" };
+    let profile = ", ruby";
     // The local `v` is one typed member value, never stored on a generated model.
     if let Some(d) = &a.discriminator {
         // A missing tag reads (and writes) as the declared base type, with the
@@ -274,19 +275,19 @@ fn transformed(
         let base = target(a)
             .and_then(|t| names.get(t))
             .ok_or_else(|| fail(id, &a.name, "unknown discriminator base"))?;
-        writeln!(out,"let mut payload=object(v,{})?; let tag=match payload.remove({}) {{ None=>None, Some(t)=>Some(t.as_str().map(str::to_owned).ok_or_else(||failure(ErrorReason::UnknownDiscriminator,{}, {}, \"/input\", \"non-string discriminator\"))?) }}; let payload=Value::Object(payload); match tag {{ None=>{{ v={direction}_{base}(payload)?; }} Some(tag)=>{{ v=match tag.as_str() {{",q(id),q(&d.attribute),q(id),q(&a.name)).unwrap();
+        writeln!(out,"let mut payload=object(v,{})?; let tag=match payload.remove({}) {{ None=>None, Some(t)=>Some(t.as_str().map(str::to_owned).ok_or_else(||failure(ErrorReason::UnknownDiscriminator,{}, {}, \"/input\", \"non-string discriminator\"))?) }}; let payload=Value::Object(payload); match tag {{ None=>{{ v={direction}_{base}(payload{profile})?; }} Some(tag)=>{{ v=match tag.as_str() {{",q(id),q(&d.attribute),q(id),q(&a.name)).unwrap();
         for (tag, target) in &d.cases {
             let name = names
                 .get(target)
                 .ok_or_else(|| fail(id, &a.name, "unknown discriminator target"))?;
-            writeln!(out, "{} => {direction}_{name}(payload)?,", q(tag)).unwrap();
+            writeln!(out, "{} => {direction}_{name}(payload{profile})?,", q(tag)).unwrap();
         }
         writeln!(out,"_=>return Err(failure(ErrorReason::UnknownDiscriminator,{}, {}, \"/input\", \"unknown discriminator\")), }}; v.as_object_mut().ok_or_else(||failure(ErrorReason::InvalidDocument,{}, {}, \"/input\", \"invalid discriminator payload\"))?.insert({}.into(),Value::String(tag)); }} }}",q(id),q(&a.name),q(id),q(&a.name),q(&d.attribute)).unwrap();
     } else if let Some(target) = target(a) {
         let name = names
             .get(target)
             .ok_or_else(|| fail(id, &a.name, "unknown model reference"))?;
-        writeln!(out, "v={direction}_{name}(v)?;").unwrap();
+        writeln!(out, "v={direction}_{name}(v{profile})?;").unwrap();
     } else if let TypeRef::Builtin { name } = &a.value_type {
         let exact = match name {
             t if t.is_integer() => Some("ExactInteger"),
@@ -295,7 +296,23 @@ fn transformed(
             _ => None,
         };
         if let Some(exact) = exact {
+            if name.is_integer() || *name == BuiltinType::Float {
+                let floating = *name == BuiltinType::Float;
+                writeln!(
+                    out,
+                    "if ruby {{ v=ruby_number(v,{floating},{encode},{},{})?; }}",
+                    q(id),
+                    q(&a.name)
+                )
+                .unwrap();
+                if encode {
+                    out.push_str("if !ruby {\n");
+                }
+            }
             writeln!(out,"let lexical=v.as_str().ok_or_else(||failure(ErrorReason::InvalidDocument,{}, {}, \"/input\", \"exact value requires string (portable-exact-json-v1 requires exact values as strings; numeric JSON is ruby-native-v1 and is not accepted)\"))?; super::values::{exact}::parse(lexical).map_err(|e|failure(e.reason.clone(),{}, {}, \"/input\",e.to_string()))?;",q(id),q(&a.name),q(id),q(&a.name)).unwrap();
+            if encode && (name.is_integer() || *name == BuiltinType::Float) {
+                out.push_str("}\n");
+            }
         }
     }
     Ok(())
@@ -472,7 +489,15 @@ impl JsonCodecEmitter for RustJsonEmitter {
             let name = &names[id];
             for function in [
                 format!("read_{name}_json"),
+                format!("read_{name}_hash"),
+                format!("write_{name}_hash"),
+                format!("read_{name}_jsonl"),
+                format!("write_{name}_jsonl"),
                 format!("write_{name}_json"),
+                format!("read_{name}_json_ruby"),
+                format!("write_{name}_json_ruby"),
+                format!("read_{name}_json_profile"),
+                format!("write_{name}_json_profile"),
                 format!("decode_{name}"),
                 format!("hydrate_{name}"),
                 format!("unkey_{name}"),
@@ -548,8 +573,9 @@ impl JsonCodecEmitter for RustJsonEmitter {
                 }
             }
             if methods.is_empty() {
-                writeln!(out,"#[allow(non_snake_case)]\npub fn read_{name}_json(input:&str)->ContractResult<{name}>{{{ordered}let data=decode_{name}(parse_json(input,{})?)?;{strict} let model:{name}=serde_json::from_value(data).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/input\",e))?; {eager_choices}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/input\",e.reason))?;Ok(model)}}",q(id),q(id)).unwrap();
-                writeln!(out,"#[allow(non_snake_case)]\npub fn write_{name}_json(model:&{name})->ContractResult<String>{{{ordered}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/output\",e.reason))?;{guard}let data=serde_json::to_value(model).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e))?;serde_json::to_string(&encode_{name}(data)?).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e))}}",q(id),q(id)).unwrap();
+                emit_profile_wrappers(&mut out, name, false);
+                writeln!(out,"#[allow(non_snake_case)]\nfn read_{name}_json_profile(input:&str,ruby:bool)->ContractResult<{name}>{{{ordered}let data=decode_{name}(parse_json(input,{},ruby)?,ruby)?;{strict} let mut model:{name}=serde_json::from_value(data).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/input\",e))?; {RUBY_DEFAULTS}{eager_choices}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/input\",e.reason))?;Ok(model)}}",q(id),q(id)).unwrap();
+                writeln!(out,"#[allow(non_snake_case)]\nfn write_{name}_json_profile(model:&{name},ruby:bool)->ContractResult<String>{{{ordered}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/output\",e.reason))?;{guard}let data=serde_json::to_value(model).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e))?;serde_json::to_string(&encode_{name}(data,ruby)?).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e))}}",q(id),q(id)).unwrap();
             } else {
                 let pre = Prelude {
                     ordered: ordered.clone(),
@@ -559,13 +585,14 @@ impl JsonCodecEmitter for RustJsonEmitter {
                 };
                 emit_hooked_entry_points(&mut out, id, name, &rules, &methods, &pre);
             }
+            emit_format_wrappers(&mut out, name, id);
             if has_hash {
                 emit_strict(&mut out, id, name, model, &names)?;
             }
             if let Some(k) = &keyed {
                 emit_keyed(&mut out, id, name, k, bundle, &names, has_hash)?;
             }
-            writeln!(out,"#[allow(non_snake_case)]\nfn decode_{name}(input:Value)->ContractResult<Value>{{let mut wire=object(input,{})?; let mut data=Map::new();",q(id)).unwrap();
+            writeln!(out,"#[allow(non_snake_case)]\nfn decode_{name}(input:Value,ruby:bool)->ContractResult<Value>{{let mut wire=object(input,{})?; let mut data=Map::new();",q(id)).unwrap();
             if nested.contains(id) {
                 out.push_str(
                     "if wire.is_empty(){data.insert(\"__lml_empty\".into(),Value::Bool(true));}\n",
@@ -573,7 +600,7 @@ impl JsonCodecEmitter for RustJsonEmitter {
             }
             if keyed.as_ref().is_some_and(|k| k.root) {
                 let k = keyed.as_ref().unwrap();
-                writeln!(out,"data.insert({}.into(), unkey_{name}(Value::Object(std::mem::take(&mut wire)))?);",q(&k.attribute.name)).unwrap();
+                writeln!(out,"data.insert({}.into(), unkey_{name}(Value::Object(std::mem::take(&mut wire)),ruby)?);",q(&k.attribute.name)).unwrap();
             } else {
                 for rule in rules.iter().filter(|r| !read_by_hook(r)) {
                     out.push_str("{ let mut selected=None;\n");
@@ -596,15 +623,15 @@ impl JsonCodecEmitter for RustJsonEmitter {
             } else {
                 String::new()
             };
-            writeln!(out,"if !wire.is_empty(){{{loose}return Err(failure(ErrorReason::InvalidDocument,{}, \"\", \"/input\", \"unknown wire key\"));}} hydrate_{name}(data) }}",q(id)).unwrap();
-            writeln!(out,"#[allow(non_snake_case)]\nfn hydrate_{name}(mut data:Map<String,Value>)->ContractResult<Value>{{").unwrap();
+            writeln!(out,"if !wire.is_empty(){{{loose}return Err(failure(ErrorReason::InvalidDocument,{}, \"\", \"/input\", \"unknown wire key\"));}} hydrate_{name}(data,ruby) }}",q(id)).unwrap();
+            writeln!(out,"#[allow(non_snake_case)]\nfn hydrate_{name}(mut data:Map<String,Value>,ruby:bool)->ContractResult<Value>{{let _ = ruby;").unwrap();
             for a in &model.attributes {
                 writeln!(out, "if let Some(mut v)=data.remove({}){{", q(&a.name)).unwrap();
                 if keyed
                     .as_ref()
                     .is_some_and(|k| !k.root && k.attribute.name == a.name)
                 {
-                    writeln!(out, "if !v.is_null(){{v=unkey_{name}(v)?;}}").unwrap();
+                    writeln!(out, "if !v.is_null(){{v=unkey_{name}(v,ruby)?;}}").unwrap();
                 } else if !keyed
                     .as_ref()
                     .is_some_and(|k| k.root && k.attribute.name == a.name)
@@ -614,7 +641,7 @@ impl JsonCodecEmitter for RustJsonEmitter {
                 writeln!(out, "data.insert({}.into(),v);}}", q(&a.name)).unwrap();
             }
             out.push_str("Ok(Value::Object(data))}\n");
-            writeln!(out,"#[allow(non_snake_case)]\nfn encode_{name}(input:Value)->ContractResult<Value>{{let mut data=object(input,{})?;let mut wire=Map::new();",q(id)).unwrap();
+            writeln!(out,"#[allow(non_snake_case)]\nfn encode_{name}(input:Value,ruby:bool)->ContractResult<Value>{{let _ = ruby;let mut data=object(input,{})?;let mut wire=Map::new();",q(id)).unwrap();
             let root_keyed = keyed.as_ref().is_some_and(|k| k.root);
             let reads = !root_keyed
                 && rules.iter().filter(|r| !write_by_hook(r)).any(|r| {
@@ -632,19 +659,27 @@ impl JsonCodecEmitter for RustJsonEmitter {
             }
             if keyed.as_ref().is_some_and(|k| k.root) {
                 let k = keyed.as_ref().unwrap();
-                writeln!(out,"if let Some(v)=data.remove({}){{return key_{name}(v);}}Ok(Value::Object(wire))}}",q(&k.attribute.name)).unwrap();
+                writeln!(out,"if let Some(v)=data.remove({}){{return key_{name}(v,ruby);}}Ok(Value::Object(wire))}}",q(&k.attribute.name)).unwrap();
             } else {
                 for rule in rules.iter().filter(|r| !write_by_hook(r)) {
                     let a = model.attributes.iter().find(|a| a.name == rule.to).unwrap();
+                    let absent_as_nil = rule.render.as_ref().is_some_and(|p| {
+                        !matches!(resolved(&p.nil, RenderAction::Nil), RenderAction::Omit)
+                    });
+                    let fallback = if absent_as_nil {
+                        ".or_else(|| ruby.then_some(Value::Null))"
+                    } else {
+                        ""
+                    };
                     writeln!(
                         out,
-                        "for mut v in data.remove({}).into_iter(){{",
+                        "for mut v in data.remove({}){fallback}.into_iter(){{",
                         q(&rule.to)
                     )
                     .unwrap();
                     policy(&mut out, rule, a);
                     if keyed.as_ref().is_some_and(|k| k.attribute.name == a.name) {
-                        writeln!(out, "if !v.is_null(){{v=key_{name}(v)?;}}").unwrap();
+                        writeln!(out, "if !v.is_null(){{v=key_{name}(v,ruby)?;}}").unwrap();
                     } else {
                         member(&mut out, a, id, &names, true)?;
                     }
@@ -723,6 +758,65 @@ struct Prelude {
     guard: String,
     eager_choices: String,
 }
+// Apply defaults after decoding and before required-field validation. Explicit null
+// and empty fields retain their presence and provenance.
+const RUBY_DEFAULTS: &str = r#"if ruby {
+    model.apply_defaults().map_err(|e|
+        failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,"/input",e.reason))?;
+}"#;
+
+fn emit_format_wrappers(out: &mut String, name: &str, id: &str) {
+    let id = q(id);
+    writeln!(out, r#"
+/// Read a structured Hash using the Ruby JSON mapping and value rules.
+#[allow(non_snake_case)]
+pub fn read_{name}_hash(input: &Map<String, Value>) -> ContractResult<{name}> {{
+    read_{name}_json_ruby(&Value::Object(input.clone()).to_string())
+}}
+
+/// Write the mapped model as a structured Hash.
+#[allow(non_snake_case)]
+pub fn write_{name}_hash(model: &{name}) -> ContractResult<Map<String, Value>> {{
+    let wire = write_{name}_json_ruby(model)?;
+    serde_json::from_str(&wire)
+        .map_err(|e| failure(ErrorReason::InvalidDocument,{id},"","/output",e))
+}}
+
+/// Read a JSON Lines stream. Report malformed JSON lines by their one-based
+/// line number. Valid JSON that fails model validation returns a contract error.
+#[allow(non_snake_case)]
+pub fn read_{name}_jsonl(input: &str, warn: impl std::ops::FnMut(usize, &serde_json::Error)) -> ContractResult<Vec<{name}>> {{
+    read_json_lines(input, read_{name}_json_ruby, warn)
+}}
+
+/// Write compact JSON records separated by newlines.
+#[allow(non_snake_case)]
+pub fn write_{name}_jsonl(models: &[{name}]) -> ContractResult<String> {{
+    models.iter().map(write_{name}_json_ruby).collect::<ContractResult<Vec<_>>>().map(|lines| lines.join("\n"))
+}}
+"#).unwrap();
+}
+
+fn emit_profile_wrappers(out: &mut String, name: &str, hooked: bool) {
+    let hooks = if hooked {
+        format!(",&{name}NoHooks,&mut ()")
+    } else {
+        String::new()
+    };
+    for (suffix, ruby) in [("", false), ("_ruby", true)] {
+        if ruby {
+            out.push_str("/// Decode JSON and apply declared defaults and empty collection initialization.\n");
+        }
+        writeln!(out, "#[allow(non_snake_case)]\npub fn read_{name}_json{suffix}(input:&str)->ContractResult<{name}>{{read_{name}_json_profile(input,{ruby}{hooks})}}").unwrap();
+        if ruby {
+            out.push_str(
+                "/// Encode JSON with Ruby-compatible rendering of absent mapped fields.\n",
+            );
+        }
+        writeln!(out, "#[allow(non_snake_case)]\npub fn write_{name}_json{suffix}(model:&{name})->ContractResult<String>{{write_{name}_json_profile(model,{ruby}{hooks})}}").unwrap();
+    }
+}
+
 /// The hook trait with failing stubs, the no-hook stub type, and the `_with` entry points.
 fn emit_hooked_entry_points(
     out: &mut String,
@@ -742,10 +836,11 @@ fn emit_hooked_entry_points(
         }
     }
     writeln!(out,"}}\n/// No hooks installed: every attempted hook direction fails with `custom_serialization`.\n#[allow(non_camel_case_types)]\npub struct {name}NoHooks;\nimpl<S> {name}Hooks<S> for {name}NoHooks {{}}").unwrap();
-    writeln!(out,"#[allow(non_snake_case)]\npub fn read_{name}_json(input:&str)->ContractResult<{name}>{{ read_{name}_json_with(input,&{name}NoHooks,&mut ()) }}").unwrap();
-    writeln!(out,"#[allow(non_snake_case)]\npub fn write_{name}_json(model:&{name})->ContractResult<String>{{ write_{name}_json_with(model,&{name}NoHooks,&mut ()) }}").unwrap();
+    emit_profile_wrappers(out, name, true);
+    writeln!(out,"#[allow(non_snake_case)]\npub fn read_{name}_json_with<S,H:{name}Hooks<S>>(input:&str,hooks:&H,state:&mut S)->ContractResult<{name}>{{read_{name}_json_profile(input,false,hooks,state)}}").unwrap();
+    writeln!(out,"#[allow(non_snake_case)]\npub fn write_{name}_json_with<S,H:{name}Hooks<S>>(model:&{name},hooks:&H,state:&mut S)->ContractResult<String>{{write_{name}_json_profile(model,false,hooks,state)}}").unwrap();
     // READ: hook-owned keys are taken off the wire first; declared data decodes as before; hooks run after.
-    writeln!(out,"#[allow(non_snake_case)]\npub fn read_{name}_json_with<S,H:{name}Hooks<S>>(input:&str,hooks:&H,state:&mut S)->ContractResult<{name}>{{{ordered}let mut wire=object(parse_json(input,{})?,{})?; let mut pending:Vec<(usize,Value)>=Vec::new();",q(id),q(id)).unwrap();
+    writeln!(out,"#[allow(non_snake_case)]\nfn read_{name}_json_profile<S,H:{name}Hooks<S>>(input:&str,ruby:bool,hooks:&H,state:&mut S)->ContractResult<{name}>{{{ordered}let mut wire=object(parse_json(input,{},ruby)?,{})?; let mut pending:Vec<(usize,Value)>=Vec::new();",q(id),q(id)).unwrap();
     for (index, rule) in rules.iter().enumerate().filter(|(_, r)| read_by_hook(r)) {
         out.push_str("{ let mut selected=None;\n");
         for key in &rule.key {
@@ -756,7 +851,7 @@ fn emit_hooked_entry_points(
             None => writeln!(out,"if let Some((key,_))=selected {{ return Err(failure(ErrorReason::CustomSerialization,{},\"\",&format!(\"/{{key}}\"),\"no read hook is declared for this key\")); }} }}",q(id)).unwrap(),
         }
     }
-    writeln!(out,"let data=decode_{name}(Value::Object(wire))?;{strict} let mut model:{name}=serde_json::from_value(data).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/input\",e))?;\nfor (index,v) in pending {{ match index {{",q(id)).unwrap();
+    writeln!(out,"let data=decode_{name}(Value::Object(wire),ruby)?;{strict} let mut model:{name}=serde_json::from_value(data).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/input\",e))?;\nfor (index,v) in pending {{ match index {{",q(id)).unwrap();
     for (index, rule) in rules.iter().enumerate().filter(|(_, r)| read_by_hook(r)) {
         if let Some(hook) = rule.custom.as_ref().and_then(|c| c.from.as_ref()) {
             writeln!(out, "{index} => hooks.{hook}(&mut model,&v,state)?,").unwrap();
@@ -764,10 +859,11 @@ fn emit_hooked_entry_points(
     }
     let eager_choices = &pre.eager_choices;
     out.push_str("_ => unreachable!(\"pending index comes from this function\") } }\n");
+    out.push_str(RUBY_DEFAULTS);
     out.push_str(eager_choices);
     out.push_str("model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/input\",e.reason))?;\nOk(model)}\n");
     // WRITE: declared data encodes first; every write reaches each hook-owned rule in rule order.
-    writeln!(out,"#[allow(non_snake_case)]\npub fn write_{name}_json_with<S,H:{name}Hooks<S>>(model:&{name},hooks:&H,state:&mut S)->ContractResult<String>{{{ordered}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/output\",e.reason))?;{guard}let data=serde_json::to_value(model).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e))?;let Value::Object(mut wire)=encode_{name}(data)? else {{ return Err(failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\", \"expected object\")); }};",q(id),q(id)).unwrap();
+    writeln!(out,"#[allow(non_snake_case)]\nfn write_{name}_json_profile<S,H:{name}Hooks<S>>(model:&{name},ruby:bool,hooks:&H,state:&mut S)->ContractResult<String>{{{ordered}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/output\",e.reason))?;{guard}let data=serde_json::to_value(model).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e))?;let Value::Object(mut wire)=encode_{name}(data,ruby)? else {{ return Err(failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\", \"expected object\")); }};",q(id),q(id)).unwrap();
     for rule in rules.iter().filter(|r| write_by_hook(r)) {
         let key = rule.key.first().cloned().unwrap_or_default();
         match rule.custom.as_ref().and_then(|c| c.to.as_ref()) {
@@ -852,11 +948,11 @@ fn emit_keyed(
         .unwrap()
         .0;
     let keyonly = k.paths.len() == 1;
-    writeln!(out,"#[allow(non_snake_case)]\nfn unkey_{parent}(input:Value)->ContractResult<Value>{{let input=object(input,{})?;let mut items=Vec::new();for (key,body)in input{{",q(id)).unwrap();
+    writeln!(out,"#[allow(non_snake_case)]\nfn unkey_{parent}(input:Value,ruby:bool)->ContractResult<Value>{{let input=object(input,{})?;let mut items=Vec::new();for (key,body)in input{{",q(id)).unwrap();
     if keyonly {
         writeln!(
             out,
-            "let mut item=object(decode_{child}(body)?,{})?;",
+            "let mut item=object(decode_{child}(body,ruby)?,{})?;",
             q(id)
         )
         .unwrap();
@@ -901,12 +997,18 @@ fn emit_keyed(
     if keyonly {
         out.push_str("items.push(Value::Object(item));\n");
     } else {
-        writeln!(out, "items.push(hydrate_{child}(item)?);").unwrap();
+        writeln!(out, "items.push(hydrate_{child}(item,ruby)?);").unwrap();
     }
     out.push_str("}Ok(Value::Array(items))}\n");
-    writeln!(out,"#[allow(non_snake_case)]\nfn key_{parent}(input:Value)->ContractResult<Value>{{let items=input.as_array().ok_or_else(||failure(ErrorReason::InvalidDocument,{}, {}, \"/output\", \"keyed collection requires array\"))?;let mut result=Map::new();for item in items{{let mut item=object(item.clone(),{})?;let key=item.remove({}).and_then(|v|v.as_str().map(str::to_owned)).ok_or_else(||failure(ErrorReason::InvalidDocument,{}, {}, \"/output\", \"key member requires string\"))?;",q(id),q(&k.attribute.name),q(id),q(key),q(id),q(key)).unwrap();
+    writeln!(out,"#[allow(non_snake_case)]\nfn key_{parent}(input:Value,ruby:bool)->ContractResult<Value>{{let _ = ruby;let items=input.as_array().ok_or_else(||failure(ErrorReason::InvalidDocument,{}, {}, \"/output\", \"keyed collection requires array\"))?;let mut result=Map::new();for item in items{{let mut item=object(item.clone(),{})?;let key=item.remove({}).and_then(|v|v.as_str().map(str::to_owned)).ok_or_else(||failure(ErrorReason::InvalidDocument,{}, {}, \"/output\", \"key member requires string\"))?;",q(id),q(&k.attribute.name),q(id),q(key),q(id),q(key)).unwrap();
     if keyonly {
-        writeln!(out, "let body=encode_{child}(Value::Object(item))?;").unwrap();
+        let key_rule = rules(k.child).into_iter().find(|rule| rule.to == *key);
+        if let Some(wire_key) = key_rule.and_then(|rule| rule.key.into_iter().next()) {
+            // The map key is supplied by the envelope, not by the child body.
+            writeln!(out, "let mut body=encode_{child}(Value::Object(item),ruby)?; if ruby {{ if let Value::Object(body)=&mut body {{ body.remove({}); }} }}", q(&wire_key)).unwrap();
+        } else {
+            writeln!(out, "let body=encode_{child}(Value::Object(item),ruby)?;").unwrap();
+        }
     } else {
         out.push_str("let mut body=Value::Null; let mut has_value=false;\n");
         for (member, path) in &k.paths {

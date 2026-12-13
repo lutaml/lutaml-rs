@@ -351,7 +351,7 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
     scope: "Declared model discriminators work; rule-only and polymorphic-map forms still refuse."
-    rust_evidence: ["src/codecs/README.md", "tests/json.rs"]
+    rust_evidence: ["src/codecs/mod.rs", "tests/json.rs", "tests/parity.rs"]
 
   - id: "union"
     area: "compositors"
@@ -590,7 +590,7 @@ features:
     ruby_sources: ["lib/lutaml/json.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Generated serde JSON readers/writers, aliases, keyed collections and hooks exist; Ruby native numeric and generator options remain outside full parity."
+    scope: "Generated JSON codecs preserve portable-exact output. The opt-in Ruby profile round trips native integer and float values and applies mapped defaults and render policies. Calendar types and Ruby generator options remain open."
     rust_evidence: ["src/codecs/README.md", "tests/json.rs"]
     ruby_directory: "lib/lutaml/json"
 
@@ -599,17 +599,17 @@ features:
     ruby_sources: ["lib/lutaml/hash_format.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "NeutralHash values exist; Ruby to_hash/from_hash mappings and options need dedicated parity."
-    rust_evidence: ["src/values/mod.rs", "tests/json.rs"]
+    scope: "Generated Hash readers and writers reuse the Ruby JSON mapping on structured objects. Separate Hash mappings and broader Ruby option coverage remain open."
+    rust_evidence: ["src/codecs/mod.rs", "tests/parity.rs"]
     ruby_directory: "lib/lutaml/hash_format"
 
   - id: "format.jsonl"
     area: "formats"
     ruby_sources: ["lib/lutaml/jsonl.rb"]
-    status: "missing"
+    status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Line streams, blank-line skipping, invalid-line warnings and configured JSON adapter delegation."
-    rust_evidence: []
+    scope: "Generated JSONL reads skip blank lines and report malformed lines. Writes join compact records without a trailing newline. Separate JSONL mappings and JSON adapter options remain open."
+    rust_evidence: ["src/codecs/mod.rs", "src/codecs/runtime.rs.txt", "tests/parity.rs"]
     ruby_directory: "lib/lutaml/jsonl"
 
   - id: "format.yaml"
