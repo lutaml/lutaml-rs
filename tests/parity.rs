@@ -43,6 +43,43 @@ fn packages() -> Vec<Package> {
 }
 
 #[test]
+fn unfinished_types_and_facets_link_to_tagged_follow_up_cards() {
+    let inventory = feature_inventory();
+    let docs = root().join("docs/parity");
+    for row in inventory["features"].as_array().unwrap() {
+        let id = row["id"].as_str().unwrap();
+        if !(id.starts_with("type.") || id.starts_with("restriction."))
+            || !matches!(row["status"].as_str(), Some("partial" | "missing"))
+        {
+            continue;
+        }
+        let task = row["open_task"].as_str().unwrap();
+        let anchor = task
+            .strip_prefix("builtin-follow-ups.adoc#")
+            .unwrap_or_else(|| panic!("{id} needs a dedicated follow-up card, found {task}"));
+        let cards = fs::read_to_string(docs.join("builtin-follow-ups.adoc")).unwrap();
+        let marker = format!("[[{anchor}]]");
+        let card = cards
+            .split_once(&marker)
+            .unwrap_or_else(|| panic!("{id} links to missing card {anchor}"))
+            .1
+            .split("[[")
+            .next()
+            .unwrap();
+        assert!(
+            card.lines().any(|line| line == "Status:: Open"),
+            "{id}: {anchor} must be open"
+        );
+        assert!(
+            card.lines()
+                .find_map(|line| line.strip_prefix("Feature IDs:: "))
+                .is_some_and(|tags| tags.split(", ").any(|tag| tag == id)),
+            "{id} is missing from the feature IDs on {anchor}"
+        );
+    }
+}
+
+#[test]
 fn manifests_pin_every_byte_before_replay() {
     assert!(packages()
         .iter()
