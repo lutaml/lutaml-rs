@@ -54,6 +54,31 @@ pub fn is_exact_integer(input: &str) -> bool {
     !unsigned.is_empty() && digits(unsigned)
 }
 
+/// Check the value domain of the two restricted integer builtins without a
+/// machine-sized conversion. Signed zero is zero, including `-000`.
+pub fn integer_in_range(input: &str, positive: bool) -> bool {
+    if !is_exact_integer(input) {
+        return false;
+    }
+    let (negative, digits) = unsigned(input);
+    let zero = digits.bytes().all(|digit| digit == b'0');
+    if positive {
+        !negative && !zero
+    } else {
+        !negative || zero
+    }
+}
+
+/// Ruby's Metaschema hostname accepts nonempty text without outer ASCII
+/// whitespace or an embedded newline. It does not impose DNS label rules.
+pub fn valid_hostname(text: &str) -> bool {
+    let whitespace = |byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
+    let bytes = text.as_bytes();
+    bytes.first().is_some_and(|byte| !whitespace(*byte))
+        && bytes.last().is_some_and(|byte| !whitespace(*byte))
+        && !bytes.contains(&b'\n')
+}
+
 /// Read a plain decimal lexical form without converting through f64.
 pub fn parse_decimal(input: &str) -> ContractResult<BigRational> {
     let (negative, unsigned) = unsigned(input);
@@ -363,6 +388,14 @@ pub fn require_binding<'a>(
         })
 }
 
+fn decimal_digit_counts(value: &ExactDecimal) -> ContractResult<(usize, usize)> {
+    let rendered = render_decimal(value.rational())?;
+    let unsigned = rendered.trim_start_matches('-');
+    let total = unsigned.replace('.', "").trim_start_matches('0').len();
+    let fraction = unsigned.split_once('.').map_or(0, |(_, part)| part.len());
+    Ok((total, fraction))
+}
+
 /// Supported numeric facets are explicit; other facets cannot silently vanish.
 pub fn validate_decimal_facets(
     value: &ExactDecimal,
@@ -396,18 +429,17 @@ pub fn validate_decimal_facets(
                         ))
                     }
                 };
-                let rendered = render_decimal(value.rational())?;
-                let unsigned = rendered.trim_start_matches('-');
+                if name == "total_digits" && limit == 0 {
+                    return Err(failure(
+                        ErrorReason::InvalidDocument,
+                        "total_digits must be positive",
+                    ));
+                }
+                let (total, fraction) = decimal_digit_counts(value)?;
                 let digits = if name == "fraction_digits" {
-                    unsigned.split_once('.').map_or(0, |(_, part)| part.len())
+                    fraction
                 } else {
-                    unsigned
-                        .chars()
-                        .filter(|c| *c != '.')
-                        .collect::<String>()
-                        .trim_start_matches('0')
-                        .len()
-                        .max(1)
+                    total
                 };
                 digits as u64 <= limit
             }
@@ -426,4 +458,97 @@ pub fn validate_decimal_facets(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod builtin_restriction_parity {
+    use super::*;
+
+    #[test]
+    fn hostname_matches_ruby_ascii_whitespace_and_line_rules() {
+        for text in ["例.example", "two words", "a\rb", "\u{00a0}", "a\u{000b}b"] {
+            assert!(valid_hostname(text), "{text:?}");
+        }
+        for text in ["", " leading", "trailing\t", "a\nb", "\u{000b}host"] {
+            assert!(!valid_hostname(text), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn integer_domains_are_exact_and_treat_signed_zero_as_zero() {
+        for text in ["0", "-0", "+000", "-000"] {
+            assert!(integer_in_range(text, false), "{text}");
+            assert!(!integer_in_range(text, true), "{text}");
+        }
+        for text in ["1", "+001", "900719925474099312345678901234567890"] {
+            assert!(integer_in_range(text, false), "{text}");
+            assert!(integer_in_range(text, true), "{text}");
+        }
+        for text in ["-1", "-0001", "", "+", "1.0", "1e2", " 1", "++1"] {
+            assert!(!integer_in_range(text, false), "{text}");
+            assert!(!integer_in_range(text, true), "{text}");
+        }
+    }
+
+    #[test]
+    fn ruby_significant_digits_ignore_fraction_padding_and_signed_zero() {
+        // RestrictionValidation#digit_counts on the inventory's Ruby baseline.
+        for (text, expected) in [
+            ("0", (0, 0)),
+            ("-0.000", (0, 0)),
+            ("+000.0500", (1, 2)),
+            ("-1.2300", (3, 2)),
+            ("100.00", (3, 0)),
+            (".00001", (1, 5)),
+        ] {
+            assert_eq!(
+                decimal_digit_counts(&ExactDecimal::parse(text).unwrap()).unwrap(),
+                expected,
+                "{text}"
+            );
+        }
+        let zero = ExactDecimal::parse("-0.000").unwrap();
+        assert!(validate_decimal_facets(
+            &zero,
+            &BTreeMap::from([
+                ("total_digits".into(), NeutralValue::Unsigned(1)),
+                ("fraction_digits".into(), NeutralValue::Unsigned(0)),
+            ])
+        )
+        .is_ok());
+        let error = validate_decimal_facets(
+            &zero,
+            &BTreeMap::from([("total_digits".into(), NeutralValue::Unsigned(0))]),
+        )
+        .unwrap_err();
+        assert_eq!(error.reason, ErrorReason::InvalidDocument);
+        assert_eq!(
+            error.detail.as_deref(),
+            Some("total_digits must be positive")
+        );
+    }
+
+    #[test]
+    fn ordered_facets_compare_exact_endpoints() {
+        let value = ExactDecimal::parse("90071992547409931234567890.0001").unwrap();
+        for (facet, accepted) in [
+            ("min_inclusive", true),
+            ("max_inclusive", true),
+            ("min_exclusive", false),
+            ("max_exclusive", false),
+        ] {
+            let facets =
+                BTreeMap::from([(facet.into(), NeutralValue::String(value.as_str().into()))]);
+            assert_eq!(
+                validate_decimal_facets(&value, &facets).is_ok(),
+                accepted,
+                "{facet}"
+            );
+        }
+        let facets = BTreeMap::from([(
+            "max_exclusive".into(),
+            NeutralValue::String("90071992547409931234567890.0002".into()),
+        )]);
+        assert!(validate_decimal_facets(&value, &facets).is_ok());
+    }
 }
