@@ -608,25 +608,12 @@ fn replay_corpus() {
                     format!("no generated Rust {format} codec; required case was not executed")
                 }
             };
-            let mut row = case_result(
+            let row = case_result(
                 package,
                 case,
                 actual.get(id),
                 failures.get(id).map(String::as_str).or(Some(&unsupported)),
             );
-            if cfg!(feature = "yaml")
-                && matches!(id, "sample-yaml" | "sample-defaults")
-                && row["detail"].as_str().is_some_and(|reason| {
-                    reason.contains(
-                    "NonSerializableDefault at /models/SampleModel@default/attributes/preferences",
-                )
-                })
-            {
-                row["detail"] = json!(format!(
-                    "{}. Follow-up: Generator: neutral hash defaults for generated models",
-                    row["detail"].as_str().unwrap()
-                ));
-            }
             results.push(row);
         }
         if let Some(rows) = package.index["refused"].as_array() {
