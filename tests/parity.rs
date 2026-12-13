@@ -83,6 +83,30 @@ fn unfinished_types_and_facets_link_to_tagged_follow_up_cards() {
 }
 
 #[test]
+fn executable_and_declarative_transforms_keep_named_contract_rejections() {
+    use lutaml_rs::{lml, ErrorReason, InputFormat};
+
+    let package = &packages()[1];
+    let id = "LmlPreservation::States@default";
+    for (key, declaration) in [
+        ("transform", json!({"proc": "->(value) { value.strip }"})),
+        ("transform", json!({"import": "strip"})),
+        ("with", json!({"from": {"nil": "omitted"}})),
+    ] {
+        let mut schema = package.schema.clone();
+        schema["models"][id]["mappings"]["json"]["rules"][0][key] = declaration;
+        let bytes = serde_json::to_vec(&schema).unwrap();
+        let Err(error) = lml::load(&bytes, InputFormat::Json) else {
+            panic!("{key} unexpectedly accepted");
+        };
+        assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+        assert!(error
+            .location
+            .ends_with(&format!("/mappings/json/rules/0/{key}")));
+    }
+}
+
+#[test]
 fn manifests_pin_every_byte_before_replay() {
     assert!(packages()
         .iter()
