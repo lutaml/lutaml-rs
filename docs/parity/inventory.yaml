@@ -70,8 +70,8 @@ features:
     ruby_sources: ["lib/lutaml/model/type/decimal.rb", "spec/lutaml/model/type/decimal_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
+    scope: "Exact decimal defaults and enum literals now share the runtime lexical grammar; digit counts match Ruby significant digits including zero. Ruby native casts and per-format behavior remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "type.duration"
     area: "types"
@@ -174,8 +174,8 @@ features:
     ruby_sources: ["lib/lutaml/model/type/integer.rb", "spec/lutaml/model/type/integer_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
+    scope: "Exact integer defaults and enum literals now share the runtime sign/digit grammar. Ruby native casts and per-format behavior remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "type.ip-v4-address"
     area: "types"
@@ -214,16 +214,16 @@ features:
     ruby_sources: ["lib/lutaml/model/type/non_negative_integer.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
+    scope: "Generated scalar and collection validation, defaults and enum literals reject negative values while accepting signed zero. Ruby native casting and corpus coverage remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "type.positive-integer"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/positive_integer.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
+    scope: "Generated scalar and collection validation, defaults and enum literals enforce values greater than zero without machine-size conversion. Ruby native casting and corpus coverage remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "type.qname"
     area: "types"
@@ -502,24 +502,24 @@ features:
     ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Audit length against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+    scope: "Loader rejects exact length outside min_length/max_length. Runtime string length facets and Ruby error-result parity remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "restriction.min-length"
     area: "validation"
     ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Audit min_length against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+    scope: "Loader checks min_length/max_length and exact-length consistency. Runtime string length facets and Ruby error-result parity remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "restriction.max-length"
     area: "validation"
     ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Audit max_length against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+    scope: "Loader checks min_length/max_length and exact-length consistency. Runtime string length facets and Ruby error-result parity remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "restriction.pattern"
     area: "validation"
@@ -534,56 +534,56 @@ features:
     ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Audit min_inclusive against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+    scope: "Runtime decimal bounds use exact comparisons; loader rejects empty intervals across all inclusive/exclusive pairs. Generated named-type enforcement, temporal bounds and Ruby error-result parity remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "restriction.max-inclusive"
     area: "validation"
     ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Audit max_inclusive against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+    scope: "Runtime decimal bounds use exact comparisons; loader rejects empty intervals across all inclusive/exclusive pairs. Generated named-type enforcement, temporal bounds and Ruby error-result parity remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "restriction.min-exclusive"
     area: "validation"
     ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Audit min_exclusive against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+    scope: "Runtime decimal bounds use exact comparisons; loader rejects empty intervals across all inclusive/exclusive pairs. Generated named-type enforcement, temporal bounds and Ruby error-result parity remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "restriction.max-exclusive"
     area: "validation"
     ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Audit max_exclusive against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+    scope: "Runtime decimal bounds use exact comparisons; loader rejects empty intervals across all inclusive/exclusive pairs. Generated named-type enforcement, temporal bounds and Ruby error-result parity remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "restriction.total-digits"
     area: "validation"
     ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Audit total_digits against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+    scope: "Runtime exact decimal digit counting matches Ruby significant digits, including zero; loader and runtime reject a zero total_digits limit. Generated named-type enforcement and Ruby error-result parity remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "restriction.fraction-digits"
     area: "validation"
     ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Audit fraction_digits against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+    scope: "Runtime exact decimal facets count value digits after dropping fraction padding. Loader checks fraction_digits against total_digits. Generated named-type enforcement and Ruby error-result parity remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "restriction.white-space"
     area: "validation"
     ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Audit white_space against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
+    scope: "Loader accepts only preserve, replace and collapse modes. Cast-time normalization and generated named-type enforcement remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "format.json"
     area: "formats"
