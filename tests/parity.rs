@@ -379,12 +379,7 @@ fn replay_model(
         } else {
             "input"
         };
-<<<<<<< HEAD
         let mut capture = "let mut data = serde_json::to_value(m).unwrap();\n".to_owned();
-=======
-        let profile = if format == "json" { "_ruby" } else { "" };
-        let mut capture = "let mut data = serde_json::to_value(&m).unwrap();\n".to_owned();
->>>>>>> origin/main
         for attr in model["attributes"].as_array().unwrap() {
             let key = attr["name"].as_str().unwrap();
             let field = member_identifier(key);
@@ -413,7 +408,7 @@ fn replay_model(
                     &format!("if data.get({key:?}).is_none() {{ data[{key:?}] = Value::Null; }}\n");
             }
         }
-        let reread = if cases.iter().any(|case| case["reread"] == true) {
+        let reread = if format == "json" && cases.iter().any(|case| case["reread"] == true) {
             format!("assert_eq!(json_codecs::read_{name}_json_ruby(&output).unwrap(), m);")
         } else {
             String::new()
@@ -431,7 +426,6 @@ fn replay_model(
         } else {
             ""
         };
-<<<<<<< HEAD
         let capture =
             format!("let capture = |m: &models::{name}| {{ {authored} {capture} data }};");
         let (read, write, data) = match format {
@@ -461,16 +455,13 @@ fn replay_model(
             r#"{format:?} => {{ {capture}
             match {read} {{
                 Ok(m) => match {write} {{
-                    Ok(output) => json!({{"data":{data},"output":output}}),
+                    Ok(output) => {{ {reread} json!({{"data":{data},"output":output}}) }},
                     Err(e) => json!({{"error":e}}),
                 }},
                 Err(e) => json!({{"error":e}}),
             }}
         }},"#
         );
-=======
-        arms += &format!("{format:?} => match {format}_codecs::read_{name}_{format}{profile}({input}) {{ Ok(m) => {{ {authored} {capture} match {format}_codecs::write_{name}_{format}{profile}(&m) {{ Ok(output) => {{ {reread} json!({{\"data\":data,\"output\":output}}) }}, Err(e) => json!({{\"error\":e}}) }} }}, Err(e) => json!({{\"error\":e}}) }},\n");
->>>>>>> origin/main
     }
     let jsonl_options_test = if cases.iter().any(|c| c["id"] == "vase-jsonl") {
         format!(
@@ -591,15 +582,11 @@ fn replay_corpus() {
         for case in cases {
             let id = case["id"].as_str().unwrap();
             let unsupported = match case["format"].as_str().unwrap() {
-<<<<<<< HEAD
                 "json" | "hash" | "jsonl" | "xml" => "required case was not executed".to_owned(),
-=======
-                "json" | "xml" => "required case was not executed".to_owned(),
                 "yaml" => {
                     "no generated Rust YAML codec; follow-up: YAML codec for generated models"
                         .to_owned()
                 }
->>>>>>> origin/main
                 format => {
                     format!("no generated Rust {format} codec; required case was not executed")
                 }

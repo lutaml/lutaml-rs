@@ -350,13 +350,8 @@ features:
     ruby_sources: ["lib/lutaml/model/attribute.rb", "spec/lutaml/model/polymorphic_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-<<<<<<< HEAD
-    scope: "Declared model discriminators work; rule-only and polymorphic-map forms still refuse."
-    rust_evidence: ["src/codecs/mod.rs", "tests/json.rs", "tests/parity.rs"]
-=======
     scope: "Declared and rule-level model discriminators work; polymorphic-map forms still refuse."
-    rust_evidence: ["src/codecs/README.md", "tests/json.rs"]
->>>>>>> origin/main
+    rust_evidence: ["src/codecs/mod.rs", "tests/json.rs", "tests/parity.rs"]
 
   - id: "union"
     area: "compositors"
