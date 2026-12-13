@@ -69,6 +69,7 @@ fn bundle() -> Bundle {
         min: 1,
         max: Some(2),
         class_binding: None,
+        sort: None,
     };
     let child = attribute(
         "child",
@@ -244,6 +245,7 @@ fn invalid_defaults_bounds_and_unsupported_types_refuse() {
         min: 2,
         max: Some(1),
         class_binding: None,
+        sort: None,
     };
     assert_eq!(
         RustEmitter
@@ -379,6 +381,7 @@ fn fields_keep_wire_identity_and_initialization_is_explicit() {
         min: 0,
         max: None,
         class_binding: None,
+        sort: None,
     };
     empty.initialize_empty = true;
     b.models.get_mut("Leaf@default").unwrap().attributes =
@@ -485,6 +488,7 @@ fn polymorphic(rule_level: bool, attribute_level: bool, tag: Option<Attribute>) 
         min: 0,
         max: None,
         class_binding: None,
+        sort: None,
     };
     animals.discriminator = attribute_level.then(|| disc.clone());
     let mut kennel = model("Kennel", vec![animals]);

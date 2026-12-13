@@ -340,10 +340,10 @@ features:
   - id: "collections.sorting"
     area: "collections"
     ruby_sources: ["lib/lutaml/model/collection.rb", "spec/lutaml/model/custom_collection_spec.rb"]
-    status: "missing"
+    status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Declarative sorting by an item attribute, ascending or descending, on initialization and collection mutation. Portable LML metadata and generated Rust support are not implemented; Ruby-proc ordering remains host-only."
-    rust_evidence: ["tests/support/parity_collections.rs", "tests/parity.rs"]
+    scope: "Stable declarative sorting by a string, token, or integer member in generated JSON and XML. Ruby-proc ordering requires the Ruby host. Rust collections are plain Vec; order is enforced at read/write boundaries."
+    rust_evidence: ["src/generator/mod.rs", "tests/collection_sorting.rs", "tests/support/parity_collections.rs"]
 
   - id: "custom-collections"
     area: "collections"

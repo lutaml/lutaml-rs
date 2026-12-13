@@ -469,6 +469,17 @@ impl JsonCodecEmitter for RustJsonEmitter {
         if !hooked_ids.is_empty() {
             out.push_str(HOOK_SUPPORT);
         }
+        let sort = crate::generator::has_collection_sort(bundle);
+        let sort_read = if sort {
+            "model.__lml_sort_collections();"
+        } else {
+            ""
+        };
+        let sort_write = if sort {
+            "let mut sorted = model.clone(); sorted.__lml_sort_collections(); let model = &sorted;"
+        } else {
+            ""
+        };
         for (id, model) in &bundle.models {
             let name = &names[id];
             for function in [
@@ -556,14 +567,16 @@ impl JsonCodecEmitter for RustJsonEmitter {
             }
             emit_json_profiles(&mut out, name);
             if methods.is_empty() {
-                writeln!(out,"#[allow(non_snake_case)]\nfn read_{name}_json_profile(input:&str,ruby:bool)->ContractResult<{name}>{{{ordered}let data=decode_{name}(parse_json(input,{})?)?;{strict} let mut model:{name}=serde_json::from_value(data).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/input\",e))?; {RUBY_DEFAULTS}{eager_choices}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/input\",e.reason))?;Ok(model)}}",q(id),q(id)).unwrap();
-                writeln!(out,"#[allow(non_snake_case)]\nfn write_{name}_json_profile(model:&{name},ruby:bool)->ContractResult<String>{{{ordered}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/output\",e.reason))?;{guard}let data=serde_json::to_value(model).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e))?;serde_json::to_string(&encode_{name}(data,ruby)?).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e))}}",q(id),q(id)).unwrap();
+                writeln!(out,"#[allow(non_snake_case)]\nfn read_{name}_json_profile(input:&str,ruby:bool)->ContractResult<{name}>{{{ordered}let data=decode_{name}(parse_json(input,{})?)?;{strict} let mut model:{name}=serde_json::from_value(data).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/input\",e))?; {RUBY_DEFAULTS}{sort_read}{eager_choices}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/input\",e.reason))?;Ok(model)}}",q(id),q(id)).unwrap();
+                writeln!(out,"#[allow(non_snake_case)]\nfn write_{name}_json_profile(model:&{name},ruby:bool)->ContractResult<String>{{{ordered}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/output\",e.reason))?;{guard}{sort_write}let data=serde_json::to_value(model).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e))?;serde_json::to_string(&encode_{name}(data,ruby)?).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e))}}",q(id),q(id)).unwrap();
             } else {
                 let pre = Prelude {
                     ordered: ordered.clone(),
                     strict: strict.clone(),
                     guard: guard.to_string(),
                     eager_choices,
+                    sort_read,
+                    sort_write,
                 };
                 emit_hooked_entry_points(&mut out, id, name, &rules, &methods, &pre);
             }
@@ -749,6 +762,8 @@ struct Prelude {
     strict: String,
     guard: String,
     eager_choices: String,
+    sort_read: &'static str,
+    sort_write: &'static str,
 }
 /// The hook trait with failing stubs, the no-hook stub type, and the `_with` entry points.
 fn emit_hooked_entry_points(
@@ -794,10 +809,12 @@ fn emit_hooked_entry_points(
     let eager_choices = &pre.eager_choices;
     out.push_str("_ => unreachable!(\"pending index comes from this function\") } }\n");
     out.push_str(RUBY_DEFAULTS);
+    out.push_str(pre.sort_read);
     out.push_str(eager_choices);
     out.push_str("model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/input\",e.reason))?;\nOk(model)}\n");
+    let sort_write = pre.sort_write;
     // WRITE: declared data encodes first; every write reaches each hook-owned rule in rule order.
-    writeln!(out,"#[allow(non_snake_case)]\nfn write_{name}_json_with_profile<S,H:{name}Hooks<S>>(model:&{name},hooks:&H,state:&mut S,ruby:bool)->ContractResult<String>{{{ordered}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/output\",e.reason))?;{guard}let data=serde_json::to_value(model).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e))?;let Value::Object(mut wire)=encode_{name}(data,ruby)? else {{ return Err(failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\", \"expected object\")); }};",q(id),q(id)).unwrap();
+    writeln!(out,"#[allow(non_snake_case)]\nfn write_{name}_json_with_profile<S,H:{name}Hooks<S>>(model:&{name},hooks:&H,state:&mut S,ruby:bool)->ContractResult<String>{{{ordered}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/output\",e.reason))?;{guard}{sort_write}let data=serde_json::to_value(model).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e))?;let Value::Object(mut wire)=encode_{name}(data,ruby)? else {{ return Err(failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\", \"expected object\")); }};",q(id),q(id)).unwrap();
     for rule in rules.iter().filter(|r| write_by_hook(r)) {
         let key = rule.key.first().cloned().unwrap_or_default();
         match rule.custom.as_ref().and_then(|c| c.to.as_ref()) {

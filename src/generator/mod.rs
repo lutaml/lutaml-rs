@@ -375,6 +375,7 @@ fn shape(a: &Attribute, ty: &str) -> String {
 /// Everything the emitter needs, with every validation and decision already made.
 struct Plan {
     needs_same_integer: bool,
+    has_sort: bool,
     models: Vec<ModelPlan>,
 }
 struct ModelPlan {
@@ -408,7 +409,61 @@ struct AttrPlan {
     initialize_empty: bool,
     union: Option<UnionPlan>,
     enumeration: Option<EnumPlan>,
+    sort: Option<SortPlan>,
 }
+struct SortPlan {
+    key: String,
+    integer: bool,
+    descending: bool,
+}
+
+pub(crate) fn has_collection_sort(bundle: &Bundle) -> bool {
+    bundle
+        .models
+        .values()
+        .any(|m| m.attributes.iter().any(|a| a.collection.sort().is_some()))
+}
+
+fn plan_sort(bundle: &Bundle, id: &str, attr: &Attribute) -> ContractResult<Option<SortPlan>> {
+    let Some(sort) = attr.collection.sort() else {
+        return Ok(None);
+    };
+    let invalid = |detail| error(ErrorReason::InvalidDocument, id, &attr.name, detail);
+    let TypeRef::Model { id: target } = &attr.value_type else {
+        return Err(invalid("sort requires a model collection"));
+    };
+    if attr.discriminator.is_some() || attr.reference.is_some() || attr.enumeration.is_some() {
+        return Err(invalid("sort requires a plain model collection"));
+    }
+    let key = bundle
+        .models
+        .get(target)
+        .and_then(|model| model.attributes.iter().find(|key| key.name == sort.by))
+        .filter(|key| {
+            matches!(key.collection, Collection::Scalar(_))
+                && key.enumeration.is_none()
+                && key.reference.is_none()
+                && key.discriminator.is_none()
+        })
+        .ok_or_else(|| invalid("sort key must name a scalar string, token, or integer member"))?;
+    let integer = match &key.value_type {
+        TypeRef::Builtin {
+            name: BuiltinType::String | BuiltinType::Token,
+        } => false,
+        TypeRef::Builtin { name } if name.is_integer() => true,
+        _ => {
+            return Err(invalid(
+                "sort key must name a scalar string, token, or integer member",
+            ))
+        }
+    };
+    Ok(Some(SortPlan {
+        key: member_identifier(&key.name),
+        integer,
+        descending: sort.direction == SortDirection::Desc,
+    }))
+}
+
 struct UnionPlan {
     ty: String,
     field: String,
@@ -526,6 +581,7 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                 min,
                 max,
                 class_binding,
+                ..
             } = &a.collection
             {
                 if max.is_some_and(|max| max < *min) {
@@ -669,6 +725,7 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                 initialize_empty: a.initialize_empty,
                 union,
                 enumeration,
+                sort: plan_sort(bundle, id, a)?,
             });
         }
         models.push(ModelPlan {
@@ -684,6 +741,7 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
     }
     Ok(Plan {
         needs_same_integer,
+        has_sort: has_collection_sort(bundle),
         models,
     })
 }
@@ -785,8 +843,16 @@ fn emit_models(plan: &Plan, optional_serde: bool) -> String {
     if plan.needs_same_integer {
         output.push_str("fn same_integer(a:&ExactInteger,b:&ExactInteger)->bool { fn parts(s:&str)->(bool,&str) { let negative=s.starts_with('-'); let digits=s.trim_start_matches(['-','+']).trim_start_matches('0'); (negative&&!digits.is_empty(),digits) } parts(a.as_str())==parts(b.as_str()) }\n");
     }
+    if plan
+        .models
+        .iter()
+        .flat_map(|m| &m.attrs)
+        .any(|a| a.sort.as_ref().is_some_and(|sort| sort.integer))
+    {
+        output.push_str(INTEGER_SORT_RUNTIME);
+    }
     for model in &plan.models {
-        emit_model(&mut output, model, optional_serde);
+        emit_model(&mut output, model, optional_serde, plan.has_sort);
     }
     output
 }
@@ -813,11 +879,56 @@ fn emit_enum(output: &mut String, en: &EnumPlan) {
     }
     output.push_str("Err(serde::de::Error::custom(\"invalid enum value\")) } }\n");
 }
-fn emit_model(output: &mut String, model: &ModelPlan, optional_serde: bool) {
+fn emit_collection_sorts(output: &mut String, model: &ModelPlan) {
+    writeln!(output, "impl {} {{", model.name).unwrap();
+    for attr in &model.attrs {
+        let Some(sort) = &attr.sort else { continue };
+        let (field, key) = (&attr.field, &sort.key);
+        let compare = if sort.integer {
+            "__lml_cmp_integer(a, b)"
+        } else {
+            "a.cmp(b)"
+        };
+        let direction = if sort.descending { ".reverse()" } else { "" };
+        writeln!(output, "/// Sort by the declared key, preserving ties and placing missing keys last.\npub fn sort_{field}(&mut self) {{\n if let Presence::Value(items) = &mut self.{field} {{\n items.sort_by(|a,b| match (&a.{key}, &b.{key}) {{\n (Presence::Value(a), Presence::Value(b)) => {compare}{direction},\n (Presence::Value(_), _) => std::cmp::Ordering::Less,\n (_, Presence::Value(_)) => std::cmp::Ordering::Greater,\n _ => std::cmp::Ordering::Equal,\n }});\n }}\n}}").unwrap();
+    }
+    output.push_str("#[allow(dead_code)]\npub(crate) fn __lml_sort_collections(&mut self) {\n");
+    for attr in &model.attrs {
+        let field = &attr.field;
+        if attr.nested_validate {
+            if attr.bounded {
+                writeln!(output, "if let Presence::Value(items) = &mut self.{field} {{ for item in items {{ item.__lml_sort_collections(); }} }}").unwrap();
+            } else {
+                writeln!(output, "if let Presence::Value(item) = &mut self.{field} {{ item.__lml_sort_collections(); }}").unwrap();
+            }
+        }
+        if attr.sort.is_some() {
+            writeln!(output, "self.sort_{field}();").unwrap();
+        }
+    }
+    output.push_str("}\n}\n");
+}
+
+const INTEGER_SORT_RUNTIME: &str = r#"
+fn __lml_cmp_integer(a: &ExactInteger, b: &ExactInteger) -> std::cmp::Ordering {
+    fn parts(s: &str) -> (bool, &str) {
+        let digits = s.trim_start_matches(['-', '+']).trim_start_matches('0');
+        (s.starts_with('-') && !digits.is_empty(), digits)
+    }
+    let (an, a) = parts(a.as_str());
+    let (bn, b) = parts(b.as_str());
+    bn.cmp(&an).then_with(|| {
+        let magnitude = a.len().cmp(&b.len()).then_with(|| a.cmp(b));
+        if an { magnitude.reverse() } else { magnitude }
+    })
+}
+"#;
+
+fn emit_model(output: &mut String, model: &ModelPlan, optional_serde: bool, has_sort: bool) {
     let (id, name) = (&model.id, &model.name);
     for a in &model.attrs {
         if let Some(union) = &a.union {
-            emit_union(output, union, id);
+            emit_union(output, union, id, has_sort);
         }
         if let Some(en) = &a.enumeration {
             emit_enum(output, en);
@@ -892,6 +1003,9 @@ fn emit_model(output: &mut String, model: &ModelPlan, optional_serde: bool) {
         output.push_str("__lml_empty: EmptyMark::default(),\n");
     }
     output.push_str("} } }\n");
+    if has_sort {
+        emit_collection_sorts(output, model);
+    }
     writeln!(
         output,
         "impl {name} {{\npub fn apply_defaults(&mut self)->Result<(),ValidationError>{{"
@@ -1155,7 +1269,7 @@ fn plan_union(
 /// declares the discriminator attribute (Ruby's contract) keeps it as an
 /// ordinary member whose value must equal the case's tag; a case model that
 /// does not declare it has the tag added and removed around the payload.
-fn emit_union(output: &mut String, union: &UnionPlan, id: &str) {
+fn emit_union(output: &mut String, union: &UnionPlan, id: &str, has_sort: bool) {
     let ty = &union.ty;
     let field = &union.field;
     let cases = &union.cases;
@@ -1226,6 +1340,21 @@ fn emit_union(output: &mut String, union: &UnionPlan, id: &str) {
         writeln!(output, "Self::Case{index}(v) => v.apply_defaults(),").unwrap();
     }
     output.push_str("} } }\n");
+    if has_sort {
+        writeln!(
+            output,
+            "impl {ty} {{ pub(crate) fn __lml_sort_collections(&mut self) {{ match self {{"
+        )
+        .unwrap();
+        for index in 0..cases.len() {
+            writeln!(
+                output,
+                "Self::Case{index}(v) => v.__lml_sort_collections(),"
+            )
+            .unwrap();
+        }
+        output.push_str("} } }\n");
+    }
 }
 fn same_enum_literal(a: &Attribute, left: &NeutralValue, right: &NeutralValue) -> bool {
     let left = enum_literal(a, left);

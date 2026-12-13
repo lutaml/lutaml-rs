@@ -212,6 +212,7 @@ pub(super) struct Plan {
     pub ordered: bool,
     pub mixed: bool,
     pub tokens: bool,
+    pub sort: bool,
     pub simple_sequence: bool,
     pub initialize_missing_sequence_collections: bool,
     pub attrs: Vec<AttrPlan>,
@@ -425,6 +426,7 @@ pub(super) fn plan(
         mixed: mapping.mixed_content == Some(true)
             || mapping.root.as_ref().is_some_and(|r| r.mixed == Some(true)),
         tokens: model.ordered_content.is_some(),
+        sort: crate::generator::has_collection_sort(bundle),
         simple_sequence: flat_sequence(mapping, model.ordered_content.is_some(), true),
         initialize_missing_sequence_collections: flat_sequence(
             mapping,
@@ -900,13 +902,18 @@ pub(super) fn emit_reader(out: &mut String, p: &Plan) {
     } else {
         vec![own]
     }));
+    let (mutable, sort) = if p.sort {
+        ("mut ", "m.__lml_sort_collections();")
+    } else {
+        ("", "")
+    };
     let entry = if p.hooked {
         format!(
-            "pub fn read_{name}_xml(input: &[u8]) -> ContractResult<{name}> {{\n read_{name}_xml_with(input, &NoXmlHooks, &mut ())\n}}\npub fn read_{name}_xml_with<S, H: XmlHooks<S>>(input: &[u8], hooks: &H, state: &mut S) -> ContractResult<{name}> {{\n let mut cx = XmlCx {{ hooks, state }};\n let doc = rt::parse({id}, input)?;\n doc.check_root({id}, {root}, {accept})?;\n let loc = format!(\"/{{}}\", doc.root_local());\n let m = read_{name}_el(&doc, 0, &loc, &mut cx)?;\n m.validate_shape().map_err(|e| rt::fail(ErrorReason::InvalidDocument, e.model_id, (!e.attribute.is_empty()).then_some(e.attribute), None, \"/input\", e.reason))?;\n Ok(*m)\n}}"
+            "pub fn read_{name}_xml(input: &[u8]) -> ContractResult<{name}> {{\n read_{name}_xml_with(input, &NoXmlHooks, &mut ())\n}}\npub fn read_{name}_xml_with<S, H: XmlHooks<S>>(input: &[u8], hooks: &H, state: &mut S) -> ContractResult<{name}> {{\n let mut cx = XmlCx {{ hooks, state }};\n let doc = rt::parse({id}, input)?;\n doc.check_root({id}, {root}, {accept})?;\n let loc = format!(\"/{{}}\", doc.root_local());\n let {mutable}m = read_{name}_el(&doc, 0, &loc, &mut cx)?;\n {sort}m.validate_shape().map_err(|e| rt::fail(ErrorReason::InvalidDocument, e.model_id, (!e.attribute.is_empty()).then_some(e.attribute), None, \"/input\", e.reason))?;\n Ok(*m)\n}}"
         )
     } else {
         format!(
-            "pub fn read_{name}_xml(input: &[u8]) -> ContractResult<{name}> {{\n let doc = rt::parse({id}, input)?;\n doc.check_root({id}, {root}, {accept})?;\n let loc = format!(\"/{{}}\", doc.root_local());\n let m = read_{name}_el(&doc, 0, &loc)?;\n m.validate_shape().map_err(|e| rt::fail(ErrorReason::InvalidDocument, e.model_id, (!e.attribute.is_empty()).then_some(e.attribute), None, \"/input\", e.reason))?;\n Ok(*m)\n}}"
+            "pub fn read_{name}_xml(input: &[u8]) -> ContractResult<{name}> {{\n let doc = rt::parse({id}, input)?;\n doc.check_root({id}, {root}, {accept})?;\n let loc = format!(\"/{{}}\", doc.root_local());\n let {mutable}m = read_{name}_el(&doc, 0, &loc)?;\n {sort}m.validate_shape().map_err(|e| rt::fail(ErrorReason::InvalidDocument, e.model_id, (!e.attribute.is_empty()).then_some(e.attribute), None, \"/input\", e.reason))?;\n Ok(*m)\n}}"
         )
     };
     writeln!(out, "{entry}").unwrap();

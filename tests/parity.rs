@@ -563,7 +563,6 @@ fn replay_corpus() {
         &packages[1],
         &feature_inventory(),
     ));
-    results.push(parity_collections::unsupported_sorting(&packages[1]));
     let revision = std::process::Command::new("git")
         .current_dir(root())
         .args(["rev-parse", "HEAD"])
@@ -604,7 +603,7 @@ fn replay_corpus() {
     for row in report["cases"].as_array().unwrap().iter().filter(|row| {
         matches!(
             row["package"].as_str(),
-            Some("model-choices" | "polymorphic-kennel")
+            Some("model-choices" | "polymorphic-kennel" | "collection-sorting")
         ) || row["id"]
             .as_str()
             .unwrap()

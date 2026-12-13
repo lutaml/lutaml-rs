@@ -1,0 +1,75 @@
+{
+  "lml_bundle": 1,
+  "roots": ["SortedItems@default"],
+  "capabilities": ["json", "xml"],
+  "value_types": {},
+  "models": {
+    "SortedItems@default": {
+      "lml": 2,
+      "model": "SortedItems",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "items",
+          "type": {"kind": "model", "id": "SortItem@default"},
+          "collection": {"min": 0, "max": null, "sort": {"by": "id", "direction": "desc", "ties": "input_order", "missing": "last"}}
+        },
+        {
+          "name": "plain",
+          "type": {"kind": "model", "id": "SortItem@default"},
+          "collection": {"min": 0, "max": null}
+        }
+      ],
+      "mappings": {
+        "json": {"rules": [{"key": ["items"], "to": "items"}, {"key": ["plain"], "to": "plain"}]},
+        "xml": {
+          "namespace": {"mode": "inherit"},
+          "root": {"element": "items"},
+          "rules": [
+            {"kind": "element", "name": ["item"], "to": "items", "namespace": {"mode": "inherit"}},
+            {"kind": "element", "name": ["plain"], "to": "plain", "namespace": {"mode": "inherit"}}
+          ]
+        }
+      }
+    },
+    "NumericItems@default": {
+      "lml": 2,
+      "model": "NumericItems",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "items",
+          "type": {"kind": "model", "id": "SortItem@default"},
+          "collection": {"min": 0, "max": null, "sort": {"by": "rank", "direction": "asc", "ties": "input_order", "missing": "last"}}
+        }
+      ],
+      "mappings": {"json": {"rules": [{"key": ["items"], "to": "items"}]}}
+    },
+    "SortItem@default": {
+      "lml": 2,
+      "model": "SortItem",
+      "register": "default",
+      "attributes": [
+        {"name": "id", "type": {"kind": "builtin", "name": "string"}},
+        {"name": "name", "type": {"kind": "builtin", "name": "string"}},
+        {"name": "description", "type": {"kind": "builtin", "name": "string"}},
+        {"name": "rank", "type": {"kind": "builtin", "name": "integer"}}
+      ],
+      "mappings": {
+        "json": {"rules": [
+          {"key": ["id"], "to": "id", "render": {"nil": true}},
+          {"key": ["name"], "to": "name"},
+          {"key": ["description"], "to": "description"},
+          {"key": ["rank"], "to": "rank"}
+        ]},
+        "xml": {
+          "namespace": {"mode": "inherit"},
+          "rules": [
+            {"kind": "attribute", "name": ["id"], "to": "id", "namespace": {"mode": "inherit"}},
+            {"kind": "attribute", "name": ["name"], "to": "name", "namespace": {"mode": "inherit"}}
+          ]
+        }
+      }
+    }
+  }
+}

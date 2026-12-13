@@ -48,3 +48,13 @@ emitters should reuse these helpers instead of copying normalization rules.
 Generated `ContentToken::reference()` exposes a member/index pair for reference
 tokens and `None` for literal text/CDATA, allowing external serializers to walk
 the declared order without interpreting schemas.
+
+A bounded model collection can declare
+`"sort": {"by": "id", "direction": "desc", "ties": "input_order", "missing": "last"}`
+inside its `collection` object. The key must be a scalar string, token, or
+integer field on the item model. Direction is `asc` or `desc`. Equal keys
+retain input order. Absent and null keys share the last group in either
+direction and retain their relative order there. A sorted field stays
+`Presence<Vec<T>>` and has a public `sort_<field>(&mut self)` helper.
+Generated codecs sort decoded models and sort a copy for encoding. Call the
+helper to restore order after editing the Vec directly.

@@ -168,8 +168,48 @@ pub enum Collection {
         max: Option<u64>,
         #[serde(rename = "class", skip_serializing_if = "Option::is_none")]
         class_binding: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        sort: Option<CollectionSort>,
     },
 }
+/// Stable sort of a collection of models by a declared scalar member.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollectionSort {
+    pub by: String,
+    pub direction: SortDirection,
+    pub ties: SortTies,
+    pub missing: SortMissing,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SortDirection {
+    Asc,
+    Desc,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SortTies {
+    InputOrder,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SortMissing {
+    Last,
+}
+
+impl Collection {
+    pub fn sort(&self) -> Option<&CollectionSort> {
+        match self {
+            Self::Bounded { sort, .. } => sort.as_ref(),
+            Self::Scalar(_) => None,
+        }
+    }
+}
+
 /// Scalar collection metadata is exactly false, never true.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScalarCollection;
