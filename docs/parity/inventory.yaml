@@ -478,24 +478,40 @@ features:
     ruby_sources: ["lib/lutaml/model/register.rb", "spec/lutaml/model/register_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Static bundle model resolution exists; dynamic registration/import behavior is not equivalent."
-    rust_evidence: ["src/lml/validate/graph.rs"]
+    scope: "Model@register IDs select a declared model and its mappings. The Rust round trip covers two registers in one bundle. Matched Ruby cases are tracked by the exporter follow-up."
+    rust_evidence: ["src/lml/validate/graph.rs", "src/generator/mod.rs", "tests/register_resolution.rs"]
+
+  - id: "register.runtime"
+    area: "resolution"
+    ruby_sources: ["lib/lutaml/model/register.rb", "spec/lutaml/model/register_spec.rb"]
+    status: "ruby-host-only"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Dynamic registration mutates Ruby's live type registry and requires the Ruby host."
+    rust_evidence: ["src/lml/validate/graph.rs", "tests/register_resolution.rs"]
 
   - id: "namespace"
     area: "resolution"
     ruby_sources: ["lib/lutaml/model/register/namespace_binding.rb", "spec/lutaml/model/namespace_versioning_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Static namespaces survive graph import and XML projection; dynamic Ruby namespace binding remains."
-    rust_evidence: ["src/xml/projection.rs", "tests/xml_projection.rs"]
+    scope: "Register-specific models carry their resolved XML namespaces as URI and prefix data. The Rust round trip covers selecting a namespace by model ID. Matched Ruby cases are tracked by the exporter follow-up."
+    rust_evidence: ["src/xml/projection.rs", "tests/register_resolution.rs"]
+
+  - id: "namespace.ruby-binding"
+    area: "resolution"
+    ruby_sources: ["lib/lutaml/model/register/namespace_binding.rb", "spec/lutaml/model/namespace_versioning_spec.rb"]
+    status: "ruby-host-only"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Live namespace binding objects require the Ruby classes and registry."
+    rust_evidence: ["src/lml/validate/graph.rs", "tests/register_resolution.rs"]
 
   - id: "type-substitution"
     area: "resolution"
     ruby_sources: ["lib/lutaml/model/type_substitution.rb", "spec/lutaml/model/type_substitution_spec.rb"]
-    status: "missing"
+    status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Runtime register-scoped type substitution needs dedicated implementation and cases."
-    rust_evidence: []
+    scope: "A declarative bundle table substitutes model references and discriminator cases within a register before generation. Matched Ruby cases and broader substitution behavior remain open."
+    rust_evidence: ["src/lml/validate/graph.rs", "src/lml/mod.rs", "tests/register_resolution.rs"]
 
   - id: "liquid"
     area: "liquid"
