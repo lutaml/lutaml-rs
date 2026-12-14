@@ -45,6 +45,40 @@ fn packages() -> Vec<Package> {
         .collect()
 }
 
+fn unexecuted_case_detail(case: &Value) -> String {
+    match case["format"].as_str().unwrap() {
+        "json" | "xml" => "required case was not executed".to_owned(),
+        "yaml" if case["model_id"] == "SampleModel@default" =>
+            "artifact generation is blocked by the model's unsupported XML hash mapping; follow-up: XML hash mapping: artifact generation for hash attributes (unblocks SampleModel YAML cases)".to_owned(),
+        format => {
+            format!("no generated Rust {format} codec; required case was not executed")
+        }
+    }
+}
+
+#[test]
+fn sample_yaml_cases_remain_failed_with_xml_hash_follow_up() {
+    let package = &packages()[2];
+    for id in ["sample-yaml", "sample-defaults"] {
+        let case = package.index["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["id"] == id)
+            .unwrap();
+        let row = case_result(package, case, None, Some(&unexecuted_case_detail(case)));
+        assert_eq!(row["status"], "failed", "{id}");
+        assert_eq!(row["executed"], false, "{id}");
+        assert!(
+            row["detail"].as_str().unwrap().contains(
+                "XML hash mapping: artifact generation for hash attributes (unblocks SampleModel YAML cases)"
+            ),
+            "{id}: {}",
+            row["detail"]
+        );
+    }
+}
+
 #[test]
 fn unfinished_types_and_facets_link_to_tagged_follow_up_cards() {
     let inventory = feature_inventory();
@@ -558,31 +592,13 @@ fn replay_corpus() {
         }
         for case in cases {
             let id = case["id"].as_str().unwrap();
-            let unsupported = match case["format"].as_str().unwrap() {
-                "json" | "xml" => "required case was not executed".to_owned(),
-                "yaml" => {
-                    "no generated Rust YAML codec; follow-up: YAML codec for generated models"
-                        .to_owned()
-                }
-                format => {
-                    format!("no generated Rust {format} codec; required case was not executed")
-                }
-            };
-<<<<<<< HEAD
-            let row = case_result(
-=======
+            let unsupported = unexecuted_case_detail(case);
             results.push(case_result(
->>>>>>> origin/main
                 package,
                 case,
                 actual.get(id),
                 failures.get(id).map(String::as_str).or(Some(&unsupported)),
-<<<<<<< HEAD
-            );
-            results.push(row);
-=======
             ));
->>>>>>> origin/main
         }
         if let Some(rows) = package.index["refused"].as_array() {
             refusals.extend(rows.iter().cloned());

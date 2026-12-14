@@ -390,13 +390,8 @@ features:
     ruby_sources: ["lib/lutaml/model/attribute.rb", "spec/lutaml/model/mutable_default_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-<<<<<<< HEAD
     scope: "Declarative defaults include independently owned neutral hashes and apply only to absent fields, with provenance. YAML SampleModel replay is blocked by its unsupported XML hash mapping during artifact generation; callable defaults need Ruby-host coverage."
     rust_evidence: ["src/generator/mod.rs", "tests/generator.rs", "tests/yaml.rs", "tests/xml_defaults.rs", "tests/json.rs", "tests/parity.rs"]
-=======
-    scope: "The Ruby JSON profile applies declarative defaults to absent fields and keeps provenance. YAML SampleModel defaults need the generated YAML codec; callable and mutable default semantics need coverage."
-    rust_evidence: ["tests/xml_defaults.rs", "tests/json.rs", "tests/parity.rs"]
->>>>>>> origin/main
 
   - id: "value-policy"
     area: "values"
@@ -638,13 +633,8 @@ features:
     ruby_sources: ["lib/lutaml/yaml.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-<<<<<<< HEAD
-    scope: "Generated model YAML reads and writes use optional yeptris, including neutral hash defaults. The pinned SampleModel cases are blocked by their unsupported XML hash mapping during artifact generation. Ruby YAML 1.1 resolution and Psych output bytes remain open."
-    rust_evidence: ["src/codecs/yaml.rs", "tests/yaml.rs", "tests/parity.rs"]
-=======
-    scope: "LML YAML input exists, not a general generated model YAML codec; safe-load types and dump options remain."
-    rust_evidence: ["src/lml/yaml.rs"]
->>>>>>> origin/main
+    scope: "LML YAML input exists; generated model YAML codec support was reverted. The pinned SampleModel cases are blocked by their unsupported XML hash mapping during artifact generation. Ruby YAML 1.1 resolution and Psych output bytes remain open."
+    rust_evidence: ["src/lml/yaml.rs", "tests/parity.rs"]
     ruby_directory: "lib/lutaml/yaml"
 
   - id: "format.yamls"
