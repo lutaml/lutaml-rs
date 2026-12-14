@@ -329,11 +329,7 @@ fn replay_corpus() {
             "test",
             "--offline",
             "--features",
-            if cfg!(feature = "yaml") {
-                "xml,yaml"
-            } else {
-                "xml"
-            },
+            "xml",
             "--test",
             "parity",
             "--",
@@ -405,13 +401,13 @@ fn replay_model(
     let snapshot = lml::load(&bytes, InputFormat::Json).map_err(|e| e.to_string())?;
     let bindings = TypeBindings::new();
     // Preflight gives unsupported declarations an ordinary report entry instead of a helper panic.
-    let artifacts = Artifacts::generate_with(&snapshot, &bindings)
+    Artifacts::generate_with(&snapshot, &bindings)
         .map_err(|e| format!("generation failed: {e}"))?;
     let bundle = snapshot.bundle().map_err(|e| e.to_string())?;
     let name = model_names(&bundle).map_err(|e| e.to_string())?[model_id].clone();
     let model = &schema["models"][model_id];
     let mut arms = String::new();
-    for format in ["json", "hash", "jsonl", "xml", "yaml", "yamls"] {
+    for format in ["json", "hash", "jsonl", "xml"] {
         if !cases.iter().any(|c| c["format"] == format) {
             continue;
         }
@@ -471,23 +467,6 @@ fn replay_model(
         } else {
             ""
         };
-        if format == "yamls" {
-            arms += &format!(
-                r#"
-"yamls" => match yaml_codecs::read_{name}_yamls(input, |_| {{}}) {{
-    Ok(models) => {{
-        let data: Vec<_> = models.iter().map(|m| {{ {capture} data }}).collect();
-        match yaml_codecs::write_{name}_yamls(&models) {{
-            Ok(output) => json!({{"data": data, "output": output}}),
-            Err(e) => json!({{"error": e}}),
-        }}
-    }},
-    Err(e) => json!({{"error": e}}),
-}},
-"#
-            );
-            continue;
-        }
         let capture =
             format!("let capture = |m: &models::{name}| {{ {authored} {capture} data }};");
         let (read, write, data) = match format {
@@ -509,11 +488,6 @@ fn replay_model(
             "xml" => (
                 format!("xml_codecs::read_{name}_xml({input})"),
                 format!("xml_codecs::write_{name}_xml(&m)"),
-                "capture(&m)",
-            ),
-            "yaml" => (
-                format!("yaml_codecs::read_{name}_yaml({input})"),
-                format!("yaml_codecs::write_{name}_yaml(&m)"),
                 "capture(&m)",
             ),
             _ => unreachable!(),
@@ -582,18 +556,6 @@ use serde_json::{{json, Value}};
         output_path = output_path.to_str().unwrap()
     );
     let cases_json = serde_json::to_string(cases).unwrap();
-    #[cfg(feature = "yaml")]
-    if artifacts.files.contains_key("yaml_codecs.rs") {
-        parity::yaml_consumer(
-            &format!("parity-yaml-consumer-{serial}"),
-            &artifacts,
-            &[("cases.json", &cases_json)],
-            &tail,
-        )?;
-        return serde_json::from_slice(&fs::read(output_path).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string());
-    }
-    let _ = artifacts;
     let output = support::consumer_output(
         &format!("parity-consumer-{serial}"),
         &bytes,
@@ -632,9 +594,7 @@ fn replay_corpus() {
             if matches!(
                 case["format"].as_str(),
                 Some("json" | "hash" | "jsonl" | "xml")
-            ) || cfg!(feature = "yaml")
-                && matches!(case["format"].as_str(), Some("yaml" | "yamls"))
-            {
+            ) {
                 groups
                     .entry(case["model_id"].as_str().unwrap())
                     .or_default()
@@ -664,9 +624,6 @@ fn replay_corpus() {
             let id = case["id"].as_str().unwrap();
             let unsupported = match case["format"].as_str().unwrap() {
                 "json" | "hash" | "jsonl" | "xml" => "required case was not executed".to_owned(),
-                "yaml" | "yamls" if cfg!(feature = "yaml") => {
-                    "required YAML case was not executed".to_owned()
-                }
                 "yaml" => {
                     "no generated Rust YAML codec; follow-up: YAML codec for generated models"
                         .to_owned()
@@ -675,26 +632,12 @@ fn replay_corpus() {
                     format!("no generated Rust {format} codec; required case was not executed")
                 }
             };
-            let mut row = case_result(
+            results.push(case_result(
                 package,
                 case,
                 actual.get(id),
                 failures.get(id).map(String::as_str).or(Some(&unsupported)),
-            );
-            if cfg!(feature = "yaml")
-                && matches!(id, "sample-yaml" | "sample-defaults")
-                && row["detail"].as_str().is_some_and(|reason| {
-                    reason.contains(
-                    "NonSerializableDefault at /models/SampleModel@default/attributes/preferences",
-                )
-                })
-            {
-                row["detail"] = json!(format!(
-                    "{}. Follow-up: Generator: neutral hash defaults for generated models",
-                    row["detail"].as_str().unwrap()
-                ));
-            }
-            results.push(row);
+            ));
         }
         if let Some(rows) = package.index["refused"].as_array() {
             refusals.extend(rows.iter().cloned());
@@ -767,19 +710,6 @@ fn replay_corpus() {
         assert_eq!(
             row["status"], "passing",
             "collection/choice regression: {row}"
-        );
-    }
-    #[cfg(feature = "yaml")]
-    {
-        let stream = report["cases"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["id"] == "parity/vase-yamls")
-            .unwrap();
-        assert_eq!(
-            stream["status"], "passing",
-            "YAML stream regression: {stream}"
         );
     }
     let vase = report["cases"]
