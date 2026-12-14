@@ -390,8 +390,8 @@ features:
     ruby_sources: ["lib/lutaml/model/attribute.rb", "spec/lutaml/model/mutable_default_spec.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "The Ruby JSON profile applies declarative defaults to absent fields and keeps provenance. YAML SampleModel defaults need the generated YAML codec; callable and mutable default semantics need coverage."
-    rust_evidence: ["tests/xml_defaults.rs", "tests/json.rs", "tests/parity.rs"]
+    scope: "Declarative defaults include independently owned neutral hashes and apply only to absent fields, with provenance. SampleModel YAML replay awaits the YAML codec re-land, and its XML hash mapping remains unsupported for artifact generation. Callable defaults need Ruby-host coverage."
+    rust_evidence: ["src/generator/mod.rs", "tests/generator.rs", "tests/xml_defaults.rs", "tests/json.rs", "tests/parity.rs"]
 
   - id: "value-policy"
     area: "values"
@@ -633,8 +633,8 @@ features:
     ruby_sources: ["lib/lutaml/yaml.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "LML YAML input exists, not a general generated model YAML codec; safe-load types and dump options remain."
-    rust_evidence: ["src/lml/yaml.rs"]
+    scope: "LML YAML input exists; generated model YAML codec support was reverted. The pinned SampleModel YAML cases await the YAML codec re-land, and the model’s XML hash mapping remains unsupported for artifact generation. Ruby YAML 1.1 resolution and Psych output bytes remain open."
+    rust_evidence: ["src/lml/yaml.rs", "tests/parity.rs"]
     ruby_directory: "lib/lutaml/yaml"
 
   - id: "format.yamls"
