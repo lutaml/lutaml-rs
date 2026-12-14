@@ -34,8 +34,6 @@ runtime = []
 wasm = ["runtime", "dep:wasm-bindgen", "dep:serde-wasm-bindgen"]
 # Native XML codecs over the pinned moxml-rs document faces.
 xml = ["runtime", "dep:moxml"]
-# Native model YAML and YAML stream codecs.
-yaml = ["runtime", "dep:yeptris"]
 
 [dependencies]
 serde = { version = "=1.0.219", features = ["derive"] }
@@ -49,4 +47,3 @@ wasm-bindgen = { version = "=0.2.100", optional = true }
 serde-wasm-bindgen = { version = "=0.6.5", optional = true }
 unsafe-libyaml = { version = "=0.2.11", optional = true }
 moxml = { git = "https://github.com/lutaml/moxml-rs", rev = "3712b6ff5b461fc286514b74680bee5442adcc7e", optional = true }
-yeptris = { version = "=0.6.106", features = ["vendored"], optional = true }

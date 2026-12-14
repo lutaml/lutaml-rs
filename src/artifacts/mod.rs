@@ -66,12 +66,6 @@ impl Artifacts {
             module.push_str("pub use lutaml_rs::xml as xml_rt;\npub mod xml_codecs;\n");
             capabilities.push("xml".into());
         }
-        #[cfg(feature = "yaml")]
-        if bundle.models.values().any(|m| m.mappings.yaml.is_some()) {
-            files.extend(crate::codecs::yaml::generate(&bundle, bindings)?);
-            module.push_str("pub mod yaml_codecs;\n");
-            capabilities.extend(["yaml".into(), "yamls".into()]);
-        }
         files.insert("mod.rs".into(), module);
         let manifest = Manifest {
             manifest: 1,
@@ -85,8 +79,6 @@ impl Artifacts {
                         include_bytes!("../generator/runtime.rs.txt").as_slice(),
                         include_bytes!("../codecs/mod.rs").as_slice(),
                         include_bytes!("../codecs/runtime.rs.txt").as_slice(),
-                        #[cfg(feature = "yaml")]
-                        include_bytes!("../codecs/yaml.rs").as_slice(),
                         #[cfg(feature = "xml")]
                         include_bytes!("../xml/emitter.rs").as_slice(),
                         #[cfg(feature = "xml")]
