@@ -35,6 +35,9 @@ wasm = ["runtime", "dep:wasm-bindgen", "dep:serde-wasm-bindgen"]
 # Native XML codecs over the pinned moxml-rs document faces.
 xml = ["runtime", "dep:moxml"]
 
+# Native TOML codecs require libteptris (set TEPTRIS_LIB_PATH if needed).
+toml = ["runtime", "dep:teptris"]
+
 [dependencies]
 serde = { version = "=1.0.219", features = ["derive"] }
 serde_json = { version = "=1.0.140", features = ["arbitrary_precision", "preserve_order"] }
@@ -47,3 +50,4 @@ wasm-bindgen = { version = "=0.2.100", optional = true }
 serde-wasm-bindgen = { version = "=0.6.5", optional = true }
 unsafe-libyaml = { version = "=0.2.11", optional = true }
 moxml = { git = "https://github.com/lutaml/moxml-rs", rev = "3712b6ff5b461fc286514b74680bee5442adcc7e", optional = true }
+teptris = { version = "=0.3.35", optional = true, default-features = false }

@@ -329,7 +329,11 @@ fn replay_corpus() {
             "test",
             "--offline",
             "--features",
-            "xml",
+            if cfg!(feature = "toml") {
+                "xml,toml"
+            } else {
+                "xml"
+            },
             "--test",
             "parity",
             "--",
@@ -407,7 +411,7 @@ fn replay_model(
     let name = model_names(&bundle).map_err(|e| e.to_string())?[model_id].clone();
     let model = &schema["models"][model_id];
     let mut arms = String::new();
-    for format in ["json", "hash", "jsonl", "xml"] {
+    for format in ["json", "hash", "jsonl", "xml", "toml"] {
         if !cases.iter().any(|c| c["format"] == format) {
             continue;
         }
@@ -483,6 +487,11 @@ fn replay_model(
             "json" => (
                 format!("if ruby {{ json_codecs::read_{name}_json_ruby(input) }} else {{ json_codecs::read_{name}_json(input) }}"),
                 format!("if ruby {{ json_codecs::write_{name}_json_ruby(&m) }} else {{ json_codecs::write_{name}_json(&m) }}"),
+                "capture(&m)",
+            ),
+            "toml" => (
+                format!("toml_codecs::read_{name}_toml(input)"),
+                format!("toml_codecs::write_{name}_toml(&m)"),
                 "capture(&m)",
             ),
             "xml" => (
@@ -561,7 +570,11 @@ use serde_json::{{json, Value}};
         &bytes,
         &[("cases.json", &cases_json)],
         &tail,
-        "\"xml\"",
+        if cfg!(feature = "toml") {
+            "\"xml\",\"toml\""
+        } else {
+            "\"xml\""
+        },
         &bindings,
     );
     if !output.status.success() {
@@ -594,7 +607,8 @@ fn replay_corpus() {
             if matches!(
                 case["format"].as_str(),
                 Some("json" | "hash" | "jsonl" | "xml")
-            ) {
+            ) || (cfg!(feature = "toml") && case["format"] == "toml")
+            {
                 groups
                     .entry(case["model_id"].as_str().unwrap())
                     .or_default()
@@ -728,5 +742,29 @@ fn replay_corpus() {
         vase["actual"]["data"], expected["expected_data"],
         "typed float projection must match Ruby neutral values"
     );
+    #[cfg(feature = "toml")]
+    {
+        let row = report["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == "parity/vase-toml")
+            .unwrap();
+        let expected = packages[2].index["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == "vase-toml")
+            .unwrap();
+        assert_eq!(row["executed"], true, "TOML must execute: {row}");
+        assert_eq!(row["actual"]["data"], expected["expected_data"]);
+        let parse = |wire: &Value| {
+            lutaml_rs::toml_rt::parse(wire.as_str().expect("TOML text"), "Vase@default").unwrap()
+        };
+        assert_eq!(
+            parse(&row["actual"]["output"]),
+            parse(&expected["expected_output"])
+        );
+    }
     println!("Parity report: {}", directory.join("report.json").display());
 }

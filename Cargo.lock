@@ -140,6 +140,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2",
+ "teptris",
  "unsafe-libyaml",
  "wasm-bindgen",
 ]
@@ -354,6 +355,12 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "teptris"
+version = "0.3.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab824c3729e338b9a24f47119c427c3d55697f759742e977947f25cb4868919c"
 
 [[package]]
 name = "typenum"
