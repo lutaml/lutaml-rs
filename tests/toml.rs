@@ -49,3 +49,134 @@ fn round_trip() {
         &TypeBindings::new(),
     );
 }
+
+#[test]
+fn generated_toml_reads_native_datetime_kinds_through_lexical_bindings() {
+    use lutaml_rs::TypeBinding;
+    use serde_json::json;
+
+    let fields = [
+        ("offset", "date_time_with_timezone"),
+        ("local", "date_time"),
+        ("date", "date"),
+        ("time", "time_without_date"),
+        ("label", "string"),
+        ("details", "hash"),
+        ("times", "time_without_date"),
+    ];
+    let attributes: Vec<_> = fields
+        .iter()
+        .map(|(field, builtin)| {
+            json!({
+                "name": field, "type": {"kind": "builtin", "name": builtin}, "required": false,
+                "collection": if *field == "times" { json!({"min":0,"max":null}) } else { json!(false) },
+                "default": {"present": false}, "initialize_empty": false
+            })
+        })
+        .collect();
+    let rules: Vec<_> = fields
+        .iter()
+        .map(|(field, _)| json!({"key":[field], "to":field}))
+        .collect();
+    let bundle = json!({
+        "lml_bundle": 1, "roots": ["Clock@default"], "value_types": {}, "capabilities": ["toml"],
+        "models": {"Clock@default": {
+            "lml": 2, "model": "Clock", "register": "default",
+            "attributes": attributes, "mappings": {"toml": {"rules":rules}}
+        }}
+    });
+    let bindings = fields[..4]
+        .iter()
+        .map(|(field, builtin)| {
+            (
+                format!("builtin:{builtin}"),
+                TypeBinding {
+                    rust_type: "crate::lexical::Lexical".into(),
+                    codec: Some(format!("xml:crate::lexical::{field}")),
+                },
+            )
+        })
+        .collect();
+    support::run_consumer(
+        "toml-datetime-consumer",
+        &serde_json::to_vec(&bundle).unwrap(),
+        &[],
+        r###"
+mod lexical {
+    // A caller-owned value type that retains the spelling accepted by its
+    // lexical codec, including fractional digits and the offset.
+    #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[serde(transparent)]
+    pub struct Lexical(String);
+
+    fn read(text: &str, kind_matches: bool) -> Result<Option<Lexical>, &'static str> {
+        if !kind_matches {
+            return Err("wrong lexical shape for caller binding");
+        }
+        Ok(Some(Lexical(text.into())))
+    }
+
+    fn datetime(text: &str) -> Option<&str> {
+        let (date, time) = text.split_once(['T', ' '])?;
+        (date.len() == 10 && time.as_bytes().get(2) == Some(&b':')).then_some(time)
+    }
+
+    macro_rules! codec {
+        ($name:ident, $accepts:expr) => {
+            pub mod $name {
+                pub fn parse(text: &str) -> Result<Option<super::Lexical>, &'static str> {
+                    super::read(text, ($accepts)(text))
+                }
+            }
+        }
+    }
+    codec!(offset, |text| super::datetime(text).is_some_and(|t| t.contains(['Z', '+', '-'])));
+    codec!(local, |text| super::datetime(text).is_some_and(|t| !t.contains(['Z', '+', '-'])));
+    codec!(date, |text: &str| text.len() == 10 && text.as_bytes()[4] == b'-');
+    codec!(time, |text: &str| text.as_bytes().get(2) == Some(&b':'));
+}
+
+#[test]
+fn round_trips_all_four_native_kinds_as_quoted_output() {
+    use toml_codecs::*;
+    for offset in ["1979-05-27T07:32:00.123456789-07:00",
+                   "1979-05-27 07:32:00.123456789123+00:00",
+                   "1979-05-27T07:32:00Z"] {
+        let model = read_Clock_toml(&format!(
+            "offset = {offset}\nlocal = 1979-05-27 07:32:00\ndate = 1979-05-27\ntime = 07:32:00.5\ntimes = [07:32:00.500, 12:34]\nlabel = \"1979-05-27\" # 07:32:00\n"
+        )).unwrap();
+        let wire = write_Clock_toml(&model).unwrap();
+        for (key, text) in [("offset", offset), ("local", "1979-05-27 07:32:00"),
+                            ("date", "1979-05-27"), ("time", "07:32:00.5"), ("label", "1979-05-27")] {
+            assert!(wire.contains(&format!("{key} = '{text}'")) ||
+                    wire.contains(&format!("{key} = \"{text}\"")), "{wire}");
+        }
+        let json = json_codecs::write_Clock_json(&model).unwrap();
+        let data: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(data["times"], serde_json::json!(["07:32:00.500", "12:34"]));
+        assert_eq!(read_Clock_toml(&wire).unwrap(), model);
+    }
+}
+
+#[test]
+fn rejects_native_values_without_a_matching_datetime_field() {
+    use toml_codecs::*;
+    for (input, field, kind, declared) in [
+        ("local = 1979-05-27T07:32:00-07:00", "local", "offset datetime", "date_time"),
+        ("local = 1979-05-27", "local", "local date", "date_time"),
+        ("label = 1979-05-27", "label", "local date", "string"),
+        ("details = { nested = [07:32:00.5] }", "details", "local time", "hash"),
+        ("other = 1979-05-27", "other", "local date", "untyped"),
+    ] {
+        let error = read_Clock_toml(input).unwrap_err();
+        assert_eq!(error.reason, contracts::ErrorReason::InvalidDocument);
+        assert_eq!(error.format.as_deref(), Some("toml"));
+        assert_eq!(error.attribute.as_deref(), Some(field));
+        assert_eq!(error.detail.unwrap(), format!("{kind} does not match {declared}"));
+    }
+}
+"###,
+        "\"toml\"",
+        &bindings,
+    );
+}
