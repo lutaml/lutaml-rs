@@ -441,6 +441,17 @@ impl JsonCodecEmitter for RustJsonEmitter {
         bundle: &Bundle,
         bindings: &TypeBindings,
     ) -> ContractResult<SourceMap> {
+        self.generate_key_codecs(bundle, bindings, false)
+    }
+}
+
+impl RustJsonEmitter {
+    fn generate_key_codecs(
+        &self,
+        bundle: &Bundle,
+        bindings: &TypeBindings,
+        toml: bool,
+    ) -> ContractResult<SourceMap> {
         // Sharing the actual model emitter validation prevents a codec artifact that
         // claims successful support for a type the static model cannot represent.
         crate::generator::RustEmitter.generate_models(bundle, bindings)?;
@@ -605,7 +616,7 @@ impl JsonCodecEmitter for RustJsonEmitter {
                 emit_strict(&mut out, id, name, model, &names)?;
             }
             if let Some(k) = &keyed {
-                emit_keyed(&mut out, id, name, k, bundle, &names, has_hash)?;
+                emit_keyed(&mut out, id, name, k, &names, has_hash, toml)?;
             }
             writeln!(out,"#[allow(non_snake_case)]\nfn decode_{name}(input:Value,ruby:bool)->ContractResult<Value>{{let mut wire=object(input,{})?; let mut data=Map::new();",q(id)).unwrap();
             if nested.contains(id) {
@@ -631,17 +642,33 @@ impl JsonCodecEmitter for RustJsonEmitter {
                 }
             }
             if model.ordered_content.is_some() {
-                out.push_str("if let Some(v)=wire.remove(\"__lml_content\"){data.insert(\"__lml_content\".into(),v); }\n");
+                out.push_str("if let Some(v)=wire.remove(\"__lml_content\"){");
+                if toml {
+                    writeln!(out, "lutaml_rs::toml_rt::reject_datetime(&v,{},\"__lml_content\",\"untyped\",true)?;", q(id)).unwrap();
+                }
+                out.push_str("data.insert(\"__lml_content\".into(),v); }\n");
             }
             let loose = if has_hash {
                 format!("for v in wire.values(){{no_loose(v,{})?;}}", q(id))
             } else {
                 String::new()
             };
-            writeln!(out,"if !wire.is_empty(){{{loose}return Err(failure(ErrorReason::InvalidDocument,{}, \"\", \"/input\", \"unknown wire key\"));}} hydrate_{name}(data,ruby) }}",q(id)).unwrap();
+            let reject_unknown = if toml {
+                format!("for (key,v) in &wire {{lutaml_rs::toml_rt::reject_datetime(v,{},key,\"untyped\",true)?;}}", q(id))
+            } else {
+                String::new()
+            };
+            writeln!(out,"if !wire.is_empty(){{{reject_unknown}{loose}return Err(failure(ErrorReason::InvalidDocument,{}, \"\", \"/input\", \"unknown wire key\"));}} hydrate_{name}(data,ruby) }}",q(id)).unwrap();
             writeln!(out,"#[allow(non_snake_case)]\nfn hydrate_{name}(mut data:Map<String,Value>,ruby:bool)->ContractResult<Value>{{let _ = ruby;").unwrap();
             for a in &model.attributes {
                 writeln!(out, "if let Some(mut v)=data.remove({}){{", q(&a.name)).unwrap();
+                if toml
+                    && !keyed
+                        .as_ref()
+                        .is_some_and(|k| k.root && k.attribute.name == a.name)
+                {
+                    emit_toml_datetime(&mut out, a, id, bindings);
+                }
                 if keyed
                     .as_ref()
                     .is_some_and(|k| !k.root && k.attribute.name == a.name)
@@ -945,9 +972,9 @@ fn emit_keyed(
     id: &str,
     parent: &str,
     k: &Keyed<'_>,
-    bundle: &Bundle,
     names: &BTreeMap<String, String>,
     has_hash: bool,
+    toml: bool,
 ) -> ContractResult<()> {
     let child = names.get(target(k.attribute).unwrap()).unwrap();
     let key = k
@@ -959,6 +986,15 @@ fn emit_keyed(
     let keyonly = k.paths.len() == 1;
     writeln!(out,"#[allow(non_snake_case)]\nfn unkey_{parent}(input:Value,ruby:bool)->ContractResult<Value>{{let input=object(input,{})?;let mut items=Vec::new();for (key,body)in input{{",q(id)).unwrap();
     if keyonly {
+        if toml {
+            writeln!(
+                out,
+                "lutaml_rs::toml_rt::reject_datetime(&body,{},&key,{},!body.is_object())?;",
+                q(id),
+                q(target(k.attribute).unwrap())
+            )
+            .unwrap();
+        }
         writeln!(
             out,
             "let mut item=object(decode_{child}(body,ruby)?,{})?;",
@@ -967,7 +1003,7 @@ fn emit_keyed(
         .unwrap();
     } else {
         out.push_str("let mut item=Map::new();\n");
-        if has_hash {
+        if has_hash || toml {
             let mut keep = Vec::new();
             for path in k.paths.values() {
                 match path {
@@ -976,13 +1012,18 @@ fn emit_keyed(
                     Path::Members(path) => keep.push(format!("&{}[..]", path_expr(path))),
                 }
             }
-            writeln!(
-                out,
-                "no_loose_except(&body,&[{}],{})?;",
-                keep.join(","),
-                q(id)
-            )
-            .unwrap();
+            let keep = keep.join(",");
+            if toml {
+                writeln!(
+                    out,
+                    "lutaml_rs::toml_rt::reject_unmapped_datetime(&body,&[{keep}],{},&key)?;",
+                    q(id)
+                )
+                .unwrap();
+            }
+            if has_hash {
+                writeln!(out, "no_loose_except(&body,&[{keep}],{})?;", q(id)).unwrap();
+            }
         }
         for (member, path) in &k.paths {
             match path {
@@ -1051,7 +1092,6 @@ fn emit_keyed(
         out.push_str("if !has_value && body.is_null(){body=Value::Object(Map::new());}\n");
     }
     writeln!(out,"if result.insert(key,body).is_some(){{return Err(failure(ErrorReason::InvalidDocument,{}, {}, \"/output\", \"duplicate collection key\"));}}}}Ok(Value::Object(result))}}",q(id),q(&k.attribute.name)).unwrap();
-    let _ = bundle;
     Ok(())
 }
 fn member_emit(
@@ -1061,6 +1101,51 @@ fn member_emit(
     names: &BTreeMap<String, String>,
 ) -> ContractResult<()> {
     member(out, a, id, names, true)
+}
+
+fn emit_toml_datetime(out: &mut String, a: &Attribute, id: &str, bindings: &TypeBindings) {
+    let (declared, kind, codec) = match &a.value_type {
+        TypeRef::Builtin { name } => {
+            let kind = match name {
+                BuiltinType::DateTimeWithTimezone => Some("offset datetime"),
+                BuiltinType::DateTime => Some("local datetime"),
+                BuiltinType::Date => Some("local date"),
+                BuiltinType::TimeWithoutDate => Some("local time"),
+                _ => None,
+            };
+            let declared = serde_json::to_value(name).unwrap();
+            let codec = crate::generator::builtin_binding(name, bindings)
+                .and_then(TypeBinding::xml_codec_module);
+            (declared.as_str().unwrap().to_owned(), kind, codec)
+        }
+        TypeRef::Model { id } | TypeRef::Value { id } => (id.clone(), None, None),
+    };
+    let collection = q(&format!("collection of {declared}"));
+    let (id, field, declared) = (q(id), q(&a.name), q(&declared));
+    let nested = if target(a).is_none() {
+        "true"
+    } else {
+        "!value.is_object()"
+    };
+    let statement = match (kind, codec) {
+        (Some(kind), Some(codec)) => format!(
+            "lutaml_rs::toml_rt::bind_datetime(value,{id},{field},{declared},{},{codec}::parse)?;",
+            q(kind)
+        ),
+        (Some(kind), None) => format!(
+            "lutaml_rs::toml_rt::require_datetime_binding(value,{id},{field},{declared},{})?;",
+            q(kind)
+        ),
+        _ => {
+            format!("lutaml_rs::toml_rt::reject_datetime(value,{id},{field},{declared},{nested})?;")
+        }
+    };
+    match a.collection {
+        Collection::Scalar(_) => writeln!(out, "{{let value=&mut v;{statement}}}").unwrap(),
+        Collection::Bounded { .. } => {
+            writeln!(out, "lutaml_rs::toml_rt::reject_datetime(&v,{id},{field},{collection},false)?; if let Value::Array(items)=&mut v {{for value in items{{{statement}}}}} else {{lutaml_rs::toml_rt::reject_datetime(&v,{id},{field},{collection},true)?;}}").unwrap();
+        }
+    }
 }
 
 #[cfg(feature = "toml")]
@@ -1081,7 +1166,7 @@ pub(crate) fn generate_toml_codecs(
         }
     }
     let mut sources = RustJsonEmitter
-        .generate_json_codecs(&projection, bindings)
+        .generate_key_codecs(&projection, bindings, true)
         .map_err(lutaml_rs::toml_rt::toml_error)?;
     let mapped = sources.remove("json_codecs.rs").expect("key codec source");
     let mut source = format!(
