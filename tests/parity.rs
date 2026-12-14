@@ -49,7 +49,7 @@ fn unexecuted_case_detail(case: &Value) -> String {
     match case["format"].as_str().unwrap() {
         "json" | "xml" => "required case was not executed".to_owned(),
         "yaml" if case["model_id"] == "SampleModel@default" =>
-            "artifact generation is blocked by the model's unsupported XML hash mapping; follow-up: XML hash mapping: artifact generation for hash attributes (unblocks SampleModel YAML cases)".to_owned(),
+            "generated model YAML support was reverted; follow-up: Re-land #28 (YAML/YAMLS through yeptris)".to_owned(),
         format => {
             format!("no generated Rust {format} codec; required case was not executed")
         }
@@ -57,7 +57,7 @@ fn unexecuted_case_detail(case: &Value) -> String {
 }
 
 #[test]
-fn sample_yaml_cases_remain_failed_with_xml_hash_follow_up() {
+fn sample_yaml_cases_remain_failed_with_yaml_reland_follow_up() {
     let package = &packages()[2];
     for id in ["sample-yaml", "sample-defaults"] {
         let case = package.index["cases"]
@@ -70,9 +70,10 @@ fn sample_yaml_cases_remain_failed_with_xml_hash_follow_up() {
         assert_eq!(row["status"], "failed", "{id}");
         assert_eq!(row["executed"], false, "{id}");
         assert!(
-            row["detail"].as_str().unwrap().contains(
-                "XML hash mapping: artifact generation for hash attributes (unblocks SampleModel YAML cases)"
-            ),
+            row["detail"]
+                .as_str()
+                .unwrap()
+                .contains("Re-land #28 (YAML/YAMLS through yeptris)"),
             "{id}: {}",
             row["detail"]
         );
