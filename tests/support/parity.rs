@@ -354,7 +354,7 @@ pub fn case_result(
     json!({"id": format!("{}/{}", package.name, case["id"].as_str().unwrap()), "case_id":case["id"],
         "package":package.name, "feature_ids":case["feature_ids"], "model_id":case["model_id"],
         "format":case["format"], "comparison":case["comparison"], "wire_profile":case["wire_profile"], "data_profile":case["data_profile"],
-        "backend":match case["format"].as_str() {Some("xml") => Some("moxml"), Some("json") => Some("generated-json"), _ => None}, "target_profile":"rust-native",
+        "backend":match case["format"].as_str() {Some("xml") => Some("moxml"), Some("json" | "hash" | "jsonl") => Some("generated-json"), _ => None}, "target_profile":"rust-native",
         "ruby_revision":package.index["source_revision"], "executed":actual.is_some(),
         "status":if error.is_none() {"passing"} else {"failed"}, "detail":error, "actual":actual})
 }
