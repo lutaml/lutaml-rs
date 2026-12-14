@@ -649,10 +649,10 @@ features:
   - id: "format.toml"
     area: "formats"
     ruby_sources: ["lib/lutaml/toml.rb"]
-    status: "missing"
+    status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Model TOML mappings, arrays/tables, datetime values and toml-rb/tomlib/teptris adapter options."
-    rust_evidence: []
+    scope: "Generated TOML mappings via teptris with canonical arrays and tables. The pinned Ruby bytes differ in string quoting. Native datetime values, comments, and Ruby adapter selection remain open."
+    rust_evidence: ["src/codecs/toml.rs", "tests/parity.rs", "tests/toml.rs"]
     ruby_directory: "lib/lutaml/toml"
 
   - id: "format.xml"

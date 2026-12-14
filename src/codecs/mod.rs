@@ -1062,3 +1062,54 @@ fn member_emit(
 ) -> ContractResult<()> {
     member(out, a, id, names, true)
 }
+
+#[cfg(feature = "toml")]
+#[allow(dead_code)] // Some integration tests include this source directly.
+pub(crate) fn generate_toml_codecs(
+    bundle: &Bundle,
+    bindings: &TypeBindings,
+) -> ContractResult<SourceMap> {
+    let mut projection = bundle.clone();
+    for (id, model) in &mut projection.models {
+        model.mappings.json = model.mappings.toml.clone();
+        if !hook_methods(&rules(model)).is_empty() {
+            return Err(lutaml_rs::toml_rt::toml_error(fail(
+                id,
+                "",
+                "TOML mapping hooks are unsupported",
+            )));
+        }
+    }
+    let mut sources = RustJsonEmitter
+        .generate_json_codecs(&projection, bindings)
+        .map_err(lutaml_rs::toml_rt::toml_error)?;
+    let mapped = sources.remove("json_codecs.rs").expect("key codec source");
+    let mut source = format!(
+        "#[allow(unused_imports)]\nuse super::{{contracts, models, values}};\n\
+         #[allow(dead_code)]\nmod mapping {{\n{mapped}\n}}\n\
+         use contracts::ContractResult;\nuse models::*;\nuse lutaml_rs::toml_rt as toml;\n"
+    );
+    for (id, name) in crate::generator::model_names(bundle)? {
+        if bundle.models[&id].mappings.toml.is_none() {
+            continue;
+        }
+        let id = q(&id);
+        writeln!(
+            source,
+            r#"
+#[allow(non_snake_case)]
+pub fn read_{name}_toml(input: &str) -> ContractResult<{name}> {{
+    let wire = toml::parse(input, {id})?;
+    mapping::read_{name}_json_ruby(&wire.to_string()).map_err(toml::toml_error)
+}}
+#[allow(non_snake_case)]
+pub fn write_{name}_toml(model: &{name}) -> ContractResult<String> {{
+    let wire = mapping::write_{name}_json_ruby(model).map_err(toml::toml_error)?;
+    toml::dump(&wire, {id})
+}}
+"#
+        )
+        .unwrap();
+    }
+    Ok(SourceMap::from([("toml_codecs.rs".into(), source)]))
+}
