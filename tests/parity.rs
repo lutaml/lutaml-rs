@@ -657,20 +657,7 @@ fn replay_corpus() {
         }
         for case in cases {
             let id = case["id"].as_str().unwrap();
-<<<<<<< HEAD
             let unsupported = unexecuted_case_detail(case);
-=======
-            let unsupported = match case["format"].as_str().unwrap() {
-                "json" | "hash" | "jsonl" | "xml" => "required case was not executed".to_owned(),
-                "yaml" => {
-                    "no generated Rust YAML codec; follow-up: YAML codec for generated models"
-                        .to_owned()
-                }
-                format => {
-                    format!("no generated Rust {format} codec; required case was not executed")
-                }
-            };
->>>>>>> origin/main
             results.push(case_result(
                 package,
                 case,

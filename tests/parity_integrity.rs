@@ -32,3 +32,22 @@ fn parity_target_has_no_merge_markers() {
         );
     }
 }
+
+#[test]
+fn parity_target_compiles() {
+    // Run from this independent target so syntax errors in parity.rs are test failures.
+    let mut command = std::process::Command::new(env!("CARGO"));
+    command
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["test", "--locked", "--test", "parity", "--no-run"]);
+    if cfg!(feature = "xml") {
+        command.args(["--features", "xml"]);
+    }
+    let output = command.output().unwrap();
+    assert!(
+        output.status.success(),
+        "parity target failed to compile:\n{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
