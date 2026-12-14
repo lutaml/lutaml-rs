@@ -18,6 +18,9 @@ a spelling equal to ECMAScript `Number::toString`), nested to at most 200 levels
 with no duplicate keys. The XML `any_attribute` target is the same type: it reads as
 string values and writes scalars as text, refusing null and nested values. The JSON
 codec needs serde_json `preserve_order` (lutaml-rs enables it) to keep key order.
+Literal hash defaults, including nested objects and arrays, use this same type.
+Each `apply_defaults()` call initializes absent fields with independently owned
+values; explicit nulls and empty hashes or collections remain unchanged.
 Integer/decimal/rational boundaries use validated lexical string newtypes without
 floating-point conversion. A rational's wire boundary is a terminating decimal;
 exact arithmetic/rendering is the separate values module's responsibility.

@@ -1387,6 +1387,18 @@ fn enum_literal(a: &Attribute, value: &NeutralValue) -> NeutralValue {
     }
     value.clone()
 }
+// Direct emitter callers can construct NeutralValue without the loader's
+// portable integer check. Hash defaults must also fit NeutralNumber at runtime.
+fn neutral_hash_literal(value: &NeutralValue) -> bool {
+    const MAX_INTEGER: u64 = 9_007_199_254_740_991;
+    match value {
+        NeutralValue::Signed(v) => v.unsigned_abs() <= MAX_INTEGER,
+        NeutralValue::Unsigned(v) => *v <= MAX_INTEGER,
+        NeutralValue::Array(values) => values.iter().all(neutral_hash_literal),
+        NeutralValue::Object(values) => values.values().all(neutral_hash_literal),
+        _ => true,
+    }
+}
 fn validate_literal(
     a: &Attribute,
     v: &NeutralValue,
@@ -1418,6 +1430,12 @@ fn validate_literal(
             },
             NeutralValue::Boolean(_),
         ) => true,
+        (
+            TypeRef::Builtin {
+                name: BuiltinType::Hash,
+            },
+            NeutralValue::Object(_),
+        ) => neutral_hash_literal(v),
         (
             TypeRef::Builtin {
                 name: BuiltinType::String | BuiltinType::Token | BuiltinType::Symbol,
