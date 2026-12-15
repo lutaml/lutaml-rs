@@ -29,14 +29,58 @@ pub fn initialize(version: &str, checksum: &str) -> Result<(), JsValue> {
         })
         .map_err(|error| js_error(*error))
 }
+
+/// An instance of the Invoice model generated from this package's LML bundle.
+#[wasm_bindgen]
+pub struct InvoiceInstance(models::Invoice);
+
+#[wasm_bindgen]
+impl InvoiceInstance {
+    /// Parse an Invoice using the generated JSON mapping and validator.
+    pub fn from_json(input: &str) -> Result<InvoiceInstance, JsValue> {
+        parse_invoice(input)
+            .map(Self)
+            .map_err(|error| js_error(*error))
+    }
+
+    /// Write JSON with the generated mapping's canonical field names.
+    pub fn to_json(&self) -> Result<String, JsValue> {
+        SESSION
+            .with(|session| session.borrow().require_initialized())
+            .and_then(|()| json_codecs::write_Invoice_json(&self.0))
+            .map_err(|error| js_error(*error))
+    }
+}
+
+/// Validate an Invoice JSON instance against the bundle compiled into this package.
+#[wasm_bindgen]
+pub fn validate_bundle(input: &str) -> Result<(), JsValue> {
+    parse_invoice(input)
+        .map(|_| ())
+        .map_err(|error| js_error(*error))
+}
+
 #[wasm_bindgen]
 pub fn round_trip_json(input: &str) -> Result<String, JsValue> {
-    round_trip(input).map_err(|error| js_error(*error))
+    InvoiceInstance::from_json(input)?.to_json()
 }
-fn round_trip(input: &str) -> ContractResult<String> {
+
+fn parse_invoice(input: &str) -> ContractResult<models::Invoice> {
     SESSION.with(|session| session.borrow().require_initialized())?;
     let model = json_codecs::read_Invoice_json(input)?;
-    json_codecs::write_Invoice_json(&model)
+    model.validate().map_err(|error| {
+        Box::new(ContractError {
+            reason: ErrorReason::InvalidDocument,
+            model_id: Some(error.model_id.into()),
+            attribute: Some(error.attribute.into()),
+            format: Some("json".into()),
+            rule: None,
+            location: "/input".into(),
+            klass: None,
+            detail: Some(error.reason.into()),
+        })
+    })?;
+    Ok(model)
 }
 #[cfg(test)]
 mod tests {
@@ -70,13 +114,19 @@ mod tests {
         );
         assert!(s.require_initialized().is_err());
         let input = r#"{"amount":"9007199254740993123456789.2300","count":"9007199254740993123456789","enabled":false,"title":null}"#;
-        let model = json_codecs::read_Invoice_json(input).unwrap();
-        let output = json_codecs::write_Invoice_json(&model).unwrap();
+        initialize(GENERATOR_VERSION, LML_CHECKSUM).unwrap();
+        let output = InvoiceInstance::from_json(input)
+            .unwrap()
+            .to_json()
+            .unwrap();
         let value: serde_json::Value = serde_json::from_str(&output).unwrap();
         assert_eq!(value["total"], "9007199254740993123456789.2300");
         assert_eq!(value["count"], "9007199254740993123456789");
         assert_eq!(value["enabled"], false);
         assert!(value["title"].is_null());
+        let missing_amount = parse_invoice(r#"{"title":"Missing total"}"#).unwrap_err();
+        assert_eq!(missing_amount.reason, ErrorReason::InvalidDocument);
+        assert_eq!(missing_amount.attribute.as_deref(), Some("amount"));
         assert!(json_codecs::read_Invoice_json(r#"{"total":123.5}"#).is_err());
     }
 }
