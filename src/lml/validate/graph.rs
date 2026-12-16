@@ -1,7 +1,17 @@
 use super::defaults::typed_value;
 use super::*;
+use std::collections::BTreeMap;
 
-pub(super) fn bundle(n: &Node) -> ContractResult<()> {
+pub(super) fn bundle(n: &Node) -> ContractResult<Option<Node>> {
+    for key in ["runtime_register", "namespace_binding"] {
+        if n.get(key).is_some() {
+            return Err(failure(
+                ErrorReason::UnsupportedMapping,
+                &pointer("", key),
+                "Ruby runtime registration and namespace objects cannot be compiled",
+            ));
+        }
+    }
     keys(
         n,
         &[
@@ -11,6 +21,7 @@ pub(super) fn bundle(n: &Node) -> ContractResult<()> {
             "value_types",
             "capabilities",
             "provenance",
+            "type_substitutions",
         ],
         "",
     )?;
@@ -42,6 +53,9 @@ pub(super) fn bundle(n: &Node) -> ContractResult<()> {
             e
         })?;
     }
+    let resolved = resolve_substitutions(n, models)?;
+    let n = resolved.as_ref().unwrap_or(n);
+    let models = n.get("models").unwrap();
     for (id, m) in models.object().unwrap() {
         let at = pointer("/models", id);
         let result = (|| {
@@ -104,7 +118,98 @@ pub(super) fn bundle(n: &Node) -> ContractResult<()> {
     for (i, root) in roots.array().unwrap().iter().enumerate() {
         target(models, root.string().unwrap(), &format!("/roots/{i}"))?;
     }
-    Ok(())
+    Ok(resolved)
+}
+
+// Substitutions bind model references in a single effective register. Roots
+// remain explicit entry points, and defaults and other user data are untouched.
+fn resolve_substitutions(bundle: &Node, models: &Node) -> ContractResult<Option<Node>> {
+    let Some(table) = bundle.get("type_substitutions") else {
+        return Ok(None);
+    };
+    let mut resolved = BTreeMap::new();
+    for (source, value) in object(table, "/type_substitutions")? {
+        let at = pointer("/type_substitutions", source);
+        let replacement = value.string().ok_or_else(|| {
+            failure(
+                ErrorReason::UnsupportedType,
+                &at,
+                "expected a static model ID",
+            )
+        })?;
+        target(models, source, &at)?;
+        target(models, replacement, &at)?;
+        if source.rsplit_once('@').map(|(_, reg)| reg)
+            != replacement.rsplit_once('@').map(|(_, reg)| reg)
+        {
+            return Err(invalid(&at, "substitution must stay in the same register"));
+        }
+        resolved.insert(source.as_str(), replacement);
+    }
+
+    let mut graph = bundle.clone();
+    if let Node::Object(fields) = &mut graph {
+        fields.retain(|(key, _)| key != "type_substitutions");
+    }
+    if let Some(Node::Object(documents)) = member_mut(&mut graph, "models") {
+        for (_, model) in documents {
+            if let Some(Node::Array(attributes)) = member_mut(model, "attributes") {
+                for attribute in attributes {
+                    if let Some(typ) = member_mut(attribute, "type") {
+                        if typ.get("kind").and_then(Node::string) == Some("model") {
+                            if let Some(id) = member_mut(typ, "id") {
+                                replace_id(id, &resolved);
+                            }
+                        }
+                    }
+                    resolve_discriminators(attribute, &resolved);
+                }
+            }
+            if let Some(Node::Object(mappings)) = member_mut(model, "mappings") {
+                for (_, mapping) in mappings {
+                    for key in ["rules", "sequence"] {
+                        if let Some(Node::Array(rules)) = member_mut(mapping, key) {
+                            for rule in rules {
+                                resolve_discriminators(rule, &resolved);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(Some(graph))
+}
+
+fn member_mut<'a>(node: &'a mut Node, key: &str) -> Option<&'a mut Node> {
+    let Node::Object(fields) = node else {
+        return None;
+    };
+    fields
+        .iter_mut()
+        .find(|(name, _)| name == key)
+        .map(|(_, value)| value)
+}
+
+fn replace_id(id: &mut Node, resolved: &BTreeMap<&str, &str>) {
+    if let Some(replacement) = id.string().and_then(|id| resolved.get(id)) {
+        *id = Node::String((*replacement).into());
+    }
+}
+
+fn resolve_discriminators(node: &mut Node, resolved: &BTreeMap<&str, &str>) {
+    if let Some(discriminator) = member_mut(node, "discriminator") {
+        if let Some(Node::Object(cases)) = member_mut(discriminator, "cases") {
+            for (_, id) in cases {
+                replace_id(id, resolved);
+            }
+        }
+    }
+    if let Some(Node::Array(members)) = member_mut(node, "members") {
+        for member in members {
+            resolve_discriminators(member, resolved);
+        }
+    }
 }
 pub(super) fn target(models: &Node, id: &str, at: &str) -> ContractResult<()> {
     if models.get(id).is_none() {
@@ -180,6 +285,37 @@ pub(super) fn validate_refs(attr: &Node, bundle: &Node, at: &str) -> ContractRes
             typ.get("id").unwrap().string().unwrap(),
             &format!("{at}/type/id"),
         )?;
+    }
+    if let Some(sort) = attr.get("collection").and_then(|c| c.get("sort")) {
+        let model = bundle
+            .get("models")
+            .unwrap()
+            .get(typ.get("id").unwrap().string().unwrap())
+            .unwrap();
+        let by = sort.get("by").unwrap().string();
+        let key = model
+            .get("attributes")
+            .unwrap()
+            .array()
+            .unwrap()
+            .iter()
+            .find(|key| key.get("name").and_then(Node::string) == by);
+        let supported = key.is_some_and(|key| {
+            let typ = key.get("type").unwrap();
+            key.get("collection")
+                .is_none_or(|c| c == &Node::Bool(false))
+                && key.get("values").is_none()
+                && typ.get("kind").and_then(Node::string) == Some("builtin")
+                && typ.get("name").and_then(Node::string).is_some_and(|name| {
+                    matches!(name, "string" | "token") || INTEGER_BUILTINS.contains(&name)
+                })
+        });
+        if !supported {
+            return Err(invalid(
+                &format!("{at}/collection/sort/by"),
+                "sort key must name a scalar string, token, or integer member",
+            ));
+        }
     }
     if kind == "value" {
         let id = typ.get("id").unwrap().string().unwrap();

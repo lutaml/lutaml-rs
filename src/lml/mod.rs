@@ -34,6 +34,7 @@ pub(crate) fn failure(
 #[derive(Clone, Debug)]
 pub struct Snapshot {
     tree: Node,
+    resolved: Option<Node>,
     canonical: String,
     checksum: String,
 }
@@ -65,8 +66,11 @@ impl Snapshot {
                 "snapshot is not a bundle",
             ));
         }
-        let wire: serde_json::Value = serde_json::from_str(&self.canonical)
-            .map_err(|e| failure(ErrorReason::InvalidDocument, "", e.to_string()))?;
+        let wire: serde_json::Value = match &self.resolved {
+            Some(graph) => serde_json::to_value(graph.sorted()),
+            None => serde_json::from_str(&self.canonical),
+        }
+        .map_err(|e| failure(ErrorReason::InvalidDocument, "", e.to_string()))?;
         serde_json::from_value(wire).map_err(|e| {
             failure(
                 ErrorReason::UnsupportedMapping,
@@ -90,13 +94,19 @@ pub fn checksum(node: &Node) -> ContractResult<String> {
 
 /// Load a validated immutable schema snapshot.
 ///
+/// A bundle can declare `type_substitutions` as an object mapping source
+/// `Model@register` IDs to replacement IDs in the same register. Both models
+/// must be declared. Attribute model references and discriminator cases use
+/// one lookup, while roots keep their explicit IDs. Canonical bytes and the
+/// checksum cover the original declarations.
+///
 /// Legacy v1 YAML floating scalars refuse with `UnsupportedType`: a YAML float's
 /// spelling cannot reproduce version-dependent Ruby JSON checksum formatting.
 /// Load producer-canonical v1 JSON instead, or use v2 exact decimal strings.
 /// Arbitrary-size legacy YAML integers remain lossless; v2 never admits floats.
 pub fn load(bytes: &[u8], format: InputFormat) -> ContractResult<Snapshot> {
     let mut tree = tree::parse(bytes, format)?;
-    validate::validate(&tree)?;
+    let resolved = validate::validate(&tree)?;
     // Existing v1 Document.from_hash reconstructs these root fields, ignoring
     // unknown legacy keys and omitting nil register; never rewrite its version.
     if tree.get("lml").and_then(Node::integer) == Some(1) {
@@ -166,6 +176,7 @@ pub fn load(bytes: &[u8], format: InputFormat) -> ContractResult<Snapshot> {
     };
     Ok(Snapshot {
         tree,
+        resolved,
         canonical,
         checksum,
     })

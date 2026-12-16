@@ -3,6 +3,9 @@
 #[path = "support/parity.rs"]
 mod parity;
 #[cfg(feature = "xml")]
+#[path = "support/parity_collections.rs"]
+mod parity_collections;
+#[cfg(feature = "xml")]
 #[allow(dead_code)]
 mod support;
 
@@ -40,6 +43,102 @@ fn packages() -> Vec<Package> {
             .unwrap()
         })
         .collect()
+}
+
+fn unexecuted_case_detail(case: &Value) -> String {
+    match case["format"].as_str().unwrap() {
+        "json" | "xml" => "required case was not executed".to_owned(),
+        "yaml" if case["model_id"] == "SampleModel@default" =>
+            "generated model YAML support was reverted; follow-up: Re-land #28 (YAML/YAMLS through yeptris)".to_owned(),
+        format => {
+            format!("no generated Rust {format} codec; required case was not executed")
+        }
+    }
+}
+
+#[test]
+fn sample_yaml_cases_remain_failed_with_yaml_reland_follow_up() {
+    let package = &packages()[2];
+    for id in ["sample-yaml", "sample-defaults"] {
+        let case = package.index["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["id"] == id)
+            .unwrap();
+        let row = case_result(package, case, None, Some(&unexecuted_case_detail(case)));
+        assert_eq!(row["status"], "failed", "{id}");
+        assert_eq!(row["executed"], false, "{id}");
+        assert!(
+            row["detail"]
+                .as_str()
+                .unwrap()
+                .contains("Re-land #28 (YAML/YAMLS through yeptris)"),
+            "{id}: {}",
+            row["detail"]
+        );
+    }
+}
+
+#[test]
+fn unfinished_types_and_facets_link_to_tagged_follow_up_cards() {
+    let inventory = feature_inventory();
+    let docs = root().join("docs/parity");
+    for row in inventory["features"].as_array().unwrap() {
+        let id = row["id"].as_str().unwrap();
+        if !(id.starts_with("type.") || id.starts_with("restriction."))
+            || !matches!(row["status"].as_str(), Some("partial" | "missing"))
+        {
+            continue;
+        }
+        let task = row["open_task"].as_str().unwrap();
+        let anchor = task
+            .strip_prefix("builtin-follow-ups.adoc#")
+            .unwrap_or_else(|| panic!("{id} needs a dedicated follow-up card, found {task}"));
+        let cards = fs::read_to_string(docs.join("builtin-follow-ups.adoc")).unwrap();
+        let marker = format!("[[{anchor}]]");
+        let card = cards
+            .split_once(&marker)
+            .unwrap_or_else(|| panic!("{id} links to missing card {anchor}"))
+            .1
+            .split("[[")
+            .next()
+            .unwrap();
+        assert!(
+            card.lines().any(|line| line == "Status:: Open"),
+            "{id}: {anchor} must be open"
+        );
+        assert!(
+            card.lines()
+                .find_map(|line| line.strip_prefix("Feature IDs:: "))
+                .is_some_and(|tags| tags.split(", ").any(|tag| tag == id)),
+            "{id} is missing from the feature IDs on {anchor}"
+        );
+    }
+}
+
+#[test]
+fn executable_and_declarative_transforms_keep_named_contract_rejections() {
+    use lutaml_rs::{lml, ErrorReason, InputFormat};
+
+    let package = &packages()[1];
+    let id = "LmlPreservation::States@default";
+    for (key, declaration) in [
+        ("transform", json!({"proc": "->(value) { value.strip }"})),
+        ("transform", json!({"import": "strip"})),
+        ("with", json!({"from": {"nil": "omitted"}})),
+    ] {
+        let mut schema = package.schema.clone();
+        schema["models"][id]["mappings"]["json"]["rules"][0][key] = declaration;
+        let bytes = serde_json::to_vec(&schema).unwrap();
+        let Err(error) = lml::load(&bytes, InputFormat::Json) else {
+            panic!("{key} unexpectedly accepted");
+        };
+        assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+        assert!(error
+            .location
+            .ends_with(&format!("/mappings/json/rules/0/{key}")));
+    }
 }
 
 #[test]
@@ -88,6 +187,23 @@ fn manifests_pin_every_byte_before_replay() {
         forged.insert("manifest.json".into(), bytes);
         assert!(verify_files(&forged, &pin).is_err());
     }
+}
+
+#[cfg(feature = "xml")]
+#[test]
+fn declarative_sorting_is_reported_separately_from_host_only_collections() {
+    let case = parity_collections::unsupported_sorting(&packages()[1]);
+    let report = report(&feature_inventory(), vec![case], vec![], json!({}));
+    let feature = |id: &str| {
+        report["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == id)
+            .unwrap()
+    };
+    assert_eq!(feature("collections.sorting")["status"], "failed");
+    assert_eq!(feature("custom-collections")["status"], "ruby-host-only");
 }
 
 #[test]
@@ -248,7 +364,11 @@ fn replay_corpus() {
             "test",
             "--offline",
             "--features",
-            "xml",
+            if cfg!(feature = "toml") {
+                "xml,toml"
+            } else {
+                "xml"
+            },
             "--test",
             "parity",
             "--",
@@ -326,8 +446,12 @@ fn replay_model(
     let name = model_names(&bundle).map_err(|e| e.to_string())?[model_id].clone();
     let model = &schema["models"][model_id];
     let mut arms = String::new();
-    for format in ["json", "xml"] {
+    for format in ["json", "hash", "jsonl", "xml", "toml"] {
         if !cases.iter().any(|c| c["format"] == format) {
+            continue;
+        }
+        if cases.iter().any(|case| case["choice_validation"] == true) {
+            arms += &parity_collections::choice_arm(&name);
             continue;
         }
         let input = if format == "xml" {
@@ -335,7 +459,7 @@ fn replay_model(
         } else {
             "input"
         };
-        let mut capture = "let mut data = serde_json::to_value(&m).unwrap();\n".to_owned();
+        let mut capture = "let mut data = serde_json::to_value(m).unwrap();\n".to_owned();
         for attr in model["attributes"].as_array().unwrap() {
             let key = attr["name"].as_str().unwrap();
             let field = member_identifier(key);
@@ -364,13 +488,87 @@ fn replay_model(
                     &format!("if data.get({key:?}).is_none() {{ data[{key:?}] = Value::Null; }}\n");
             }
         }
+        let reread = if format == "json" && cases.iter().any(|case| case["reread"] == true) {
+            format!("assert_eq!(json_codecs::read_{name}_json_ruby(&output).unwrap(), m);")
+        } else {
+            String::new()
+        };
         let authored = if model_id == "LmlPreservation::States@default" {
-            "let authored: serde_json::Map<String, Value> = serde_json::from_str(input).unwrap();"
+            "let authored: serde_json::Map<String, Value> = serde_json::from_str(input).unwrap();
+             if authored.is_empty() {
+                 let standard = json_codecs::read_LmlPreservation_States_json(input).unwrap();
+                 assert!(matches!(standard.items, models::Presence::Absent));
+                 assert!(matches!(standard.fallback, models::Presence::Absent));
+                 assert_eq!(json_codecs::write_LmlPreservation_States_json(&standard).unwrap(), \"{}\");
+                 assert_eq!(json_codecs::write_LmlPreservation_States_json(&m).unwrap(),
+                     \"{\\\"fallback\\\":\\\"default\\\",\\\"items\\\":[]}\");
+             }"
         } else {
             ""
         };
-        arms += &format!("{format:?} => match {format}_codecs::read_{name}_{format}({input}) {{ Ok(m) => {{ {authored} {capture} match {format}_codecs::write_{name}_{format}(&m) {{ Ok(output) => json!({{\"data\":data,\"output\":output}}), Err(e) => json!({{\"error\":e}}) }} }}, Err(e) => json!({{\"error\":e}}) }},\n");
+        let capture =
+            format!("let capture = |m: &models::{name}| {{ {authored} {capture} data }};");
+        let (read, write, data) = match format {
+            "hash" => (
+                format!("json_codecs::read_{name}_hash(case[\"input\"].as_object().unwrap())"),
+                format!("json_codecs::write_{name}_hash(&m)"),
+                "capture(&m)",
+            ),
+            "jsonl" => (
+                format!("json_codecs::read_{name}_jsonl(input, |line,e| panic!(\"unexpected JSONL warning at {{line}}: {{e}}\"))"),
+                format!("json_codecs::write_{name}_jsonl(&m)"),
+                "Value::Array(m.iter().map(capture).collect())",
+            ),
+            "json" => (
+                format!("if ruby {{ json_codecs::read_{name}_json_ruby(input) }} else {{ json_codecs::read_{name}_json(input) }}"),
+                format!("if ruby {{ json_codecs::write_{name}_json_ruby(&m) }} else {{ json_codecs::write_{name}_json(&m) }}"),
+                "capture(&m)",
+            ),
+            "toml" => (
+                format!("toml_codecs::read_{name}_toml(input)"),
+                format!("toml_codecs::write_{name}_toml(&m)"),
+                "capture(&m)",
+            ),
+            "xml" => (
+                format!("xml_codecs::read_{name}_xml({input})"),
+                format!("xml_codecs::write_{name}_xml(&m)"),
+                "capture(&m)",
+            ),
+            _ => unreachable!(),
+        };
+        arms += &format!(
+            r#"{format:?} => {{ {capture}
+            match {read} {{
+                Ok(m) => match {write} {{
+                    Ok(output) => {{ {reread} json!({{"data":{data},"output":output}}) }},
+                    Err(e) => json!({{"error":e}}),
+                }},
+                Err(e) => json!({{"error":e}}),
+            }}
+        }},"#
+        );
     }
+    let jsonl_options_test = if cases.iter().any(|c| c["id"] == "vase-jsonl") {
+        format!(
+            r#"
+#[test] fn jsonl_blank_and_bad_lines() {{
+    let mut warnings = Vec::new();
+    let records = json_codecs::read_{name}_jsonl(
+        " \r\n{{\"height\":12.5}}\r\n{{ invalid\n\n{{\"height\":4.25}}",
+        |line, _| warnings.push(line),
+    ).unwrap();
+    assert_eq!(warnings, [3]);
+    assert_eq!(json_codecs::write_{name}_jsonl(&records).unwrap(),
+        "{{\"height\":12.5}}\n{{\"height\":4.25}}");
+    assert!(json_codecs::read_{name}_jsonl("{{\"height\":false}}", |_, _| {{
+        panic!("a model error was reported as a syntax warning");
+    }}).is_err());
+}}
+"#
+        )
+    } else {
+        String::new()
+    };
     let output_path = root().join(format!("target/parity/consumer-{serial}.json"));
     if output_path.exists() {
         fs::remove_file(&output_path).map_err(|e| e.to_string())?;
@@ -380,11 +578,17 @@ fn replay_model(
 #[cfg(test)] mod parity_replay {{
 use super::*;
 use serde_json::{{json, Value}};
+{jsonl_options_test}
 #[test] fn replay() {{
  let cases: Vec<Value> = serde_json::from_str(include_str!("cases.json")).unwrap();
  let mut results = serde_json::Map::new();
  for case in cases {{
-  let input = case["input"].as_str().unwrap();
+  let input = case["input"].as_str().unwrap_or_default();
+  let ruby = case["wire_profile"] == "ruby-native-v1"
+      || matches!(case["id"].as_str(), Some(
+          "state-absent" | "state-null" | "state-empty" | "state-explicit-default"
+          | "typed-enum-valid" | "typed-enum-invalid"
+      ));
   let actual = std::panic::catch_unwind(|| match case["format"].as_str().unwrap() {{ {arms} other => panic!("unsupported format {{other}}") }})
     .unwrap_or_else(|_| json!({{"error":{{"reason":"harness_panic"}}}}));
   results.insert(case["id"].as_str().unwrap().to_owned(), actual);
@@ -401,7 +605,11 @@ use serde_json::{{json, Value}};
         &bytes,
         &[("cases.json", &cases_json)],
         &tail,
-        "\"xml\"",
+        if cfg!(feature = "toml") {
+            "\"xml\",\"toml\""
+        } else {
+            "\"xml\""
+        },
         &bindings,
     );
     if !output.status.success() {
@@ -422,7 +630,8 @@ fn replay_corpus() {
     for file in ["report.json", "summary.md"] {
         let _ = fs::remove_file(directory.join(file));
     }
-    let packages = packages();
+    let mut packages = packages();
+    packages.extend(parity_collections::packages(&feature_inventory()));
     let mut results = Vec::new();
     let mut refusals = Vec::new();
     let mut serial = 0;
@@ -430,7 +639,11 @@ fn replay_corpus() {
         let cases = package.index["cases"].as_array().unwrap();
         let mut groups: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
         for case in cases {
-            if matches!(case["format"].as_str(), Some("json" | "xml")) {
+            if matches!(
+                case["format"].as_str(),
+                Some("json" | "hash" | "jsonl" | "xml")
+            ) || (cfg!(feature = "toml") && case["format"] == "toml")
+            {
                 groups
                     .entry(case["model_id"].as_str().unwrap())
                     .or_default()
@@ -458,12 +671,7 @@ fn replay_corpus() {
         }
         for case in cases {
             let id = case["id"].as_str().unwrap();
-            let unsupported = match case["format"].as_str().unwrap() {
-                "json" | "xml" => "required case was not executed".to_owned(),
-                format => {
-                    format!("no generated Rust {format} codec; required case was not executed")
-                }
-            };
+            let unsupported = unexecuted_case_detail(case);
             results.push(case_result(
                 package,
                 case,
@@ -475,6 +683,14 @@ fn replay_corpus() {
             refusals.extend(rows.iter().cloned());
         }
     }
+    results.push(parity_collections::ruby_method_collection(
+        &packages[1],
+        &feature_inventory(),
+    ));
+    results.push(parity_collections::unsupported_union(
+        &packages[1],
+        &feature_inventory(),
+    ));
     let revision = std::process::Command::new("git")
         .current_dir(root())
         .args(["rev-parse", "HEAD"])
@@ -492,15 +708,24 @@ fn replay_corpus() {
     )
     .unwrap();
     fs::write(directory.join("summary.md"), markdown(&report)).unwrap();
-    // These matched portable cases are already covered on main. New gaps remain failures in the
-    // report, while regressions of this established floor fail the integration test as well.
+    // Keep the established passing floor and assert the newly supported Ruby round trips.
+    // Other gaps remain visible in the report.
     for id in [
+        "core/core-json",
+        "parity/vase-json",
+        "parity/vase-hash",
+        "parity/vase-jsonl",
         "core/core-json-invalid",
         "core/core-json-portable-exact",
         "preservation/cdata-bytes",
         "preservation/cardinality-valid",
         "preservation/cardinality-invalid",
         "preservation/cardinality-missing",
+        "preservation/state-absent",
+        "preservation/state-null",
+        "preservation/state-empty",
+        "preservation/state-explicit-default",
+        "preservation/typed-enum-valid",
         "preservation/typed-enum-invalid",
         "preservation/imported-context",
     ] {
@@ -511,6 +736,21 @@ fn replay_corpus() {
             .find(|c| c["id"] == id)
             .unwrap();
         assert_eq!(row["status"], "passing", "baseline regression: {row}");
+    }
+    for row in report["cases"].as_array().unwrap().iter().filter(|row| {
+        matches!(
+            row["package"].as_str(),
+            Some("model-choices" | "polymorphic-kennel" | "collection-sorting")
+        ) || row["id"]
+            .as_str()
+            .unwrap()
+            .starts_with("preservation/state-")
+            || row["id"] == "preservation/ruby-method-class-binding"
+    }) {
+        assert_eq!(
+            row["status"], "passing",
+            "collection/choice regression: {row}"
+        );
     }
     let vase = report["cases"]
         .as_array()
@@ -528,5 +768,29 @@ fn replay_corpus() {
         vase["actual"]["data"], expected["expected_data"],
         "typed float projection must match Ruby neutral values"
     );
+    #[cfg(feature = "toml")]
+    {
+        let row = report["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == "parity/vase-toml")
+            .unwrap();
+        let expected = packages[2].index["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == "vase-toml")
+            .unwrap();
+        assert_eq!(row["executed"], true, "TOML must execute: {row}");
+        assert_eq!(row["actual"]["data"], expected["expected_data"]);
+        let parse = |wire: &Value| {
+            lutaml_rs::toml_rt::parse(wire.as_str().expect("TOML text"), "Vase@default").unwrap()
+        };
+        assert_eq!(
+            parse(&row["actual"]["output"]),
+            parse(&expected["expected_output"])
+        );
+    }
     println!("Parity report: {}", directory.join("report.json").display());
 }

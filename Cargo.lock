@@ -146,6 +146,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2",
+ "teptris",
  "unsafe-libyaml",
  "wasm-bindgen",
 ]
@@ -158,12 +159,13 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "moxml"
-version = "0.1.6"
-source = "git+https://github.com/lutaml/moxml-rs?rev=3712b6ff5b461fc286514b74680bee5442adcc7e#3712b6ff5b461fc286514b74680bee5442adcc7e"
+version = "0.1.9"
+source = "git+https://github.com/lutaml/moxml-rs?rev=64d7c8433da623aa1635e71c0d7ede3892e32f6b#64d7c8433da623aa1635e71c0d7ede3892e32f6b"
 dependencies = [
  "js-sys",
  "quick-xml",
  "regex",
+ "serde_json",
  "wasm-bindgen",
 ]
 
@@ -383,6 +385,12 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "teptris"
+version = "0.3.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab824c3729e338b9a24f47119c427c3d55697f759742e977947f25cb4868919c"
 
 [[package]]
 name = "typenum"

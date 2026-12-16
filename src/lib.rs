@@ -5,6 +5,9 @@
 pub mod contracts;
 pub use contracts::*;
 
+#[cfg(all(feature = "generator", feature = "toml"))]
+extern crate self as lutaml_rs;
+
 #[cfg(feature = "generator")]
 pub mod artifacts;
 #[cfg(feature = "generator")]
@@ -13,5 +16,9 @@ pub mod codecs;
 pub mod generator;
 #[cfg(feature = "generator")]
 pub mod lml;
+#[cfg(feature = "toml")]
+#[doc(hidden)]
+#[path = "codecs/toml.rs"]
+pub mod toml_rt;
 pub mod values;
 pub mod xml;

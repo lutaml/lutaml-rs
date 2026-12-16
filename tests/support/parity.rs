@@ -44,10 +44,21 @@ fn legacy_tags(package: &str, id: &str) -> Result<Vec<String>> {
         }
         ("preservation", "ordered-tree" | "ordered-bytes") => &["format.xml", "xml.ordered"],
         ("preservation", "cdata-bytes") => &["format.xml", "xml.cdata"],
-        (
-            "preservation",
-            "state-absent" | "state-null" | "state-empty" | "state-explicit-default",
-        ) => &["defaults", "render-nil", "render-empty", "collections"],
+        ("preservation", "state-absent" | "state-empty") => &[
+            "defaults",
+            "render-default",
+            "render-nil",
+            "render-empty",
+            "value-policy",
+            "collections",
+        ],
+        ("preservation", "state-null" | "state-explicit-default") => &[
+            "defaults",
+            "render-nil",
+            "render-empty",
+            "value-policy",
+            "collections",
+        ],
         ("preservation", "cardinality-valid" | "cardinality-invalid" | "cardinality-missing") => {
             &["collections", "validation"]
         }
@@ -340,10 +351,17 @@ pub fn case_result(
         Some(actual) => compare(case, actual).err(),
         None => Some(failure.unwrap_or("required case was not executed").into()),
     };
+    let error = error.map(|detail| {
+        if case["id"] == "vase-toml" && detail.starts_with("output mismatch:") {
+            format!("{detail}. Follow-up: TOML parity with the pinned Ruby emitter")
+        } else {
+            detail
+        }
+    });
     json!({"id": format!("{}/{}", package.name, case["id"].as_str().unwrap()), "case_id":case["id"],
         "package":package.name, "feature_ids":case["feature_ids"], "model_id":case["model_id"],
         "format":case["format"], "comparison":case["comparison"], "wire_profile":case["wire_profile"], "data_profile":case["data_profile"],
-        "backend":match case["format"].as_str() {Some("xml") => Some("moxml"), Some("json") => Some("generated-json"), _ => None}, "target_profile":"rust-native",
+        "backend":match case["format"].as_str() {Some("xml") => Some("moxml"), Some("toml") => Some("teptris"), Some("json" | "hash" | "jsonl") => Some("generated-json"), _ => None}, "target_profile":"rust-native",
         "ruby_revision":package.index["source_revision"], "executed":actual.is_some(),
         "status":if error.is_none() {"passing"} else {"failed"}, "detail":error, "actual":actual})
 }
