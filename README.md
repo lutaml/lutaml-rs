@@ -3,7 +3,7 @@
 ## XML dependency
 
 The `xml` feature uses moxml-rs at revision
-[`3712b6f`](https://github.com/lutaml/moxml-rs/commit/3712b6ff5b461fc286514b74680bee5442adcc7e).
+[`64d7c84`](https://github.com/lutaml/moxml-rs/commit/64d7c8433da623aa1635e71c0d7ede3892e32f6b).
 The native crate and the MML WebAssembly example lock the same revision.
 
 ## JSON profile

@@ -215,7 +215,7 @@ fn neutral(n: &Node, at: &str) -> ContractResult<()> {
     }
     Ok(())
 }
-pub fn validate(n: &Node) -> ContractResult<()> {
+pub(super) fn validate(n: &Node) -> ContractResult<Option<Node>> {
     object(n, "")?;
     if n.get("lml_bundle").is_some() {
         neutral(n, "")?;
@@ -240,7 +240,7 @@ pub fn validate(n: &Node) -> ContractResult<()> {
                 if let Some(v) = n.get("mappings") {
                     object(v, "/mappings")?;
                 }
-                Ok(())
+                Ok(None)
             }
             Some(2) => {
                 neutral(n, "")?;
@@ -264,7 +264,7 @@ pub fn validate(n: &Node) -> ContractResult<()> {
                 {
                     validate_refs(attr, &context, &format!("/attributes/{i}"))?;
                 }
-                Ok(())
+                Ok(None)
             }
             _ => Err(failure(
                 ErrorReason::UnsupportedVersion,

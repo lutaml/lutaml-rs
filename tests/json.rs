@@ -101,6 +101,7 @@ fn fixture() -> Bundle {
         min: 0,
         max: Some(3),
         class_binding: None,
+        sort: None,
     };
     let mut selected = reference("selected", "Item@default");
     selected.discriminator = Some(Discriminator {
@@ -151,6 +152,7 @@ fn fixture() -> Bundle {
         min: 0,
         max: None,
         class_binding: None,
+        sort: None,
     };
     let mut root = model(
         "Root",
@@ -618,7 +620,7 @@ num-traits="=0.2.19"
         String::from_utf8_lossy(&result.stderr)
     );
     let stdout = String::from_utf8_lossy(&result.stdout);
-    assert!(stdout.contains("18 passed"), "{stdout}");
+    assert!(stdout.contains("22 passed"), "{stdout}");
 }
 
 #[test]
@@ -1105,7 +1107,7 @@ fn hooked_consumer_compiles_and_executes_hook_behavior() {
         "{stdout}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(stdout.contains("3 passed"), "{stdout}");
+    assert!(stdout.contains("7 passed"), "{stdout}");
 }
 #[test]
 fn unhooked_bundles_emit_no_hook_code_and_nested_hooked_models_are_refused() {
@@ -1282,7 +1284,7 @@ fn default_provenance_matrix_for_marked_and_unmarked_models() {
         "{stdout}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(stdout.contains("6 passed"), "{stdout}");
+    assert!(stdout.contains("10 passed"), "{stdout}");
 }
 
 /// A declared REQUIRED member supplied by a `custom.from` hook. The hook runs after the declared data is
@@ -1354,7 +1356,7 @@ mod tests {
         "{stdout}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(stdout.contains("3 passed"), "{stdout}");
+    assert!(stdout.contains("7 passed"), "{stdout}");
 }
 
 /// A parent with NO defaults whose child has defaults: `apply_defaults` recurses (single, collection, union
@@ -1389,6 +1391,7 @@ fn nested_provenance_bundle() -> Bundle {
             min: 0,
             max: None,
             class_binding: None,
+            sort: None,
         };
         let mut absent = attribute("absent_child", BuiltinType::String);
         absent.value_type = TypeRef::Model {
@@ -1477,7 +1480,7 @@ fn defaults_recurse_and_provenance_is_private_in_key_value_codecs() {
         "{stdout}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(stdout.contains("2 passed"), "{stdout}");
+    assert!(stdout.contains("6 passed"), "{stdout}");
 }
 /// `applied` is declared only when a generated line reads it; otherwise an unused variable fails
 /// `clippy -D warnings` in the generated crate. The provenance key is consumed in every shape.

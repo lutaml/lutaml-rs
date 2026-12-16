@@ -69,6 +69,7 @@ fn bundle() -> Bundle {
         min: 1,
         max: Some(2),
         class_binding: None,
+        sort: None,
     };
     let child = attribute(
         "child",
@@ -228,6 +229,58 @@ fn collisions_and_unknown_targets_are_explicit() {
     );
 }
 #[test]
+fn pinned_sample_model_hash_default_generates() {
+    let mut b: Bundle =
+        serde_json::from_str(include_str!("fixtures/lutaml_corpus/parity/schema.json")).unwrap();
+    b.roots = vec!["SampleModel@default".into()];
+    b.models.retain(|id, _| {
+        matches!(
+            id.as_str(),
+            "SampleModel@default" | "SampleModelTag@default"
+        )
+    });
+    RustEmitter
+        .generate_models(&b, &TypeBindings::new())
+        .unwrap();
+}
+
+#[test]
+fn hash_defaults_accept_neutral_objects_and_reject_scalar_shapes() {
+    let mut b = bundle();
+    let a = &mut b.models.get_mut("Leaf@default").unwrap().attributes[0];
+    a.value_type = TypeRef::Builtin {
+        name: BuiltinType::Hash,
+    };
+    for value in [
+        serde_json::json!({}),
+        serde_json::json!({"nested": {"items": [null, false, "text", -12, 42]}}),
+        serde_json::json!({"limits": [-9_007_199_254_740_991_i64, 9_007_199_254_740_991_u64]}),
+    ] {
+        b.models.get_mut("Leaf@default").unwrap().attributes[0].default =
+            DefaultValue::Present(serde_json::from_value(value).unwrap());
+        RustEmitter
+            .generate_models(&b, &TypeBindings::new())
+            .unwrap();
+    }
+    for value in [
+        serde_json::json!(false),
+        serde_json::json!(42),
+        serde_json::json!("{}"),
+        serde_json::json!([]),
+        serde_json::json!({"nested": [9_007_199_254_740_992_u64]}),
+        serde_json::json!({"nested": {"invalid": -9_007_199_254_740_992_i64}}),
+    ] {
+        b.models.get_mut("Leaf@default").unwrap().attributes[0].default =
+            DefaultValue::Present(serde_json::from_value(value).unwrap());
+        let err = RustEmitter
+            .generate_models(&b, &TypeBindings::new())
+            .unwrap_err();
+        assert_eq!(err.reason, ErrorReason::NonSerializableDefault);
+        assert_eq!(err.location, "/models/Leaf@default/attributes/text");
+    }
+}
+
+#[test]
 fn invalid_defaults_bounds_and_unsupported_types_refuse() {
     let mut b = bundle();
     b.models.get_mut("Leaf@default").unwrap().attributes[0].default =
@@ -244,6 +297,7 @@ fn invalid_defaults_bounds_and_unsupported_types_refuse() {
         min: 2,
         max: Some(1),
         class_binding: None,
+        sort: None,
     };
     assert_eq!(
         RustEmitter
@@ -379,6 +433,7 @@ fn fields_keep_wire_identity_and_initialization_is_explicit() {
         min: 0,
         max: None,
         class_binding: None,
+        sort: None,
     };
     empty.initialize_empty = true;
     b.models.get_mut("Leaf@default").unwrap().attributes =
@@ -485,6 +540,7 @@ fn polymorphic(rule_level: bool, attribute_level: bool, tag: Option<Attribute>) 
         min: 0,
         max: None,
         class_binding: None,
+        sort: None,
     };
     animals.discriminator = attribute_level.then(|| disc.clone());
     let mut kennel = model("Kennel", vec![animals]);
