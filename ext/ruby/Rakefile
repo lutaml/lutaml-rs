@@ -1,0 +1,12 @@
+# frozen_string_literal: true
+
+require 'rb_sys/extensiontask'
+require 'rspec/core/rake_task'
+
+RbSys::ExtensionTask.new('lutaml-rs-native', Gem.loaded_specs.fetch('lutaml-rs')) do |ext|
+  ext.lib_dir = 'lib/lutaml_rs'
+end
+
+RSpec::Core::RakeTask.new(:spec)
+task spec: :compile
+task default: :spec
