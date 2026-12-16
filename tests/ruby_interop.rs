@@ -68,5 +68,5 @@ fn rust_reads_ruby_portable_output() {
         String::from_utf8_lossy(&r.stderr)
     );
     assert!(r.status.success(), "{out}");
-    assert!(out.contains("1 passed"), "{out}");
+    assert!(out.contains("5 passed"), "{out}");
 }
