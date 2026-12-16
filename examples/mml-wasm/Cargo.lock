@@ -164,12 +164,13 @@ dependencies = [
 
 [[package]]
 name = "moxml"
-version = "0.1.6"
-source = "git+https://github.com/lutaml/moxml-rs?rev=3712b6ff5b461fc286514b74680bee5442adcc7e#3712b6ff5b461fc286514b74680bee5442adcc7e"
+version = "0.1.8"
+source = "git+https://github.com/lutaml/moxml-rs?rev=36e18fc53cae858d8ec1b576c02cb3d40275be0d#36e18fc53cae858d8ec1b576c02cb3d40275be0d"
 dependencies = [
  "js-sys",
  "quick-xml",
  "regex",
+ "serde_json",
  "wasm-bindgen",
 ]
 
