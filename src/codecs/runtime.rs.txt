@@ -39,6 +39,32 @@ fn json_number(s:&str)->bool{
   if digits(&mut i)==0{return false;}}
  i==b.len()
 }
+// The exact-spelling guard for NEUTRAL_NUMBERS bundles. serde_json 1.0.157's
+// scanner rewrites an exponent spelling while it reads the token (1E+21 and
+// 1e21 both arrive as 1e+21), so a non-canonical spelling can normalize into
+// an accepted one before the walk sees it. Check every number token's raw
+// spelling up front: a plain integer anywhere, or the exact neutral form a
+// hash can hold, is all the walk accepts.
+#[allow(dead_code)]
+fn exact_number_spellings(input:&str)->Result<(),&'static str>{
+ let b=input.as_bytes();let mut i=0usize;
+ while i<b.len(){
+  match b[i]{
+   b'"'=>{i+=1;while i<b.len(){if b[i]==b'\\'{i+=2;continue;}if b[i]==b'"'{i+=1;break;}i+=1;}}
+   c if c==b'-'||c.is_ascii_digit()=>{
+    let start=i;
+    if b[i]==b'-'{i+=1;}
+    while i<b.len()&&b[i].is_ascii_digit(){i+=1;}
+    if i<b.len()&&b[i]==b'.'{i+=1;while i<b.len()&&b[i].is_ascii_digit(){i+=1;}}
+    if i<b.len()&&(b[i]==b'e'||b[i]==b'E'){i+=1;if i<b.len()&&(b[i]==b'+'||b[i]==b'-'){i+=1;}while i<b.len()&&b[i].is_ascii_digit(){i+=1;}}
+    let tok=&input[start..i];
+    if json_number(tok)&&plain_integer(tok).is_err()&&NeutralNumber::parse(tok).is_err(){return Err(numeric_json_err());}
+   }
+   _=>{i+=1;}
+  }
+ }
+ Ok(())
+}
 // Numbers in a keyed-collection body that no member mapping extracts would be dropped
 // unseen; refuse them like every other loose number (`keep` lists the extracted paths).
 #[allow(dead_code)]
@@ -119,6 +145,7 @@ fn parse_json(input:&str,id:&str,ruby:bool)->ContractResult<Value>{
    d.deserialize_any(Visitor::<R>)
   }
  }
+ if NEUTRAL_NUMBERS && !ruby { if let Err(e)=exact_number_spellings(input){return Err(failure(ErrorReason::InvalidDocument,id,"","/input",e));} }
  let parsed = if ruby {
      serde_json::from_str::<Unique<true>>(input).map(|v| v.0)
  } else {
