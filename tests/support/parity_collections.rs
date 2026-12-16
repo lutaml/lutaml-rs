@@ -177,8 +177,7 @@ pub(super) fn unsupported_union(package: &Package, inventory: &Value) -> Value {
     let mut schema = model_schema(&package.schema, model);
     schema["models"][model]["attributes"][0]["type"] = json!({"kind":id});
     let error = lml::load(&serde_json::to_vec(&schema).unwrap(), InputFormat::Json)
-        .err()
-        .expect("general union declarations are not yet accepted");
+        .expect_err("general union declarations are not yet accepted");
     assert_eq!(error.reason, ErrorReason::UnknownType);
     let case = json!({
         "id": "general-union-declaration",
