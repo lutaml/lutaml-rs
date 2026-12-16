@@ -589,8 +589,8 @@ version="0.0.0"
 edition="2021"
 [dependencies]
 lutaml-rs={{path={}}}
-serde={{version="=1.0.219",features=["derive"]}}
-serde_json={{version="=1.0.140",features=["arbitrary_precision"]}}
+serde={{version="1.0",features=["derive"]}}
+serde_json={{version="1.0",features=["arbitrary_precision"]}}
 num-bigint="=0.4.6"
 num-rational="=0.4.2"
 num-traits="=0.2.19"
@@ -677,7 +677,7 @@ fn run_consumer(
     std::fs::write(
         dir.join("Cargo.toml"),
         format!(
-            "[package]\nname=\"{name}\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nlutaml-rs={{path={}}}\nserde={{version=\"=1.0.219\",features=[\"derive\"]}}\nserde_json={{version=\"=1.0.140\",features=[\"arbitrary_precision\"]}}\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\n",
+            "[package]\nname=\"{name}\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nlutaml-rs={{path={}}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\"]}}\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\n",
             serde_json::to_string(root.to_str().unwrap()).unwrap()
         ),
     )
