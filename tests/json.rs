@@ -1284,7 +1284,7 @@ fn default_provenance_matrix_for_marked_and_unmarked_models() {
         "{stdout}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(stdout.contains("6 passed"), "{stdout}");
+    assert!(stdout.contains("10 passed"), "{stdout}");
 }
 
 /// A declared REQUIRED member supplied by a `custom.from` hook. The hook runs after the declared data is
