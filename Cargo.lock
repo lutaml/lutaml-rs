@@ -153,8 +153,8 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "moxml"
-version = "0.1.8"
-source = "git+https://github.com/lutaml/moxml-rs?rev=36e18fc53cae858d8ec1b576c02cb3d40275be0d#36e18fc53cae858d8ec1b576c02cb3d40275be0d"
+version = "0.1.9"
+source = "git+https://github.com/lutaml/moxml-rs?rev=64d7c8433da623aa1635e71c0d7ede3892e32f6b#64d7c8433da623aa1635e71c0d7ede3892e32f6b"
 dependencies = [
  "js-sys",
  "quick-xml",
