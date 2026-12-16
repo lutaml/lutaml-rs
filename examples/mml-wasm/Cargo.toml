@@ -10,6 +10,9 @@ crate-type = ["cdylib", "rlib"]
 [features]
 # Host-only replay binary used to compare native output with wasm output.
 native = []
+# build.rs inlines src/codecs/mod.rs, which gates its TOML generator on this
+# feature name; the example does not use TOML, so the feature stays empty.
+toml = []
 
 [[bin]]
 name = "native_replay"
