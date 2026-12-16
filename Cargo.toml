@@ -49,5 +49,5 @@ sha2 = { version = "=0.10.8", optional = true }
 wasm-bindgen = { version = "=0.2.100", optional = true }
 serde-wasm-bindgen = { version = "=0.6.5", optional = true }
 unsafe-libyaml = { version = "=0.2.11", optional = true }
-moxml = { git = "https://github.com/lutaml/moxml-rs", rev = "3712b6ff5b461fc286514b74680bee5442adcc7e", optional = true }
+moxml = { version = "=0.1.8", git = "https://github.com/lutaml/moxml-rs", rev = "36e18fc53cae858d8ec1b576c02cb3d40275be0d", optional = true }
 teptris = { version = "=0.3.35", optional = true, default-features = false }
