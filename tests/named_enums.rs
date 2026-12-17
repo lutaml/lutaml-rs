@@ -137,7 +137,7 @@ for row in corpus["rows"].as_array().unwrap(){{let model=xml_codecs::read_{name}
 for row in corpus["refusals"].as_array().unwrap(){{assert!(xml_codecs::read_{name}_xml(row["input"].as_str().unwrap().as_bytes()).is_err());count+=1;}}println!("{{count}} OMML enum cases passed");}}"#
     );
     std::fs::write(dir.join("src/main.rs"), main).unwrap();
-    std::fs::write(dir.join("Cargo.toml"),format!("[package]\nname=\"enum-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[workspace]\n[dependencies]\nlutaml-rs={{path={:?},features=[\"xml\"]}}\nserde={{version=\"=1.0.219\",features=[\"derive\"]}}\nserde_json={{version=\"=1.0.140\",features=[\"arbitrary_precision\"]}}\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\n",root.to_str().unwrap())).unwrap();
+    std::fs::write(dir.join("Cargo.toml"),format!("[package]\nname=\"enum-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[workspace]\n[dependencies]\nlutaml-rs={{path={:?},features=[\"xml\"]}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\"]}}\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\n",root.to_str().unwrap())).unwrap();
     let target = root.join("target/choice-consumer-build");
     let build = Command::new(env!("CARGO"))
         .args(["build", "--offline", "--manifest-path"])

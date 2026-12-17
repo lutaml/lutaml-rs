@@ -40,8 +40,8 @@ version = "0.0.0"
 edition = "2021"
 [dependencies]
 lutaml-rs = {{ path = {root}, default-features = false, features = ["runtime"] }}
-serde = {{ version = "=1.0.219", features = ["derive"] }}
-serde_json = {{ version = "=1.0.140", features = ["arbitrary_precision"] }}
+serde = {{ version = "1.0", features = ["derive"] }}
+serde_json = {{ version = "1.0", features = ["arbitrary_precision"] }}
 "#
         ),
     )

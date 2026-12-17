@@ -67,7 +67,7 @@ fn main(){{let mut input=String::new();std::io::stdin().read_to_string(&mut inpu
     );
     std::fs::write(dir.join("src/main.rs"), main).unwrap();
     std::fs::write(dir.join("src/lib.rs"),"pub mod contracts {pub use lutaml_rs::contracts::*;}\npub mod values {pub use lutaml_rs::values::*;}\npub mod xml_rt {pub use lutaml_rs::xml::*;}\npub mod models;pub mod json_codecs;pub mod xml_codecs;\n").unwrap();
-    std::fs::write(dir.join("Cargo.toml"),format!("[package]\nname=\"choice-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[workspace]\n[dependencies]\nlutaml-rs={{path={:?},features=[\"xml\"]}}\nserde={{version=\"=1.0.219\",features=[\"derive\"]}}\nserde_json={{version=\"=1.0.140\",features=[\"arbitrary_precision\"]}}\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\n",root.to_str().unwrap())).unwrap();
+    std::fs::write(dir.join("Cargo.toml"),format!("[package]\nname=\"choice-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[workspace]\n[dependencies]\nlutaml-rs={{path={:?},features=[\"xml\"]}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\"]}}\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\n",root.to_str().unwrap())).unwrap();
     let target = root.join("target/choice-consumer-build");
     let build = Command::new(env!("CARGO"))
         .args(["build", "--offline", "--manifest-path"])

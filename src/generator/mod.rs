@@ -1796,7 +1796,7 @@ fn hostnames() {
 
 "##);
         std::fs::write(dir.join("src/lib.rs"), source).unwrap();
-        std::fs::write(dir.join("Cargo.toml"), "[package]\nname=\"integer-domain-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nserde={version=\"=1.0.219\",features=[\"derive\"]}\nserde_json={version=\"=1.0.140\",features=[\"arbitrary_precision\",\"preserve_order\"]}\n").unwrap();
+        std::fs::write(dir.join("Cargo.toml"), "[package]\nname=\"integer-domain-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nserde={version=\"1.0\",features=[\"derive\"]}\nserde_json={version=\"1.0\",features=[\"arbitrary_precision\",\"preserve_order\"]}\n").unwrap();
         let result = std::process::Command::new(env!("CARGO"))
             .args(["test", "--offline", "--manifest-path"])
             .arg(dir.join("Cargo.toml"))
