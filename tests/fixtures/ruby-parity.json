@@ -3573,8 +3573,7 @@
    ]
   },
   "ruby": "OK",
-  "rust": "ERR invalid_document",
-  "divergence": "Rust validates value-type facet names, kinds and ranges (Ruby accepts any facets hash)"
+  "rust": "OK"
  },
  {
   "name": "b_value_type_facet_dot5",

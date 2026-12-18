@@ -1,0 +1,12 @@
+{
+  "effective_namespace_bundle.json": "sha256:90add9f967c1efecaf219fe4d99e2126df3f0c1704429f06c6ea217ee3e75ab9",
+  "serialization_hooks_bundle.json": "sha256:ed490a340ba07d1d586e4f46099215994517e400a534d32579afc621205c0c0e",
+  "polymorphic_bound_bundle.json": "sha256:02eaa895ec61e1245a1a5a54205ddb8b1234c267115d04af604a102495c35767",
+  "polymorphic_static_bundle.json": "sha256:8cf6b7936c64ccbf1ceef403a1eff528c131749d0b6f65be2689c01357194231",
+  "default_bindings_bundle.json": "sha256:aba66cadaedd6b820edb8ed3f990b53d8c15e8ad8a2a53d5063e5bbf762e1d5b",
+  "value_types_bundle.json": "sha256:a74d3dcc3eb154ad08fc4175d78765b6c75c117e41c29b2dfe9aeba086060da9",
+  "custom_initialize_bundle.json": "sha256:b1f3136ee3102a3a7f6920d8a4ef577cfd88af0e1ce5c876525148320bfe6f42",
+  "ruby_marker_bundle.json": "sha256:20f766db12df617da2b7b5d621d771e7bb959b21052f44858591459d2195d188",
+  "contract_bundle.json": "sha256:957545cf4beebea6534d3187a05970d691dd9ad77c287331774cd364b47f2a9f",
+  "custom_initialize_graph_bundle.json": "sha256:8fcbc7d37225dafceb94419b0b6daa9e6a36e88f364622f9441ec5aa06244e07"
+}

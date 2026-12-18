@@ -404,13 +404,18 @@ pub fn validate_decimal_facets(
     for (name, bound) in facets {
         let accepted = match name.as_str() {
             "min_inclusive" | "min_exclusive" | "max_inclusive" | "max_exclusive" => {
-                let NeutralValue::String(text) = bound else {
-                    return Err(failure(
-                        ErrorReason::InvalidDocument,
-                        "decimal facet bounds must be strings",
-                    ));
+                let text = match bound {
+                    NeutralValue::String(text) => text.clone(),
+                    NeutralValue::Unsigned(n) => n.to_string(),
+                    NeutralValue::Signed(n) => n.to_string(),
+                    _ => {
+                        return Err(failure(
+                            ErrorReason::InvalidDocument,
+                            "decimal facet bounds must be exact decimals",
+                        ));
+                    }
                 };
-                let threshold = parse_decimal(text)?;
+                let threshold = parse_decimal(&text)?;
                 match name.as_str() {
                     "min_inclusive" => *value.rational() >= threshold,
                     "min_exclusive" => *value.rational() > threshold,

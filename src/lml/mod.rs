@@ -13,7 +13,7 @@ pub mod parse;
 pub mod parser;
 pub mod runtime;
 pub mod transfer;
-mod tree;
+pub(crate) mod tree;
 mod validate;
 pub mod xml_transfer;
 mod yaml;

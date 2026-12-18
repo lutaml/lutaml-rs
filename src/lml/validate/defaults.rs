@@ -254,6 +254,19 @@ fn enum_equal(a: &Node, b: &Node, typ: &Node) -> bool {
 pub(super) fn enum_value(value: &Node, typ: &Node, at: &str) -> ContractResult<()> {
     typed_value(value, typ, at)
 }
+fn facet_bound_text(value: &Node) -> Option<String> {
+    match value {
+        Node::String(text) => Some(text.clone()),
+        Node::Number(number) => {
+            if number.as_i64().is_some() || number.as_u64().is_some() {
+                Some(number.to_string())
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
 pub(super) fn value_type(n: &Node, at: &str) -> ContractResult<()> {
     keys(n, &["base", "facets"], at)?;
     builtin(field(n, "base", at)?, &pointer(at, "base"))?;
@@ -276,8 +289,21 @@ pub(super) fn value_type(n: &Node, at: &str) -> ContractResult<()> {
                 }
             }
             "min_inclusive" | "max_inclusive" | "min_exclusive" | "max_exclusive" => {
-                if !value.string().is_some_and(|s| exact(s, true)) {
-                    return Err(invalid(&loc, "exact facet bound requires decimal string"));
+                // Ruby ValueDeclarations accepts a safe integer or a plain
+                // decimal string; the exporter carries integer bounds verbatim.
+                let ok = match value {
+                    Node::String(s) => exact(s, true),
+                    Node::Number(n) => {
+                        n.as_u64().is_some_and(|v| v <= MAX_INTEGER)
+                            || n.as_i64().is_some_and(|v| v.unsigned_abs() <= MAX_INTEGER)
+                    }
+                    _ => false,
+                };
+                if !ok {
+                    return Err(invalid(
+                        &loc,
+                        "exact facet bound requires a bounded integer or decimal string",
+                    ));
                 }
             }
             "enumeration" => {
@@ -325,11 +351,11 @@ pub(super) fn value_type(n: &Node, at: &str) -> ContractResult<()> {
     for lower in ["min_inclusive", "min_exclusive"] {
         for upper in ["max_inclusive", "max_exclusive"] {
             if let (Some(lo), Some(hi)) = (
-                facets.get(lower).and_then(Node::string),
-                facets.get(upper).and_then(Node::string),
+                facets.get(lower).and_then(facet_bound_text),
+                facets.get(upper).and_then(facet_bound_text),
             ) {
-                let lo = crate::values::parse_decimal(lo)?;
-                let hi = crate::values::parse_decimal(hi)?;
+                let lo = crate::values::parse_decimal(&lo)?;
+                let hi = crate::values::parse_decimal(&hi)?;
                 if lo > hi || (lo == hi && (lower == "min_exclusive" || upper == "max_exclusive")) {
                     return Err(invalid(
                         &pointer(at, "facets"),

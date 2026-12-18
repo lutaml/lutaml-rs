@@ -31,7 +31,7 @@ default = ["generator"]
 generator = ["dep:serde_yaml", "dep:sha2", "dep:unsafe-libyaml"]
 # Generated consumers need only the shared data and exact-number contracts.
 runtime = []
-wasm = ["runtime", "dep:wasm-bindgen", "dep:serde-wasm-bindgen"]
+wasm = ["runtime", "generator", "dep:wasm-bindgen", "dep:serde-wasm-bindgen"]
 # Native XML codecs over the pinned moxml-rs document faces.
 xml = ["runtime", "dep:moxml"]
 

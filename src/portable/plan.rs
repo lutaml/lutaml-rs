@@ -1,0 +1,747 @@
+//! Compile portable declarations into the native KV plan graph and run the
+//! existing frame-stack executor (hydrate → emit) over them.
+//!
+//! The plan compiler consumes the portable declaration form (`lml_bundle`
+//! v2 documents): every model's key-value mapping rules become `scalar` or
+//! `model` rows, with defaults, collection bounds, render policies, custom
+//! hook slots and bound polymorphic `discriminator.cases`. JSON is the primary
+//! wire; YAML and TOML use the same rule vocabulary. XML mappings are not
+//! compiled into XML plan rows here (they continue through the compile-time
+//! XML emitter).
+
+use super::bindings::SerializationHooks;
+use super::{
+    failure, MaterializeOptions, MaterializedDeclaration, PortableDeclaration,
+    VerifiedMaterialization,
+};
+use crate::contracts::*;
+use crate::executor::{
+    CustomCastFn, ExecutionError, Executor, FieldValue, HydratedDocument, HydratedModel,
+    HydratedValue, ScalarValue,
+};
+use crate::plan::{
+    KvRow, Plan, PlanError, PlanFormat, PlanGraph, PolymorphicMap, RenderNil, ScalarType,
+};
+use crate::value::Value as DocValue;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+fn plan_error(error: PlanError) -> Box<ContractError> {
+    match error {
+        PlanError::Refused(refusal) => execution_error(ExecutionError::Refusal(refusal)),
+        other => failure(
+            ErrorReason::UnsupportedMapping,
+            None,
+            None,
+            "/plan",
+            other.to_string(),
+        ),
+    }
+}
+
+fn execution_error(error: ExecutionError) -> Box<ContractError> {
+    match error {
+        ExecutionError::Plan(error) => match error {
+            PlanError::Refused(refusal) => execution_error(ExecutionError::Refusal(refusal)),
+            other => failure(
+                ErrorReason::UnsupportedMapping,
+                None,
+                None,
+                "/plan",
+                other.to_string(),
+            ),
+        },
+        ExecutionError::Refusal(refusal) => match refusal {
+            crate::plan::Refusal::CustomMethod {
+                plan,
+                attribute,
+                hook,
+            } => {
+                let mut err = failure(
+                    ErrorReason::CustomSerialization,
+                    Some(&plan),
+                    (!attribute.is_empty()).then_some(attribute.as_str()),
+                    "/output",
+                    format!(
+                        "the hand-written hook {hook} is not implemented; install it with implement_serialization"
+                    ),
+                );
+                err.rule = Some(hook);
+                err
+            }
+            crate::plan::Refusal::CustomTypeWithoutBinding {
+                plan,
+                attribute,
+                type_id,
+            } => {
+                let mut err = failure(
+                    ErrorReason::MissingTypeBinding,
+                    Some(&plan),
+                    (!attribute.is_empty()).then_some(attribute.as_str()),
+                    "/value_types",
+                    format!("no trusted binding for {type_id}"),
+                );
+                err.rule = Some(type_id);
+                err
+            }
+            crate::plan::Refusal::RuntimeValueMapOverride { plan, attribute } => {
+                let mut err = failure(
+                    ErrorReason::UnsupportedMapping,
+                    Some(&plan),
+                    attribute.as_deref(),
+                    "/plan",
+                    "runtime value_map override is refused",
+                );
+                err.attribute = attribute;
+                err
+            }
+            crate::plan::Refusal::UnsupportedShape { plan, detail } => failure(
+                ErrorReason::UnsupportedMapping,
+                Some(&plan),
+                None,
+                "/plan",
+                detail,
+            ),
+            crate::plan::Refusal::XmlRowNotSerializable { plan, row_kind } => failure(
+                ErrorReason::UnsupportedMapping,
+                Some(&plan),
+                None,
+                "/plan",
+                format!(
+                    "xml row kind {} is not serialize-shaped",
+                    row_kind.wire_name()
+                ),
+            ),
+        },
+        ExecutionError::UnknownPlan { plan_id } => failure(
+            ErrorReason::DanglingReference,
+            Some(&plan_id),
+            None,
+            "/plan",
+            format!("unknown plan {plan_id}"),
+        ),
+        ExecutionError::UnsupportedFormat { plan_id, format } => failure(
+            ErrorReason::UnsupportedFormat,
+            Some(&plan_id),
+            None,
+            "/plan",
+            format!("format {format} is not executable here"),
+        ),
+        ExecutionError::InvalidInput { detail } => {
+            failure(ErrorReason::InvalidDocument, None, None, "/input", detail)
+        }
+        ExecutionError::NonObjectDocument { plan_id } => failure(
+            ErrorReason::InvalidDocument,
+            Some(&plan_id),
+            None,
+            "/input",
+            "document must be an object",
+        ),
+        ExecutionError::Fallback { plan_id, detail } => failure(
+            ErrorReason::UnsupportedMapping,
+            Some(&plan_id),
+            None,
+            "/input",
+            detail,
+        ),
+        ExecutionError::Cast {
+            builtin,
+            value,
+            detail,
+        } => failure(
+            ErrorReason::InvalidDocument,
+            None,
+            None,
+            "/input",
+            format!("cast to {builtin} failed for {value}: {detail}"),
+        ),
+        ExecutionError::CustomType { type_id, detail } => failure(
+            ErrorReason::UnsupportedType,
+            None,
+            None,
+            "/value_types",
+            format!("custom type {type_id}: {detail}"),
+        ),
+        ExecutionError::UnsupportedRow { plan_id, detail } => failure(
+            ErrorReason::UnsupportedMapping,
+            Some(&plan_id),
+            None,
+            "/plan",
+            detail,
+        ),
+        ExecutionError::CyclicModel { plan_id, model } => failure(
+            ErrorReason::InvalidDocument,
+            Some(&plan_id),
+            None,
+            "/input",
+            format!("CyclicModelError: model {model} is reachable from itself"),
+        ),
+    }
+}
+
+fn render_nil_from_rule(rule: &KeyRule) -> ContractResult<RenderNil> {
+    let Some(policy) = &rule.render else {
+        return Ok(RenderNil::Omit);
+    };
+    use crate::contracts::RenderAction as A;
+    let name = |other: &str| -> ContractResult<RenderNil> {
+        match other {
+            "omit" | "omitted" => Ok(RenderNil::Omit),
+            "nil" | "as_nil" => Ok(RenderNil::AsNil),
+            "empty" | "as_empty" => Ok(RenderNil::AsEmpty),
+            "blank" | "as_blank" => Ok(RenderNil::AsBlank),
+            other => Err(failure(
+                ErrorReason::UnsupportedMapping,
+                None,
+                None,
+                "/mappings",
+                format!("render policy {other} is not executable in the KV plan"),
+            )),
+        }
+    };
+    match &policy.nil {
+        A::Absent | A::Omit | A::Boolean(false) => Ok(RenderNil::Omit),
+        A::Nil | A::AsNil | A::Boolean(true) => Ok(RenderNil::AsNil),
+        A::Blank | A::AsBlank => Ok(RenderNil::AsBlank),
+        A::Other(other) => name(other),
+    }
+}
+
+fn default_rules(model: &ModelDocument) -> Vec<KeyRule> {
+    model
+        .attributes
+        .iter()
+        .map(|attribute| KeyRule {
+            key: vec![attribute.name.clone()],
+            to: attribute.name.clone(),
+            ..Default::default()
+        })
+        .collect()
+}
+
+fn rules_for_format(model: &ModelDocument, format: PlanFormat) -> Vec<KeyRule> {
+    let mapping = match format {
+        PlanFormat::Json => model.mappings.json.as_ref(),
+        PlanFormat::Yaml => model.mappings.yaml.as_ref(),
+        PlanFormat::Toml => model.mappings.toml.as_ref(),
+        _ => None,
+    };
+    match mapping {
+        Some(mapping) => mapping.rules.clone(),
+        None => default_rules(model),
+    }
+}
+
+fn compile_model(id: &str, model: &ModelDocument, format: PlanFormat) -> ContractResult<Plan> {
+    let mapping = match format {
+        PlanFormat::Json => model.mappings.json.as_ref(),
+        PlanFormat::Yaml => model.mappings.yaml.as_ref(),
+        PlanFormat::Toml => model.mappings.toml.as_ref(),
+        _ => None,
+    };
+    if mapping
+        .is_some_and(|mapping| mapping.root_mappings.is_some() || mapping.child_mappings.is_some())
+    {
+        return Err(failure(
+            ErrorReason::UnsupportedMapping,
+            Some(id),
+            None,
+            "/mappings",
+            "keyed root/child mappings are not compiled into KV plans",
+        ));
+    }
+    let rules = rules_for_format(model, format);
+    let mut rows = Vec::with_capacity(rules.len());
+    for rule in &rules {
+        if rule.child_mappings.is_some() || rule.root_mappings.is_some() {
+            return Err(failure(
+                ErrorReason::UnsupportedMapping,
+                Some(id),
+                (!rule.to.is_empty()).then_some(rule.to.as_str()),
+                "/mappings",
+                "keyed root/child mappings are not compiled into KV plans",
+            ));
+        }
+        let wire = rule.key.first().cloned().unwrap_or_else(|| rule.to.clone());
+        if rule.to.is_empty() {
+            // Hook-only rule (`custom` without `to`): a placeholder row carrying
+            // the hook names so the plan refusal gate reports it by name.
+            rows.push(KvRow::Scalar {
+                wire,
+                attribute: String::new(),
+                scalar_type: ScalarType::Builtin(BuiltinType::String),
+                collection: false,
+                absent_action: crate::plan::AbsentAction::Skip,
+                default: None,
+                empty_collection_default: false,
+                render_nil: RenderNil::Omit,
+                custom: rule.custom.clone(),
+                value_map: None,
+            });
+            continue;
+        }
+        let Some(attribute) = model.attributes.iter().find(|a| a.name == rule.to) else {
+            return Err(failure(
+                ErrorReason::DanglingReference,
+                Some(id),
+                Some(&rule.to),
+                "/mappings",
+                format!("rule key {wire} targets unknown attribute {}", rule.to),
+            ));
+        };
+        let collection = !matches!(attribute.collection, Collection::Scalar(_));
+        if let Collection::Bounded {
+            class_binding: Some(_),
+            ..
+        } = &attribute.collection
+        {
+            return Err(failure(
+                ErrorReason::MissingTypeBinding,
+                Some(id),
+                Some(&attribute.name),
+                "/mappings",
+                "custom collection binding unsupported",
+            ));
+        }
+        let render_nil = render_nil_from_rule(rule)?;
+        let mut absent_action = crate::plan::AbsentAction::Skip;
+        let mut default = None;
+        let mut empty_collection_default = false;
+        match &attribute.default {
+            DefaultValue::Absent => {
+                if collection && attribute.initialize_empty {
+                    absent_action = crate::plan::AbsentAction::Set;
+                    empty_collection_default = true;
+                }
+            }
+            DefaultValue::Present(value) => {
+                let value = super::neutral_to_value(value);
+                if matches!(attribute.value_type, TypeRef::Model { .. })
+                    && !matches!(value, DocValue::Null)
+                {
+                    return Err(failure(
+                        ErrorReason::UnsupportedMapping,
+                        Some(id),
+                        Some(&attribute.name),
+                        "/mappings",
+                        "model attributes cannot carry a non-null default in the KV plan",
+                    ));
+                }
+                absent_action = crate::plan::AbsentAction::Set;
+                default = Some(value);
+            }
+        }
+        match &attribute.value_type {
+            TypeRef::Model { id: target } => {
+                let discriminator = rule
+                    .discriminator
+                    .clone()
+                    .or_else(|| attribute.discriminator.clone());
+                let polymorphic_map = discriminator.map(|discriminator| PolymorphicMap {
+                    discriminator: discriminator.attribute,
+                    cases: discriminator.cases,
+                    // Ruby's `resolve_polymorphic_class` keeps the declared type
+                    // when the discriminator is missing or unknown.
+                    fallthrough: Some(target.clone()),
+                });
+                rows.push(KvRow::Model {
+                    wire,
+                    attribute: attribute.name.clone(),
+                    plan: target.clone(),
+                    child_register: target
+                        .rsplit_once('@')
+                        .map(|(_, register)| register.to_owned()),
+                    polymorphic_map,
+                    collection,
+                    absent_action,
+                    default,
+                    empty_collection_default,
+                    render_nil,
+                    custom: rule.custom.clone(),
+                    value_map: None,
+                });
+            }
+            TypeRef::Builtin { name } => {
+                rows.push(KvRow::Scalar {
+                    wire,
+                    attribute: attribute.name.clone(),
+                    scalar_type: ScalarType::Builtin(name.clone()),
+                    collection,
+                    absent_action,
+                    default,
+                    empty_collection_default,
+                    render_nil,
+                    custom: rule.custom.clone(),
+                    value_map: None,
+                });
+            }
+            TypeRef::Value { id: type_id } => {
+                rows.push(KvRow::Scalar {
+                    wire,
+                    attribute: attribute.name.clone(),
+                    scalar_type: ScalarType::Custom(type_id.clone()),
+                    collection,
+                    absent_action,
+                    default,
+                    empty_collection_default,
+                    render_nil,
+                    custom: rule.custom.clone(),
+                    value_map: None,
+                });
+            }
+        }
+    }
+    Ok(Plan::kv(
+        format,
+        model.model.clone(),
+        Some(model.register.clone()),
+        rows,
+        None,
+    ))
+}
+
+/// Compile one KV format over the whole bundle. Model IDs double as plan IDs.
+pub fn compile_plan_graph(bundle: &Bundle, format: PlanFormat) -> ContractResult<PlanGraph> {
+    if !format.is_kv() {
+        return Err(failure(
+            ErrorReason::UnsupportedFormat,
+            None,
+            None,
+            "/plan",
+            format!("{format} plans are not compiled from portable declarations here"),
+        ));
+    }
+    let mut graph = PlanGraph::new();
+    for (id, model) in &bundle.models {
+        let plan = compile_model(id, model, format)?;
+        graph.insert(id.clone(), plan);
+    }
+    graph.validate().map_err(plan_error)?;
+    Ok(graph)
+}
+
+/// The executable runtime surface over one portable declaration: hydrate and
+/// emit documents on the existing KV plan executor, and verify the declaration
+/// identity.
+pub struct PortableRuntime {
+    declaration: PortableDeclaration,
+    materialized: MaterializedDeclaration,
+    type_bindings: TypeBindings,
+    custom_casts: BTreeMap<String, CustomCastFn>,
+    json_graph: PlanGraph,
+    yaml_graph: PlanGraph,
+    toml_graph: PlanGraph,
+}
+
+impl PortableRuntime {
+    pub fn new(
+        declaration: PortableDeclaration,
+        options: MaterializeOptions,
+    ) -> ContractResult<Self> {
+        let materialized = declaration.materialize_with(&options)?;
+        let json_graph = compile_plan_graph(declaration.bundle(), PlanFormat::Json)?;
+        let yaml_graph = compile_plan_graph(declaration.bundle(), PlanFormat::Yaml)?;
+        let toml_graph = compile_plan_graph(declaration.bundle(), PlanFormat::Toml)?;
+        Ok(Self {
+            declaration,
+            materialized,
+            type_bindings: options.type_bindings,
+            custom_casts: BTreeMap::new(),
+            json_graph,
+            yaml_graph,
+            toml_graph,
+        })
+    }
+
+    /// Register a native caster for a trusted custom value type binding.
+    pub fn with_custom_cast(mut self, type_id: impl Into<String>, caster: CustomCastFn) -> Self {
+        self.custom_casts.insert(type_id.into(), caster);
+        self
+    }
+
+    pub fn declaration(&self) -> &PortableDeclaration {
+        &self.declaration
+    }
+
+    pub fn materialized(&self) -> &MaterializedDeclaration {
+        &self.materialized
+    }
+
+    pub fn hooks(&self, model_id: &str) -> Option<SerializationHooks> {
+        self.materialized.hooks(model_id)
+    }
+
+    pub fn verify_materialization(&self) -> ContractResult<VerifiedMaterialization> {
+        self.declaration
+            .verify_materialization(&MaterializeOptions {
+                type_bindings: self.type_bindings.clone(),
+            })
+    }
+
+    pub fn graph(&self, format: PlanFormat) -> Option<&PlanGraph> {
+        match format {
+            PlanFormat::Json => Some(&self.json_graph),
+            PlanFormat::Yaml => Some(&self.yaml_graph),
+            PlanFormat::Toml => Some(&self.toml_graph),
+            _ => None,
+        }
+    }
+
+    fn executor(&self) -> Executor {
+        let mut executor = Executor::new()
+            .with_type_bindings(self.type_bindings.clone())
+            .with_portable_decimal_lexical(true);
+        for (type_id, caster) in &self.custom_casts {
+            executor = executor.with_custom_cast(type_id.clone(), *caster);
+        }
+        executor
+    }
+
+    pub fn hydrate(
+        &self,
+        format: PlanFormat,
+        model_id: &str,
+        input: &DocValue,
+    ) -> ContractResult<HydratedDocument> {
+        let graph = self.graph(format).ok_or_else(|| {
+            failure(
+                ErrorReason::UnsupportedFormat,
+                Some(model_id),
+                None,
+                "/plan",
+                format!("format {format} is not executable here"),
+            )
+        })?;
+        self.executor()
+            .hydrate(graph, model_id, input)
+            .map_err(execution_error)
+    }
+
+    pub fn hydrate_json(&self, model_id: &str, input: &str) -> ContractResult<HydratedDocument> {
+        let value = DocValue::parse_json(input).map_err(|error| {
+            failure(
+                ErrorReason::InvalidDocument,
+                Some(model_id),
+                None,
+                "/input",
+                error.to_string(),
+            )
+        })?;
+        self.hydrate(PlanFormat::Json, model_id, &value)
+    }
+
+    pub fn emit(
+        &self,
+        format: PlanFormat,
+        model_id: &str,
+        document: &HydratedDocument,
+    ) -> ContractResult<DocValue> {
+        let graph = self.graph(format).ok_or_else(|| {
+            failure(
+                ErrorReason::UnsupportedFormat,
+                Some(model_id),
+                None,
+                "/plan",
+                format!("format {format} is not executable here"),
+            )
+        })?;
+        self.executor()
+            .emit(graph, model_id, document)
+            .map_err(execution_error)
+    }
+
+    pub fn emit_json(&self, document: &HydratedDocument) -> ContractResult<String> {
+        let model_id = document.root_node().plan_id.clone();
+        Ok(self
+            .emit(PlanFormat::Json, &model_id, document)?
+            .to_json_string())
+    }
+
+    pub fn round_trip_json(&self, model_id: &str, input: &str) -> ContractResult<String> {
+        let document = self.hydrate_json(model_id, input)?;
+        self.emit_json(&document)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Serialization of hydrated documents across a JSON boundary (wasm/Node)
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize, Deserialize)]
+struct DocumentWire {
+    root: usize,
+    nodes: Vec<ModelWire>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ModelWire {
+    plan_id: String,
+    model: String,
+    fields: Vec<(String, FieldWire)>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum FieldWire {
+    Absent,
+    Null,
+    Value { value: ValueWire },
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum ValueWire {
+    Null,
+    Boolean { value: bool },
+    Text { builtin: BuiltinType, value: String },
+    Array { items: Vec<ValueWire> },
+    Model { node: usize },
+    Raw { value: DocValue },
+}
+
+/// Encode a hydrated document tree as JSON with exact lexical values preserved.
+pub struct RuntimeDocument;
+
+impl RuntimeDocument {
+    pub fn to_value(document: &HydratedDocument) -> serde_json::Value {
+        let nodes = document
+            .nodes
+            .iter()
+            .map(|node| ModelWire {
+                plan_id: node.plan_id.clone(),
+                model: node.model.clone(),
+                fields: node
+                    .fields
+                    .iter()
+                    .map(|(name, field)| {
+                        let wire = match field {
+                            FieldValue::Absent => FieldWire::Absent,
+                            FieldValue::Null => FieldWire::Null,
+                            FieldValue::Value(value) => FieldWire::Value {
+                                value: Self::value_to_wire(value),
+                            },
+                        };
+                        (name.clone(), wire)
+                    })
+                    .collect(),
+            })
+            .collect();
+        serde_json::to_value(DocumentWire {
+            root: document.root,
+            nodes,
+        })
+        .expect("hydrated document wire serializes")
+    }
+
+    pub fn to_json(document: &HydratedDocument) -> ContractResult<String> {
+        serde_json::to_string(&Self::to_value(document))
+            .map_err(|e| failure(ErrorReason::InvalidDocument, None, None, "", e.to_string()))
+    }
+
+    pub fn from_value(value: &serde_json::Value) -> ContractResult<HydratedDocument> {
+        let wire: DocumentWire = serde_json::from_value(value.clone()).map_err(|e| {
+            failure(
+                ErrorReason::InvalidDocument,
+                None,
+                None,
+                "/document",
+                e.to_string(),
+            )
+        })?;
+        if wire.nodes.is_empty() || wire.root >= wire.nodes.len() {
+            return Err(failure(
+                ErrorReason::InvalidDocument,
+                None,
+                None,
+                "/document/root",
+                "hydrated document root is out of range",
+            ));
+        }
+        let node_count = wire.nodes.len();
+        let mut nodes = Vec::with_capacity(node_count);
+        for node in wire.nodes {
+            let mut fields = Vec::with_capacity(node.fields.len());
+            for (name, field) in node.fields {
+                let field = match field {
+                    FieldWire::Absent => FieldValue::Absent,
+                    FieldWire::Null => FieldValue::Null,
+                    FieldWire::Value { value } => {
+                        FieldValue::Value(Self::value_from_wire(value, node_count)?)
+                    }
+                };
+                fields.push((name, field));
+            }
+            nodes.push(HydratedModel {
+                plan_id: node.plan_id,
+                model: node.model,
+                fields,
+            });
+        }
+        Ok(HydratedDocument {
+            root: wire.root,
+            nodes,
+        })
+    }
+
+    pub fn from_json(input: &str) -> ContractResult<HydratedDocument> {
+        let value: serde_json::Value = serde_json::from_str(input).map_err(|e| {
+            failure(
+                ErrorReason::InvalidDocument,
+                None,
+                None,
+                "/document",
+                e.to_string(),
+            )
+        })?;
+        Self::from_value(&value)
+    }
+
+    fn value_to_wire(value: &HydratedValue) -> ValueWire {
+        match value {
+            HydratedValue::Null => ValueWire::Null,
+            HydratedValue::Scalar(ScalarValue::Boolean(flag)) => {
+                ValueWire::Boolean { value: *flag }
+            }
+            HydratedValue::Scalar(ScalarValue::Text { builtin, value }) => ValueWire::Text {
+                builtin: builtin.clone(),
+                value: value.clone(),
+            },
+            HydratedValue::Array(items) => ValueWire::Array {
+                items: items.iter().map(Self::value_to_wire).collect(),
+            },
+            HydratedValue::Model(node) => ValueWire::Model { node: *node },
+            HydratedValue::Raw(value) => ValueWire::Raw {
+                value: value.clone(),
+            },
+        }
+    }
+
+    fn value_from_wire(value: ValueWire, node_count: usize) -> ContractResult<HydratedValue> {
+        Ok(match value {
+            ValueWire::Null => HydratedValue::Null,
+            ValueWire::Boolean { value } => HydratedValue::Scalar(ScalarValue::Boolean(value)),
+            ValueWire::Text { builtin, value } => {
+                HydratedValue::Scalar(ScalarValue::Text { builtin, value })
+            }
+            ValueWire::Array { items } => HydratedValue::Array(
+                items
+                    .into_iter()
+                    .map(|item| Self::value_from_wire(item, node_count))
+                    .collect::<ContractResult<Vec<_>>>()?,
+            ),
+            ValueWire::Model { node } => {
+                if node >= node_count {
+                    return Err(failure(
+                        ErrorReason::InvalidDocument,
+                        None,
+                        None,
+                        "/document",
+                        "model node reference is out of range",
+                    ));
+                }
+                HydratedValue::Model(node)
+            }
+            ValueWire::Raw { value } => HydratedValue::Raw(value),
+        })
+    }
+}
