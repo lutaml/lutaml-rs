@@ -1,9 +1,41 @@
+//! Ruby bindings for the lutaml-rs crate.
+//!
+//! The canonical native namespace is `Lutaml::Native` (see the crate README
+//! for the keying and GVL notes). The older `LutamlRs` module and its
+//! compiled interop record (`LutamlRs.validate_bundle`,
+//! `LutamlRs::Record#parse`/`#serialize`) are retained unchanged for existing
+//! callers.
+
 use lutaml_rs::ContractError;
-use magnus::{function, method, prelude::*, Error, RHash, Ruby};
+use magnus::{function, method, prelude::*, Error, Module, RArray, RHash, Ruby};
 
 pub use lutaml_rs::{contracts, values};
 
+mod convert;
+mod errors;
+#[cfg(feature = "grammar")]
+mod grammar_api;
+mod plan_api;
+
+use plan_api::PlanHandle;
+
 include!(concat!(env!("OUT_DIR"), "/wiring.rs"));
+
+/// Run pure-Rust work that does not touch any Ruby `VALUE`.
+///
+/// magnus 0.8.4 exposes no safe wrapper for releasing the GVL:
+/// `rb_thread_call_without_gvl` / `rb_nogvl` are listed in magnus' FFI
+/// coverage as unwrapped, and only raw `rb_sys` declarations exist. Rather
+/// than invoking those symbols with unsafe code, every native entry point
+/// converts Ruby objects to owned Rust values first, funnels the pure-Rust
+/// work (plan execution, projection, grammar/lens parsing, LML parsing)
+/// through this helper, and converts owned results back afterwards. When
+/// magnus gains a safe GVL-release primitive this helper is the single place
+/// to release the GVL; nothing reachable from `work` touches a Ruby `VALUE`.
+#[inline]
+pub(crate) fn run_pure<T>(work: impl FnOnce() -> T) -> T {
+    work()
+}
 
 fn argument_error(ruby: &Ruby, error: &ContractError) -> Error {
     Error::new(ruby.exception_arg_error(), error.to_string())
@@ -37,6 +69,70 @@ impl RubyRecord {
     }
 }
 
+fn version() -> String {
+    env!("CARGO_PKG_VERSION").to_owned()
+}
+
+fn capabilities(ruby: &Ruby) -> Result<RArray, Error> {
+    #[cfg(feature = "grammar")]
+    let names: Vec<&str> = vec!["kv_hydrate", "kv_emit", "lml_parse", "grammar_lens"];
+    #[cfg(not(feature = "grammar"))]
+    let names: Vec<&str> = vec!["kv_hydrate", "kv_emit"];
+    let array = ruby.ary_new_capa(names.len());
+    for name in names {
+        array.push(ruby.to_symbol(name))?;
+    }
+    Ok(array)
+}
+
+fn define_lutaml_native(ruby: &Ruby) -> Result<(), Error> {
+    let native = errors::native_module(ruby)?;
+    native.define_singleton_method("version", function!(version, 0))?;
+    native.define_singleton_method("capabilities", function!(capabilities, 0))?;
+    native.const_set("VERSION", env!("CARGO_PKG_VERSION"))?;
+
+    let error = native.define_error("Error", ruby.exception_standard_error())?;
+    native.define_error("UnsupportedPlanShapeError", error)?;
+    native.define_error("CyclicModelError", error)?;
+    native.define_error("ParseError", error)?;
+    native.define_error("ArtifactError", error)?;
+
+    // Ruby owns the plan cache: the module instance variable roots every
+    // cached PlanHandle, so GC marking and compaction are handled by Ruby.
+    native.ivar_set("@plan_cache", ruby.hash_new())?;
+
+    let handle = native.define_class("PlanHandle", ruby.class_object())?;
+    handle.undef_default_alloc_func();
+    handle.define_method("plan_id", method!(PlanHandle::plan_id, 0))?;
+    handle.define_method("model_id", method!(PlanHandle::model_id, 0))?;
+    handle.define_method("format", method!(PlanHandle::format, 0))?;
+    handle.define_method("register", method!(PlanHandle::register, 0))?;
+    handle.define_method(
+        "context_generation",
+        method!(PlanHandle::context_generation, 0),
+    )?;
+    handle.define_method("plan_version", method!(PlanHandle::plan_version, 0))?;
+    handle.define_method("plan_count", method!(PlanHandle::plan_count, 0))?;
+    handle.define_method("key", method!(PlanHandle::key, 0))?;
+    handle.define_method("==", method!(PlanHandle::eq, 1))?;
+    handle.define_method("eql?", method!(PlanHandle::eq, 1))?;
+    handle.define_method("hash", method!(PlanHandle::hash_value, 0))?;
+    handle.define_method("to_s", method!(PlanHandle::to_s, 0))?;
+    handle.define_method("inspect", method!(PlanHandle::to_s, 0))?;
+
+    native.define_singleton_method("register_plan", function!(plan_api::register_plan, 5))?;
+    native.define_singleton_method("resolve_plan", function!(plan_api::resolve_plan, 4))?;
+    native.define_singleton_method("clear_plans", function!(plan_api::clear_plans, 0))?;
+    native.define_singleton_method("plan_cache_size", function!(plan_api::plan_cache_size, 0))?;
+    native.define_singleton_method("hydrate_kv", function!(plan_api::hydrate_kv, 2))?;
+    native.define_singleton_method("emit_kv", function!(plan_api::emit_kv, 2))?;
+    native.define_singleton_method("emit_kv_json", function!(plan_api::emit_kv_json, 2))?;
+
+    #[cfg(feature = "grammar")]
+    grammar_api::init(ruby, native)?;
+    Ok(())
+}
+
 #[magnus::init(name = "lutaml_rs_native")]
 fn init(ruby: &Ruby) -> Result<(), Error> {
     let module = ruby.define_module("LutamlRs")?;
@@ -46,5 +142,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     record.undef_default_alloc_func();
     record.define_singleton_method("parse", function!(RubyRecord::parse, 1))?;
     record.define_method("serialize", method!(RubyRecord::serialize, 0))?;
+
+    define_lutaml_native(ruby)?;
     Ok(())
 }
