@@ -234,6 +234,9 @@ fn element_row(attribute: &AttrSchema, wire: &str) -> XmlRow {
                 instance_dependent: false,
                 custom: None,
                 cdata: None,
+                ns: None,
+                collection: attribute.collection,
+                attribute_row: false,
             }
         }
         AttrType::Scalar(builtin) => {
@@ -252,6 +255,9 @@ fn element_row(attribute: &AttrSchema, wire: &str) -> XmlRow {
                 instance_dependent: false,
                 custom: None,
                 cdata: None,
+                ns: None,
+                collection: attribute.collection,
+                attribute_row: false,
             }
         }
     }
@@ -272,5 +278,8 @@ fn content_row(attribute: &AttrSchema) -> XmlRow {
         instance_dependent: false,
         custom: None,
         cdata: None,
+        ns: None,
+        collection: attribute.collection,
+        attribute_row: false,
     }
 }

@@ -12,6 +12,7 @@ mod hydrate;
 pub mod xml;
 
 pub use cast::cast_builtin;
+pub use xml::{XmlAttribute, XmlDocument, XmlElement, XmlName, XmlNamespaceDecl, XmlNode};
 
 use crate::contracts::{BuiltinType, TypeBindings};
 use crate::plan::{PlanError, PlanFormat, PlanGraph, PlanId, Refusal, ScalarType};
@@ -339,6 +340,9 @@ impl Executor {
             .ok_or_else(|| ExecutionError::UnknownPlan {
                 plan_id: plan_id.to_owned(),
             })?;
+        if plan.format == PlanFormat::Xml {
+            return xml::hydrate_document(self, graph, plan_id, input);
+        }
         if !plan.format.is_kv() {
             return Err(ExecutionError::UnsupportedFormat {
                 plan_id: plan_id.to_owned(),
@@ -386,6 +390,9 @@ impl Executor {
             .ok_or_else(|| ExecutionError::UnknownPlan {
                 plan_id: plan_id.to_owned(),
             })?;
+        if plan.format == PlanFormat::Xml {
+            return xml::emit_document(self, graph, plan_id, document);
+        }
         if !plan.format.is_kv() {
             return Err(ExecutionError::UnsupportedFormat {
                 plan_id: plan_id.to_owned(),
@@ -478,6 +485,57 @@ impl Executor {
     }
 }
 
+/// A hydration lane adapter: turns lane-native bytes into a hydrated
+/// document through the plan graph. Lanes are explicit per format; shape
+/// refusals surface as `ExecutionError::Refusal`/`Fallback`, never a guess.
+pub trait HydrationLane {
+    fn format(&self) -> PlanFormat;
+    fn family(&self) -> &'static str;
+    fn hydrate_bytes(
+        &self,
+        executor: &Executor,
+        graph: &PlanGraph,
+        plan_id: &str,
+        input: &[u8],
+    ) -> Result<HydratedDocument, ExecutionError>;
+}
+
+/// An emission lane adapter: turns a hydrated document into lane-native
+/// bytes through the plan graph.
+pub trait EmissionLane {
+    fn format(&self) -> PlanFormat;
+    fn family(&self) -> &'static str;
+    fn emit_bytes(
+        &self,
+        executor: &Executor,
+        graph: &PlanGraph,
+        plan_id: &str,
+        document: &HydratedDocument,
+    ) -> Result<Vec<u8>, ExecutionError>;
+}
+
+impl Executor {
+    /// Hydrate lane-native bytes using the format's explicit lane adapter.
+    pub fn hydrate_lane(
+        &self,
+        graph: &PlanGraph,
+        plan_id: &str,
+        input: &[u8],
+    ) -> Result<HydratedDocument, ExecutionError> {
+        crate::lanes::hydrate_lane(self, graph, plan_id, input)
+    }
+
+    /// Emit lane-native bytes using the format's explicit lane adapter.
+    pub fn emit_lane(
+        &self,
+        graph: &PlanGraph,
+        plan_id: &str,
+        document: &HydratedDocument,
+    ) -> Result<Vec<u8>, ExecutionError> {
+        crate::lanes::emit_lane(self, graph, plan_id, document)
+    }
+}
+
 impl fmt::Debug for Executor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Executor")
@@ -507,6 +565,11 @@ pub enum ExecutionError {
     UnsupportedFormat {
         plan_id: String,
         format: PlanFormat,
+    },
+    /// The format's compiled lane is not available in this build.
+    LaneUnavailable {
+        format: PlanFormat,
+        lane: &'static str,
     },
     InvalidInput {
         detail: String,
@@ -559,6 +622,12 @@ impl fmt::Display for ExecutionError {
             Self::UnknownPlan { plan_id } => write!(f, "unknown plan: {plan_id}"),
             Self::UnsupportedFormat { plan_id, format } => {
                 write!(f, "plan {plan_id}: format {format} is not executable here")
+            }
+            Self::LaneUnavailable { format, lane } => {
+                write!(
+                    f,
+                    "format {format}: lane {lane} is not enabled in this build"
+                )
             }
             Self::InvalidInput { detail } => write!(f, "invalid input: {detail}"),
             Self::NonObjectDocument { plan_id } => {

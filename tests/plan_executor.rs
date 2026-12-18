@@ -1278,6 +1278,9 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         instance_dependent: false,
         custom: None,
         cdata: None,
+        ns: None,
+        collection: false,
+        attribute_row: false,
     };
     let wildcard = XmlRow {
         kind: XmlRowKind::WildcardAny,
@@ -1289,6 +1292,9 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         instance_dependent: false,
         custom: None,
         cdata: None,
+        ns: None,
+        collection: false,
+        attribute_row: false,
     };
     let ordered = XmlRow {
         kind: XmlRowKind::OrderedDeferred,
@@ -1300,6 +1306,9 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         instance_dependent: false,
         custom: None,
         cdata: None,
+        ns: None,
+        collection: false,
+        attribute_row: false,
     };
     let custom = XmlRow {
         kind: XmlRowKind::CustomMethod,
@@ -1314,6 +1323,9 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
             to: None,
         }),
         cdata: None,
+        ns: None,
+        collection: false,
+        attribute_row: false,
     };
     let mut bad = PlanGraph::new();
     bad.insert(
@@ -1370,6 +1382,9 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         instance_dependent: false,
         custom: None,
         cdata: None,
+        ns: None,
+        collection: false,
+        attribute_row: false,
     };
     let polymorphic = XmlRow {
         kind: XmlRowKind::Polymorphic,
@@ -1381,6 +1396,9 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         instance_dependent: false,
         custom: None,
         cdata: None,
+        ns: None,
+        collection: false,
+        attribute_row: false,
     };
     let mut more = PlanGraph::new();
     more.insert(
@@ -1398,8 +1416,8 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         Refusal::UnsupportedShape { detail, .. } if detail.contains("polymorphic")
     )));
 
-    // The KV executor signals the XML lane as unsupported rather than
-    // mis-parsing it.
+    // The executor now dispatches XML plans to the neutral XML tree lane;
+    // an empty object is not an XML element and reports an input error.
     let err = Executor::new()
         .hydrate(
             &graph,
@@ -1407,7 +1425,10 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
             &Value::object([] as [(&str, Value); 0]),
         )
         .unwrap_err();
-    assert!(matches!(err, ExecutionError::UnsupportedFormat { .. }));
+    assert!(
+        matches!(err, ExecutionError::InvalidInput { .. }),
+        "{err:?}"
+    );
 }
 
 #[test]
