@@ -9,9 +9,9 @@
 pub mod xml;
 
 pub use xml::{
-    XmlEngineRowKind, XmlRow, XmlRowKind, BUCKET_ROW_KINDS, CHILD_ROW_KINDS, CONTENT_KINDS,
-    EMITTABLE_KINDS, MERGEABLE_COLLECTION_ROW_KINDS, NESTED_ROW_KINDS, ORDERED_ROW_KINDS,
-    PER_NODE_ROW_KINDS, PLACEHOLDER_KINDS, SERIALIZABLE_KINDS, TEXT_ROW_KINDS,
+    XmlEngineRowKind, XmlNamespaceForm, XmlRow, XmlRowKind, BUCKET_ROW_KINDS, CHILD_ROW_KINDS,
+    CONTENT_KINDS, EMITTABLE_KINDS, MERGEABLE_COLLECTION_ROW_KINDS, NESTED_ROW_KINDS,
+    ORDERED_ROW_KINDS, PER_NODE_ROW_KINDS, PLACEHOLDER_KINDS, SERIALIZABLE_KINDS, TEXT_ROW_KINDS,
 };
 
 use crate::contracts::{BuiltinType, ContractResult, CustomSerialization, TypeBindings};
@@ -583,6 +583,9 @@ pub struct Plan {
     pub register: Option<String>,
     pub rows: PlanRows,
     pub unmapped: Option<UnmappedRow>,
+    /// XML root element name (when the plan carries one; the model id is
+    /// the fallback).
+    pub root: Option<String>,
     /// XML ordered-content metadata (`element_order`).
     pub element_order: Option<Vec<String>>,
     pub ordered: Option<bool>,
@@ -603,6 +606,7 @@ impl Plan {
             register,
             rows: PlanRows::Kv(rows),
             unmapped,
+            root: None,
             element_order: None,
             ordered: None,
         }
@@ -621,9 +625,27 @@ impl Plan {
             register,
             rows: PlanRows::Xml(rows),
             unmapped: None,
+            root: None,
             element_order,
             ordered: None,
         }
+    }
+
+    /// Attach an explicit XML root element name.
+    pub fn with_root(mut self, root: impl Into<String>) -> Self {
+        self.root = Some(root.into());
+        self
+    }
+
+    /// The XML root element name: explicit `root`, else the model name
+    /// (with any `::` path or `@register` suffix stripped).
+    pub fn root_element_name(&self) -> String {
+        if let Some(root) = &self.root {
+            return root.clone();
+        }
+        let model = self.model.as_str();
+        let model = model.split_once('@').map(|(name, _)| name).unwrap_or(model);
+        model.rsplit("::").next().unwrap_or(model).to_owned()
     }
 
     pub fn kv_rows(&self) -> Option<&[KvRow]> {
@@ -880,6 +902,9 @@ impl Serialize for Plan {
                 .map_err(serde::ser::Error::custom)?,
         };
         let mut count = 6;
+        if self.root.is_some() {
+            count += 1;
+        }
         if self.element_order.is_some() {
             count += 1;
         }
@@ -893,6 +918,9 @@ impl Serialize for Plan {
         map.serialize_entry("register", &self.register)?;
         map.serialize_entry("rows", &row_values)?;
         map.serialize_entry("unmapped", &self.unmapped)?;
+        if let Some(root) = &self.root {
+            map.serialize_entry("root", root)?;
+        }
         if let Some(order) = &self.element_order {
             map.serialize_entry("element_order", order)?;
         }
@@ -960,6 +988,8 @@ struct RawPlan {
     #[serde(default)]
     unmapped: Option<UnmappedRow>,
     #[serde(default)]
+    root: Option<String>,
+    #[serde(default)]
     element_order: Option<Vec<String>>,
     #[serde(default)]
     ordered: Option<bool>,
@@ -992,6 +1022,7 @@ impl<'de> Deserialize<'de> for Plan {
             register: raw.register,
             rows,
             unmapped: raw.unmapped,
+            root: raw.root,
             element_order: raw.element_order,
             ordered: raw.ordered,
         })

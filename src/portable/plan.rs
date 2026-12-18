@@ -21,6 +21,7 @@ use crate::executor::{
 };
 use crate::plan::{
     KvRow, Plan, PlanError, PlanFormat, PlanGraph, PolymorphicMap, RenderNil, ScalarType,
+    XmlNamespaceForm, XmlRow, XmlRowKind,
 };
 use crate::value::Value as DocValue;
 use serde::{Deserialize, Serialize};
@@ -127,6 +128,13 @@ fn execution_error(error: ExecutionError) -> Box<ContractError> {
             "/plan",
             format!("format {format} is not executable here"),
         ),
+        ExecutionError::LaneUnavailable { format, lane } => failure(
+            ErrorReason::UnsupportedFormat,
+            None,
+            None,
+            "/plan",
+            format!("format {format}: lane {lane} is not enabled in this build"),
+        ),
         ExecutionError::InvalidInput { detail } => {
             failure(ErrorReason::InvalidDocument, None, None, "/input", detail)
         }
@@ -232,7 +240,336 @@ fn rules_for_format(model: &ModelDocument, format: PlanFormat) -> Vec<KeyRule> {
     }
 }
 
+fn xml_namespace_form(
+    rule: &XmlRule,
+    mapping: &XmlMapping,
+    attribute: bool,
+) -> Option<XmlNamespaceForm> {
+    match &rule.namespace {
+        Namespace::Unqualified => Some(XmlNamespaceForm::None),
+        Namespace::Inherit => {
+            if attribute {
+                None
+            } else {
+                match &mapping.namespace {
+                    Namespace::Uri { uri, prefix } => Some(XmlNamespaceForm::Exact {
+                        uri: uri.clone(),
+                        prefix: prefix.clone(),
+                    }),
+                    Namespace::Unqualified => Some(XmlNamespaceForm::None),
+                    Namespace::Inherit => None,
+                }
+            }
+        }
+        Namespace::Uri { uri, prefix } => Some(XmlNamespaceForm::Exact {
+            uri: uri.clone(),
+            prefix: prefix.clone(),
+        }),
+    }
+}
+
+fn xml_rule_names(rule: &XmlRule) -> Vec<String> {
+    let names = rule.name.clone().unwrap_or_default();
+    if names.is_empty() {
+        if rule.to.is_empty() {
+            Vec::new()
+        } else {
+            vec![rule.to.clone()]
+        }
+    } else {
+        names
+    }
+}
+
+fn compile_xml_rules(
+    id: &str,
+    model: &ModelDocument,
+    mapping: &XmlMapping,
+    rules: &[XmlRule],
+    rows: &mut Vec<XmlRow>,
+    order_names: &mut Vec<String>,
+) -> ContractResult<()> {
+    for rule in rules {
+        if matches!(rule.kind, XmlRuleKind::Sequence | XmlRuleKind::Choice) {
+            if let Some(members) = &rule.members {
+                let group_is_ordered = rule.kind == XmlRuleKind::Sequence;
+                let before = order_names.len();
+                compile_xml_rules(id, model, mapping, members, rows, order_names)?;
+                if group_is_ordered && order_names.len() > before {
+                    // Sequence members already contributed in declaration
+                    // order; choice members keep their declaration order as
+                    // the declared order metadata.
+                }
+            }
+            continue;
+        }
+        if rule.kind == XmlRuleKind::AnyAttribute {
+            rows.push(XmlRow {
+                kind: XmlRowKind::WildcardAny,
+                attribute: (!rule.to.is_empty()).then(|| rule.to.clone()),
+                ..XmlRow::default()
+            });
+            continue;
+        }
+        let names = xml_rule_names(rule);
+        let is_attribute = rule.kind == XmlRuleKind::Attribute;
+        let ns = xml_namespace_form(rule, mapping, is_attribute);
+        if rule.kind == XmlRuleKind::Content {
+            let Some(attribute) = model.attributes.iter().find(|a| a.name == rule.to) else {
+                return Err(failure(
+                    ErrorReason::DanglingReference,
+                    Some(id),
+                    Some(&rule.to),
+                    "/mappings/xml",
+                    format!("content rule targets unknown attribute {}", rule.to),
+                ));
+            };
+            let collection = !matches!(attribute.collection, Collection::Scalar(_));
+            rows.push(XmlRow {
+                kind: if collection {
+                    XmlRowKind::Content
+                } else {
+                    XmlRowKind::ContentDeferred
+                },
+                attribute: Some(rule.to.clone()),
+                spelling: names,
+                value_type: None,
+                cdata: rule.cdata,
+                custom: rule.custom.clone(),
+                ..XmlRow::default()
+            });
+            if let Some(name) = order_names.last_mut() {
+                let _ = name;
+            }
+            continue;
+        }
+        let Some(attribute) = model.attributes.iter().find(|a| a.name == rule.to) else {
+            return Err(failure(
+                ErrorReason::DanglingReference,
+                Some(id),
+                (!rule.to.is_empty()).then_some(rule.to.as_str()),
+                "/mappings/xml",
+                format!("xml rule targets unknown attribute {}", rule.to),
+            ));
+        };
+        if rule.to.is_empty() {
+            // Hook-only rule: keep a placeholder row so the refusal gate
+            // reports the hook by name.
+            rows.push(XmlRow {
+                kind: XmlRowKind::CustomMethod,
+                attribute: None,
+                spelling: names,
+                custom: rule.custom.clone(),
+                ..XmlRow::default()
+            });
+            continue;
+        }
+        let collection = !matches!(attribute.collection, Collection::Scalar(_));
+        if is_attribute {
+            let value_type = match &attribute.value_type {
+                TypeRef::Builtin { name } => Some(ScalarType::Builtin(name.clone())),
+                TypeRef::Value { id } => Some(ScalarType::Custom(id.clone())),
+                TypeRef::Model { .. } => None,
+            };
+            rows.push(XmlRow {
+                kind: XmlRowKind::Attribute,
+                attribute: Some(attribute.name.clone()),
+                spelling: names,
+                value_type,
+                ns,
+                custom: rule.custom.clone(),
+                cdata: rule.cdata,
+                ..XmlRow::default()
+            });
+            continue;
+        }
+        if let Some(name) = names.first() {
+            order_names.push(name.clone());
+        }
+        if rule
+            .custom
+            .as_ref()
+            .is_some_and(|custom| custom.from.is_some() || custom.to.is_some())
+        {
+            rows.push(XmlRow {
+                kind: XmlRowKind::CustomMethod,
+                attribute: Some(attribute.name.clone()),
+                spelling: names,
+                value_type: None,
+                ns,
+                custom: rule.custom.clone(),
+                cdata: rule.cdata,
+                ..XmlRow::default()
+            });
+            continue;
+        }
+        if rule.discriminator.is_some() || rule.polymorphic_map.is_some() {
+            rows.push(XmlRow {
+                kind: XmlRowKind::Polymorphic,
+                attribute: Some(attribute.name.clone()),
+                spelling: names,
+                ns,
+                collection,
+                cdata: rule.cdata,
+                ..XmlRow::default()
+            });
+            continue;
+        }
+        match &attribute.value_type {
+            TypeRef::Model { id: target } => {
+                rows.push(XmlRow {
+                    kind: XmlRowKind::Nested,
+                    attribute: Some(attribute.name.clone()),
+                    spelling: names,
+                    plan: Some(target.clone()),
+                    ns,
+                    collection,
+                    cdata: rule.cdata,
+                    ..XmlRow::default()
+                });
+            }
+            TypeRef::Builtin { name } => {
+                rows.push(XmlRow {
+                    kind: if collection {
+                        XmlRowKind::CollectionNative
+                    } else {
+                        XmlRowKind::Scalar
+                    },
+                    attribute: Some(attribute.name.clone()),
+                    spelling: names,
+                    value_type: Some(ScalarType::Builtin(name.clone())),
+                    ns,
+                    collection,
+                    custom: rule.custom.clone(),
+                    cdata: rule.cdata,
+                    ..XmlRow::default()
+                });
+            }
+            TypeRef::Value { id: type_id } => {
+                rows.push(XmlRow {
+                    kind: if collection {
+                        XmlRowKind::CollectionNative
+                    } else {
+                        XmlRowKind::Scalar
+                    },
+                    attribute: Some(attribute.name.clone()),
+                    spelling: names,
+                    value_type: Some(ScalarType::Custom(type_id.clone())),
+                    ns,
+                    collection,
+                    custom: rule.custom.clone(),
+                    cdata: rule.cdata,
+                    ..XmlRow::default()
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+fn compile_xml_model(id: &str, model: &ModelDocument) -> ContractResult<Plan> {
+    let Some(mapping) = model.mappings.xml.as_ref() else {
+        let rows: Vec<XmlRow> = model
+            .attributes
+            .iter()
+            .map(|attribute| {
+                let collection = !matches!(attribute.collection, Collection::Scalar(_));
+                match &attribute.value_type {
+                    TypeRef::Model { id } => XmlRow {
+                        kind: XmlRowKind::Nested,
+                        attribute: Some(attribute.name.clone()),
+                        spelling: vec![attribute.name.clone()],
+                        plan: Some(id.clone()),
+                        collection,
+                        ..XmlRow::default()
+                    },
+                    TypeRef::Builtin { name } => XmlRow {
+                        kind: if collection {
+                            XmlRowKind::CollectionNative
+                        } else {
+                            XmlRowKind::Scalar
+                        },
+                        attribute: Some(attribute.name.clone()),
+                        spelling: vec![attribute.name.clone()],
+                        value_type: Some(ScalarType::Builtin(name.clone())),
+                        collection,
+                        ..XmlRow::default()
+                    },
+                    TypeRef::Value { id } => XmlRow {
+                        kind: if collection {
+                            XmlRowKind::CollectionNative
+                        } else {
+                            XmlRowKind::Scalar
+                        },
+                        attribute: Some(attribute.name.clone()),
+                        spelling: vec![attribute.name.clone()],
+                        value_type: Some(ScalarType::Custom(id.clone())),
+                        collection,
+                        ..XmlRow::default()
+                    },
+                }
+            })
+            .collect();
+        return Ok(Plan::xml(
+            model.model.clone(),
+            Some(model.register.clone()),
+            rows,
+            None,
+        )
+        .with_root(model.model.clone()));
+    };
+    let mut rows = Vec::new();
+    let mut order_names = Vec::new();
+    compile_xml_rules(
+        id,
+        model,
+        mapping,
+        &mapping.rules,
+        &mut rows,
+        &mut order_names,
+    )?;
+    let order_names_len = order_names.len();
+    if let Some(sequence) = &mapping.sequence {
+        for group in sequence {
+            compile_xml_rules(
+                id,
+                model,
+                mapping,
+                std::slice::from_ref(group),
+                &mut rows,
+                &mut order_names,
+            )?;
+        }
+    }
+    let ordered = mapping.ordered == Some(true)
+        || mapping.mixed_content == Some(true)
+        || mapping.sequence.is_some()
+        || order_names.len() > order_names_len;
+    let element_order = if ordered || mapping.sequence.is_some() {
+        Some(order_names)
+    } else {
+        None
+    };
+    let root = mapping
+        .root
+        .as_ref()
+        .map(|root| root.element.clone())
+        .unwrap_or_else(|| model.model.clone());
+    let mut plan = Plan::xml(
+        model.model.clone(),
+        Some(model.register.clone()),
+        rows,
+        element_order,
+    )
+    .with_root(root);
+    plan.ordered = ordered.then_some(true);
+    Ok(plan)
+}
+
 fn compile_model(id: &str, model: &ModelDocument, format: PlanFormat) -> ContractResult<Plan> {
+    if format == PlanFormat::Xml {
+        return compile_xml_model(id, model);
+    }
     let mapping = match format {
         PlanFormat::Json => model.mappings.json.as_ref(),
         PlanFormat::Yaml => model.mappings.yaml.as_ref(),
@@ -267,8 +604,9 @@ fn compile_model(id: &str, model: &ModelDocument, format: PlanFormat) -> Contrac
             // Hook-only rule (`custom` without `to`): a placeholder row carrying
             // the hook names so the plan refusal gate reports it by name.
             rows.push(KvRow::Scalar {
-                wire,
-                attribute: String::new(),
+                wire: wire.clone(),
+                // Name the key in the refusal record (per-key hook refusal).
+                attribute: wire,
                 scalar_type: ScalarType::Builtin(BuiltinType::String),
                 collection: false,
                 absent_action: crate::plan::AbsentAction::Skip,
@@ -402,15 +740,6 @@ fn compile_model(id: &str, model: &ModelDocument, format: PlanFormat) -> Contrac
 
 /// Compile one KV format over the whole bundle. Model IDs double as plan IDs.
 pub fn compile_plan_graph(bundle: &Bundle, format: PlanFormat) -> ContractResult<PlanGraph> {
-    if !format.is_kv() {
-        return Err(failure(
-            ErrorReason::UnsupportedFormat,
-            None,
-            None,
-            "/plan",
-            format!("{format} plans are not compiled from portable declarations here"),
-        ));
-    }
     let mut graph = PlanGraph::new();
     for (id, model) in &bundle.models {
         let plan = compile_model(id, model, format)?;
@@ -431,6 +760,7 @@ pub struct PortableRuntime {
     json_graph: PlanGraph,
     yaml_graph: PlanGraph,
     toml_graph: PlanGraph,
+    xml_graph: PlanGraph,
 }
 
 impl PortableRuntime {
@@ -442,6 +772,7 @@ impl PortableRuntime {
         let json_graph = compile_plan_graph(declaration.bundle(), PlanFormat::Json)?;
         let yaml_graph = compile_plan_graph(declaration.bundle(), PlanFormat::Yaml)?;
         let toml_graph = compile_plan_graph(declaration.bundle(), PlanFormat::Toml)?;
+        let xml_graph = compile_plan_graph(declaration.bundle(), PlanFormat::Xml)?;
         Ok(Self {
             declaration,
             materialized,
@@ -450,6 +781,7 @@ impl PortableRuntime {
             json_graph,
             yaml_graph,
             toml_graph,
+            xml_graph,
         })
     }
 
@@ -483,6 +815,7 @@ impl PortableRuntime {
             PlanFormat::Json => Some(&self.json_graph),
             PlanFormat::Yaml => Some(&self.yaml_graph),
             PlanFormat::Toml => Some(&self.toml_graph),
+            PlanFormat::Xml => Some(&self.xml_graph),
             _ => None,
         }
     }

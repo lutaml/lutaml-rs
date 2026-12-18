@@ -1,6 +1,7 @@
 //! XML projection lowering (09a), the moxml-rs binding and its generators (09c).
 pub mod contract;
 pub mod projection;
+pub mod tree;
 
 #[cfg(feature = "xml")]
 pub mod moxml_binding;

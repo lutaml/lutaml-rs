@@ -24,6 +24,9 @@ pub enum XmlRowKind {
     Content,
     ContentDeferred,
     WildcardAny,
+    /// An XML attribute row (extension; the equivalent wire marker is
+    /// `attribute_row: true` on a scalar row).
+    Attribute,
 }
 
 /// The engine-facing row kind a compiled row maps to through its capture
@@ -55,6 +58,7 @@ impl XmlRowKind {
             Self::Content => "content",
             Self::ContentDeferred => "content_deferred",
             Self::WildcardAny => "wildcard_any",
+            Self::Attribute => "attribute",
         }
     }
 
@@ -71,6 +75,7 @@ impl XmlRowKind {
             | Self::Raw => XmlEngineRowKind::Raw,
             Self::Content | Self::ContentDeferred => XmlEngineRowKind::Content,
             Self::WildcardAny => XmlEngineRowKind::Wildcard,
+            Self::Attribute => XmlEngineRowKind::Scalar,
         }
     }
 
@@ -86,6 +91,7 @@ impl XmlRowKind {
                 | Self::Raw
                 | Self::Content
                 | Self::ContentDeferred
+                | Self::Attribute
         )
     }
 
@@ -110,7 +116,7 @@ impl XmlRowKind {
     pub const fn is_text(self) -> bool {
         matches!(
             self,
-            Self::Scalar | Self::CollectionNative | Self::CollectionCb
+            Self::Scalar | Self::CollectionNative | Self::CollectionCb | Self::Attribute
         )
     }
 
@@ -172,6 +178,7 @@ pub const SERIALIZABLE_KINDS: &[XmlRowKind] = &[
     XmlRowKind::Raw,
     XmlRowKind::Content,
     XmlRowKind::ContentDeferred,
+    XmlRowKind::Attribute,
 ];
 
 pub const CONTENT_KINDS: &[XmlRowKind] = &[XmlRowKind::Content, XmlRowKind::ContentDeferred];
@@ -222,6 +229,7 @@ pub const TEXT_ROW_KINDS: &[XmlRowKind] = &[
     XmlRowKind::Scalar,
     XmlRowKind::CollectionNative,
     XmlRowKind::CollectionCb,
+    XmlRowKind::Attribute,
 ];
 
 /// `NativeEmission::NESTED_ROW_KINDS` — rows whose values the subtree gate
@@ -234,6 +242,143 @@ pub const EMITTABLE_KINDS: &[XmlRowKind] = SERIALIZABLE_KINDS;
 
 /// `NativeEmission::ORDERED_ROW_KINDS` — the ordered/deferred kinds.
 pub const ORDERED_ROW_KINDS: &[XmlRowKind] = &[XmlRowKind::OrderedDeferred];
+
+/// A row's namespace matching form. Absence of a form means the lenient
+/// local-name match; the explicit forms follow the descriptor's
+/// `PLAN_NS_*` vocabulary plus the blank/unqualified namespaced spellings.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum XmlNamespaceForm {
+    /// No namespace (`xmlns=""` / unprefixed no-URI binding).
+    None,
+    /// Unprefixed spelling binding regardless of the effective URI.
+    Unqualified,
+    /// Any namespace.
+    Any,
+    /// A no-namespace element that opts out of an in-scope default xmlns.
+    Blank,
+    /// Inherit the enclosing element's namespace.
+    Inherit,
+    /// Exact namespace URI, with an optional intended wire prefix.
+    Exact { uri: String, prefix: Option<String> },
+}
+
+impl XmlNamespaceForm {
+    pub fn exact(uri: impl Into<String>, prefix: Option<String>) -> Self {
+        Self::Exact {
+            uri: uri.into(),
+            prefix,
+        }
+    }
+
+    pub fn uri(&self) -> Option<&str> {
+        match self {
+            Self::Exact { uri, .. } => Some(uri.as_str()),
+            _ => None,
+        }
+    }
+
+    pub fn prefix(&self) -> Option<&str> {
+        match self {
+            Self::Exact { prefix, .. } => prefix.as_deref(),
+            _ => None,
+        }
+    }
+}
+
+impl Serialize for XmlNamespaceForm {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        match self {
+            Self::None => serializer.serialize_str("none"),
+            Self::Unqualified => serializer.serialize_str("unqualified"),
+            Self::Any => serializer.serialize_str("any"),
+            Self::Blank => serializer.serialize_str("blank"),
+            Self::Inherit => serializer.serialize_str("inherit"),
+            Self::Exact { uri, prefix } => {
+                let mut map =
+                    serializer.serialize_map(Some(if prefix.is_some() { 3 } else { 2 }))?;
+                map.serialize_entry("mode", "exact")?;
+                map.serialize_entry("uri", uri)?;
+                if let Some(prefix) = prefix {
+                    map.serialize_entry("prefix", prefix)?;
+                }
+                map.end()
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for XmlNamespaceForm {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            Text(String),
+            Map(serde_json::Map<String, serde_json::Value>),
+        }
+        let named = |name: &str| -> Result<XmlNamespaceForm, D::Error> {
+            match name {
+                "none" | "no_namespace" => Ok(XmlNamespaceForm::None),
+                "unqualified" => Ok(XmlNamespaceForm::Unqualified),
+                "any" | "any_namespace" => Ok(XmlNamespaceForm::Any),
+                "blank" => Ok(XmlNamespaceForm::Blank),
+                "inherit" => Ok(XmlNamespaceForm::Inherit),
+                other => Err(serde::de::Error::custom(format!(
+                    "unknown xml namespace form: {other}"
+                ))),
+            }
+        };
+        match Wire::deserialize(deserializer)? {
+            Wire::Text(text) => named(&text),
+            Wire::Map(map) => {
+                if let Some(mode) = map.get("mode").and_then(serde_json::Value::as_str) {
+                    if mode != "exact" {
+                        return named(mode);
+                    }
+                    let uri = map
+                        .get("uri")
+                        .or_else(|| map.get("exact"))
+                        .and_then(serde_json::Value::as_str)
+                        .ok_or_else(|| serde::de::Error::missing_field("uri"))?;
+                    let prefix = map
+                        .get("prefix")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned);
+                    return Ok(XmlNamespaceForm::Exact {
+                        uri: uri.to_owned(),
+                        prefix,
+                    });
+                }
+                if let Some(exact) = map.get("exact") {
+                    let uri = exact.as_str().ok_or_else(|| {
+                        serde::de::Error::custom("exact namespace must be a URI string")
+                    })?;
+                    let prefix = map
+                        .get("prefix")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned);
+                    return Ok(XmlNamespaceForm::Exact {
+                        uri: uri.to_owned(),
+                        prefix,
+                    });
+                }
+                if let Some(uri) = map.get("uri").and_then(serde_json::Value::as_str) {
+                    let prefix = map
+                        .get("prefix")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned);
+                    return Ok(XmlNamespaceForm::Exact {
+                        uri: uri.to_owned(),
+                        prefix,
+                    });
+                }
+                Err(serde::de::Error::custom(
+                    "xml namespace form object requires mode or exact/uri",
+                ))
+            }
+        }
+    }
+}
 
 /// One XML compiled row: `[rule, attribute, kind, spelling, delegate, type]`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -274,6 +419,43 @@ pub struct XmlRow {
     pub custom: Option<CustomSerialization>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cdata: Option<bool>,
+    /// Namespace matching form for the row's element/attribute name.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        alias = "namespace_form"
+    )]
+    pub ns: Option<XmlNamespaceForm>,
+    /// A nested row whose attribute is a collection (the XML compiler's
+    /// nested element rows carry no collection kind).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collection: bool,
+    /// Attribute-row marker for plans that spell attribute rows as scalar.
+    #[serde(
+        default,
+        skip_serializing_if = "std::ops::Not::not",
+        alias = "is_attribute"
+    )]
+    pub attribute_row: bool,
+}
+
+impl Default for XmlRow {
+    fn default() -> Self {
+        Self {
+            kind: XmlRowKind::Scalar,
+            attribute: None,
+            spelling: Vec::new(),
+            delegate: None,
+            value_type: None,
+            plan: None,
+            instance_dependent: false,
+            custom: None,
+            cdata: None,
+            ns: None,
+            collection: false,
+            attribute_row: false,
+        }
+    }
 }
 
 impl XmlRow {
@@ -289,6 +471,20 @@ impl XmlRow {
 
     pub fn is_deferred(&self) -> bool {
         matches!(self.kind, XmlRowKind::Raw | XmlRowKind::OrderedDeferred)
+    }
+
+    /// Whether the row binds an XML attribute rather than a child element.
+    pub fn is_attribute(&self) -> bool {
+        self.kind == XmlRowKind::Attribute || self.attribute_row
+    }
+
+    /// Candidate wire spellings for the row, falling back to the target
+    /// attribute name when the compiled row carries no spelling.
+    pub fn names(&self) -> Vec<String> {
+        if !self.spelling.is_empty() {
+            return self.spelling.clone();
+        }
+        self.attribute.iter().cloned().collect()
     }
 }
 
