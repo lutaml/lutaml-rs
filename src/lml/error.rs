@@ -8,6 +8,8 @@ pub enum LmlErrorKind {
     Transfer,
     Io,
     Invalid,
+    Validation,
+    Cast,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +44,14 @@ impl LmlError {
 
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::new(LmlErrorKind::Invalid, message)
+    }
+
+    pub fn validation(message: impl Into<String>) -> Self {
+        Self::new(LmlErrorKind::Validation, message)
+    }
+
+    pub fn cast(message: impl Into<String>) -> Self {
+        Self::new(LmlErrorKind::Cast, message)
     }
 
     pub fn with_location(mut self, line: usize, column: usize) -> Self {

@@ -84,3 +84,36 @@ structured capture API (parsanol-rs#172) or a trivia channel on
 parsanol-rs#798. The captured text keeps its parser spelling, and the
 following source line terminator is carried separately so the writer can
 preserve layout without modeling comment syntax.
+
+## Performance ledger
+
+`bench/` contains the repeatable performance benchmark harness
+(`perf-ledger`), deterministic expressir-shaped and LML fixtures, committed
+baseline ledgers with environment metadata, documented budgets, and a CI gate
+that fails on regressions. Run `python3 bench/scripts/compare_ledger.py` against
+a fresh `perf-ledger --format json --out FILE` run; see `bench/README.md` for
+the workloads, min-of-N methodology, budget thresholds and the owner-approved
+ledger refresh procedure (CI never rewrites the ledger).
+
+## Serialization lanes
+
+`lutaml-rs` orchestrates the Rust serialization lane family explicitly through
+the plan wire; lane crates are never absorbed:
+
+| Format | Lane | Feature | Supported plan rows | Refused shapes |
+|---|---|---|---|---|
+| XML | `leptris-rs` | `leptris` | `scalar`, `collection_native`, `nested`, `ordered_deferred`, `raw`, `content`, `content_deferred`, `attribute` (namespaces, attributes, nested collections, ordered content with `element_order`) | `spelling`, `collection_cb`, `child_deferred`, `custom_method`, `polymorphic`, `wildcard_any`, `instance_dependent`, ordered models without `element_order` |
+| JSON / YAML | `yeptris` kernels | `yaml` (aliases `json`, `yeptris`) | `scalar`, `model`, `child_map`, `unmapped` | custom hooks, unbound custom types, runtime value-map overrides |
+| TOML | `teptris` | `toml` | `scalar`, `model`, `child_map`, `unmapped` | custom hooks, unbound custom types, runtime value-map overrides, null values (`render_nil as_nil`, null defaults) |
+| Hash | host (no external lane) | always | key-value rows | the key-value refusal gates |
+
+`lanes` enables all three native lanes. Lane selection is by plan format and
+compiled capability only — no environment variable switches lanes. Unsupported
+shapes refuse through the plan gates (`Refusal::UnsupportedShape` /
+`Refusal::XmlRowNotSerializable`) or `ExecutionError::LaneUnavailable` when the
+lane feature is not compiled, so a host can fall back to the Ruby reference
+path. Capability probes and per-format vocabulary live in `lutaml_rs::lanes`
+(`capability`, `capabilities`, `lane_refusals`). The native lane adapters
+require the engine shared libraries (`LEPTRIS_LIB_PATH`, `YEPTRIS_LIB_PATH`,
+`TEPTRIS_LIB_PATH`); the neutral XML tree executor (`Executor::hydrate` /
+`Executor::emit` on XML plans) works without any lane feature.

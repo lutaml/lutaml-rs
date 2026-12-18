@@ -2197,6 +2197,7 @@ impl<'a> Parser<'a> {
             && mapping.element_name.is_none()
             && mapping.namespace_ref.is_none()
             && !mapping.mixed_content
+            && mapping.target.is_none()
         {
             Ok(ParsedMapping::Wire(wire_entries))
         } else {

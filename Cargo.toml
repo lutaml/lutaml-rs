@@ -25,6 +25,11 @@ name = "omml-xml-codegen"
 path = "src/bin/omml-xml-codegen.rs"
 required-features = ["generator", "xml"]
 
+[[bin]]
+name = "perf-ledger"
+path = "src/bin/perf-ledger/main.rs"
+required-features = ["generator"]
+
 [features]
 default = ["generator"]
 # Host-only loading, canonical identity, and artifact production.
@@ -37,6 +42,20 @@ xml = ["runtime", "dep:moxml"]
 
 # Native TOML codecs require libteptris (set TEPTRIS_LIB_PATH if needed).
 toml = ["runtime", "dep:teptris"]
+
+# Native YAML/JSON plan lanes through yeptris kernels (links libyeptris;
+# set YEPTRIS_LIB_PATH if needed). `json`/`yeptris` are aliases.
+yaml = ["runtime", "dep:yeptris"]
+json = ["yaml"]
+yeptris = ["yaml"]
+
+# Native XML plan lane through leptris-rs (links libleptris; set
+# LEPTRIS_LIB_PATH if needed).
+leptris = ["runtime", "dep:leptris"]
+
+# All native serialization lanes (leptris-rs XML, yeptris YAML/JSON,
+# teptris TOML).
+lanes = ["runtime", "yaml", "leptris", "toml"]
 
 # Parsanol grammar pipeline: PARG artifact loading/caching, grammar-defined
 # lenses, trivia capture, and the native LML parser. parsanol 1.8.x declares
@@ -52,10 +71,13 @@ num-bigint = { version = "=0.4.6", features = ["serde"] }
 num-rational = { version = "=0.4.2", features = ["serde", "num-bigint"] }
 num-traits = "=0.2.19"
 serde_yaml = { version = "=0.9.34", optional = true }
+regex = "=1.13.1"
 sha2 = { version = "=0.10.8", optional = true }
 wasm-bindgen = { version = "=0.2.100", optional = true }
 serde-wasm-bindgen = { version = "=0.6.5", optional = true }
 unsafe-libyaml = { version = "=0.2.11", optional = true }
 moxml = { version = "=0.1.9", git = "https://github.com/lutaml/moxml-rs", rev = "64d7c8433da623aa1635e71c0d7ede3892e32f6b", optional = true }
 teptris = { version = "=0.3.35", optional = true, default-features = false }
+yeptris = { version = "=0.6.109", optional = true }
+leptris = { version = "=1.10.0", optional = true }
 parsanol = { version = "=1.8.14", optional = true, default-features = false }

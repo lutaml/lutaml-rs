@@ -339,7 +339,8 @@ pub fn reject_unmapped_datetime(
         for (key, value) in table {
             let child_paths: Vec<_> = mapped
                 .iter()
-                .filter_map(|path| (path.first() == Some(&key.as_str())).then(|| &path[1..]))
+                .filter(|path| path.first() == Some(&key.as_str()))
+                .map(|path| &path[1..])
                 .collect();
             reject_unmapped_datetime(value, &child_paths, id, key)?;
         }

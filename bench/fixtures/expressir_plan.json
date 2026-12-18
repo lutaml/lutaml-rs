@@ -1,0 +1,295 @@
+{
+  "plan_version": 1,
+  "plans": {
+    "Expressir::Repository@default": {
+      "plan_version": 1,
+      "format": "json",
+      "model": "Expressir::Repository",
+      "register": "default",
+      "rows": [
+        {
+          "kind": "model",
+          "wire": "schemas",
+          "attribute": "schemas",
+          "plan": "Expressir::Schema@default",
+          "collection": true,
+          "absent_action": "set",
+          "empty_collection_default": true
+        }
+      ],
+      "unmapped": null
+    },
+    "Expressir::Schema@default": {
+      "plan_version": 1,
+      "format": "json",
+      "model": "Expressir::Schema",
+      "register": "default",
+      "rows": [
+        {
+          "kind": "scalar",
+          "wire": "name",
+          "attribute": "name",
+          "type": "string"
+        },
+        {
+          "kind": "scalar",
+          "wire": "version",
+          "attribute": "version",
+          "type": "string",
+          "absent_action": "skip"
+        },
+        {
+          "kind": "model",
+          "wire": "entities",
+          "attribute": "entities",
+          "plan": "Expressir::Entity@default",
+          "collection": true,
+          "absent_action": "set",
+          "empty_collection_default": true
+        },
+        {
+          "kind": "model",
+          "wire": "types",
+          "attribute": "types",
+          "plan": "Expressir::TypeDecl@default",
+          "collection": true,
+          "absent_action": "set",
+          "empty_collection_default": true
+        },
+        {
+          "kind": "model",
+          "wire": "functions",
+          "attribute": "functions",
+          "plan": "Expressir::FunctionDecl@default",
+          "collection": true,
+          "absent_action": "set",
+          "empty_collection_default": true
+        },
+        {
+          "kind": "model",
+          "wire": "procedures",
+          "attribute": "procedures",
+          "plan": "Expressir::ProcedureDecl@default",
+          "collection": true,
+          "absent_action": "set",
+          "empty_collection_default": true
+        },
+        {
+          "kind": "model",
+          "wire": "rules",
+          "attribute": "rules",
+          "plan": "Expressir::RuleDecl@default",
+          "collection": true,
+          "absent_action": "set",
+          "empty_collection_default": true
+        },
+        {
+          "kind": "model",
+          "wire": "subtypeConstraints",
+          "attribute": "subtypeConstraints",
+          "plan": "Expressir::SubtypeConstraintDecl@default",
+          "collection": true,
+          "absent_action": "set",
+          "empty_collection_default": true
+        },
+        {
+          "kind": "model",
+          "wire": "constants",
+          "attribute": "constants",
+          "plan": "Expressir::ConstantDecl@default",
+          "collection": true,
+          "absent_action": "set",
+          "empty_collection_default": true
+        }
+      ],
+      "unmapped": null
+    },
+    "Expressir::Entity@default": {
+      "plan_version": 1,
+      "format": "json",
+      "model": "Expressir::Entity",
+      "register": "default",
+      "rows": [
+        {
+          "kind": "scalar",
+          "wire": "name",
+          "attribute": "name",
+          "type": "string"
+        },
+        {
+          "kind": "model",
+          "wire": "attributes",
+          "attribute": "attributes",
+          "plan": "Expressir::Attribute@default",
+          "collection": true,
+          "absent_action": "set",
+          "empty_collection_default": true
+        },
+        {
+          "kind": "model",
+          "wire": "whereRules",
+          "attribute": "whereRules",
+          "plan": "Expressir::WhereRule@default",
+          "collection": true,
+          "absent_action": "set",
+          "empty_collection_default": true
+        }
+      ],
+      "unmapped": null
+    },
+    "Expressir::Attribute@default": {
+      "plan_version": 1,
+      "format": "json",
+      "model": "Expressir::Attribute",
+      "register": "default",
+      "rows": [
+        {
+          "kind": "scalar",
+          "wire": "name",
+          "attribute": "name",
+          "type": "string"
+        }
+      ],
+      "unmapped": null
+    },
+    "Expressir::WhereRule@default": {
+      "plan_version": 1,
+      "format": "json",
+      "model": "Expressir::WhereRule",
+      "register": "default",
+      "rows": [
+        {
+          "kind": "scalar",
+          "wire": "label",
+          "attribute": "label",
+          "type": "string"
+        }
+      ],
+      "unmapped": null
+    },
+    "Expressir::TypeDecl@default": {
+      "plan_version": 1,
+      "format": "json",
+      "model": "Expressir::TypeDecl",
+      "register": "default",
+      "rows": [
+        {
+          "kind": "scalar",
+          "wire": "name",
+          "attribute": "name",
+          "type": "string"
+        },
+        {
+          "kind": "model",
+          "wire": "whereRules",
+          "attribute": "whereRules",
+          "plan": "Expressir::WhereRule@default",
+          "collection": true,
+          "absent_action": "set",
+          "empty_collection_default": true
+        }
+      ],
+      "unmapped": null
+    },
+    "Expressir::FunctionDecl@default": {
+      "plan_version": 1,
+      "format": "json",
+      "model": "Expressir::FunctionDecl",
+      "register": "default",
+      "rows": [
+        {
+          "kind": "scalar",
+          "wire": "name",
+          "attribute": "name",
+          "type": "string"
+        },
+        {
+          "kind": "scalar",
+          "wire": "parameters",
+          "attribute": "parameters",
+          "type": "string",
+          "collection": true,
+          "absent_action": "skip"
+        }
+      ],
+      "unmapped": null
+    },
+    "Expressir::ProcedureDecl@default": {
+      "plan_version": 1,
+      "format": "json",
+      "model": "Expressir::ProcedureDecl",
+      "register": "default",
+      "rows": [
+        {
+          "kind": "scalar",
+          "wire": "name",
+          "attribute": "name",
+          "type": "string"
+        },
+        {
+          "kind": "scalar",
+          "wire": "parameters",
+          "attribute": "parameters",
+          "type": "string",
+          "collection": true,
+          "absent_action": "skip"
+        }
+      ],
+      "unmapped": null
+    },
+    "Expressir::RuleDecl@default": {
+      "plan_version": 1,
+      "format": "json",
+      "model": "Expressir::RuleDecl",
+      "register": "default",
+      "rows": [
+        {
+          "kind": "scalar",
+          "wire": "name",
+          "attribute": "name",
+          "type": "string"
+        },
+        {
+          "kind": "model",
+          "wire": "whereRules",
+          "attribute": "whereRules",
+          "plan": "Expressir::WhereRule@default",
+          "collection": true,
+          "absent_action": "set",
+          "empty_collection_default": true
+        }
+      ],
+      "unmapped": null
+    },
+    "Expressir::SubtypeConstraintDecl@default": {
+      "plan_version": 1,
+      "format": "json",
+      "model": "Expressir::SubtypeConstraintDecl",
+      "register": "default",
+      "rows": [
+        {
+          "kind": "scalar",
+          "wire": "name",
+          "attribute": "name",
+          "type": "string"
+        }
+      ],
+      "unmapped": null
+    },
+    "Expressir::ConstantDecl@default": {
+      "plan_version": 1,
+      "format": "json",
+      "model": "Expressir::ConstantDecl",
+      "register": "default",
+      "rows": [
+        {
+          "kind": "scalar",
+          "wire": "name",
+          "attribute": "name",
+          "type": "string"
+        }
+      ],
+      "unmapped": null
+    }
+  }
+}
