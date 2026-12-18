@@ -643,6 +643,16 @@ impl LmlRuntime {
         codec_from_set(set, class_name)
     }
 
+    /// Compile executable codecs for every model class in one pass.
+    pub fn codecs(&self) -> LmlResult<BTreeMap<String, ModelCodec>> {
+        let set = Arc::new(self.executable_set()?);
+        let mut codecs = BTreeMap::new();
+        for name in set.classes.keys() {
+            codecs.insert(name.clone(), codec_from_set(set.clone(), name)?);
+        }
+        Ok(codecs)
+    }
+
     /// Alias for [`LmlRuntime::codec`].
     pub fn model_codec(&self, class_name: &str) -> LmlResult<ModelCodec> {
         self.codec(class_name)
