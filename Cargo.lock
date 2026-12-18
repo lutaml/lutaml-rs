@@ -275,6 +275,7 @@ dependencies = [
  "num-rational",
  "num-traits",
  "parsanol",
+ "regex",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",

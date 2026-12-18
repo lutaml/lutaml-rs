@@ -66,6 +66,9 @@ pub struct CompiledDataType {
     pub name: String,
     pub definition: Option<String>,
     pub attributes: Vec<CompiledAttribute>,
+    pub xml_mappings: Vec<LmlSerializationMapping>,
+    pub key_value_mappings: Vec<LmlMapping>,
+    pub xml_namespace: Option<LmlNamespace>,
 }
 
 #[derive(Clone, Debug)]
@@ -103,6 +106,7 @@ pub struct CompiledAttribute {
     pub values: Vec<String>,
     pub pattern: Option<String>,
     pub xml_role: Option<String>,
+    pub render_nil: bool,
     pub definition: Option<String>,
 }
 
@@ -143,6 +147,9 @@ impl LmlRuntime {
     /// Parse LML text into a runtime.
     pub fn from_lml(source: &str) -> LmlResult<Self> {
         let document = parse_lml(source)?;
+        let base = std::env::current_dir().unwrap_or_else(|_| Path::new(".").to_path_buf());
+        let mut visited = BTreeSet::new();
+        let document = resolve_document_references(document, &base, &mut visited, false)?;
         Ok(Self::from_document(document))
     }
 
@@ -152,6 +159,12 @@ impl LmlRuntime {
         let text = std::fs::read_to_string(path)
             .map_err(|error| LmlError::io(format!("cannot read {}: {error}", path.display())))?;
         let document = parse_lml(&text)?;
+        let base = path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| Path::new(".").to_path_buf());
+        let mut visited = BTreeSet::new();
+        let document = resolve_document_references(document, &base, &mut visited, true)?;
         let mut runtime = Self::from_document(document);
         runtime.source_path = Some(path.to_string_lossy().into_owned());
         Ok(runtime)
@@ -443,6 +456,19 @@ pub fn compile_model(document: &LmlDocument) -> CompiledModel {
     }
 
     let document_mappings = document.serialization_mappings.clone();
+    let class_defs: BTreeMap<String, &LmlUmlClass> = raw_classes
+        .iter()
+        .filter_map(|class| class.name.as_ref().map(|name| (name.clone(), class)))
+        .collect();
+    let flattened: BTreeMap<String, Vec<LmlAttribute>> = class_defs
+        .keys()
+        .map(|name| {
+            (
+                name.clone(),
+                flatten_class_attributes(name, &class_defs, &mut BTreeSet::new()),
+            )
+        })
+        .collect();
     for class in &raw_classes {
         let name = class.name.clone().unwrap_or_default();
         let xml_mappings = class
@@ -456,6 +482,10 @@ pub fn compile_model(document: &LmlDocument) -> CompiledModel {
                     .cloned(),
             )
             .collect();
+        let attributes: Vec<LmlAttribute> = flattened
+            .get(&name)
+            .cloned()
+            .unwrap_or_else(|| class.attributes.clone());
         let compiled = CompiledClass {
             name: name.clone(),
             parent: class.parent().map(str::to_string),
@@ -463,8 +493,7 @@ pub fn compile_model(document: &LmlDocument) -> CompiledModel {
             visibility: class.visibility.clone(),
             definition: class.definition.clone(),
             comments: class.comments.clone(),
-            attributes: class
-                .attributes
+            attributes: attributes
                 .iter()
                 .map(|attribute| compile_attribute(attribute, &known))
                 .collect(),
@@ -511,6 +540,17 @@ pub fn compile_model(document: &LmlDocument) -> CompiledModel {
     }
     for data_type in &raw_data_types {
         let name = data_type.name.clone().unwrap_or_default();
+        let xml_mappings = data_type
+            .serialization_mappings
+            .iter()
+            .cloned()
+            .chain(
+                document_mappings
+                    .iter()
+                    .filter(|mapping| mapping.target.as_deref() == Some(name.as_str()))
+                    .cloned(),
+            )
+            .collect();
         let compiled = CompiledDataType {
             name: name.clone(),
             definition: data_type.definition.clone(),
@@ -519,6 +559,9 @@ pub fn compile_model(document: &LmlDocument) -> CompiledModel {
                 .iter()
                 .map(|attribute| compile_attribute(attribute, &known))
                 .collect(),
+            xml_mappings,
+            key_value_mappings: data_type.wire_mappings.clone(),
+            xml_namespace: None,
         };
         if !name.is_empty() {
             model.data_types.insert(name, compiled);
@@ -551,12 +594,8 @@ fn collect_package_members(
 fn compile_attribute(attribute: &LmlAttribute, known: &BTreeSet<String>) -> CompiledAttribute {
     let type_name = attribute.r#type.clone();
     let raw_type = type_name.as_deref().unwrap_or("");
-    let collection = raw_type.ends_with("[]")
-        || attribute
-            .cardinality
-            .as_ref()
-            .and_then(|cardinality| cardinality.max.as_deref())
-            .is_some_and(|max| max == "n" || max == "*");
+    let collection =
+        raw_type.ends_with("[]") || cardinality_is_collection(attribute.cardinality.as_ref());
     let base = raw_type.strip_suffix("[]").unwrap_or(raw_type);
     let resolved_base = if base.is_empty() {
         CompiledTypeRef::Unknown(String::new())
@@ -600,6 +639,20 @@ fn compile_attribute(attribute: &LmlAttribute, known: &BTreeSet<String>) -> Comp
         values: attribute.value_set.clone(),
         pattern: attribute.pattern.clone(),
         xml_role: attribute.xml_role.clone(),
+        render_nil: attribute
+            .properties
+            .iter()
+            .find(|property| property.name_str() == "render_nil")
+            .is_some_and(|property| {
+                property
+                    .value
+                    .as_ref()
+                    .is_some_and(|value| match value.as_value() {
+                        serde_json::Value::Bool(flag) => *flag,
+                        serde_json::Value::String(text) => text.trim() == "true",
+                        _ => false,
+                    })
+            }),
         definition: attribute.definition.clone(),
     }
 }
@@ -613,10 +666,203 @@ fn builtin_type(name: &str) -> Option<String> {
         "decimal" | "number" => Some("decimal".into()),
         "boolean" | "bool" => Some("boolean".into()),
         "date" => Some("date".into()),
+        "uri" => Some("string".into()),
         "date_time" | "datetime" => Some("date_time".into()),
         "time" => Some("time".into()),
         "symbol" => Some("symbol".into()),
         "any" | "value" => Some("any".into()),
         _ => None,
     }
+}
+
+fn cardinality_is_collection(cardinality: Option<&LmlCardinality>) -> bool {
+    let Some(cardinality) = cardinality else {
+        return false;
+    };
+    let is_unbounded = |token: &str| {
+        matches!(
+            token.trim().to_ascii_lowercase().as_str(),
+            "n" | "*" | "unbounded"
+        )
+    };
+    let parse = |token: &str| -> Option<u64> { token.trim().parse::<u64>().ok() };
+    if let Some(max) = cardinality.max.as_deref() {
+        if is_unbounded(max) {
+            return true;
+        }
+        if parse(max).is_some_and(|value| value > 1) {
+            return true;
+        }
+    }
+    if cardinality.max.is_none() {
+        if let Some(min) = cardinality.min.as_deref() {
+            if parse(min).is_some_and(|value| value > 1) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn flatten_class_attributes(
+    name: &str,
+    class_defs: &BTreeMap<String, &LmlUmlClass>,
+    visiting: &mut BTreeSet<String>,
+) -> Vec<LmlAttribute> {
+    let Some(class) = class_defs.get(name) else {
+        return Vec::new();
+    };
+    if !visiting.insert(name.to_owned()) {
+        return Vec::new();
+    }
+    let mut attributes = Vec::new();
+    if let Some(parent) = class.parent() {
+        attributes = flatten_class_attributes(parent, class_defs, visiting);
+    }
+    visiting.remove(name);
+    for attribute in &class.attributes {
+        let attribute_name = attribute.name_str();
+        if let Some(existing) = attributes
+            .iter_mut()
+            .find(|candidate| candidate.name_str() == attribute_name)
+        {
+            *existing = attribute.clone();
+        } else {
+            attributes.push(attribute.clone());
+        }
+    }
+    attributes
+}
+
+fn merge_documents(target: &mut LmlDocument, source: LmlDocument) {
+    let mut class_names: BTreeSet<String> = target
+        .classes
+        .iter()
+        .filter_map(|class| class.name.clone())
+        .collect();
+    for class in source.classes {
+        if let Some(name) = &class.name {
+            if !class_names.insert(name.clone()) {
+                continue;
+            }
+        }
+        target.classes.push(class);
+    }
+    let mut enum_names: BTreeSet<String> = target
+        .enums
+        .iter()
+        .filter_map(|item| item.name.clone())
+        .collect();
+    for item in source.enums {
+        if let Some(name) = &item.name {
+            if !enum_names.insert(name.clone()) {
+                continue;
+            }
+        }
+        target.enums.push(item);
+    }
+    let mut data_type_names: BTreeSet<String> = target
+        .data_types
+        .iter()
+        .filter_map(|item| item.name.clone())
+        .collect();
+    for item in source.data_types {
+        if let Some(name) = &item.name {
+            if !data_type_names.insert(name.clone()) {
+                continue;
+            }
+        }
+        target.data_types.push(item);
+    }
+    let mut namespace_names: BTreeSet<String> = target
+        .namespaces
+        .iter()
+        .filter_map(|item| item.name.clone())
+        .collect();
+    for item in source.namespaces {
+        if let Some(name) = &item.name {
+            if !namespace_names.insert(name.clone()) {
+                continue;
+            }
+        }
+        target.namespaces.push(item);
+    }
+    let mut primitive_names: BTreeSet<String> = target
+        .primitives
+        .iter()
+        .filter_map(|item| item.name.clone())
+        .collect();
+    for item in source.primitives {
+        if let Some(name) = &item.name {
+            if !primitive_names.insert(name.clone()) {
+                continue;
+            }
+        }
+        target.primitives.push(item);
+    }
+    target.packages.extend(source.packages);
+    target
+        .serialization_mappings
+        .extend(source.serialization_mappings);
+    target.associations.extend(source.associations);
+    target.diagrams.extend(source.diagrams);
+    target.groups.extend(source.groups);
+    if let Some(instances) = source.instances {
+        match &mut target.instances {
+            Some(existing) => {
+                existing.instances.extend(instances.instances);
+                existing.imports.extend(instances.imports);
+                existing.exports.extend(instances.exports);
+                existing.collections.extend(instances.collections);
+            }
+            None => target.instances = Some(instances),
+        }
+    }
+}
+
+fn resolve_document_references(
+    mut document: LmlDocument,
+    base: &Path,
+    visited: &mut BTreeSet<String>,
+    strict: bool,
+) -> LmlResult<LmlDocument> {
+    let references: Vec<String> = document
+        .include_paths
+        .iter()
+        .chain(document.requires.iter())
+        .filter(|path| !path.trim().is_empty())
+        .cloned()
+        .collect();
+    document.include_paths.clear();
+    document.requires.clear();
+    for reference in references {
+        let path = Path::new(&reference);
+        let resolved = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            base.join(path)
+        };
+        let key = resolved.to_string_lossy().into_owned();
+        if !visited.insert(key.clone()) {
+            continue;
+        }
+        let text = match std::fs::read_to_string(&resolved) {
+            Ok(text) => text,
+            Err(_) if !strict => continue,
+            Err(error) => {
+                return Err(LmlError::io(format!(
+                    "cannot read {}: {error}",
+                    resolved.display()
+                )))
+            }
+        };
+        let parsed = parse_lml(&text)?;
+        let child_base = resolved
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| Path::new(".").to_path_buf());
+        let resolved_document = resolve_document_references(parsed, &child_base, visited, strict)?;
+        merge_documents(&mut document, resolved_document);
+    }
+    Ok(document)
 }
