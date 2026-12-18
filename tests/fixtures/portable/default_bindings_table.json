@@ -1,0 +1,10 @@
+{
+  "LmlDefaultBindingFixtures::Subject@default": {
+    "lang": "en",
+    "flag": false,
+    "note": null,
+    "tags": [],
+    "ratio": 0.25,
+    "code": "abc"
+  }
+}

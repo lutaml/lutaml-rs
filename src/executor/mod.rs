@@ -275,6 +275,10 @@ pub struct HydrateOptions {
 pub struct Executor {
     type_bindings: TypeBindings,
     custom_casts: BTreeMap<String, CustomCastFn>,
+    /// Preserve the authored exact decimal lexical text (including signed zero
+    /// and authored precision) when casting; the portable declaration runtime
+    /// uses this for byte-identical round trips of Ruby's BigDecimal wire.
+    preserve_decimal_lexical: bool,
 }
 
 impl Executor {
@@ -293,6 +297,11 @@ impl Executor {
 
     pub fn with_custom_cast(mut self, type_id: impl Into<String>, caster: CustomCastFn) -> Self {
         self.custom_casts.insert(type_id.into(), caster);
+        self
+    }
+
+    pub fn with_portable_decimal_lexical(mut self, preserve: bool) -> Self {
+        self.preserve_decimal_lexical = preserve;
         self
     }
 
@@ -402,7 +411,23 @@ impl Executor {
         value: &Value,
     ) -> Result<HydratedValue, ExecutionError> {
         match scalar_type {
-            ScalarType::Builtin(builtin) => cast_builtin(builtin, value),
+            ScalarType::Builtin(builtin) => {
+                if self.preserve_decimal_lexical
+                    && matches!(builtin, BuiltinType::Decimal | BuiltinType::Rational)
+                {
+                    if let Value::String(text) = value {
+                        if crate::values::is_exact_decimal(text)
+                            && crate::values::ExactDecimal::parse(text).is_ok()
+                        {
+                            return Ok(HydratedValue::Scalar(ScalarValue::Text {
+                                builtin: builtin.clone(),
+                                value: text.clone(),
+                            }));
+                        }
+                    }
+                }
+                cast_builtin(builtin, value)
+            }
             ScalarType::Custom(type_id) => {
                 let binding = self
                     .type_bindings
@@ -459,6 +484,7 @@ impl fmt::Debug for Executor {
                 "type_bindings",
                 &self.type_bindings.keys().collect::<Vec<_>>(),
             )
+            .field("preserve_decimal_lexical", &self.preserve_decimal_lexical)
             .field(
                 "custom_casts",
                 &self.custom_casts.keys().collect::<Vec<_>>(),

@@ -20,10 +20,14 @@ pub mod grammar;
 #[cfg(feature = "generator")]
 pub mod lml;
 pub mod plan;
+#[cfg(feature = "generator")]
+pub mod portable;
 #[cfg(feature = "toml")]
 #[doc(hidden)]
 #[path = "codecs/toml.rs"]
 pub mod toml_rt;
 pub mod value;
 pub mod values;
+#[cfg(feature = "wasm")]
+pub mod wasm;
 pub mod xml;

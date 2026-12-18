@@ -1,0 +1,10 @@
+{
+  "kennel": {
+    "input": "{\"animals\":[{\"kind\":\"dog\",\"name\":\"Rex\"},{\"kind\":\"animal\",\"name\":\"Tom\"}],\"owner\":\"Ann\"}",
+    "expected": "{\"animals\":[{\"kind\":\"dog\",\"name\":\"Rex\"},{\"kind\":\"animal\",\"name\":\"Tom\"}],\"owner\":\"Ann\"}"
+  },
+  "subject": {
+    "input": "{\"lang\":\"en\",\"flag\":false,\"ratio\":\"0.25\",\"code\":\"abc\",\"fixed\":\"kept\"}",
+    "expected": "{\"lang\":\"en\",\"flag\":false,\"ratio\":\"0.25\",\"code\":\"abc\",\"fixed\":\"kept\"}"
+  }
+}

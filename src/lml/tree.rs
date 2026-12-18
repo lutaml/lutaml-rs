@@ -24,6 +24,29 @@ impl Node {
             _ => None,
         }
     }
+    pub fn get_mut(&mut self, key: &str) -> Option<&mut Self> {
+        match self {
+            Self::Object(entries) => entries
+                .iter_mut()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value),
+            _ => None,
+        }
+    }
+    pub fn array_mut(&mut self) -> Option<&mut Vec<Self>> {
+        if let Self::Array(a) = self {
+            Some(a)
+        } else {
+            None
+        }
+    }
+    pub fn object_mut(&mut self) -> Option<&mut Vec<(String, Self)>> {
+        if let Self::Object(m) = self {
+            Some(m)
+        } else {
+            None
+        }
+    }
     pub fn string(&self) -> Option<&str> {
         if let Self::String(s) = self {
             Some(s)
