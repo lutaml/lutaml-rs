@@ -26,8 +26,8 @@ pub use document::{
     LmlGrammarDeclaration, LmlGroup, LmlInstance, LmlInstanceCollection, LmlInstancesExport,
     LmlInstancesImport, LmlLiteral, LmlMapping, LmlMappingRule, LmlMemberField, LmlNamespace,
     LmlOperation, LmlOperationParameter, LmlPackage, LmlPrimitiveType, LmlReference,
-    LmlSerializationMapping, LmlStringFormat, LmlUmlClass, LmlValue, LmlViewFilter, LmlViewImport,
-    ModelVersions, SourcePosition,
+    LmlSerializationMapping, LmlStringFormat, LmlUmlClass, LmlValue, LmlValueMap, LmlViewFilter,
+    LmlViewImport, ModelVersions, SourcePosition,
 };
 pub use error::{LmlError, LmlErrorKind, LmlResult};
 pub use executable::{ModelAttribute, ModelCodec, ModelFormat, ModelInstance, ModelValue};

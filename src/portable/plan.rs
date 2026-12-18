@@ -1396,11 +1396,13 @@ impl RuntimeDocument {
                 model: node.model,
                 fields,
                 present_attributes: Default::default(),
+                content_order: Vec::new(),
             });
         }
         Ok(HydratedDocument {
             root: wire.root,
             nodes,
+            namespace_prefixes: Default::default(),
         })
     }
 

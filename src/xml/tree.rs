@@ -20,6 +20,16 @@ pub struct XmlAttribute {
     pub value: String,
 }
 
+/// One ordered piece of direct element content: a character run or an index
+/// into the element's `children`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TreeContent {
+    Text(String),
+    Cdata(String),
+    /// Index into [`XmlElement::children`].
+    Element(usize),
+}
+
 /// An XML element node carrying its direct text content and child elements.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct XmlElement {
@@ -32,6 +42,24 @@ pub struct XmlElement {
     pub children: Vec<XmlElement>,
     /// The concatenated direct character data (text and CDATA), in order.
     pub text: String,
+    /// The direct content in document order (text runs and child references).
+    pub content: Vec<TreeContent>,
+}
+
+// Iterative drop: a deeply nested element tree must not consume one call
+// stack frame per level when it is released.
+impl Drop for XmlElement {
+    fn drop(&mut self) {
+        if self.children.is_empty() {
+            return;
+        }
+        let mut worklist: Vec<XmlElement> = std::mem::take(&mut self.children);
+        while let Some(mut child) = worklist.pop() {
+            if !child.children.is_empty() {
+                worklist.append(&mut child.children);
+            }
+        }
+    }
 }
 
 impl XmlElement {
@@ -85,7 +113,124 @@ pub fn parse(input: &str) -> Result<XmlElement, XmlTreeError> {
     if !parser.rest().starts_with('<') {
         return Err(parser.error("expected a root element"));
     }
-    let root = parser.parse_element(&namespaces)?;
+    let (root_element, root_namespaces, self_closing) = parser.parse_start_tag(&namespaces)?;
+
+    struct OpenFrame {
+        qualified: String,
+        element: XmlElement,
+        namespaces: Namespaces,
+    }
+
+    let mut root: Option<XmlElement> = None;
+    let mut stack: Vec<OpenFrame> = Vec::new();
+    if self_closing {
+        root = Some(root_element);
+    } else {
+        stack.push(OpenFrame {
+            qualified: root_element.name.clone(),
+            element: root_element,
+            namespaces: root_namespaces,
+        });
+    }
+
+    while !stack.is_empty() {
+        if parser.rest().is_empty() {
+            let top = stack.last().expect("non-empty frame stack");
+            return Err(parser.error(format!("unclosed element {}", top.qualified)));
+        }
+        if parser.rest().starts_with("</") {
+            parser.pos += 2;
+            let close = parser.parse_name()?;
+            parser.skip_whitespace();
+            if parser.bump() != Some('>') {
+                return Err(parser.error("expected '>' in closing tag"));
+            }
+            let qualified = stack
+                .last()
+                .map(|frame| frame.qualified.clone())
+                .unwrap_or_default();
+            if close != qualified {
+                return Err(parser.error(format!("mismatched closing tag {close} for {qualified}")));
+            }
+            let frame = stack.pop().expect("non-empty frame stack");
+            let OpenFrame { element, .. } = frame;
+            if let Some(parent) = stack.last_mut() {
+                let index = parent.element.children.len();
+                parent.element.children.push(element);
+                parent.element.content.push(TreeContent::Element(index));
+            } else {
+                root = Some(element);
+                break;
+            }
+            continue;
+        }
+        if parser.rest().starts_with("<!--") {
+            let end = parser
+                .rest()
+                .find("-->")
+                .ok_or_else(|| parser.error("unterminated XML comment"))?;
+            parser.pos += end + 3;
+            continue;
+        }
+        if parser.rest().starts_with("<![CDATA[") {
+            let end = parser
+                .rest()
+                .find("]]>")
+                .ok_or_else(|| parser.error("unterminated CDATA section"))?;
+            let raw = parser.rest()[9..end].to_owned();
+            parser.pos += end + 3;
+            let top = stack.last_mut().expect("non-empty frame stack");
+            top.element.text.push_str(&raw);
+            top.element.content.push(TreeContent::Cdata(raw));
+            continue;
+        }
+        if parser.rest().starts_with("<?") {
+            let end = parser
+                .rest()
+                .find("?>")
+                .ok_or_else(|| parser.error("unterminated processing instruction"))?;
+            parser.pos += end + 2;
+            continue;
+        }
+        if parser.rest().starts_with('<') {
+            let child_namespaces = stack
+                .last()
+                .expect("non-empty frame stack")
+                .namespaces
+                .clone();
+            let (child, namespaces, child_self_closing) =
+                parser.parse_start_tag(&child_namespaces)?;
+            if child_self_closing {
+                let top = stack.last_mut().expect("non-empty frame stack");
+                let index = top.element.children.len();
+                top.element.children.push(child);
+                top.element.content.push(TreeContent::Element(index));
+            } else {
+                stack.push(OpenFrame {
+                    qualified: child.name.clone(),
+                    element: child,
+                    namespaces,
+                });
+            }
+            continue;
+        }
+        let start = parser.pos;
+        while let Some(ch) = parser.rest().chars().next() {
+            if ch == '<' {
+                break;
+            }
+            parser.pos += ch.len_utf8();
+        }
+        let raw = &parser.src[start..parser.pos];
+        let decoded = decode_entities(raw, parser.pos)?;
+        let top = stack.last_mut().expect("non-empty frame stack");
+        if !decoded.is_empty() {
+            top.element.text.push_str(&decoded);
+            top.element.content.push(TreeContent::Text(decoded));
+        }
+    }
+
+    let root = root.ok_or_else(|| parser.error("expected a root element"))?;
     parser.skip_misc()?;
     if !parser.rest().is_empty() {
         return Err(parser.error("trailing content after the root element"));
@@ -223,7 +368,10 @@ impl<'a> Parser<'a> {
         decode_entities(raw, self.pos)
     }
 
-    fn parse_element(&mut self, parent: &Namespaces) -> Result<XmlElement, XmlTreeError> {
+    fn parse_start_tag(
+        &mut self,
+        parent: &Namespaces,
+    ) -> Result<(XmlElement, Namespaces, bool), XmlTreeError> {
         if self.bump() != Some('<') {
             return Err(self.error("expected '<'"));
         }
@@ -290,78 +438,17 @@ impl<'a> Parser<'a> {
                 value,
             });
         }
-        let mut element = XmlElement {
-            name: qualified.clone(),
+        let element = XmlElement {
+            name: qualified,
             prefix,
             local_name,
             namespace,
             attributes,
             children: Vec::new(),
             text: String::new(),
+            content: Vec::new(),
         };
-        if self_closing {
-            return Ok(element);
-        }
-        loop {
-            if self.rest().is_empty() {
-                return Err(self.error(format!("unclosed element {qualified}")));
-            }
-            if self.rest().starts_with("</") {
-                self.pos += 2;
-                let close = self.parse_name()?;
-                self.skip_whitespace();
-                if self.bump() != Some('>') {
-                    return Err(self.error("expected '>' in closing tag"));
-                }
-                if close != qualified {
-                    return Err(
-                        self.error(format!("mismatched closing tag {close} for {qualified}"))
-                    );
-                }
-                break;
-            }
-            if self.rest().starts_with("<!--") {
-                let end = self
-                    .rest()
-                    .find("-->")
-                    .ok_or_else(|| self.error("unterminated XML comment"))?;
-                self.pos += end + 3;
-                continue;
-            }
-            if self.rest().starts_with("<![CDATA[") {
-                let end = self
-                    .rest()
-                    .find("]]>")
-                    .ok_or_else(|| self.error("unterminated CDATA section"))?;
-                element.text.push_str(&self.rest()[9..end]);
-                self.pos += end + 3;
-                continue;
-            }
-            if self.rest().starts_with("<?") {
-                let end = self
-                    .rest()
-                    .find("?>")
-                    .ok_or_else(|| self.error("unterminated processing instruction"))?;
-                self.pos += end + 2;
-                continue;
-            }
-            if self.rest().starts_with('<') {
-                let child = self.parse_element(&namespaces)?;
-                element.children.push(child);
-                continue;
-            }
-            let start = self.pos;
-            while let Some(ch) = self.rest().chars().next() {
-                if ch == '<' {
-                    break;
-                }
-                self.pos += ch.len_utf8();
-            }
-            let raw = &self.src[start..self.pos];
-            let decoded = decode_entities(raw, self.pos)?;
-            element.text.push_str(&decoded);
-        }
-        Ok(element)
+        Ok((element, namespaces, self_closing))
     }
 }
 

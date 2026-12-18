@@ -207,6 +207,7 @@ pub(crate) fn hydrate_document(
                     return Ok(HydratedDocument {
                         root: node_id,
                         nodes: arena,
+                        namespace_prefixes: std::collections::BTreeMap::new(),
                     });
                 }
             }
@@ -603,6 +604,7 @@ fn finalize_frame(
         model: frame.plan.model.clone(),
         fields: std::mem::take(&mut frame.fields),
         present_attributes: std::mem::take(&mut frame.present_attributes),
+        content_order: Vec::new(),
     })
 }
 

@@ -1204,8 +1204,9 @@ fn mapping_rule(rule: &LmlMappingRule) -> Option<String> {
         "element" => Some(format!("map_element {}", wire_and_field())),
         "attribute" => Some(format!("map_attribute {}", wire_and_field())),
         "content" => Some(format!(
-            "map_content {}",
-            rule.field.clone().unwrap_or_default()
+            "map_content {}{}",
+            rule.field.clone().unwrap_or_default(),
+            value_map_suffix(rule)
         )),
         "namespace" => Some(format!(
             "namespace {}",
@@ -1230,6 +1231,27 @@ fn mapping_rule(rule: &LmlMappingRule) -> Option<String> {
         }
         _ => Some(format!("map {}", wire_and_field())),
     }
+}
+
+fn value_map_suffix(rule: &LmlMappingRule) -> String {
+    let Some(value_map) = &rule.value_map else {
+        return String::new();
+    };
+    let render = |entries: &std::collections::BTreeMap<String, String>| -> String {
+        let parts: Vec<String> = entries
+            .iter()
+            .map(|(key, value)| format!("{key} {value}"))
+            .collect();
+        format!("{{ {} }}", parts.join(" "))
+    };
+    let mut sections = Vec::new();
+    if !value_map.from.is_empty() {
+        sections.push(format!("from {}", render(&value_map.from)));
+    }
+    if !value_map.to.is_empty() {
+        sections.push(format!("to {}", render(&value_map.to)));
+    }
+    format!(" value_map {{ {} }}", sections.join(" "))
 }
 
 fn association_end(

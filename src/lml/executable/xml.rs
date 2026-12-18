@@ -2,7 +2,9 @@
 
 use super::{AttrSchema, AttrType, ClassSchema};
 use crate::contracts::BuiltinType;
-use crate::executor::xml::{XmlPlanAttribute, XmlPlanClass, XmlPlanNamespace, XmlPlanSet};
+use crate::executor::xml::{
+    XmlPlanAttribute, XmlPlanClass, XmlPlanNamespace, XmlPlanSet, XmlValueMap,
+};
 use crate::lml::document::{LmlMappingRule, LmlNamespace, LmlSerializationMapping};
 use crate::lml::error::{LmlError, LmlResult};
 use crate::lml::runtime::CompiledModel;
@@ -111,9 +113,12 @@ fn compile_class(
     let mut rows = Vec::new();
     let mut attributes = Vec::new();
     let mut render_nil = BTreeSet::new();
+    let mut mixed_content = false;
+    let mut value_maps: BTreeMap<String, XmlValueMap> = BTreeMap::new();
     let element;
     let namespace = namespace_from(model, schema, mapping)?;
     if let Some(mapping) = mapping {
+        mixed_content = mapping.mixed_content;
         element = mapping
             .element_name
             .clone()
@@ -154,6 +159,21 @@ fn compile_class(
                             schema.name
                         ))
                     })?;
+                    if mapping.mixed_content && !attribute.collection {
+                        return Err(LmlError::validation(format!(
+                            "mapping xml {}: mixed_content requires map_content attribute {field:?} to be a collection",
+                            schema.name
+                        )));
+                    }
+                    if let Some(value_map) = &rule.value_map {
+                        value_maps.insert(
+                            attribute.name.clone(),
+                            XmlValueMap {
+                                from: value_map.from.clone(),
+                                to: value_map.to.clone(),
+                            },
+                        );
+                    }
                     rows.push(content_row(attribute));
                     if attribute.render_nil {
                         render_nil.insert(attribute.name.clone());
@@ -211,6 +231,8 @@ fn compile_class(
             namespace,
             attributes,
             render_nil,
+            mixed_content,
+            value_maps,
         },
         rows,
     ))
