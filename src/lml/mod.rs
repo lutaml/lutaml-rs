@@ -1,5 +1,7 @@
 //! Strict portable graph loading and immutable canonical identities.
 //! Imported directly by module-card tests until public wiring in card08f.
+#[cfg(all(feature = "grammar", not(test)))]
+pub mod parser;
 mod tree;
 mod validate;
 mod yaml;
