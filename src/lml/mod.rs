@@ -8,6 +8,7 @@
 pub mod document;
 pub mod error;
 pub mod formatter;
+pub mod parse;
 #[cfg(all(feature = "grammar", not(test)))]
 pub mod parser;
 pub mod runtime;
