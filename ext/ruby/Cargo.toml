@@ -15,6 +15,7 @@ crate-type = ["cdylib"]
 # declares rust-version 1.86).
 default = []
 grammar = ["lutaml-rs/grammar"]
+canon = ["lutaml-rs/canon"]
 
 [dependencies]
 lutaml-rs = { path = "../..", default-features = false, features = ["runtime"] }

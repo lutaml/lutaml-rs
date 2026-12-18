@@ -19,6 +19,9 @@ mod graph_api;
 mod host;
 mod plan_api;
 
+#[cfg(feature = "canon")]
+mod canon_api;
+
 use plan_api::PlanHandle;
 
 include!(concat!(env!("OUT_DIR"), "/wiring.rs"));
@@ -119,10 +122,14 @@ fn version() -> String {
 }
 
 fn capabilities(ruby: &Ruby) -> Result<RArray, Error> {
-    #[cfg(feature = "grammar")]
-    let names: Vec<&str> = vec!["kv_hydrate", "kv_emit", "lml_parse", "grammar_lens"];
-    #[cfg(not(feature = "grammar"))]
+    #[cfg(any(feature = "grammar", feature = "canon"))]
+    let mut names: Vec<&str> = vec!["kv_hydrate", "kv_emit"];
+    #[cfg(not(any(feature = "grammar", feature = "canon")))]
     let names: Vec<&str> = vec!["kv_hydrate", "kv_emit"];
+    #[cfg(feature = "grammar")]
+    names.extend(["lml_parse", "grammar_lens"]);
+    #[cfg(feature = "canon")]
+    names.push("canonical_equivalence");
     let array = ruby.ary_new_capa(names.len());
     for name in names {
         array.push(ruby.to_symbol(name))?;
@@ -179,6 +186,8 @@ fn define_lutaml_native(ruby: &Ruby) -> Result<(), Error> {
     graph_api::init(ruby, native)?;
     #[cfg(feature = "grammar")]
     grammar_api::init(ruby, native)?;
+    #[cfg(feature = "canon")]
+    canon_api::init(ruby, native)?;
     Ok(())
 }
 

@@ -32,6 +32,15 @@ ship `py.typed` and `.pyi` stubs; the native functions and classes carry
 docstrings. Rust parse, validation, generation, and serialization run with the
 GIL released (`Python.allow_threads`).
 
+With the optional `canon` Cargo feature (`cargo check --features canon`), the
+extension also exposes the Rust-native canonical-equivalence surface:
+`canonical_form(format, text)`, `canonical_digest(format, text)`,
+`canonical_equivalent(format, first, second, profile=None)`, and
+`canonical_diff(format, first, second, profile=None)` (JSON comparison
+object), for XML (C14N 1.1), JSON (RFC 8785 JCS), and YAML. The functions are
+present on the package but raise `ImportError` when the native module was built
+without the feature; `capabilities()` reports `"canonical-equivalence"` when it
+is compiled in. Default builds remain unchanged.
 ## Pure-LML runtime
 
 The executable LML model codecs from the Rust crate are exposed as dynamic

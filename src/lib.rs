@@ -10,6 +10,8 @@ extern crate self as lutaml_rs;
 
 #[cfg(feature = "generator")]
 pub mod artifacts;
+#[cfg(feature = "canon")]
+pub mod canon;
 #[cfg(feature = "generator")]
 pub mod codecs;
 pub mod executor;

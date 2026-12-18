@@ -272,7 +272,8 @@ RSpec.describe Lutaml::Native do
       expect(capabilities).to all(be_a(Symbol))
       expect(capabilities).to include(:kv_hydrate, :kv_emit)
       expect(capabilities).not_to include(:xml_hydrate, :xml_emit)
-      expect(capabilities - %i[kv_hydrate kv_emit lml_parse grammar_lens]).to be_empty
+      expect(capabilities - %i[kv_hydrate kv_emit lml_parse grammar_lens canonical_equivalence])
+        .to be_empty
     end
 
     it 'omits the grammar lanes without the grammar feature' do
@@ -769,6 +770,39 @@ RSpec.describe Lutaml::Native do
     describe 'grammar feature gating' do
       it 'does not expose grammar lane symbols' do
         expect(described_class.capabilities).not_to include(:lml_parse, :grammar_lens)
+      end
+    end
+  end
+
+  if described_class.capabilities.include?(:canonical_equivalence)
+    describe 'canon feature entries' do
+      it 'exposes canonical forms, digests, equivalence and structured diff' do
+        expect(described_class.canonical_form('xml', '<r b="2" a="1"/>'))
+          .to eq('<r a="1" b="2"></r>')
+        expect(described_class.canonical_digest('xml', '<r b="2" a="1"/>'))
+          .to eq('c26e858d13007de4510422bd23a80bd7fd6bababd661a242586896ab2fae7023')
+        expect(
+          described_class.canonical_equivalent('json', '{"b":2,"a":1}', '{"a":1,"b":2}')
+        ).to be(true)
+        expect(described_class.canonical_equivalent('json', '{"a":1}', '{"a":2}'))
+          .to be(false)
+        expect(
+          described_class.canonical_equivalent_with_profile(
+            'json', '{"a":1,"b":2}', '{"b":2,"a":1}', 'strict'
+          )
+        ).to be(false)
+        diff = described_class.canonical_diff('json', '{"a":1}', '{"a":2}')
+        expect(diff[:equivalent]).to be(false)
+        expect(diff[:differences].first[:path]).to eq('a')
+        expect { described_class.canonical_form('toml', 'a = 1') }
+          .to raise_error(ArgumentError, /unsupported canonical format/)
+      end
+    end
+  else
+    describe 'canon feature gating' do
+      it 'does not expose canon entries without the canon feature' do
+        expect(described_class).not_to respond_to(:canonical_form)
+        expect(described_class.capabilities).not_to include(:canonical_equivalence)
       end
     end
   end

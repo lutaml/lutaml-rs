@@ -330,6 +330,94 @@ pub fn portable_canonical_sha256(input: &str) -> Result<String, JsValue> {
     })
 }
 
+// ---------------------------------------------------------------------------
+// Rust-native canonical equivalence over canon-rs (optional `canon` feature)
+// ---------------------------------------------------------------------------
+
+#[cfg(feature = "canon")]
+fn canon_error(error: crate::canon::CanonError) -> JsValue {
+    js_error(*error.to_contract_error())
+}
+
+#[cfg(feature = "canon")]
+fn canon_format(format: &str) -> Result<crate::canon::Format, JsValue> {
+    crate::canon::Format::from_name(format).map_err(canon_error)
+}
+
+/// Canonical form of an XML (C14N 1.1), JSON (RFC 8785 JCS), or YAML
+/// document. Matches the Rust `lutaml_rs::canon::canonical_form` identity.
+#[cfg(feature = "canon")]
+#[wasm_bindgen]
+pub fn portable_canonical_form(format: &str, input: &str) -> Result<String, JsValue> {
+    require_initialized().map_err(|e| js_error(*e))?;
+    let format = canon_format(format)?;
+    crate::canon::canonical_form(format, input).map_err(canon_error)
+}
+
+/// Canonical form bytes (a `Uint8Array` in JavaScript).
+#[cfg(feature = "canon")]
+#[wasm_bindgen]
+pub fn portable_canonical_bytes(format: &str, input: &str) -> Result<Vec<u8>, JsValue> {
+    require_initialized().map_err(|e| js_error(*e))?;
+    let format = canon_format(format)?;
+    crate::canon::canonical_bytes(format, input).map_err(canon_error)
+}
+
+/// Lowercase SHA-256 digest of the canonical form for XML, JSON, or YAML.
+#[cfg(feature = "canon")]
+#[wasm_bindgen]
+pub fn portable_canonical_digest(format: &str, input: &str) -> Result<String, JsValue> {
+    require_initialized().map_err(|e| js_error(*e))?;
+    let format = canon_format(format)?;
+    crate::canon::canonical_digest(format, input).map_err(canon_error)
+}
+
+/// Canonical equivalence for XML, JSON, or YAML under the default profile.
+#[cfg(feature = "canon")]
+#[wasm_bindgen]
+pub fn portable_equivalent(format: &str, first: &str, second: &str) -> Result<bool, JsValue> {
+    require_initialized().map_err(|e| js_error(*e))?;
+    let format = canon_format(format)?;
+    crate::canon::equivalent(format, first, second).map_err(canon_error)
+}
+
+/// Canonical equivalence under a named canon profile (`default`, `strict`,
+/// `rendered`, `spec_friendly`, `content_only`).
+#[cfg(feature = "canon")]
+#[wasm_bindgen]
+pub fn portable_equivalent_with_profile(
+    format: &str,
+    first: &str,
+    second: &str,
+    profile: &str,
+) -> Result<bool, JsValue> {
+    require_initialized().map_err(|e| js_error(*e))?;
+    let format = canon_format(format)?;
+    let profile = crate::canon::parse_profile(profile).map_err(canon_error)?;
+    crate::canon::equivalent_with_profile(format, first, second, profile).map_err(canon_error)
+}
+
+/// Structured canon diff as a JSON object: `{format, profile, equivalent,
+/// differences: [{path, dimension, code, reason, normative}]}`. An empty
+/// `profile` selects the format's default profile.
+#[cfg(feature = "canon")]
+#[wasm_bindgen]
+pub fn portable_diff_json(
+    format: &str,
+    first: &str,
+    second: &str,
+    profile: &str,
+) -> Result<String, JsValue> {
+    require_initialized().map_err(|e| js_error(*e))?;
+    let format = canon_format(format)?;
+    let profile = if profile.trim().is_empty() {
+        None
+    } else {
+        Some(crate::canon::parse_profile(profile).map_err(canon_error)?)
+    };
+    crate::canon::diff_json(format, first, second, profile).map_err(canon_error)
+}
+
 fn lml_error(error: crate::lml::LmlError) -> JsValue {
     js_error(*error_with_location(
         ErrorReason::InvalidDocument,

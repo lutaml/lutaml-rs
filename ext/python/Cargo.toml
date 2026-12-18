@@ -15,6 +15,8 @@ extension-module = ["pyo3/extension-module"]
 # Portable-v2 loading, canonical writing and the Rust generator surface. The
 # compiled Ruby-interop fixture surface works without it.
 portable = ["lutaml-rs/generator"]
+# Rust-native canonical equivalence over canon-rs (XML C14N, JSON JCS, YAML).
+canon = ["lutaml-rs/canon"]
 
 [dependencies]
 lutaml-rs = { path = "../..", default-features = false, features = ["runtime"] }

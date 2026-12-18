@@ -111,6 +111,23 @@ With it, `Lutaml::Native` also exposes:
   Ruby Hash/Array values directly; failures raise `ParseError` carrying the
   structured diagnostic (`parse/LML-001`, `parse/LML-002`, ...).
 
+### Canon feature (optional)
+
+The default build is canon-rs-free. Build with the optional feature to expose
+Rust-native canonical equivalence over XML (C14N 1.1), JSON (RFC 8785 JCS),
+and YAML:
+
+```sh
+LUTAML_RS_NATIVE_FEATURES=canon bundle exec rake compile:dev spec
+```
+
+With it, `Lutaml::Native` exposes `canonical_form(format, input)`,
+`canonical_digest(format, input)`, `canonical_equivalent(format, first,
+second)`, `canonical_equivalent_with_profile(format, first, second, profile)`,
+and `canonical_diff(format, first, second, profile = nil)` (a Hash with
+`:format`, `:profile`, `:equivalent`, and `:differences`), and
+`capabilities` includes `:canonical_equivalence`.
+
 ### GVL release
 
 magnus 0.8.4 exposes no safe wrapper around `rb_thread_call_without_gvl`

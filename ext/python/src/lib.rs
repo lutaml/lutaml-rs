@@ -105,22 +105,20 @@ fn validate_bundle(py: Python<'_>) -> PyResult<Py<PyAny>> {
 /// Describe the native surfaces compiled into this build.
 #[pyfunction]
 fn capabilities() -> Vec<&'static str> {
-    let base = ["compiled-interop"];
+    #[cfg(any(feature = "portable", feature = "canon"))]
+    let mut names = vec!["compiled-interop"];
+    #[cfg(not(any(feature = "portable", feature = "canon")))]
+    let names = vec!["compiled-interop"];
     #[cfg(feature = "portable")]
-    {
-        base.into_iter()
-            .chain([
-                "portable-v2",
-                "canonical-json",
-                "rust-generator",
-                "lml-runtime",
-            ])
-            .collect()
-    }
-    #[cfg(not(feature = "portable"))]
-    {
-        base.to_vec()
-    }
+    names.extend([
+        "portable-v2",
+        "canonical-json",
+        "rust-generator",
+        "lml-runtime",
+    ]);
+    #[cfg(feature = "canon")]
+    names.push("canonical-equivalence");
+    names
 }
 
 #[pyclass(name = "Record", module = "lutaml._lutaml_native")]
@@ -473,6 +471,83 @@ fn generate_json_codecs(
     source_map_to_py(py, files)
 }
 
+#[cfg(feature = "canon")]
+fn canon_error(error: lutaml_rs::canon::CanonError) -> PyErr {
+    LutamlError::new_err(error.to_string())
+}
+
+/// Canonical form of an XML (C14N 1.1), JSON (RFC 8785 JCS), or YAML
+/// document, matching ``lutaml_rs::canon::canonical_form``.
+#[cfg(feature = "canon")]
+#[pyfunction]
+fn canonical_form(py: Python<'_>, format: String, input: String) -> PyResult<String> {
+    py.allow_threads(|| {
+        let format = lutaml_rs::canon::Format::from_name(&format)?;
+        lutaml_rs::canon::canonical_form(format, &input)
+    })
+    .map_err(canon_error)
+}
+
+/// Lowercase SHA-256 digest of the canonical form for XML, JSON, or YAML.
+#[cfg(feature = "canon")]
+#[pyfunction]
+fn canonical_digest(py: Python<'_>, format: String, input: String) -> PyResult<String> {
+    py.allow_threads(|| {
+        let format = lutaml_rs::canon::Format::from_name(&format)?;
+        lutaml_rs::canon::canonical_digest(format, &input)
+    })
+    .map_err(canon_error)
+}
+
+/// Canonical equivalence for XML, JSON, or YAML under an optional named
+/// profile (``default``, ``strict``, ``rendered``, ``spec_friendly``,
+/// ``content_only``).
+#[cfg(feature = "canon")]
+#[pyfunction]
+#[pyo3(signature = (format, first, second, profile = None))]
+fn canonical_equivalent(
+    py: Python<'_>,
+    format: String,
+    first: String,
+    second: String,
+    profile: Option<String>,
+) -> PyResult<bool> {
+    py.allow_threads(|| {
+        let format = lutaml_rs::canon::Format::from_name(&format)?;
+        match profile {
+            Some(profile) => {
+                let profile = lutaml_rs::canon::parse_profile(&profile)?;
+                lutaml_rs::canon::equivalent_with_profile(format, &first, &second, profile)
+            }
+            None => lutaml_rs::canon::equivalent(format, &first, &second),
+        }
+    })
+    .map_err(canon_error)
+}
+
+/// Structured canon diff as a JSON object
+/// ``{format, profile, equivalent, differences: [...]}``.
+#[cfg(feature = "canon")]
+#[pyfunction]
+#[pyo3(signature = (format, first, second, profile = None))]
+fn canonical_diff(
+    py: Python<'_>,
+    format: String,
+    first: String,
+    second: String,
+    profile: Option<String>,
+) -> PyResult<String> {
+    py.allow_threads(|| {
+        let format = lutaml_rs::canon::Format::from_name(&format)?;
+        let profile = profile
+            .as_deref()
+            .map(lutaml_rs::canon::parse_profile)
+            .transpose()?;
+        lutaml_rs::canon::diff_json(format, &first, &second, profile)
+    })
+    .map_err(canon_error)
+}
+
 #[pymodule]
 fn _lutaml_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
@@ -503,6 +578,13 @@ fn _lutaml_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_class::<lml_py::PyLmlInstance>()?;
         m.add_function(wrap_pyfunction!(lml_py::compile_lml, m)?)?;
         m.add_function(wrap_pyfunction!(lml_py::load_lml, m)?)?;
+    }
+    #[cfg(feature = "canon")]
+    {
+        m.add_function(wrap_pyfunction!(canonical_form, m)?)?;
+        m.add_function(wrap_pyfunction!(canonical_digest, m)?)?;
+        m.add_function(wrap_pyfunction!(canonical_equivalent, m)?)?;
+        m.add_function(wrap_pyfunction!(canonical_diff, m)?)?;
     }
     Ok(())
 }

@@ -1,9 +1,10 @@
 // Node wasm-bindgen canonical-identity suite for the card 07 portable target.
 //
-// Build once with the pinned wasm-bindgen 0.2.100 CLI:
+// Build once with the pinned wasm-bindgen 0.2.100 CLI (add `canon` to the
+// feature list to exercise the canonical-equivalence exports):
 //   RUSTUP_TOOLCHAIN=1.98.0 RUSTC=$HOME/.cargo/bin/rustc \
 //     cargo build --offline --release --target wasm32-unknown-unknown \
-//       --no-default-features --features runtime,wasm
+//       --no-default-features --features runtime,wasm,canon
 //   wasm-bindgen target/wasm32-unknown-unknown/release/lutaml_rs.wasm \
 //     --target nodejs --out-dir target/wasm-portable --out-name lutaml_rs
 //   node tests/wasm_portable/run.mjs
@@ -153,6 +154,62 @@ if (typeof wasm.portable_grammar_values === 'function') {
     'grammar lens canonical sha256');
 } else {
   console.log('grammar lens exports absent: build with `--features runtime,wasm,grammar` to exercise them');
+}
+
+// ---- canon-rs canonical equivalence (optional `canon` feature) -------------
+if (typeof wasm.portable_canonical_digest === 'function') {
+  assertEqual(
+    wasm.portable_canonical_form('xml', '<r b="2" a="1"/>'),
+    '<r a="1" b="2"></r>',
+    'canon XML canonical form',
+  );
+  assertEqual(
+    wasm.portable_canonical_digest('xml', '<r b="2" a="1"/>'),
+    'c26e858d13007de4510422bd23a80bd7fd6bababd661a242586896ab2fae7023',
+    'canon XML canonical digest',
+  );
+  assertEqual(
+    wasm.portable_canonical_digest('json', '{"b":2,"a":1}'),
+    '43258cff783fe7036d8a43033f830adfc60ec037382473548ac742b888292777',
+    'canon JSON JCS digest',
+  );
+  assertEqual(
+    wasm.portable_canonical_form('yaml', 'z: 3\na: 1\n'),
+    '---\na: 1\nz: 3\n',
+    'canon YAML canonical form',
+  );
+  assertEqual(
+    new TextDecoder().decode(wasm.portable_canonical_bytes('json', '{"b":2,"a":1}')),
+    '{"a":1,"b":2}',
+    'canon JSON canonical bytes',
+  );
+  assertEqual(
+    wasm.portable_equivalent('xml', '<r><a/></r>', '<r><a></a></r>'),
+    true,
+    'canon XML equivalence',
+  );
+  assertEqual(
+    wasm.portable_equivalent('json', '{"a":1}', '{"a":2}'),
+    false,
+    'canon JSON non-equivalence',
+  );
+  const canonDiff = JSON.parse(
+    wasm.portable_diff_json('json', '{"a":1}', '{"a":2}', ''),
+  );
+  assertEqual(canonDiff.equivalent, false, 'canon diff equivalence flag');
+  assertEqual(canonDiff.differences[0].path, 'a', 'canon diff path');
+  failure(
+    () => wasm.portable_canonical_form('toml', 'a = 1'),
+    'unsupported_format',
+    'canon refuses unsupported formats',
+  );
+  failure(
+    () => wasm.portable_canonical_form('json', '{'),
+    'invalid_document',
+    'canon refuses malformed input',
+  );
+} else {
+  console.log('canon exports absent: build with `--features runtime,wasm,canon` to exercise them');
 }
 
 console.log(`wasm-portable PASS ${checks} checks`);
