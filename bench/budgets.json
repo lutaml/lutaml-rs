@@ -1,0 +1,121 @@
+{
+  "schema": "lutaml-rs-perf-budgets-v1",
+  "description": "Budget thresholds for the perf-ledger gate. Ratios compare the current min-of-N run against the committed baseline ledger in the same lane. Allocation counts, allocation bytes and peak live bytes are deterministic and gated tightly; wall ratios widen by wall_ratio_cross_machine_multiplier when the environment signature (os, arch, cpu_model, cargo_profile, rustc, features) differs from the baseline. Absolute ceilings are catastrophe safety nets calibrated with headroom over the recorded baseline. Changes to this file require an owner-reviewed PR.",
+  "min_iterations": 9,
+  "defaults": {
+    "wall_ratio": 1.25,
+    "wall_ratio_cross_machine_multiplier": 4.0,
+    "alloc_ratio": 1.05,
+    "alloc_bytes_ratio": 1.05,
+    "peak_ratio": 1.1,
+    "require_digest": true
+  },
+  "workloads": {
+    "executor.expressir.emit": {
+      "max_wall_ns": 40000000,
+      "max_alloc_count": 40000,
+      "max_alloc_bytes": 3000000,
+      "max_peak_bytes": 2200000
+    },
+    "executor.expressir.hydrate": {
+      "max_wall_ns": 50000000,
+      "max_alloc_count": 75000,
+      "max_alloc_bytes": 7500000,
+      "max_peak_bytes": 4000000
+    },
+    "executor.expressir.roundtrip": {
+      "max_wall_ns": 80000000,
+      "max_alloc_count": 115000,
+      "max_alloc_bytes": 10000000,
+      "max_peak_bytes": 6000000
+    },
+    "executor.plan_load": {
+      "wall_ratio": 1.5,
+      "max_wall_ns": 2000000,
+      "max_alloc_count": 3000,
+      "max_alloc_bytes": 400000,
+      "max_peak_bytes": 250000
+    },
+    "lml.hydrate_all": {
+      "wall_ratio": 1.75,
+      "max_wall_ns": 2000000,
+      "max_alloc_count": 3000,
+      "max_alloc_bytes": 500000,
+      "max_peak_bytes": 450000
+    },
+    "lml.parse": {
+      "max_wall_ns": 70000000,
+      "max_alloc_count": 6000,
+      "max_alloc_bytes": 1200000,
+      "max_peak_bytes": 900000
+    },
+    "lml.runtime_load": {
+      "max_wall_ns": 70000000,
+      "max_alloc_count": 9000,
+      "max_alloc_bytes": 1600000,
+      "max_peak_bytes": 1400000
+    },
+    "lml.transfer_json": {
+      "wall_ratio": 1.75,
+      "max_wall_ns": 2000000,
+      "max_alloc_count": 100,
+      "max_alloc_bytes": 250000,
+      "max_peak_bytes": 150000
+    },
+    "lml.transfer_xml": {
+      "max_wall_ns": 20000000,
+      "max_alloc_count": 35000,
+      "max_alloc_bytes": 1500000,
+      "max_peak_bytes": 1000000
+    },
+    "lml.transfer_xml_parse": {
+      "wall_ratio": 1.5,
+      "max_wall_ns": 30000000,
+      "max_alloc_count": 35000,
+      "max_alloc_bytes": 1800000,
+      "max_peak_bytes": 1400000
+    },
+    "portable.declaration_load": {
+      "max_wall_ns": 25000000,
+      "max_alloc_count": 28000,
+      "max_alloc_bytes": 1700000,
+      "max_peak_bytes": 600000
+    },
+    "portable.emit": {
+      "max_wall_ns": 45000000,
+      "max_alloc_count": 42000,
+      "max_alloc_bytes": 3500000,
+      "max_peak_bytes": 2500000
+    },
+    "portable.hydrate": {
+      "max_wall_ns": 70000000,
+      "max_alloc_count": 100000,
+      "max_alloc_bytes": 10000000,
+      "max_peak_bytes": 6000000
+    },
+    "portable.roundtrip": {
+      "max_wall_ns": 100000000,
+      "max_alloc_count": 140000,
+      "max_alloc_bytes": 13000000,
+      "max_peak_bytes": 6500000
+    },
+    "portable.runtime_new": {
+      "max_wall_ns": 5000000,
+      "max_alloc_count": 6000,
+      "max_alloc_bytes": 800000,
+      "max_peak_bytes": 600000
+    },
+    "xml.moxml.build_to_xml": {
+      "max_wall_ns": 80000000,
+      "max_alloc_count": 90000,
+      "max_alloc_bytes": 15000000,
+      "max_peak_bytes": 7000000
+    },
+    "xml.moxml.parse_walk": {
+      "max_wall_ns": 150000000,
+      "max_alloc_count": 260000,
+      "max_alloc_bytes": 30000000,
+      "max_peak_bytes": 18000000
+    }
+  }
+}

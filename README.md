@@ -85,6 +85,16 @@ parsanol-rs#798. The captured text keeps its parser spelling, and the
 following source line terminator is carried separately so the writer can
 preserve layout without modeling comment syntax.
 
+## Performance ledger
+
+`bench/` contains the repeatable performance benchmark harness
+(`perf-ledger`), deterministic expressir-shaped and LML fixtures, committed
+baseline ledgers with environment metadata, documented budgets, and a CI gate
+that fails on regressions. Run `python3 bench/scripts/compare_ledger.py` against
+a fresh `perf-ledger --format json --out FILE` run; see `bench/README.md` for
+the workloads, min-of-N methodology, budget thresholds and the owner-approved
+ledger refresh procedure (CI never rewrites the ledger).
+
 ## Serialization lanes
 
 `lutaml-rs` orchestrates the Rust serialization lane family explicitly through

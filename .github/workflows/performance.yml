@@ -1,0 +1,104 @@
+name: Performance ledger
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_BUILD_JOBS: 1
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ledger-logic:
+    name: Perf ledger comparison logic
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Run budget comparison unit tests
+        run: python3 -m unittest discover -s bench/scripts -p 'test_*.py' -v
+      - name: Verify committed fixtures match the generator
+        run: python3 bench/scripts/gen_expressir_fixture.py --check
+
+  perf-ledger:
+    name: Default lane perf ledger gate
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: 1.85.0
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust 1.85.0
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import fcntl, subprocess
+          with open('/tmp/lutaml-1033-memory.lock', 'w') as lock:
+              fcntl.flock(lock, fcntl.LOCK_EX)
+              subprocess.run(['rustup', 'toolchain', 'install', '1.85.0', '--profile', 'minimal'], check=True)
+          PY
+      - name: Build release ledger harness
+        run: cargo build --locked --release --bin perf-ledger
+      - name: Harness self-check
+        run: ./target/release/perf-ledger --self-check
+      - name: Run min-of-N benchmark and budget gate
+        run: |
+          mkdir -p target/perf
+          ./target/release/perf-ledger --iterations 9 --warmup 2 --format table --out target/perf/current.json
+          python3 bench/scripts/compare_ledger.py \
+            --baseline bench/ledger/baseline.json \
+            --current target/perf/current.json \
+            --budgets bench/budgets.json
+
+  perf-ledger-xml:
+    name: XML lane perf ledger gate
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    # The pinned moxml-rs revision needs a newer compiler than the 1.85.0
+    # baseline, matching the native-xml conformance lane.
+    env:
+      RUSTUP_TOOLCHAIN: 1.99.1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust 1.99.1
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import fcntl, subprocess
+          with open('/tmp/lutaml-1033-memory.lock', 'w') as lock:
+              fcntl.flock(lock, fcntl.LOCK_EX)
+              subprocess.run(['rustup', 'toolchain', 'install', '1.99.1', '--profile', 'minimal'], check=True)
+          PY
+      - name: Build release XML-feature ledger harness
+        run: cargo build --locked --release --features xml --bin perf-ledger
+      - name: Harness self-check
+        run: ./target/release/perf-ledger --self-check
+      - name: Run min-of-N benchmark and budget gate
+        run: |
+          mkdir -p target/perf
+          ./target/release/perf-ledger --iterations 9 --warmup 2 --format table --out target/perf/current-xml.json
+          python3 bench/scripts/compare_ledger.py \
+            --baseline bench/ledger/baseline-xml.json \
+            --current target/perf/current-xml.json \
+            --budgets bench/budgets.json
+
+# The ledger files under bench/ledger/ are refreshed only by an
+# owner-reviewed pull request; CI is read-only and never writes or commits
+# them. There is no environment-variable lane switch: the default lane uses
+# the default feature set and the XML lane builds --features xml explicitly.

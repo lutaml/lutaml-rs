@@ -25,6 +25,11 @@ name = "omml-xml-codegen"
 path = "src/bin/omml-xml-codegen.rs"
 required-features = ["generator", "xml"]
 
+[[bin]]
+name = "perf-ledger"
+path = "src/bin/perf-ledger/main.rs"
+required-features = ["generator"]
+
 [features]
 default = ["generator"]
 # Host-only loading, canonical identity, and artifact production.
