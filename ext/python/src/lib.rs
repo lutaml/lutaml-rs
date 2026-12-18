@@ -2,10 +2,10 @@
 //!
 //! The module mirrors the Ruby binding's compiled contract surface
 //! (`validate_bundle`, `Record.parse` / `Record.serialize`) and exposes the
-//! crate's portable-v2 loader, canonical writer, and Rust generator surface.
-//! The crate has no plan executor yet, so plan execution is expected to be
-//! added as new functions/classes on this module and re-exported by the
-//! `lutaml` package without changing any existing name or signature.
+//! crate's portable-v2 loader, canonical writer, Rust generator surface, and
+//! pure-LML executable runtime (compiled model classes with JSON/YAML/TOML/XML
+//! codecs). New plan-engine entry points are added alongside existing names
+//! without changing any existing name or signature.
 // pyo3 0.22's create_exception! expands a `cfg(feature = "gil-refs")` check
 // against the destination crate's feature set.
 #![allow(unexpected_cfgs)]
@@ -35,6 +35,9 @@ use lutaml_rs::contracts::{
 #[cfg(feature = "portable")]
 use lutaml_rs::lml::{self, Node, Snapshot};
 
+#[cfg(feature = "portable")]
+mod lml_py;
+
 pub use lutaml_rs::{contracts, values};
 
 include!(concat!(env!("OUT_DIR"), "/wiring.rs"));
@@ -44,6 +47,34 @@ create_exception!(
     LutamlError,
     PyValueError,
     "Raised when a portable contract, parse or validation check fails."
+);
+
+create_exception!(
+    _lutaml_native,
+    LmlParseError,
+    LutamlError,
+    "Raised when LML source text cannot be parsed or transferred."
+);
+
+create_exception!(
+    _lutaml_native,
+    LmlValidationError,
+    LutamlError,
+    "Raised when an LML model instance violates its compiled schema."
+);
+
+create_exception!(
+    _lutaml_native,
+    LmlCastError,
+    LutamlError,
+    "Raised when an LML model attribute cannot be cast to its declared type."
+);
+
+create_exception!(
+    _lutaml_native,
+    LmlIoError,
+    LutamlError,
+    "Raised when an LML file or directory cannot be read."
 );
 
 fn contract_error(error: &ContractError) -> PyErr {
@@ -69,7 +100,12 @@ fn capabilities() -> Vec<&'static str> {
     #[cfg(feature = "portable")]
     {
         base.into_iter()
-            .chain(["portable-v2", "canonical-json", "rust-generator"])
+            .chain([
+                "portable-v2",
+                "canonical-json",
+                "rust-generator",
+                "lml-runtime",
+            ])
             .collect()
     }
     #[cfg(not(feature = "portable"))]
@@ -433,6 +469,13 @@ fn _lutaml_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add("LutamlError", py.get_type_bound::<LutamlError>())?;
+    m.add("LmlParseError", py.get_type_bound::<LmlParseError>())?;
+    m.add(
+        "LmlValidationError",
+        py.get_type_bound::<LmlValidationError>(),
+    )?;
+    m.add("LmlCastError", py.get_type_bound::<LmlCastError>())?;
+    m.add("LmlIoError", py.get_type_bound::<LmlIoError>())?;
     m.add_function(wrap_pyfunction!(validate_bundle, m)?)?;
     m.add_function(wrap_pyfunction!(capabilities, m)?)?;
     m.add_class::<PyRecord>()?;
@@ -444,6 +487,11 @@ fn _lutaml_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_function(wrap_pyfunction!(model_names, m)?)?;
         m.add_function(wrap_pyfunction!(generate_models, m)?)?;
         m.add_function(wrap_pyfunction!(generate_json_codecs, m)?)?;
+        m.add_class::<lml_py::PyLmlCompiled>()?;
+        m.add_class::<lml_py::PyLmlCodec>()?;
+        m.add_class::<lml_py::PyLmlInstance>()?;
+        m.add_function(wrap_pyfunction!(lml_py::compile_lml, m)?)?;
+        m.add_function(wrap_pyfunction!(lml_py::load_lml, m)?)?;
     }
     Ok(())
 }

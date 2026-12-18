@@ -175,6 +175,17 @@ impl LmlRuntime {
         Self::from_file(path)
     }
 
+    /// Parse LML from a directory of `.lml`/`.lutaml` files, merging the
+    /// documents in lexical path order.
+    pub fn from_dir(path: impl AsRef<Path>) -> LmlResult<Self> {
+        load_directory(path)
+    }
+
+    /// Alias for [`LmlRuntime::from_dir`].
+    pub fn from_directory(path: impl AsRef<Path>) -> LmlResult<Self> {
+        load_directory(path)
+    }
+
     /// Load a runtime from JSON transfer text.
     pub fn from_json(input: &str) -> LmlResult<Self> {
         Ok(Self::from_document(transfer::from_json(input)?))
@@ -382,15 +393,63 @@ fn write_file(path: impl AsRef<Path>, bytes: &[u8]) -> LmlResult<()> {
         .map_err(|error| LmlError::io(format!("cannot write {}: {error}", path.display())))
 }
 
-/// Load inline LML text, or a `.lml`/`.lutaml` file path if it names an
-/// existing file.
+/// Load inline LML text, or a `.lml`/`.lutaml` file or directory path if it
+/// names an existing file or directory.
 pub fn load(input: &str) -> LmlResult<LmlRuntime> {
     let path = Path::new(input);
     if !input.contains(['\n', '\r', '{']) && path.exists() {
-        LmlRuntime::from_file(path)
+        if path.is_dir() {
+            load_directory(path)
+        } else {
+            LmlRuntime::from_file(path)
+        }
     } else {
         LmlRuntime::from_lml(input)
     }
+}
+
+/// Load every `.lml`/`.lutaml` file under `path` (recursively), merging the
+/// resulting documents in lexical path order. Each file resolves its own
+/// `require`/`include` references relative to its own directory.
+pub fn load_directory(path: impl AsRef<Path>) -> LmlResult<LmlRuntime> {
+    let path = path.as_ref();
+    let mut files = Vec::new();
+    collect_lml_files(path, &mut files)?;
+    files.sort();
+    let mut document = LmlDocument::default();
+    for file in &files {
+        let runtime = LmlRuntime::from_file(file)?;
+        merge_documents(&mut document, runtime.into_document());
+    }
+    let mut runtime = LmlRuntime::from_document(document);
+    runtime.source_path = Some(path.to_string_lossy().into_owned());
+    Ok(runtime)
+}
+
+fn collect_lml_files(directory: &Path, files: &mut Vec<std::path::PathBuf>) -> LmlResult<()> {
+    let entries = std::fs::read_dir(directory).map_err(|error| {
+        LmlError::io(format!(
+            "cannot read directory {}: {error}",
+            directory.display()
+        ))
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|error| {
+            LmlError::io(format!(
+                "cannot read directory {}: {error}",
+                directory.display()
+            ))
+        })?;
+        let path = entry.path();
+        if path.is_dir() {
+            collect_lml_files(&path, files)?;
+        } else if let Some(extension) = path.extension().and_then(|extension| extension.to_str()) {
+            if extension.eq_ignore_ascii_case("lml") || extension.eq_ignore_ascii_case("lutaml") {
+                files.push(path);
+            }
+        }
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
