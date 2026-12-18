@@ -1540,14 +1540,10 @@ fn hydrate_json_depth_20000_uses_heap_frames() {
     assert_eq!(hydrated.nodes.len(), depth);
     let mut id = hydrated.root;
     let mut hops = 0usize;
-    loop {
-        match hydrated.node(id).field("child") {
-            Some(FieldValue::Value(HydratedValue::Model(next))) => {
-                id = *next;
-                hops += 1;
-            }
-            _ => break,
-        }
+    while let Some(FieldValue::Value(HydratedValue::Model(next))) = hydrated.node(id).field("child")
+    {
+        id = *next;
+        hops += 1;
     }
     assert_eq!(hops, depth - 1);
     assert_eq!(

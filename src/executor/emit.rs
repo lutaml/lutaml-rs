@@ -163,10 +163,10 @@ pub(crate) fn emit_document(
     }
 }
 
-fn advance_emit_frame<'p, 'd>(
+fn advance_emit_frame(
     executor: &Executor,
     _graph: &PlanGraph,
-    frame: &mut EmitFrame<'p, 'd>,
+    frame: &mut EmitFrame<'_, '_>,
 ) -> Result<EmitStep, ExecutionError> {
     let _ = executor;
     loop {
