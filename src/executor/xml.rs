@@ -893,10 +893,16 @@ fn hydrate_element(
         }
     }
 
+    let present_attributes = fields
+        .iter()
+        .filter(|(_, value)| !value.is_absent())
+        .map(|(attribute, _)| attribute.clone())
+        .collect();
     arena[node_id] = HydratedModel {
         plan_id: plan_id.to_owned(),
         model: plan.model.clone(),
         fields,
+        present_attributes,
     };
     Ok(node_id)
 }
