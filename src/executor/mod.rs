@@ -9,6 +9,7 @@
 pub mod cast;
 mod emit;
 mod hydrate;
+pub mod xml;
 
 pub use cast::cast_builtin;
 
