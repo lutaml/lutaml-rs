@@ -94,6 +94,24 @@ impl InstanceGraph {
         Self::new(schema)
     }
 
+    /// Validate a schema and create an empty graph from it.
+    pub fn from_schema(schema: GraphSchema) -> Result<Self, GraphError> {
+        schema.validate()?;
+        Ok(Self::new(schema))
+    }
+
+    /// Parse a schema document and create an empty graph from it. This is the
+    /// shared constructor every host binding uses for graph creation/schema
+    /// registration.
+    pub fn from_schema_json(input: &str) -> Result<Self, GraphError> {
+        let schema = GraphSchema::from_json(input)?;
+        Self::from_schema(schema)
+    }
+
+    pub fn schema_json(&self) -> Result<String, GraphError> {
+        self.schema.to_json()
+    }
+
     pub fn schema(&self) -> &GraphSchema {
         &self.schema
     }
@@ -128,6 +146,21 @@ impl InstanceGraph {
 
     pub fn dirty(&self) -> &DirtyState {
         &self.dirty
+    }
+
+    /// Materialize the dirty sets as a neutral value map
+    /// (`{"nodes": [...], "attributes": [...], "aspects": [...]}`).
+    pub fn dirty_value(&self) -> Result<Value, GraphError> {
+        serde_json::to_value(&self.dirty)
+            .map(Value::from)
+            .map_err(|error| GraphError::new(ErrorCode::InvalidWire, error.to_string()))
+    }
+
+    /// Materialize the ordered mutation log as a neutral value map array.
+    pub fn mutation_log_value(&self) -> Result<Value, GraphError> {
+        serde_json::to_value(&self.mutation_log)
+            .map(Value::from)
+            .map_err(|error| GraphError::new(ErrorCode::InvalidWire, error.to_string()))
     }
 
     pub fn dirty_nodes(&self) -> &BTreeSet<NodeId> {

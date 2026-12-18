@@ -15,6 +15,7 @@ mod convert;
 mod errors;
 #[cfg(feature = "grammar")]
 mod grammar_api;
+mod graph_api;
 mod host;
 mod plan_api;
 
@@ -140,6 +141,7 @@ fn define_lutaml_native(ruby: &Ruby) -> Result<(), Error> {
     native.define_error("CyclicModelError", error)?;
     native.define_error("ParseError", error)?;
     native.define_error("ArtifactError", error)?;
+    native.define_error("GraphError", error)?;
 
     // Ruby owns the plan cache: the module instance variable roots every
     // cached PlanHandle, so GC marking and compaction are handled by Ruby.
@@ -174,6 +176,7 @@ fn define_lutaml_native(ruby: &Ruby) -> Result<(), Error> {
     native.define_singleton_method("emit_kv_json", function!(plan_api::emit_kv_json, -1))?;
     native.define_singleton_method("emit_models", function!(plan_api::emit_models, -1))?;
 
+    graph_api::init(ruby, native)?;
     #[cfg(feature = "grammar")]
     grammar_api::init(ruby, native)?;
     Ok(())

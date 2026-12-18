@@ -80,6 +80,52 @@ ignored.
 
 ## Remaining gaps
 
+This branch has no plan executor (`src/plan/`, `src/executor/`), LML document
+graph pipeline, or grammar-lens runtime, so `lutaml.load`/`compile` and
+dynamic `from_xml`/`to_yaml`/`to_lml` model methods from Card 04 are not
+available yet. The extension module and `lutaml` package are additive: plan
+execution (hydration/emission over the compiled plan wire) can be exposed as
+new functions or classes without changing these names or signatures.
+
+
+## Live instance graph bindings
+
+`lutaml.Graph` and `lutaml.NodeView` are thin host views over
+`lutaml_rs::graph::InstanceGraph` (the same names are re-exported by
+`lutaml_rs`):
+
+- `Graph(schema)` / `Graph.from_schema(schema)` / `Graph.from_snapshot(text)`
+  accept a JSON-compatible mapping or JSON text for the schema/snapshot wire.
+- `graph.execute_json(request)` runs the shared `GraphRequest` JSON protocol
+  and returns the response envelope JSON string. `graph.apply(operation)` runs
+  one operation object directly.
+- Direct methods mirror the kernel operations (`create`, `get_attribute`,
+  `set_attribute`, `remove_attribute`, `clear_attribute`, `insert`,
+  `get_entry`, `set_entry`, `remove_entry`, `move_entry`, `attach_child`,
+  `remove_child`, `move_child`, `clear_children`, `link`, `unlink`,
+  `clear_links`, `add_residue`, `clear_residue`, `clear_node`, `remove_node`,
+  `set_root`, path methods, `dirty`, `clear_dirty`, `mutation_log`).
+- Attribute selectors may be an attribute id string or the wire selector map
+  (`{"by":"id",...}`, `{"by":"key",...}`, `{"by":"name",...}`). Values accept
+  native Python values, `NodeView` handles, or tagged input maps
+  (`{"kind":"value"|"node"|"collection"|"null",...}`).
+- `NodeView` handle views expose `handle`/`node_id`, `model_id`, `name`,
+  `namespace_prefix`, `attribute`, `set_attribute`, collection/entry methods,
+  `children`, `links`, `residue`, and `compile_path`.
+- Failures raise `GraphError` (a `LutamlError`/`ValueError` subclass) with
+  `code`, `node`, `attribute`, and `path` attributes; `execute_json` returns
+  structured error envelopes instead.
+- `to_neutral` / `from_neutral` convert Python values to and from the neutral
+  value map representation.
+
+`ext/python/tests/test_graph.py` replays the shared
+`tests/fixtures/graph/binding_sequence.json` fixture through both
+`execute_json` and the direct methods and asserts the exact responses and
+snapshot matched by the Rust, Ruby, and Node-WASM tests.
+
+Remaining gap: path lenses address attributes and collection entries only;
+children and links are reached through their address/method forms rather than
+dotted path syntax.
 The executable codec surface covers classes, inheritance, data types, enums,
 namespaces, XML and key-value mappings, defaults, collections and scalar
 validation. Keyed `map_key`/`map_value` key-value mappings and non-XML
