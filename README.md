@@ -40,3 +40,47 @@ bundle identity is unchanged. Explicit bindings take precedence; other
 facet sets and cast semantics retain the trusted-binding requirement.
 The OMML fixture checks actual scalar values, qualified XML names and
 native refusals; it does not claim a complete OMML graph migration.
+
+## Grammar pipeline
+
+The optional `grammar` feature integrates parsanol 1.8.14 as the PARG
+grammar pipeline. It is not part of the default feature set because
+parsanol declares `rust-version = "1.86"` while this crate and the baseline
+native lane pin 1.85; the feature is exercised by the `native-grammar` CI
+job on its own toolchain and must be enabled explicitly
+(`cargo test --features grammar`).
+
+The pipeline provides:
+
+- `grammar::artifact`: verified loading of `.parg` sources, sealed JSON
+  envelopes, and packed `PARGBIN1` (`.pargc`) carriers with checksum,
+  `source_hash`, and `semantics_hash` verification; a `(source_hash,
+  semantics_hash)` artifact cache; and pack/unpack verification.
+- `grammar::lens`: native `GrammarLens` execution over the PARG bindings
+  wire for Get (`parse_and_bind`, text-valued leaves such as `"007"`),
+  Put (`render_templates` parity, including the `false` versus `nil` rule
+  and missing-template refusals), RFC 8785 canonical JSON/SHA256 identity,
+  and the artifact `render`/`derive` hooks.
+- `grammar::trivia`: the option-(c) lens-level trivia side channel.
+  `parse_with_trivia` returns `(bound_map, trivia)` and `write_with_trivia`
+  takes both, re-anchoring captured comment spans by model-node identity
+  and emitting them verbatim at the anchor.
+- `lml::parser`: the native LML parser boundary over the sealed LML PARG
+  artifact, with structured `Diagnostic` records matching the Ruby
+  `Lutaml::Lml::Diagnostic` catalog and the pre-parse block-comment
+  validation (`parse/LML-002`).
+
+The sealed LML artifact (`lml.artifact.json`, entry `diagram`) is not
+embedded in this crate; callers supply its path or bytes to `LmlParser`.
+The parser returns the parsanol shape tree. Transforming that tree into the
+document graph, the `include <path>` splice with cycle and flat-namespace
+collision diagnostics, and per-file SHA256 manifests depend on the sealed
+artifact and the document-graph contract and are not faked here.
+
+The trivia capture wire is a lens-level fallback over parsanol 1.8.14's
+`parse_shape` comment units because parsanol does not yet expose a dedicated
+structured capture API (parsanol-rs#172) or a trivia channel on
+`render_templates` (parsanol-rs#915); incremental re-anchoring belongs to
+parsanol-rs#798. The captured text keeps its parser spelling, and the
+following source line terminator is carried separately so the writer can
+preserve layout without modeling comment syntax.

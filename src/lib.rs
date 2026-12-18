@@ -14,6 +14,8 @@ pub mod artifacts;
 pub mod codecs;
 #[cfg(feature = "generator")]
 pub mod generator;
+#[cfg(feature = "grammar")]
+pub mod grammar;
 #[cfg(feature = "generator")]
 pub mod lml;
 #[cfg(feature = "toml")]

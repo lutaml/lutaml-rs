@@ -99,6 +99,44 @@ jobs:
                   subprocess.run(command, check=True)
           PY
 
+  native-grammar:
+    name: Native grammar pipeline over parsanol
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    # parsanol 1.8.x needs a newer compiler than the 1.85.0 baseline, so the
+    # `grammar` feature is exercised on its own toolchain.
+    env:
+      RUSTUP_TOOLCHAIN: 1.99.1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust 1.99.1 with lint components
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import fcntl, subprocess
+          with open('/tmp/lutaml-1033-memory.lock', 'w') as lock:
+              fcntl.flock(lock, fcntl.LOCK_EX)
+              subprocess.run(['rustup', 'toolchain', 'install', '1.99.1', '--profile', 'minimal', '--component', 'clippy'], check=True)
+          PY
+      - name: Locked grammar pipeline conformance
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import fcntl, subprocess
+          with open('/tmp/lutaml-1033-memory.lock', 'w') as lock:
+              fcntl.flock(lock, fcntl.LOCK_EX)
+              commands = [
+                  ['cargo', 'fetch', '--locked'],
+                  ['cargo', 'clippy', '--locked', '--all-targets', '--features', 'grammar', '--', '-D', 'warnings'],
+                  ['cargo', 'test', '--locked', '--features', 'grammar', '--test', 'grammar', '--', '--nocapture'],
+              ]
+              for command in commands:
+                  print('$', ' '.join(command), flush=True)
+                  subprocess.run(command, check=True)
+          PY
+
   wasm-json:
     name: Generated JSON wasm in Node and Chrome
     runs-on: ubuntu-22.04

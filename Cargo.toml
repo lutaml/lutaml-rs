@@ -38,6 +38,13 @@ xml = ["runtime", "dep:moxml"]
 # Native TOML codecs require libteptris (set TEPTRIS_LIB_PATH if needed).
 toml = ["runtime", "dep:teptris"]
 
+# Parsanol grammar pipeline: PARG artifact loading/caching, grammar-defined
+# lenses, trivia capture, and the native LML parser. parsanol 1.8.x declares
+# rust-version 1.86 while this crate (and the native CI lane) pins 1.85, so
+# the feature is opt-in until the toolchain floor is raised; the default
+# build stays parsanol-free.
+grammar = ["generator", "dep:parsanol"]
+
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["arbitrary_precision", "preserve_order"] }
@@ -51,3 +58,4 @@ serde-wasm-bindgen = { version = "=0.6.5", optional = true }
 unsafe-libyaml = { version = "=0.2.11", optional = true }
 moxml = { version = "=0.1.9", git = "https://github.com/lutaml/moxml-rs", rev = "64d7c8433da623aa1635e71c0d7ede3892e32f6b", optional = true }
 teptris = { version = "=0.3.35", optional = true, default-features = false }
+parsanol = { version = "=1.8.14", optional = true, default-features = false }
