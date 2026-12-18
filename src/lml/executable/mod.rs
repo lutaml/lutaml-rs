@@ -2385,6 +2385,8 @@ fn compile_kv_graph(
                     absent_action,
                     default,
                     render_nil: attribute.render_nil.then_some(RenderNil::AsNil),
+                    render_empty: RenderNil::AsEmpty,
+                    root: false,
                     custom: None,
                     value_map: None,
                 });
