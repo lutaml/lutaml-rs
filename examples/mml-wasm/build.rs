@@ -8,7 +8,7 @@ mod contracts;
 #[allow(dead_code)]
 #[path = "../../src/generator/mod.rs"]
 mod generator;
-#[allow(dead_code)]
+#[allow(dead_code, unused_imports)]
 #[path = "../../src/lml/mod.rs"]
 mod lml;
 #[allow(dead_code)]
