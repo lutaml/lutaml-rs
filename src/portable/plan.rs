@@ -1008,6 +1008,7 @@ impl RuntimeDocument {
                 plan_id: node.plan_id,
                 model: node.model,
                 fields,
+                present_attributes: Default::default(),
             });
         }
         Ok(HydratedDocument {
