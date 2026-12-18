@@ -9,6 +9,13 @@ publish = false
 name = "lutaml_rs_native"
 crate-type = ["cdylib"]
 
+[features]
+# Grammar-lens and native LML-parse entries. Off by default so the default
+# build stays parsanol-free and rust-version 1.85 compatible (parsanol 1.8.x
+# declares rust-version 1.86).
+default = []
+grammar = ["lutaml-rs/grammar"]
+
 [dependencies]
 lutaml-rs = { path = "../..", default-features = false, features = ["runtime"] }
 magnus = "=0.8.4"
