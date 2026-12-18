@@ -232,8 +232,7 @@ fn build_lens(
 ) -> Result<Obj<GrammarLensHandle>, Error> {
     let path = ruby_string(ruby, path_value, "artifact path")?;
     let entry = ruby_string(ruby, entry_value, "entry")?;
-    let artifact = ArtifactCache::global()
-        .load_path(&path)
+    let artifact = crate::run_pure(|| ArtifactCache::global().load_path(&path))
         .map_err(|error| artifact_error(ruby, &error))?;
     if !artifact.entry_names().contains(&entry.as_str()) {
         return Err(argument(
@@ -266,8 +265,7 @@ fn load_lens_handle(ruby: &Ruby, args: &[Value]) -> Result<Obj<GrammarLensHandle
 
 pub(crate) fn verify_artifact(ruby: &Ruby, path_value: Value) -> Result<RHash, Error> {
     let path = ruby_string(ruby, path_value, "artifact path")?;
-    let artifact = ArtifactCache::global()
-        .load_path(&path)
+    let artifact = crate::run_pure(|| ArtifactCache::global().load_path(&path))
         .map_err(|error| artifact_error(ruby, &error))?;
     artifact_identity(ruby, &artifact, None)
 }
@@ -280,8 +278,7 @@ pub(crate) fn load_lml_artifact(ruby: &Ruby, args: &[Value]) -> Result<RHash, Er
         Some(value) => ruby_string(ruby, value, "entry")?,
         None => LML_ENTRY.to_owned(),
     };
-    let artifact = ArtifactCache::global()
-        .load_path(&path)
+    let artifact = crate::run_pure(|| ArtifactCache::global().load_path(&path))
         .map_err(|error| artifact_error(ruby, &error))?;
     if !artifact.entry_names().contains(&entry.as_str()) {
         return Err(argument(
@@ -346,8 +343,7 @@ pub(crate) fn parse_lml(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
             (default.path, explicit_entry.unwrap_or(default.entry))
         }
     };
-    let artifact = ArtifactCache::global()
-        .load_path(&artifact_path)
+    let artifact = crate::run_pure(|| ArtifactCache::global().load_path(&artifact_path))
         .map_err(|error| artifact_error(ruby, &error))?;
     if !artifact.entry_names().contains(&entry.as_str()) {
         return Err(argument(

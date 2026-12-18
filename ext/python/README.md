@@ -32,6 +32,32 @@ ship `py.typed` and `.pyi` stubs; the native functions and classes carry
 docstrings. Rust parse, validation, generation, and serialization run with the
 GIL released (`Python.allow_threads`).
 
+## Pure-LML runtime
+
+The executable LML model codecs from the Rust crate are exposed as dynamic
+Python classes:
+
+- `lutaml.compile(text)` compiles inline LML source text; `lutaml.load(input)`
+  loads inline text, a single `.lml`/`.lutaml` file (resolving `require` and
+  `include` relative to the file), or a directory of `.lml`/`.lutaml` files.
+  Both return a `LmlCompiledModel` mapping class names to generated classes
+  (also accessible as attributes, e.g. `model.Item`).
+- Generated classes inherit from `lutaml.LmlModel` and carry `attributes`,
+  `attribute_names`, `metadata` (including definitions, defaults, collections,
+  cardinalities, enum values, patterns, wire names, namespaces and mappings),
+  `namespace`, `mappings`, `xml_mappings`, `key_value_mappings`, `enums` and
+  `defaults`.
+- Each class implements `from_json`/`from_yaml`/`from_toml`/`from_xml`,
+  `from_format`, `from_map` and matching instance `to_*` methods backed by the
+  Rust `ModelCodec` plans; parsed fields become Python attributes (nested model
+  instances become generated child classes). Instances expose `to_dict`,
+  `validate` and equality/repr helpers.
+- Errors map to native `LutamlError` subclasses: `LmlParseError`,
+  `LmlValidationError`, `LmlCastError` and `LmlIoError` (all `ValueError`s).
+- The compiled model registry exposes `classes`, `class_metadata`,
+  `data_types`, `data_type_metadata`, `enums`, `namespaces`, `metadata`,
+  `class_names`, `versions` and `name`.
+
 ## Build and test
 
 From this directory:
@@ -100,3 +126,7 @@ snapshot matched by the Rust, Ruby, and Node-WASM tests.
 Remaining gap: path lenses address attributes and collection entries only;
 children and links are reached through their address/method forms rather than
 dotted path syntax.
+The executable codec surface covers classes, inheritance, data types, enums,
+namespaces, XML and key-value mappings, defaults, collections and scalar
+validation. Keyed `map_key`/`map_value` key-value mappings and non-XML
+key-value `value_map` rules remain unimplemented in the shared Rust runtime.

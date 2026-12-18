@@ -176,7 +176,7 @@ fn parse_plan(ruby: &Ruby, plan: Value) -> Result<PlanGraph, Error> {
         let text = text
             .to_string()
             .map_err(|_| argument(ruby, "plan JSON is not valid UTF-8"))?;
-        return PlanGraph::from_json(&text)
+        return crate::run_pure(|| PlanGraph::from_json(&text))
             .map_err(|error| argument(ruby, format!("invalid plan: {error}")));
     }
     let neutral = ruby_to_neutral(ruby, plan)?;
@@ -186,7 +186,7 @@ fn parse_plan(ruby: &Ruby, plan: Value) -> Result<PlanGraph, Error> {
             "plan must be a JSON String or a Hash-like plan graph",
         ));
     }
-    PlanGraph::from_value(neutral.to_serde_json())
+    crate::run_pure(|| PlanGraph::from_value(neutral.to_serde_json()))
         .map_err(|error| argument(ruby, format!("invalid plan: {error}")))
 }
 
@@ -724,18 +724,13 @@ fn hydrated_value_to_ruby(
     }
 }
 
-/// Hydrate a JSON string or Ruby Hash through a registered plan handle.
-///
-/// Returns a Ruby Hash keyed by attribute Symbols: explicit `nil` values are
-/// present as `key => nil`, while absent (`skip`) fields are omitted.
-pub(crate) fn hydrate_kv(
+fn hydrate_document(
     ruby: &Ruby,
-    handle: Obj<PlanHandle>,
+    entry: &PlanEntry,
     input: Value,
-) -> Result<Value, Error> {
-    let entry = handle.entry.clone();
+) -> Result<HydratedDocument, Error> {
     let executor = Executor::new();
-    let hydrated = if let Some(text) = magnus::RString::from_value(input) {
+    if let Some(text) = magnus::RString::from_value(input) {
         let text = text
             .to_string()
             .map_err(|_| argument(ruby, "hydrate input JSON is not valid UTF-8"))?;
@@ -744,8 +739,111 @@ pub(crate) fn hydrate_kv(
         let neutral = ruby_to_neutral(ruby, input)?;
         crate::run_pure(|| executor.hydrate(&entry.graph, &entry.root_plan_id, &neutral))
     }
-    .map_err(|error| execution_error(ruby, &error))?;
-    model_to_ruby(ruby, &hydrated, hydrated.root)
+    .map_err(|error| execution_error(ruby, &error))
+}
+
+fn check_arity(
+    ruby: &Ruby,
+    args: &[Value],
+    min: usize,
+    max: usize,
+    name: &str,
+) -> Result<(), Error> {
+    if args.len() < min || args.len() > max {
+        return Err(argument(
+            ruby,
+            format!(
+                "{name}: expected {min}..={max} arguments, got {}",
+                args.len()
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn optional_register(ruby: &Ruby, value: Value) -> Result<Option<String>, Error> {
+    if value.is_nil() {
+        return Ok(None);
+    }
+    Ok(Some(ruby_string(ruby, value, "register")?))
+}
+
+fn model_class_and_register(
+    ruby: &Ruby,
+    args: &[Value],
+) -> Result<(Option<Value>, Option<String>), Error> {
+    let mut model_class = None;
+    let mut register = None;
+    let mut index = 2;
+    if let Some(value) = args.get(index).copied() {
+        if value.is_nil() {
+            index += 1;
+        } else if let Some(hash) = RHash::from_value(value) {
+            let model_key = ruby.to_symbol("model");
+            let model_class_key = ruby.to_symbol("model_class");
+            let register_key = ruby.to_symbol("register");
+            if hash.get(model_key).is_some()
+                || hash.get(model_class_key).is_some()
+                || hash.get(register_key).is_some()
+            {
+                model_class = hash
+                    .get(model_key)
+                    .or_else(|| hash.get(model_class_key))
+                    .filter(|value| !value.is_nil());
+                if let Some(value) = hash.get(register_key) {
+                    register = optional_register(ruby, value)?;
+                }
+                index = args.len();
+            } else {
+                model_class = Some(value);
+                index += 1;
+            }
+        } else {
+            model_class = Some(value);
+            index += 1;
+        }
+    }
+    if let Some(value) = args.get(index).copied() {
+        if let Some(hash) = RHash::from_value(value) {
+            if let Some(register_value) = hash.get(ruby.to_symbol("register")) {
+                register = optional_register(ruby, register_value)?;
+            }
+        } else {
+            register = optional_register(ruby, value)?;
+        }
+    }
+    Ok((model_class, register))
+}
+
+/// Hydrate a JSON string or Ruby Hash through a registered plan handle.
+///
+/// With no model class argument, returns a Ruby Hash keyed by attribute
+/// Symbols: explicit `nil` values are present as `key => nil`, while absent
+/// (`skip`) fields are omitted. Passing a model class (or `model:` option)
+/// constructs real Ruby model instances through the construction seam.
+pub(crate) fn hydrate_kv(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
+    check_arity(ruby, args, 2, 4, "hydrate_kv")?;
+    let handle = Obj::<PlanHandle>::try_convert(args[0])?;
+    let input = args[1];
+    let (model_class, register) = model_class_and_register(ruby, args)?;
+    let hydrated = hydrate_document(ruby, &handle.entry, input)?;
+    if let Some(model_class) = model_class {
+        crate::host::hydrate_models(
+            ruby,
+            &handle.entry,
+            &hydrated,
+            model_class,
+            register.as_deref(),
+        )
+    } else {
+        model_to_ruby(ruby, &hydrated, hydrated.root)
+    }
+}
+
+/// Explicit alias for the host-object hydration entry.
+pub(crate) fn hydrate_models(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
+    check_arity(ruby, args, 3, 4, "hydrate_models")?;
+    hydrate_kv(ruby, args)
 }
 
 // ---- Emission ----------------------------------------------------------------
@@ -767,22 +865,78 @@ fn emit_from_attributes(ruby: &Ruby, handle: &PlanHandle, input: Value) -> Resul
     .map_err(|error| execution_error(ruby, &error))
 }
 
-/// Emit a Ruby Hash / `to_hash` object through the plan, returning a Ruby
-/// Hash with String wire keys.
-pub(crate) fn emit_kv(ruby: &Ruby, handle: Obj<PlanHandle>, input: Value) -> Result<Value, Error> {
-    let emitted = emit_from_attributes(ruby, &handle, input)?;
-    neutral_to_ruby(ruby, &emitted)
+fn emit_arguments(
+    ruby: &Ruby,
+    args: &[Value],
+    name: &str,
+) -> Result<(Obj<PlanHandle>, Value, Option<PlanFormat>), Error> {
+    check_arity(ruby, args, 2, 3, name)?;
+    let handle = Obj::<PlanHandle>::try_convert(args[0])?;
+    let input = args[1];
+    let mut format = None;
+    if let Some(value) = args.get(2).copied() {
+        if !value.is_nil() {
+            if let Some(hash) = RHash::from_value(value) {
+                if let Some(format_value) = hash.get(ruby.to_symbol("format")) {
+                    if !format_value.is_nil() {
+                        format = Some(parse_format(ruby, format_value)?);
+                    }
+                }
+            } else {
+                format = Some(parse_format(ruby, value)?);
+            }
+        }
+    }
+    Ok((handle, input, format))
 }
 
-/// Emit a Ruby Hash / `to_hash` object through the plan, returning the exact
-/// JSON text (number spellings preserved verbatim).
-pub(crate) fn emit_kv_json(
+fn emit_wire(
     ruby: &Ruby,
     handle: Obj<PlanHandle>,
     input: Value,
-) -> Result<String, Error> {
-    let emitted = emit_from_attributes(ruby, &handle, input)?;
+    format: Option<PlanFormat>,
+    json_text: bool,
+) -> Result<Neutral, Error> {
+    if crate::host::is_model_instance(ruby, input) {
+        let effective = format
+            .or_else(|| {
+                if json_text {
+                    Some(PlanFormat::Json)
+                } else {
+                    handle
+                        .entry
+                        .graph
+                        .plan(&handle.entry.root_plan_id)
+                        .map(|plan| plan.format)
+                }
+            })
+            .unwrap_or(handle.entry.key.format);
+        crate::host::emit_model(ruby, &handle.entry, input, effective)
+    } else {
+        emit_from_attributes(ruby, &handle, input)
+    }
+}
+
+/// Emit a Ruby Hash / `to_hash` object or a real Ruby model instance through
+/// the plan, returning a Ruby Hash with String wire keys.
+pub(crate) fn emit_kv(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
+    let (handle, input, format) = emit_arguments(ruby, args, "emit_kv")?;
+    let emitted = emit_wire(ruby, handle, input, format, false)?;
+    neutral_to_ruby(ruby, &emitted)
+}
+
+/// Emit a Ruby Hash / `to_hash` object or a real Ruby model instance through
+/// the plan, returning the exact JSON text (number spellings preserved
+/// verbatim).
+pub(crate) fn emit_kv_json(ruby: &Ruby, args: &[Value]) -> Result<String, Error> {
+    let (handle, input, format) = emit_arguments(ruby, args, "emit_kv_json")?;
+    let emitted = emit_wire(ruby, handle, input, format, true)?;
     Ok(crate::run_pure(|| emitted.to_json_string()))
+}
+
+/// Explicit alias for the host-object emission entry.
+pub(crate) fn emit_models(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
+    emit_kv(ruby, args)
 }
 
 #[cfg(test)]

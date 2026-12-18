@@ -154,12 +154,30 @@ impl FieldValue {
 }
 
 /// One hydrated model instance in the document arena.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// `present_attributes` records the attributes hydrated from a key actually
+/// present in the source document (as opposed to values materialized by the
+/// compiled absent action for an omitted key). Host bindings use it to honor
+/// the Ruby construction seam: custom-`new` classes receive only present
+/// attributes, and absent aliases must not clobber a present sibling.
+///
+/// Equality compares the wire-visible state (`plan_id`, `model`, `fields`);
+/// presence is host-side provenance and is not carried by the document wire.
+#[derive(Clone, Debug)]
 pub struct HydratedModel {
     pub plan_id: PlanId,
     pub model: String,
     pub fields: Vec<(String, FieldValue)>,
+    pub present_attributes: std::collections::BTreeSet<String>,
 }
+
+impl PartialEq for HydratedModel {
+    fn eq(&self, other: &Self) -> bool {
+        self.plan_id == other.plan_id && self.model == other.model && self.fields == other.fields
+    }
+}
+
+impl Eq for HydratedModel {}
 
 impl HydratedModel {
     pub fn new(plan_id: impl Into<PlanId>, model: impl Into<String>) -> Self {
@@ -167,7 +185,13 @@ impl HydratedModel {
             plan_id: plan_id.into(),
             model: model.into(),
             fields: Vec::new(),
+            present_attributes: std::collections::BTreeSet::new(),
         }
+    }
+
+    /// Whether `attribute` was hydrated from a key present in the document.
+    pub fn is_present(&self, attribute: &str) -> bool {
+        self.present_attributes.contains(attribute)
     }
 
     pub fn field(&self, attribute: &str) -> Option<&FieldValue> {
