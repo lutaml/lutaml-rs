@@ -1,0 +1,29 @@
+lml "1.0"
+
+models PubidGb {
+  class GbIdentifier {
+    attribute publisher_code {
+      type String
+      cardinality 1
+    }
+
+    attribute number {
+      type String
+      cardinality 1
+    }
+
+    attribute part, String
+
+    attribute year, String
+  }
+}
+
+grammar pubid_gb {
+  source "pubid_gb.parg"
+  root main
+  rule identifier -> GbIdentifier
+  put publisher_code "{value} "
+  put number "{value}"
+  put part ".{value}"
+  put year "-{value}"
+}

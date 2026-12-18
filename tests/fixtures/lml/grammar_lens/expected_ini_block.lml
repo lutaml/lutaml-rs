@@ -1,0 +1,40 @@
+lml "1.0"
+
+models Ini {
+  class Setting {
+    attribute key {
+      type String
+      cardinality 1
+    }
+
+    attribute value, String
+  }
+
+  class Section {
+    attribute name {
+      type String
+      cardinality 1
+    }
+  }
+
+  class IniFile {
+    attribute sections {
+      type Section
+      cardinality 0..n
+    }
+
+    attribute settings {
+      type Setting
+      cardinality 0..n
+    }
+  }
+}
+
+grammar ini {
+  source "ini.parg"
+  root main
+  rule section -> Section
+  rule setting -> Setting
+  put sections "[{name}]\n"
+  put settings "{key} = {value}\n"
+}

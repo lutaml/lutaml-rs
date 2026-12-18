@@ -1,0 +1,9 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:class>
+    <lml:name>Studio</lml:name>
+    <lml:attribute>
+      <lml:name>location</lml:name>
+      <lml:type>String</lml:type>
+    </lml:attribute>
+  </lml:class>
+</lml:document>

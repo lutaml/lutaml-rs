@@ -1,0 +1,15 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:instance>
+    <lml:type>Store</lml:type>
+    <lml:attribute>
+      <lml:name>art code</lml:name>
+      <lml:type>String</lml:type>
+      <lml:literal_value>"A-1"</lml:literal_value>
+    </lml:attribute>
+    <lml:attribute>
+      <lml:name>quote"key</lml:name>
+      <lml:type>String</lml:type>
+      <lml:literal_value>"v"</lml:literal_value>
+    </lml:attribute>
+  </lml:instance>
+</lml:document>

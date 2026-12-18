@@ -1,0 +1,14 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:name>M</lml:name>
+  <lml:class>
+    <lml:name>Studio</lml:name>
+    <lml:attribute>
+      <lml:name>batch_ids</lml:name>
+      <lml:type>String</lml:type>
+      <lml:cardinality>
+        <lml:min>0</lml:min>
+        <lml:max>n</lml:max>
+      </lml:cardinality>
+    </lml:attribute>
+  </lml:class>
+</lml:document>

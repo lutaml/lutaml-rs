@@ -1,6 +1,7 @@
 mod values {
     pub use lutaml_rs::values::*;
 }
+#[allow(dead_code, unused_imports)]
 #[path = "../src/lml/mod.rs"]
 mod lml;
 use lml::*;

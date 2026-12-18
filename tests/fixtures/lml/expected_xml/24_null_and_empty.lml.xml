@@ -1,0 +1,26 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:name>NullStore</lml:name>
+  <lml:class>
+    <lml:name>Tracked</lml:name>
+    <lml:attribute>
+      <lml:name>note</lml:name>
+      <lml:type>String</lml:type>
+    </lml:attribute>
+    <lml:attribute>
+      <lml:name>absent</lml:name>
+      <lml:type>String</lml:type>
+    </lml:attribute>
+  </lml:class>
+  <lml:instance>
+    <lml:type>Tracked</lml:type>
+    <lml:attribute>
+      <lml:name>note</lml:name>
+      <lml:type>String</lml:type>
+      <lml:literal_value>""</lml:literal_value>
+    </lml:attribute>
+    <lml:attribute>
+      <lml:name>absent</lml:name>
+      <lml:type>Null</lml:type>
+    </lml:attribute>
+  </lml:instance>
+</lml:document>

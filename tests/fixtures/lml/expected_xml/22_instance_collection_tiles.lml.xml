@@ -1,0 +1,33 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:instances>
+    <lml:name>Tiles</lml:name>
+    <lml:instance>
+      <lml:name>square</lml:name>
+      <lml:type>CeramicTile</lml:type>
+      <lml:attribute>
+        <lml:name>dimensions</lml:name>
+        <lml:type>Float[]</lml:type>
+        <lml:literal_value>[30.5,30.5]</lml:literal_value>
+      </lml:attribute>
+      <lml:attribute>
+        <lml:name>firing_profile</lml:name>
+        <lml:type>String</lml:type>
+        <lml:literal_value>"high"</lml:literal_value>
+      </lml:attribute>
+    </lml:instance>
+    <lml:instance>
+      <lml:name>circle</lml:name>
+      <lml:type>CeramicTile</lml:type>
+      <lml:attribute>
+        <lml:name>dimensions</lml:name>
+        <lml:type>Float[]</lml:type>
+        <lml:literal_value>[20.5,20.5]</lml:literal_value>
+      </lml:attribute>
+      <lml:attribute>
+        <lml:name>firing_profile</lml:name>
+        <lml:type>String</lml:type>
+        <lml:literal_value>"medium"</lml:literal_value>
+      </lml:attribute>
+    </lml:instance>
+  </lml:instances>
+</lml:document>

@@ -1,0 +1,44 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:name>Glaze</lml:name>
+  <lml:class>
+    <lml:name>Glaze</lml:name>
+    <lml:attribute>
+      <lml:name>name</lml:name>
+      <lml:type>String</lml:type>
+    </lml:attribute>
+    <lml:attribute>
+      <lml:name>description</lml:name>
+      <lml:type>String</lml:type>
+    </lml:attribute>
+    <lml:attribute>
+      <lml:name>note</lml:name>
+      <lml:type>String</lml:type>
+    </lml:attribute>
+    <lml:attribute>
+      <lml:name>retired</lml:name>
+      <lml:type>String</lml:type>
+    </lml:attribute>
+  </lml:class>
+  <lml:instance>
+    <lml:name>Glaze</lml:name>
+    <lml:attribute>
+      <lml:name>name</lml:name>
+      <lml:type>String</lml:type>
+      <lml:literal_value>"Raku \"kiln\" fired"</lml:literal_value>
+    </lml:attribute>
+    <lml:attribute>
+      <lml:name>description</lml:name>
+      <lml:type>String</lml:type>
+      <lml:literal_value>"say \"hi\" and 'bye'"</lml:literal_value>
+    </lml:attribute>
+    <lml:attribute>
+      <lml:name>note</lml:name>
+      <lml:type>String</lml:type>
+      <lml:literal_value>""</lml:literal_value>
+    </lml:attribute>
+    <lml:attribute>
+      <lml:name>retired</lml:name>
+      <lml:type>Null</lml:type>
+    </lml:attribute>
+  </lml:instance>
+</lml:document>
