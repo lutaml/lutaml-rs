@@ -17,6 +17,7 @@ pub mod executor;
 pub mod generator;
 #[cfg(feature = "grammar")]
 pub mod grammar;
+pub mod graph;
 #[cfg(feature = "generator")]
 pub mod lml;
 pub mod plan;
