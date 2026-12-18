@@ -1,0 +1,1 @@
+{"name":"M","lml_version":"1.0","classes":[{"name":"Glaze","attributes":[{"name":"color","type":"String","properties":[{"name":"default","type":"String","value":"Clear"}]},{"name":"temperature","type":"Integer","properties":[{"name":"default","type":"Number","value":1050}]}]}]}

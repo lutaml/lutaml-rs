@@ -1,0 +1,10 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:name>Ceramics</lml:name>
+  <lml:class>
+    <lml:name>Kiln</lml:name>
+    <lml:attribute>
+      <lml:name>program</lml:name>
+      <lml:type>String</lml:type>
+    </lml:attribute>
+  </lml:class>
+</lml:document>

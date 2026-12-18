@@ -1,0 +1,28 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:name>M</lml:name>
+  <lml:enum>
+    <lml:name>GlazeTechnique</lml:name>
+    <lml:definition>Techniques for glazing ceramics</lml:definition>
+    <lml:attribute>
+      <lml:name>Celadon</lml:name>
+      <lml:attribute>
+        <lml:name>description</lml:name>
+        <lml:type>Technique that creates glaze in a pale green color</lml:type>
+      </lml:attribute>
+    </lml:attribute>
+    <lml:attribute>
+      <lml:name>Raku</lml:name>
+      <lml:attribute>
+        <lml:name>description</lml:name>
+        <lml:type>Technique that creates a crackled glaze</lml:type>
+      </lml:attribute>
+    </lml:attribute>
+    <lml:attribute>
+      <lml:name>Majolica</lml:name>
+      <lml:attribute>
+        <lml:name>description</lml:name>
+        <lml:type>Technique that creates a white glaze</lml:type>
+      </lml:attribute>
+    </lml:attribute>
+  </lml:enum>
+</lml:document>

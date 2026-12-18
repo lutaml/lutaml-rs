@@ -1,0 +1,5 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:class>
+    <lml:name>Materials::CeramicTile</lml:name>
+  </lml:class>
+</lml:document>

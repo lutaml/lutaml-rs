@@ -1,0 +1,1 @@
+{"lml_version":"1.0","packages":[{"name":"Ceramics","classes":[{"name":"CeramicTile","attributes":[{"name":"dimensions","type":"float","cardinality":{"min":"2"}},{"name":"firing_profile","type":"FiringProfile"}]}],"enums":[{"name":"FiringProfile","attributes":[{"name":"low"},{"name":"medium"},{"name":"high"}]}]}]}

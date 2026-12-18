@@ -1,0 +1,279 @@
+lml "1.0"
+
+require "inventory.lml"
+require ""
+
+** Inventory model
+
+**
+
+models Shop version "2.0" {
+  title "Inventory"
+
+  fontname "Serif"
+
+  namespace StockNs {
+    uri "urn:example:stock"
+    prefix stock
+  }
+
+  protected package Storage {
+    protected abstract class Item < Base <<domain>> {
+      ** First
+
+      **
+
+      ** Last
+
+      definition "A declaration"
+
+      namespace "urn:example:stock" prefix "stock"
+
+      attribute code as :attribute {
+        type Code
+        cardinality 1..2
+        values { A, "", B }
+        default ""
+        pattern /[A-Z]/
+        format = null
+        unit = null
+      }
+
+      #reserve(inout count : Integer = "", out result : Boolean): Boolean { domain, public_api }
+
+      derive urn: String
+
+      string_format pubid {
+        artifact "pubid/iso"
+        root iso_identifier
+      }
+
+      mapping xml {
+        element "item"
+        namespace StockNs
+        mixed_content
+        map_element "code" code
+        map_value as_attribute extra
+      }
+    }
+
+    protected enum Grade <<domain>> {
+      definition "A declaration"
+
+      abstract true
+
+      member_fields {
+        code String
+      }
+
+      from_table grades {
+        artifact "inventory.csv"
+      }
+
+      attribute code as :attribute {
+        type Code
+        cardinality 1..2
+        values { A, "", B }
+        default ""
+        pattern /[A-Z]/
+        format = null
+        unit = null
+      }
+    }
+
+    protected data_type Stock <<domain>> {
+      definition "A declaration"
+
+      attribute code as :attribute {
+        type Code
+        cardinality 1..2
+        values { A, "", B }
+        default ""
+        pattern /[A-Z]/
+        format = null
+        unit = null
+      }
+    }
+
+    package Local {
+    }
+  }
+
+  protected abstract class Item < Base <<domain>> {
+    ** First
+
+    **
+
+    ** Last
+
+    definition "A declaration"
+
+    namespace "urn:example:stock" prefix "stock"
+
+    attribute code as :attribute {
+      type Code
+      cardinality 1..2
+      values { A, "", B }
+      default ""
+      pattern /[A-Z]/
+      format = null
+      unit = null
+    }
+
+    #reserve(inout count : Integer = "", out result : Boolean): Boolean { domain, public_api }
+
+    derive urn: String
+
+    string_format pubid {
+      artifact "pubid/iso"
+      root iso_identifier
+    }
+
+    mapping xml {
+      element "item"
+      namespace StockNs
+      mixed_content
+      map_element "code" code
+      map_value as_attribute extra
+    }
+  }
+
+  class Base {
+  }
+
+  protected enum Grade <<domain>> {
+    definition "A declaration"
+
+    abstract true
+
+    member_fields {
+      code String
+    }
+
+    from_table grades {
+      artifact "inventory.csv"
+    }
+
+    attribute code as :attribute {
+      type Code
+      cardinality 1..2
+      values { A, "", B }
+      default ""
+      pattern /[A-Z]/
+      format = null
+      unit = null
+    }
+  }
+
+  protected data_type Stock <<domain>> {
+    definition "A declaration"
+
+    attribute code as :attribute {
+      type Code
+      cardinality 1..2
+      values { A, "", B }
+      default ""
+      pattern /[A-Z]/
+      format = null
+      unit = null
+    }
+  }
+
+  protected primitive Code
+
+  mapping xml Item {
+    element "item"
+    namespace StockNs
+    mixed_content
+    map_element "code" code
+    map_value as_attribute extra
+  }
+
+  association storedAt {
+    owner_type class
+
+    member_type dataType
+
+    owner Item#items [1..2]
+
+    member Stock#stock [0..n]
+  }
+
+  diagram Inventory {
+    definition "A declaration"
+  }
+}
+
+Item "main_item" extends "root_item" {
+  isa Base
+
+  template {
+    tpl_attr = "default"
+  }
+
+  Detail "detail" extends "parent_ref" {
+    isa BaseDetail
+
+    template {
+      tpl = "x"
+    }
+  }
+}
+
+instances Catalog {
+  import {
+    yaml "catalog.yml" {
+      strict = true
+    }
+  }
+
+  collection "featured" {
+    includes ["main_item", ""]
+
+    validation {
+      condition "count > 0"
+      condition ""
+    }
+  }
+
+  export {
+    format json {
+      pretty = true
+    }
+  }
+
+  Item "main_item" extends "root_item" {
+    isa Base
+
+    template {
+      tpl_attr = "default"
+    }
+
+    Detail "detail" extends "parent_ref" {
+      isa BaseDetail
+
+      template {
+        tpl = "x"
+      }
+    }
+  }
+}
+
+view Shop {
+  import "stock.lml"
+
+  import ""
+
+  show Item, Stock
+
+  hide 
+}
+
+grammar ini {
+  source "ini.parg"
+  root main
+  rule section -> Section
+  rule 
+  put sections "[{name}]\n"
+  put 
+}

@@ -1,0 +1,622 @@
+//! Pure-LML runtime: load a `.lml` document, compile a native model plan,
+//! hydrate instances, and write the document back in any transfer syntax.
+//!
+//! # Remaining compiler/runtime gap
+//!
+//! The compiled model (`CompiledModel`) is the structural plan view of the
+//! document graph: classes (including package members), enums, data types,
+//! primitives, namespaces, grammars, attribute type resolution and required
+//! flags, plus instance hydration into typed literal/reference views. It does
+//! not yet emit executable model classes with `from_xml`/`to_xml`,
+//! `from_json`/`to_json`, `from_yaml`/`to_yaml`, or `from_toml`/`to_toml`
+//! codecs, nor does it flatten inherited attributes or compile `mapping`
+//! declarations into XML/key-value wire plans. Those remain the compiler
+//! layer that this runtime view feeds; the document graph, transfers,
+//! canonical formatter and instance hydration are complete and stable.
+
+use super::document::*;
+use super::error::{LmlError, LmlResult};
+use super::formatter::format_canonical;
+use super::parse::parse_lml;
+use super::transfer;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+/// A compiled view of the models declared by a document.
+#[derive(Clone, Debug, Default)]
+pub struct CompiledModel {
+    pub name: Option<String>,
+    pub versions: BTreeMap<String, String>,
+    pub classes: BTreeMap<String, CompiledClass>,
+    pub enums: BTreeMap<String, CompiledEnum>,
+    pub data_types: BTreeMap<String, CompiledDataType>,
+    pub primitives: BTreeMap<String, CompiledPrimitive>,
+    pub namespaces: BTreeMap<String, LmlNamespace>,
+    pub grammars: Vec<LmlGrammarDeclaration>,
+}
+
+#[derive(Clone, Debug)]
+pub struct CompiledClass {
+    pub name: String,
+    pub parent: Option<String>,
+    pub is_abstract: bool,
+    pub visibility: String,
+    pub definition: Option<String>,
+    pub comments: Vec<String>,
+    pub attributes: Vec<CompiledAttribute>,
+    pub operations: Vec<LmlOperation>,
+    pub xml_namespace: Option<LmlNamespace>,
+    pub xml_mappings: Vec<LmlSerializationMapping>,
+    pub key_value_mappings: Vec<LmlMapping>,
+}
+
+#[derive(Clone, Debug)]
+pub struct CompiledEnum {
+    pub name: String,
+    pub definition: Option<String>,
+    pub values: Vec<String>,
+    pub members: Vec<CompiledAttribute>,
+    pub member_fields: Vec<LmlMemberField>,
+    pub from_table_name: Option<String>,
+    pub from_table_artifact: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct CompiledDataType {
+    pub name: String,
+    pub definition: Option<String>,
+    pub attributes: Vec<CompiledAttribute>,
+}
+
+#[derive(Clone, Debug)]
+pub struct CompiledPrimitive {
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CompiledTypeRef {
+    Builtin(String),
+    Model(String),
+    Collection(Box<CompiledTypeRef>),
+    Unknown(String),
+}
+
+impl CompiledTypeRef {
+    pub fn type_name(&self) -> String {
+        match self {
+            Self::Builtin(name) | Self::Model(name) | Self::Unknown(name) => name.clone(),
+            Self::Collection(inner) => format!("{}[]", inner.type_name()),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct CompiledAttribute {
+    pub name: String,
+    pub type_name: Option<String>,
+    pub resolved_type: CompiledTypeRef,
+    pub literal_type: bool,
+    pub cardinality: Option<LmlCardinality>,
+    pub required: bool,
+    pub collection: bool,
+    pub default: Option<LmlLiteral>,
+    pub values: Vec<String>,
+    pub pattern: Option<String>,
+    pub xml_role: Option<String>,
+    pub definition: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct HydratedAttribute {
+    pub value: Option<LmlLiteral>,
+    pub reference: Option<String>,
+    pub type_name: Option<String>,
+    pub extended: bool,
+    pub instances: Vec<HydratedInstance>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct HydratedInstance {
+    pub name: Option<String>,
+    pub type_name: Option<String>,
+    pub isa: Option<String>,
+    pub attributes: BTreeMap<String, HydratedAttribute>,
+    pub definition: Option<String>,
+    pub nested: Option<Box<HydratedInstance>>,
+}
+
+/// The pure-LML runtime: a loaded document plus its compiled model view.
+#[derive(Clone, Debug)]
+pub struct LmlRuntime {
+    document: LmlDocument,
+    model: CompiledModel,
+    source_path: Option<String>,
+}
+
+impl LmlRuntime {
+    /// Load inline LML text, or a `.lml` file path if it names an existing
+    /// file.
+    pub fn load(input: &str) -> LmlResult<Self> {
+        load(input)
+    }
+
+    /// Parse LML text into a runtime.
+    pub fn from_lml(source: &str) -> LmlResult<Self> {
+        let document = parse_lml(source)?;
+        Ok(Self::from_document(document))
+    }
+
+    /// Parse LML from a file path.
+    pub fn from_file(path: impl AsRef<Path>) -> LmlResult<Self> {
+        let path = path.as_ref();
+        let text = std::fs::read_to_string(path)
+            .map_err(|error| LmlError::io(format!("cannot read {}: {error}", path.display())))?;
+        let document = parse_lml(&text)?;
+        let mut runtime = Self::from_document(document);
+        runtime.source_path = Some(path.to_string_lossy().into_owned());
+        Ok(runtime)
+    }
+
+    /// Alias for [`LmlRuntime::from_file`].
+    pub fn from_path(path: impl AsRef<Path>) -> LmlResult<Self> {
+        Self::from_file(path)
+    }
+
+    /// Load a runtime from JSON transfer text.
+    pub fn from_json(input: &str) -> LmlResult<Self> {
+        Ok(Self::from_document(transfer::from_json(input)?))
+    }
+
+    /// Load a runtime from YAML transfer text.
+    pub fn from_yaml(input: &str) -> LmlResult<Self> {
+        Ok(Self::from_document(transfer::from_yaml(input)?))
+    }
+
+    /// Load a runtime from XML transfer text.
+    pub fn from_xml(input: &str) -> LmlResult<Self> {
+        Ok(Self::from_document(transfer::from_xml(input)?))
+    }
+
+    /// Wrap an existing document graph.
+    pub fn from_document(document: LmlDocument) -> Self {
+        let model = compile_model(&document);
+        Self {
+            document,
+            model,
+            source_path: None,
+        }
+    }
+
+    pub fn document(&self) -> &LmlDocument {
+        &self.document
+    }
+
+    pub fn into_document(self) -> LmlDocument {
+        self.document
+    }
+
+    pub fn model(&self) -> &CompiledModel {
+        &self.model
+    }
+
+    pub fn source_path(&self) -> Option<&str> {
+        self.source_path.as_deref()
+    }
+
+    pub fn class(&self, name: &str) -> Option<&CompiledClass> {
+        self.model.classes.get(name)
+    }
+
+    pub fn enum_definition(&self, name: &str) -> Option<&CompiledEnum> {
+        self.model.enums.get(name)
+    }
+
+    pub fn data_type(&self, name: &str) -> Option<&CompiledDataType> {
+        self.model.data_types.get(name)
+    }
+
+    pub fn primitive(&self, name: &str) -> Option<&CompiledPrimitive> {
+        self.model.primitives.get(name)
+    }
+
+    pub fn namespace(&self, name: &str) -> Option<&LmlNamespace> {
+        self.model.namespaces.get(name)
+    }
+
+    pub fn grammar(&self, name: &str) -> Option<&LmlGrammarDeclaration> {
+        self.model
+            .grammars
+            .iter()
+            .find(|grammar| grammar.name.as_deref() == Some(name))
+    }
+
+    // ---- writeback ----
+
+    /// Render the canonical LML text form.
+    pub fn to_lml(&self) -> String {
+        format_canonical(&self.document)
+    }
+
+    pub fn to_json(&self) -> LmlResult<String> {
+        transfer::to_json(&self.document)
+    }
+
+    pub fn to_yaml(&self) -> LmlResult<String> {
+        transfer::to_yaml(&self.document)
+    }
+
+    pub fn to_xml(&self) -> LmlResult<String> {
+        transfer::to_xml(&self.document)
+    }
+
+    pub fn to_xml_with_prefix(&self, prefix: Option<&str>) -> LmlResult<String> {
+        transfer::to_xml_with_prefix(&self.document, prefix)
+    }
+
+    pub fn write_lml(&self, path: impl AsRef<Path>) -> LmlResult<()> {
+        write_file(path, self.to_lml().as_bytes())
+    }
+
+    pub fn write_json(&self, path: impl AsRef<Path>) -> LmlResult<()> {
+        write_file(path, self.to_json()?.as_bytes())
+    }
+
+    pub fn write_yaml(&self, path: impl AsRef<Path>) -> LmlResult<()> {
+        write_file(path, self.to_yaml()?.as_bytes())
+    }
+
+    pub fn write_xml(&self, path: impl AsRef<Path>) -> LmlResult<()> {
+        write_file(path, self.to_xml()?.as_bytes())
+    }
+
+    // ---- instances ----
+
+    /// Hydrate (materialize) a named instance from the document, including
+    /// instances in collections and nested instances.
+    pub fn hydrate(&self, name: &str) -> Option<HydratedInstance> {
+        for instance in self.all_instances() {
+            if instance.name.as_deref() == Some(name) {
+                return Some(hydrate_instance(instance));
+            }
+            if let Some(found) = find_nested(instance, name) {
+                return Some(hydrate_instance(found));
+            }
+        }
+        None
+    }
+
+    /// All instances declared on the document (top-level and collection).
+    pub fn all_instances(&self) -> Vec<&LmlInstance> {
+        let mut instances = Vec::new();
+        if let Some(instance) = &self.document.instance {
+            instances.push(instance.as_ref());
+        }
+        if let Some(collection) = &self.document.instances {
+            for instance in &collection.instances {
+                instances.push(instance);
+            }
+        }
+        instances
+    }
+
+    pub fn hydrate_all(&self) -> Vec<HydratedInstance> {
+        self.all_instances()
+            .into_iter()
+            .map(hydrate_instance)
+            .collect()
+    }
+}
+
+fn find_nested<'a>(instance: &'a LmlInstance, name: &str) -> Option<&'a LmlInstance> {
+    if let Some(nested) = &instance.instance {
+        if nested.name.as_deref() == Some(name) {
+            return Some(nested);
+        }
+        if let Some(found) = find_nested(nested, name) {
+            return Some(found);
+        }
+    }
+    for attribute in &instance.attributes {
+        for nested in &attribute.instances {
+            if nested.name.as_deref() == Some(name) {
+                return Some(nested);
+            }
+            if let Some(found) = find_nested(nested, name) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+pub fn hydrate_instance(instance: &LmlInstance) -> HydratedInstance {
+    let mut hydrated = HydratedInstance {
+        name: instance.name.clone(),
+        type_name: instance.r#type.clone(),
+        isa: instance.isa.clone(),
+        attributes: BTreeMap::new(),
+        definition: None,
+        nested: instance
+            .instance
+            .as_ref()
+            .map(|nested| Box::new(hydrate_instance(nested))),
+    };
+    for attribute in &instance.attributes {
+        let name = attribute.name_str().to_string();
+        if name.is_empty() {
+            if attribute.definition.is_some() {
+                hydrated.definition = attribute.definition.clone();
+            }
+            continue;
+        }
+        hydrated.attributes.insert(
+            name,
+            HydratedAttribute {
+                value: attribute.value.clone(),
+                reference: attribute.reference().map(str::to_string),
+                type_name: attribute.r#type.clone(),
+                extended: attribute.extended == Some(true),
+                instances: attribute.instances.iter().map(hydrate_instance).collect(),
+            },
+        );
+    }
+    hydrated
+}
+
+fn write_file(path: impl AsRef<Path>, bytes: &[u8]) -> LmlResult<()> {
+    let path = path.as_ref();
+    std::fs::write(path, bytes)
+        .map_err(|error| LmlError::io(format!("cannot write {}: {error}", path.display())))
+}
+
+/// Load inline LML text, or a `.lml`/`.lutaml` file path if it names an
+/// existing file.
+pub fn load(input: &str) -> LmlResult<LmlRuntime> {
+    let path = Path::new(input);
+    if !input.contains(['\n', '\r', '{']) && path.exists() {
+        LmlRuntime::from_file(path)
+    } else {
+        LmlRuntime::from_lml(input)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Compilation of the document graph into a native model plan
+// ---------------------------------------------------------------------------
+
+pub fn compile_model(document: &LmlDocument) -> CompiledModel {
+    let mut model = CompiledModel {
+        name: document.name.clone(),
+        versions: document
+            .model_versions
+            .iter()
+            .cloned()
+            .collect::<BTreeMap<_, _>>(),
+        namespaces: document
+            .namespaces
+            .iter()
+            .filter_map(|namespace| {
+                namespace
+                    .name
+                    .as_ref()
+                    .map(|name| (name.clone(), namespace.clone()))
+            })
+            .collect(),
+        grammars: document.grammars.clone(),
+        ..Default::default()
+    };
+    let mut raw_classes = Vec::new();
+    let mut raw_enums = Vec::new();
+    let mut raw_data_types = Vec::new();
+    let mut raw_primitives = Vec::new();
+    collect_package_members(
+        &document.packages,
+        &mut raw_classes,
+        &mut raw_enums,
+        &mut raw_data_types,
+    );
+    raw_classes.extend(document.classes.iter().cloned());
+    raw_enums.extend(document.enums.iter().cloned());
+    raw_data_types.extend(document.data_types.iter().cloned());
+    raw_primitives.extend(document.primitives.iter().cloned());
+
+    let mut known = BTreeSet::new();
+    for class in &raw_classes {
+        if let Some(name) = &class.name {
+            known.insert(name.clone());
+        }
+    }
+    for enumeration in &raw_enums {
+        if let Some(name) = &enumeration.name {
+            known.insert(name.clone());
+        }
+    }
+    for data_type in &raw_data_types {
+        if let Some(name) = &data_type.name {
+            known.insert(name.clone());
+        }
+    }
+    for primitive in &raw_primitives {
+        if let Some(name) = &primitive.name {
+            known.insert(name.clone());
+        }
+    }
+
+    let document_mappings = document.serialization_mappings.clone();
+    for class in &raw_classes {
+        let name = class.name.clone().unwrap_or_default();
+        let xml_mappings = class
+            .serialization_mappings
+            .iter()
+            .cloned()
+            .chain(
+                document_mappings
+                    .iter()
+                    .filter(|mapping| mapping.target.as_deref() == Some(name.as_str()))
+                    .cloned(),
+            )
+            .collect();
+        let compiled = CompiledClass {
+            name: name.clone(),
+            parent: class.parent().map(str::to_string),
+            is_abstract: class.is_abstract,
+            visibility: class.visibility.clone(),
+            definition: class.definition.clone(),
+            comments: class.comments.clone(),
+            attributes: class
+                .attributes
+                .iter()
+                .map(|attribute| compile_attribute(attribute, &known))
+                .collect(),
+            operations: class.operations.clone(),
+            xml_namespace: class.xml_namespace.clone(),
+            xml_mappings,
+            key_value_mappings: class.wire_mappings.clone(),
+        };
+        if !name.is_empty() {
+            model.classes.insert(name, compiled);
+        }
+    }
+    for enumeration in &raw_enums {
+        let name = enumeration.name.clone().unwrap_or_default();
+        let mut values = enumeration
+            .attributes
+            .iter()
+            .map(|attribute| attribute.name_str().to_string())
+            .filter(|name| !name.is_empty())
+            .collect::<Vec<_>>();
+        for value in &enumeration.values {
+            if let Some(name) = &value.name {
+                if !values.contains(name) {
+                    values.push(name.clone());
+                }
+            }
+        }
+        let compiled = CompiledEnum {
+            name: name.clone(),
+            definition: enumeration.definition.clone(),
+            values,
+            members: enumeration
+                .attributes
+                .iter()
+                .map(|attribute| compile_attribute(attribute, &known))
+                .collect(),
+            member_fields: enumeration.member_fields.clone(),
+            from_table_name: enumeration.from_table_name.clone(),
+            from_table_artifact: enumeration.from_table_artifact.clone(),
+        };
+        if !name.is_empty() {
+            model.enums.insert(name, compiled);
+        }
+    }
+    for data_type in &raw_data_types {
+        let name = data_type.name.clone().unwrap_or_default();
+        let compiled = CompiledDataType {
+            name: name.clone(),
+            definition: data_type.definition.clone(),
+            attributes: data_type
+                .attributes
+                .iter()
+                .map(|attribute| compile_attribute(attribute, &known))
+                .collect(),
+        };
+        if !name.is_empty() {
+            model.data_types.insert(name, compiled);
+        }
+    }
+    for primitive in &raw_primitives {
+        if let Some(name) = &primitive.name {
+            model
+                .primitives
+                .insert(name.clone(), CompiledPrimitive { name: name.clone() });
+        }
+    }
+    model
+}
+
+fn collect_package_members(
+    packages: &[LmlPackage],
+    classes: &mut Vec<LmlUmlClass>,
+    enums: &mut Vec<LmlEnum>,
+    data_types: &mut Vec<LmlDataType>,
+) {
+    for package in packages {
+        classes.extend(package.classes.iter().cloned());
+        enums.extend(package.enums.iter().cloned());
+        data_types.extend(package.data_types.iter().cloned());
+        collect_package_members(&package.packages, classes, enums, data_types);
+    }
+}
+
+fn compile_attribute(attribute: &LmlAttribute, known: &BTreeSet<String>) -> CompiledAttribute {
+    let type_name = attribute.r#type.clone();
+    let raw_type = type_name.as_deref().unwrap_or("");
+    let collection = raw_type.ends_with("[]")
+        || attribute
+            .cardinality
+            .as_ref()
+            .and_then(|cardinality| cardinality.max.as_deref())
+            .is_some_and(|max| max == "n" || max == "*");
+    let base = raw_type.strip_suffix("[]").unwrap_or(raw_type);
+    let resolved_base = if base.is_empty() {
+        CompiledTypeRef::Unknown(String::new())
+    } else if let Some(builtin) = builtin_type(base) {
+        CompiledTypeRef::Builtin(builtin)
+    } else if known.contains(base) {
+        CompiledTypeRef::Model(base.to_string())
+    } else {
+        CompiledTypeRef::Unknown(base.to_string())
+    };
+    let resolved_type = if collection && !base.is_empty() {
+        CompiledTypeRef::Collection(Box::new(resolved_base))
+    } else {
+        resolved_base
+    };
+    let default = attribute
+        .properties
+        .iter()
+        .find(|property| property.name_str() == "default")
+        .map(|property| property.value.clone().unwrap_or_else(LmlLiteral::null))
+        .or_else(|| {
+            attribute
+                .default
+                .as_ref()
+                .map(|value| LmlLiteral::string(value.clone()))
+        });
+    let required = attribute
+        .cardinality
+        .as_ref()
+        .and_then(|cardinality| cardinality.min.as_deref())
+        .is_some_and(|min| min != "0" && !min.is_empty());
+    CompiledAttribute {
+        name: attribute.name_str().to_string(),
+        type_name,
+        resolved_type,
+        literal_type: attribute.literal,
+        cardinality: attribute.cardinality.clone(),
+        required,
+        collection,
+        default,
+        values: attribute.value_set.clone(),
+        pattern: attribute.pattern.clone(),
+        xml_role: attribute.xml_role.clone(),
+        definition: attribute.definition.clone(),
+    }
+}
+
+fn builtin_type(name: &str) -> Option<String> {
+    let normalized = name.to_ascii_lowercase();
+    match normalized.as_str() {
+        "string" | "str" => Some("string".into()),
+        "integer" | "int" => Some("integer".into()),
+        "float" | "double" => Some("float".into()),
+        "decimal" | "number" => Some("decimal".into()),
+        "boolean" | "bool" => Some("boolean".into()),
+        "date" => Some("date".into()),
+        "date_time" | "datetime" => Some("date_time".into()),
+        "time" => Some("time".into()),
+        "symbol" => Some("symbol".into()),
+        "any" | "value" => Some("any".into()),
+        _ => None,
+    }
+}

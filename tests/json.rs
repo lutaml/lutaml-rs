@@ -18,7 +18,7 @@ use codecs::RustJsonEmitter;
 use contracts::*;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-#[allow(dead_code)]
+#[allow(dead_code, unused_imports)]
 #[path = "../src/lml/mod.rs"]
 mod lml;
 fn attribute(name: &str, t: BuiltinType) -> Attribute {

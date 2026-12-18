@@ -1,0 +1,1 @@
+{"name":"M","lml_version":"1.0","classes":[{"name":"Studio","attributes":[{"name":"location","type":"String"}]}],"instances":{"instances":[{"name":"paris","type":"Studio","attributes":[{"name":"location","type":"String","value":"Paris"}]}]}}

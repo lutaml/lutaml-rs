@@ -1,0 +1,21 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:name>M</lml:name>
+  <lml:class>
+    <lml:name>Studio</lml:name>
+    <lml:attribute>
+      <lml:name>location</lml:name>
+      <lml:type>String</lml:type>
+    </lml:attribute>
+  </lml:class>
+  <lml:instances>
+    <lml:instance>
+      <lml:name>paris</lml:name>
+      <lml:type>Studio</lml:type>
+      <lml:attribute>
+        <lml:name>location</lml:name>
+        <lml:type>String</lml:type>
+        <lml:literal_value>"Paris"</lml:literal_value>
+      </lml:attribute>
+    </lml:instance>
+  </lml:instances>
+</lml:document>

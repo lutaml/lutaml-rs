@@ -1,0 +1,48 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:name>M</lml:name>
+  <lml:class>
+    <lml:name>GlazeType</lml:name>
+    <lml:attribute>
+      <lml:name>name</lml:name>
+      <lml:type>String</lml:type>
+    </lml:attribute>
+    <lml:attribute>
+      <lml:name>description</lml:name>
+      <lml:type>String</lml:type>
+    </lml:attribute>
+  </lml:class>
+  <lml:enum>
+    <lml:name>GlazeTypes</lml:name>
+    <lml:definition>Types of glaze finishes</lml:definition>
+    <lml:attribute>
+      <lml:name>matte</lml:name>
+      <lml:instance>
+        <lml:attribute>
+          <lml:name>name</lml:name>
+          <lml:type>String</lml:type>
+          <lml:literal_value>"matte"</lml:literal_value>
+        </lml:attribute>
+        <lml:attribute>
+          <lml:name>definition</lml:name>
+          <lml:type>String</lml:type>
+          <lml:literal_value>"Non-reflective finish"</lml:literal_value>
+        </lml:attribute>
+      </lml:instance>
+    </lml:attribute>
+    <lml:attribute>
+      <lml:name>gloss</lml:name>
+      <lml:instance>
+        <lml:attribute>
+          <lml:name>name</lml:name>
+          <lml:type>String</lml:type>
+          <lml:literal_value>"gloss"</lml:literal_value>
+        </lml:attribute>
+        <lml:attribute>
+          <lml:name>definition</lml:name>
+          <lml:type>String</lml:type>
+          <lml:literal_value>"Reflective finish"</lml:literal_value>
+        </lml:attribute>
+      </lml:instance>
+    </lml:attribute>
+  </lml:enum>
+</lml:document>

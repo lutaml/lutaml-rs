@@ -1,0 +1,1 @@
+{"name":"M","lml_version":"1.0","classes":[{"name":"Studio","attributes":[{"name":"color","type":"String","pattern":"\\A#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})\\z"}]}]}

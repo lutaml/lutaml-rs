@@ -1,0 +1,30 @@
+lml "1.0"
+
+models Shop version "2.0.0" {
+  namespace ShopNs {
+    uri "https://example.org/shop"
+    prefix "shop"
+  }
+
+  class Item < Base {
+    ** a class comment
+    definition "a thing for sale"
+    attribute price, Float { cardinality 0..n }
+    attribute kind, String { values { "a", "b" } }
+    attribute sku, String { pattern /a[0-9]+/ }
+    attribute note, String { default: "none" }
+  }
+
+  enum Grade {
+    definition "quality"
+    value "good" {
+      definition "member"
+    }
+    value ok
+  }
+
+  package Stock {
+    class Bin { attribute x, String }
+    enum Size { value "s" }
+  }
+}

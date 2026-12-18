@@ -1,0 +1,24 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:name>M</lml:name>
+  <lml:class>
+    <lml:name>Glaze</lml:name>
+    <lml:attribute>
+      <lml:name>color</lml:name>
+      <lml:type>String</lml:type>
+      <lml:property>
+        <lml:name>default</lml:name>
+        <lml:type>String</lml:type>
+        <lml:literal_value>"Clear"</lml:literal_value>
+      </lml:property>
+    </lml:attribute>
+    <lml:attribute>
+      <lml:name>temperature</lml:name>
+      <lml:type>Integer</lml:type>
+      <lml:property>
+        <lml:name>default</lml:name>
+        <lml:type>Number</lml:type>
+        <lml:literal_value>1050</lml:literal_value>
+      </lml:property>
+    </lml:attribute>
+  </lml:class>
+</lml:document>

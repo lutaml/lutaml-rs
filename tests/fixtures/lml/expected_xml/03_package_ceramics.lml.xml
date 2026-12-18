@@ -1,0 +1,31 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:package>
+    <lml:name>Ceramics</lml:name>
+    <lml:class>
+      <lml:name>CeramicTile</lml:name>
+      <lml:attribute>
+        <lml:name>dimensions</lml:name>
+        <lml:type>float</lml:type>
+        <lml:cardinality>
+          <lml:min>2</lml:min>
+        </lml:cardinality>
+      </lml:attribute>
+      <lml:attribute>
+        <lml:name>firing_profile</lml:name>
+        <lml:type>FiringProfile</lml:type>
+      </lml:attribute>
+    </lml:class>
+    <lml:enum>
+      <lml:name>FiringProfile</lml:name>
+      <lml:attribute>
+        <lml:name>low</lml:name>
+      </lml:attribute>
+      <lml:attribute>
+        <lml:name>medium</lml:name>
+      </lml:attribute>
+      <lml:attribute>
+        <lml:name>high</lml:name>
+      </lml:attribute>
+    </lml:enum>
+  </lml:package>
+</lml:document>
