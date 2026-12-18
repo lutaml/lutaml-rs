@@ -20,6 +20,7 @@ fn scalar_row(wire: &str, attribute: &str, builtin: BuiltinType, collection: boo
         default: None,
         empty_collection_default: false,
         render_nil: RenderNil::Omit,
+        render_empty: RenderNil::Omit,
         custom: None,
         value_map: None,
     }
@@ -41,6 +42,7 @@ fn scalar_row_render(
             absent_action,
             default,
             empty_collection_default,
+            render_empty,
             custom,
             value_map,
             ..
@@ -53,6 +55,7 @@ fn scalar_row_render(
             default,
             empty_collection_default,
             render_nil,
+            render_empty,
             custom,
             value_map,
         },
@@ -78,6 +81,7 @@ fn model_row(
         default: None,
         empty_collection_default: false,
         render_nil: RenderNil::Omit,
+        render_empty: RenderNil::Omit,
         custom: None,
         value_map: None,
     }
@@ -908,6 +912,7 @@ fn refusal_gates_signal_unsupported_shapes() {
         default: None,
         empty_collection_default: false,
         render_nil: RenderNil::Omit,
+        render_empty: RenderNil::Omit,
         custom: None,
         value_map: None,
     }];
@@ -1067,9 +1072,11 @@ fn child_map_rows_hydrate_and_emit() {
             attr_type: "Schema".into(),
             plan: Some("schema".into()),
             collection: true,
+            root: false,
             absent_action: AbsentAction::Skip,
             default: None,
             render_nil: None,
+            render_empty: RenderNil::Omit,
             custom: None,
             value_map: None,
         },
@@ -1723,4 +1730,172 @@ fn compile_session_compiles_shared_descendants_once() {
         .unwrap();
     let graph = session.commit().unwrap();
     assert_eq!(graph.plans.len(), 3);
+}
+
+#[test]
+fn emission_applies_render_empty_on_scalar_model_and_child_map_rows() {
+    let child_rows = vec![scalar_row("id", "id", BuiltinType::String, false)];
+    let mut rows = vec![
+        {
+            let mut row = scalar_row("omit", "omit", BuiltinType::String, false);
+            if let KvRow::Scalar { render_empty, .. } = &mut row {
+                *render_empty = RenderNil::Omit;
+            }
+            row
+        },
+        {
+            let mut row = scalar_row("as_nil", "as_nil", BuiltinType::String, false);
+            if let KvRow::Scalar { render_empty, .. } = &mut row {
+                *render_empty = RenderNil::AsNil;
+            }
+            row
+        },
+        {
+            let mut row = scalar_row("as_empty", "as_empty", BuiltinType::String, true);
+            if let KvRow::Scalar { render_empty, .. } = &mut row {
+                *render_empty = RenderNil::AsEmpty;
+            }
+            row
+        },
+        {
+            let mut row = model_row("model_omit", "model_omit", "child", true, None);
+            if let KvRow::Model { render_empty, .. } = &mut row {
+                *render_empty = RenderNil::Omit;
+            }
+            row
+        },
+        {
+            let mut row = model_row("model_keep", "model_keep", "child", true, None);
+            if let KvRow::Model { render_empty, .. } = &mut row {
+                *render_empty = RenderNil::AsEmpty;
+            }
+            row
+        },
+        KvRow::ChildMap {
+            wire: "map_omit".into(),
+            attribute: "map_omit".into(),
+            child_mappings: BTreeMap::from([("id".to_string(), ChildMapPath::Key)]),
+            wire_names: BTreeMap::from([("id".to_string(), "id".to_string())]),
+            paths: BTreeMap::from([("id".to_string(), ChildMapPath::Key)]),
+            keys_only: true,
+            attr_type: "Child".into(),
+            plan: Some("child".into()),
+            collection: true,
+            root: false,
+            absent_action: AbsentAction::Skip,
+            default: None,
+            render_nil: None,
+            render_empty: RenderNil::Omit,
+            custom: None,
+            value_map: None,
+        },
+    ];
+    let mut as_nil_map = match rows[5].clone() {
+        KvRow::ChildMap {
+            wire,
+            attribute,
+            child_mappings,
+            wire_names,
+            paths,
+            keys_only,
+            attr_type,
+            plan,
+            collection,
+            root,
+            absent_action,
+            default,
+            render_nil,
+            render_empty: _,
+            custom,
+            value_map,
+        } => KvRow::ChildMap {
+            wire,
+            attribute,
+            child_mappings,
+            wire_names,
+            paths,
+            keys_only,
+            attr_type,
+            plan,
+            collection,
+            root,
+            absent_action,
+            default,
+            render_nil,
+            render_empty: RenderNil::AsEmpty,
+            custom,
+            value_map,
+        },
+        other => other,
+    };
+    if let KvRow::ChildMap { wire, .. } = &mut as_nil_map {
+        *wire = "map_keep".into();
+    }
+    if let KvRow::ChildMap { attribute, .. } = &mut as_nil_map {
+        *attribute = "map_keep".into();
+    }
+    rows.push(as_nil_map);
+
+    let mut graph = PlanGraph::new();
+    graph.insert(
+        "child",
+        Plan::kv(PlanFormat::Json, "Child", None, child_rows, None),
+    );
+    graph.insert(
+        "parent",
+        Plan::kv(PlanFormat::Json, "Parent", None, rows, None),
+    );
+    let executor = Executor::new();
+    let input = Value::object([
+        ("omit", Value::string("")),
+        ("as_nil", Value::string("")),
+        ("as_empty", Value::array([])),
+        ("model_omit", Value::array([])),
+        ("model_keep", Value::array([])),
+        ("map_omit", Value::object([] as [(&str, Value); 0])),
+        ("map_keep", Value::object([] as [(&str, Value); 0])),
+    ]);
+    let hydrated = executor.hydrate(&graph, "parent", &input).unwrap();
+    let emitted = executor.emit(&graph, "parent", &hydrated).unwrap();
+    let object = emitted.as_object().unwrap();
+    assert!(!object.contains_key("omit"), "{emitted:?}");
+    assert_eq!(object.get("as_nil"), Some(&Value::Null));
+    assert_eq!(object.get("as_empty"), Some(&Value::array([])));
+    assert!(!object.contains_key("model_omit"), "{emitted:?}");
+    assert_eq!(object.get("model_keep"), Some(&Value::array([])));
+    assert!(!object.contains_key("map_omit"), "{emitted:?}");
+    assert_eq!(
+        object.get("map_keep"),
+        Some(&Value::object([] as [(&str, Value); 0]))
+    );
+}
+
+#[test]
+fn plan_wire_parses_render_empty_and_root_map_fields() {
+    let wire = r#"{
+      "plan_version": 1,
+      "plans": {
+        "parent": {
+          "plan_version": 1, "format": "json", "model": "Parent", "register": null,
+          "rows": [
+            {"kind":"scalar","wire":"a","attribute":"a","type":"string",
+             "absent_action":"set","render_empty":true},
+            {"kind":"child_map","wire":"root_mapping","attribute":"entries",
+             "attr_type":"Child","plan":"child","root":true}
+          ],
+          "unmapped": null
+        },
+        "child": {
+          "plan_version": 1, "format": "json", "model": "Child", "register": null,
+          "rows": [
+            {"kind":"scalar","wire":"id","attribute":"id","type":"string","absent_action":"set"}
+          ],
+          "unmapped": null
+        }
+      }
+    }"#;
+    let graph = PlanGraph::from_json(wire).unwrap();
+    let rows = graph.plan("parent").unwrap().kv_rows().unwrap();
+    assert_eq!(rows[0].render_empty(), RenderNil::AsEmpty);
+    assert!(rows[1].is_root_map());
 }

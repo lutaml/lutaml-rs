@@ -95,26 +95,45 @@ impl Serialize for RenderNil {
 
 impl<'de> Deserialize<'de> for RenderNil {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Wire {
-            Bool(bool),
-            Text(String),
-        }
-        match Wire::deserialize(deserializer)? {
-            Wire::Bool(true) => Ok(Self::AsNil),
-            Wire::Bool(false) => Ok(Self::Omit),
-            Wire::Text(text) => match text.as_str() {
-                "omit" | "omitted" => Ok(Self::Omit),
-                "as_nil" | "nil" => Ok(Self::AsNil),
-                "as_empty" | "empty" => Ok(Self::AsEmpty),
-                "as_blank" | "blank" => Ok(Self::AsBlank),
-                other => Err(serde::de::Error::custom(format!(
-                    "unknown render_nil policy: {other}"
-                ))),
-            },
-        }
+        deserialize_render_nil(deserializer, Self::AsNil)
     }
+}
+
+fn deserialize_render_nil<'de, D>(
+    deserializer: D,
+    affirmative: RenderNil,
+) -> Result<RenderNil, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Wire {
+        Bool(bool),
+        Text(String),
+    }
+    match Wire::deserialize(deserializer)? {
+        Wire::Bool(true) => Ok(affirmative),
+        Wire::Bool(false) => Ok(RenderNil::Omit),
+        Wire::Text(text) => match text.as_str() {
+            "omit" | "omitted" => Ok(RenderNil::Omit),
+            "as_nil" | "nil" => Ok(RenderNil::AsNil),
+            "as_empty" | "empty" => Ok(RenderNil::AsEmpty),
+            "as_blank" | "blank" => Ok(RenderNil::AsBlank),
+            other => Err(serde::de::Error::custom(format!(
+                "unknown render policy: {other}"
+            ))),
+        },
+    }
+}
+
+/// A `render_empty` wire slot: `true` means `as_empty` (keep the empty
+/// value), unlike `render_nil` where `true` means `as_nil`.
+fn deserialize_render_empty<'de, D>(deserializer: D) -> Result<RenderNil, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserialize_render_nil(deserializer, RenderNil::AsEmpty)
 }
 
 /// Portable scalar type identifier: a builtin registry name, or a custom
@@ -331,6 +350,12 @@ pub enum KvRow {
         render_nil: RenderNil,
         #[serde(
             default,
+            skip_serializing_if = "RenderNil::is_omit",
+            deserialize_with = "deserialize_render_empty"
+        )]
+        render_empty: RenderNil,
+        #[serde(
+            default,
             alias = "with",
             alias = "custom_methods",
             skip_serializing_if = "Option::is_none"
@@ -368,6 +393,12 @@ pub enum KvRow {
         render_nil: RenderNil,
         #[serde(
             default,
+            skip_serializing_if = "RenderNil::is_omit",
+            deserialize_with = "deserialize_render_empty"
+        )]
+        render_empty: RenderNil,
+        #[serde(
+            default,
             alias = "with",
             alias = "custom_methods",
             skip_serializing_if = "Option::is_none"
@@ -401,12 +432,22 @@ pub enum KvRow {
         plan: Option<PlanId>,
         #[serde(default = "default_true")]
         collection: bool,
+        /// A root mapping row consumes the whole document (the keyed map is
+        /// the root object) and merges its emitted entries at the root.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        root: bool,
         #[serde(default = "default_skip", alias = "absent")]
         absent_action: AbsentAction,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         default: Option<Value>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         render_nil: Option<RenderNil>,
+        #[serde(
+            default,
+            skip_serializing_if = "RenderNil::is_omit",
+            deserialize_with = "deserialize_render_empty"
+        )]
+        render_empty: RenderNil,
         #[serde(
             default,
             alias = "with",
@@ -482,6 +523,22 @@ impl KvRow {
             Self::ChildMap { render_nil, .. } => render_nil.unwrap_or_default(),
             Self::Unmapped { .. } => RenderNil::Omit,
         }
+    }
+
+    /// The empty-value emission policy carried by the row. Missing legacy
+    /// fields default to `omit`, matching Ruby's `render_empty: false`.
+    pub fn render_empty(&self) -> RenderNil {
+        match self {
+            Self::Scalar { render_empty, .. } | Self::Model { render_empty, .. } => *render_empty,
+            Self::ChildMap { render_empty, .. } => *render_empty,
+            Self::Unmapped { .. } => RenderNil::Omit,
+        }
+    }
+
+    /// Whether a child-map row consumes and emits at the document root
+    /// (`root_mappings:`).
+    pub fn is_root_map(&self) -> bool {
+        matches!(self, Self::ChildMap { root: true, .. })
     }
 
     pub fn custom(&self) -> Option<&CustomSerialization> {
@@ -723,7 +780,13 @@ impl Plan {
         for row in rows {
             let attribute = row.attribute().unwrap_or("").to_owned();
             if let Some(custom) = row.custom() {
-                if let Some(hook) = custom.from.as_ref().or(custom.to.as_ref()) {
+                // Every declared hook slot is refused by key and name; a
+                // bidirectional rule contributes both its read and write
+                // slots (each direction has its own install seam).
+                for hook in [custom.from.as_ref(), custom.to.as_ref()]
+                    .into_iter()
+                    .flatten()
+                {
                     refusals.push(Refusal::CustomMethod {
                         plan: self.model.clone(),
                         attribute: attribute.clone(),

@@ -358,6 +358,31 @@ pub enum WhiteSpace {
     Collapse,
 }
 
+/// Apply the XSD `whiteSpace` normalization Ruby's string cast applies:
+/// `replace` maps tab/newline/carriage-return to a space; `collapse` also
+/// squeezes runs of spaces and strips the edges.
+fn normalize_white_space(text: &str, mode: WhiteSpace) -> String {
+    let replaced: String = match mode {
+        WhiteSpace::Preserve => return text.to_owned(),
+        _ => text
+            .chars()
+            .map(|c| match c {
+                '\t' | '\n' | '\r' => ' ',
+                other => other,
+            })
+            .collect(),
+    };
+    match mode {
+        WhiteSpace::Replace => replaced,
+        WhiteSpace::Collapse => replaced
+            .split(' ')
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" "),
+        WhiteSpace::Preserve => text.to_owned(),
+    }
+}
+
 /// Parsed and validated facets of a named value type. The raw facet map is
 /// retained so projection is lossless.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -478,6 +503,15 @@ impl PortableFacets {
                 }
                 "pattern" => match value {
                     NeutralValue::String(text) if !text.is_empty() => {
+                        if regex::Regex::new(text).is_err() {
+                            return Err(failure(
+                                ErrorReason::InvalidDocument,
+                                None,
+                                None,
+                                location,
+                                "facet pattern does not compile",
+                            ));
+                        }
                         facets.pattern = Some(text.clone())
                     }
                     _ => {
@@ -568,6 +602,34 @@ impl PortableFacets {
             NeutralValue::Unsigned(number) => Some(number.to_string()),
             _ => None,
         };
+        if let Some(mode) = self.white_space {
+            let Some(raw) = &text else {
+                return Some("must be a string for white_space facets".into());
+            };
+            let normalized = normalize_white_space(raw, mode);
+            if &normalized != raw {
+                let mode_name = match mode {
+                    WhiteSpace::Preserve => "preserve",
+                    WhiteSpace::Replace => "replace",
+                    WhiteSpace::Collapse => "collapse",
+                };
+                return Some(format!(
+                    "{raw:?} is not normalized for white_space {mode_name}"
+                ));
+            }
+        }
+        if let Some(pattern) = &self.pattern {
+            let Some(raw) = &text else {
+                return Some("must be a string for pattern facets".into());
+            };
+            let anchored = format!("\\A(?:{pattern})\\z");
+            let matches = regex::Regex::new(&anchored)
+                .map(|regex| regex.is_match(raw))
+                .unwrap_or(false);
+            if !matches {
+                return Some(format!("{raw:?} does not match pattern {pattern}"));
+            }
+        }
         if self.length.is_some() || self.min_length.is_some() || self.max_length.is_some() {
             let Some(text) = &text else {
                 return Some("must be a string for length facets".into());

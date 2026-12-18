@@ -20,8 +20,8 @@ use crate::executor::{
     HydratedValue, ScalarValue,
 };
 use crate::plan::{
-    KvRow, Plan, PlanError, PlanFormat, PlanGraph, PolymorphicMap, RenderNil, ScalarType,
-    XmlNamespaceForm, XmlRow, XmlRowKind,
+    ChildMapPath, KvRow, Plan, PlanError, PlanFormat, PlanGraph, PolymorphicMap, RenderNil,
+    ScalarType, XmlNamespaceForm, XmlRow, XmlRowKind,
 };
 use crate::value::Value as DocValue;
 use serde::{Deserialize, Serialize};
@@ -210,6 +210,37 @@ fn render_nil_from_rule(rule: &KeyRule) -> ContractResult<RenderNil> {
     match &policy.nil {
         A::Absent | A::Omit | A::Boolean(false) => Ok(RenderNil::Omit),
         A::Nil | A::AsNil | A::Boolean(true) => Ok(RenderNil::AsNil),
+        A::Blank | A::AsBlank => Ok(RenderNil::AsBlank),
+        A::Other(other) => name(other),
+    }
+}
+
+fn render_empty_from_rule(rule: &KeyRule) -> ContractResult<RenderNil> {
+    let Some(policy) = &rule.render else {
+        return Ok(RenderNil::Omit);
+    };
+    use crate::contracts::RenderAction as A;
+    let name = |other: &str| -> ContractResult<RenderNil> {
+        match other {
+            "omit" | "omitted" => Ok(RenderNil::Omit),
+            "nil" | "as_nil" => Ok(RenderNil::AsNil),
+            "empty" | "as_empty" => Ok(RenderNil::AsEmpty),
+            "blank" | "as_blank" => Ok(RenderNil::AsBlank),
+            other => Err(failure(
+                ErrorReason::UnsupportedMapping,
+                None,
+                None,
+                "/mappings",
+                format!("render policy {other} is not executable in the KV plan"),
+            )),
+        }
+    };
+    match &policy.empty {
+        A::Absent | A::Omit | A::Boolean(false) => Ok(RenderNil::Omit),
+        // `render_empty: true` means keep the empty value (`:as_empty`),
+        // unlike `render_nil: true` (`:as_nil`).
+        A::Boolean(true) => Ok(RenderNil::AsEmpty),
+        A::Nil | A::AsNil => Ok(RenderNil::AsNil),
         A::Blank | A::AsBlank => Ok(RenderNil::AsBlank),
         A::Other(other) => name(other),
     }
@@ -566,7 +597,275 @@ fn compile_xml_model(id: &str, model: &ModelDocument) -> ContractResult<Plan> {
     Ok(plan)
 }
 
-fn compile_model(id: &str, model: &ModelDocument, format: PlanFormat) -> ContractResult<Plan> {
+#[derive(Clone)]
+struct KeyedDescriptor {
+    mappings: BTreeMap<String, NeutralValue>,
+    root: bool,
+}
+
+fn parse_child_map_path(
+    id: &str,
+    member: &str,
+    spec: &NeutralValue,
+) -> ContractResult<ChildMapPath> {
+    let invalid = |detail: String| {
+        failure(
+            ErrorReason::UnsupportedMapping,
+            Some(id),
+            Some(member),
+            "/mappings",
+            detail,
+        )
+    };
+    match spec {
+        NeutralValue::String(text) if text == "key" => Ok(ChildMapPath::Key),
+        NeutralValue::String(text) if text == "value" => Ok(ChildMapPath::Value),
+        NeutralValue::String(text) if !text.is_empty() => {
+            Ok(ChildMapPath::Path(vec![text.clone()]))
+        }
+        NeutralValue::Array(items) => {
+            let mut parts = Vec::with_capacity(items.len());
+            for item in items {
+                match item {
+                    NeutralValue::String(part) if !part.is_empty() => parts.push(part.clone()),
+                    _ => {
+                        return Err(invalid(format!(
+                            "keyed mapping {member} path must contain non-empty strings"
+                        )))
+                    }
+                }
+            }
+            if parts.is_empty() {
+                return Err(invalid(format!(
+                    "keyed mapping {member} path must not be empty"
+                )));
+            }
+            Ok(ChildMapPath::Path(parts))
+        }
+        _ => Err(invalid(format!(
+            "keyed mapping {member} path must be key, value, a name, or a string array"
+        ))),
+    }
+}
+
+struct KeyedRowSpec<'a> {
+    id: &'a str,
+    bundle: &'a Bundle,
+    format: PlanFormat,
+    rule: &'a KeyRule,
+    attribute: &'a Attribute,
+    descriptor: &'a KeyedDescriptor,
+    wire: String,
+    render_nil: RenderNil,
+    render_empty: RenderNil,
+}
+
+fn keyed_row(spec: KeyedRowSpec<'_>) -> ContractResult<KvRow> {
+    let KeyedRowSpec {
+        id,
+        bundle,
+        format,
+        rule,
+        attribute,
+        descriptor,
+        wire,
+        render_nil,
+        render_empty,
+    } = spec;
+    if !matches!(attribute.collection, Collection::Bounded { .. }) {
+        return Err(failure(
+            ErrorReason::UnsupportedMapping,
+            Some(id),
+            Some(&attribute.name),
+            "/mappings",
+            "keyed mappings require a collection attribute",
+        ));
+    }
+    let TypeRef::Model { id: target } = &attribute.value_type else {
+        return Err(failure(
+            ErrorReason::UnsupportedMapping,
+            Some(id),
+            Some(&attribute.name),
+            "/mappings",
+            "keyed mappings require a model-typed collection",
+        ));
+    };
+    if rule.discriminator.is_some() || attribute.discriminator.is_some() {
+        return Err(failure(
+            ErrorReason::UnsupportedMapping,
+            Some(id),
+            Some(&attribute.name),
+            "/mappings",
+            "keyed mappings cannot carry a discriminator",
+        ));
+    }
+    let child = bundle.models.get(target).ok_or_else(|| {
+        failure(
+            ErrorReason::DanglingReference,
+            Some(id),
+            Some(&attribute.name),
+            "/mappings",
+            format!("keyed mapping targets model {target} which is not in the bundle"),
+        )
+    })?;
+    let child_rules = rules_for_format(child, format);
+    let mut child_mappings = BTreeMap::new();
+    let mut wire_names = BTreeMap::new();
+    let mut paths = BTreeMap::new();
+    for (member, spec) in &descriptor.mappings {
+        if !child.attributes.iter().any(|a| &a.name == member) {
+            return Err(failure(
+                ErrorReason::DanglingReference,
+                Some(id),
+                Some(member),
+                "/mappings",
+                format!("keyed mapping {member} names no attribute of {target}"),
+            ));
+        }
+        let path = parse_child_map_path(id, member, spec)?;
+        let child_rule = child_rules
+            .iter()
+            .find(|r| &r.to == member)
+            .ok_or_else(|| {
+                failure(
+                    ErrorReason::DanglingReference,
+                    Some(id),
+                    Some(member),
+                    "/mappings",
+                    format!("keyed mapping {member} has no {format} rule on {target}"),
+                )
+            })?;
+        let child_wire = child_rule
+            .key
+            .first()
+            .cloned()
+            .unwrap_or_else(|| member.clone());
+        wire_names.insert(member.clone(), child_wire);
+        child_mappings.insert(member.clone(), path.clone());
+        paths.insert(member.clone(), path);
+    }
+    let keys_only = child_mappings.len() == 1
+        && matches!(child_mappings.values().next(), Some(ChildMapPath::Key));
+    let mut absent_action = crate::plan::AbsentAction::Skip;
+    let mut default = None;
+    match &attribute.default {
+        DefaultValue::Absent => {
+            if attribute.initialize_empty {
+                absent_action = crate::plan::AbsentAction::Set;
+            }
+        }
+        DefaultValue::Present(value) => {
+            let value = super::neutral_to_value(value);
+            if !matches!(value, DocValue::Null) {
+                return Err(failure(
+                    ErrorReason::UnsupportedMapping,
+                    Some(id),
+                    Some(&attribute.name),
+                    "/mappings",
+                    "keyed mappings cannot carry a non-null default in the KV plan",
+                ));
+            }
+            absent_action = crate::plan::AbsentAction::Set;
+            default = Some(value);
+        }
+    }
+    Ok(KvRow::ChildMap {
+        wire,
+        attribute: attribute.name.clone(),
+        child_mappings,
+        wire_names,
+        paths,
+        keys_only,
+        attr_type: target.clone(),
+        plan: Some(target.clone()),
+        collection: true,
+        root: descriptor.root,
+        absent_action,
+        default,
+        render_nil: if matches!(render_nil, RenderNil::Omit) {
+            None
+        } else {
+            Some(render_nil)
+        },
+        render_empty,
+        custom: rule.custom.clone(),
+        value_map: None,
+    })
+}
+
+fn mapping_keyed_target(
+    id: &str,
+    model: &ModelDocument,
+    bundle: &Bundle,
+    rules: &[KeyRule],
+    root: bool,
+) -> ContractResult<usize> {
+    if rules.iter().any(|rule| {
+        rule.root_mappings
+            .as_ref()
+            .is_some_and(|descriptor| !descriptor.is_empty())
+            || rule
+                .child_mappings
+                .as_ref()
+                .is_some_and(|descriptor| !descriptor.is_empty())
+    }) {
+        return Err(failure(
+            ErrorReason::UnsupportedMapping,
+            Some(id),
+            None,
+            "/mappings",
+            "conflicting rule and mapping keyed descriptors",
+        ));
+    }
+    let mut candidates = Vec::new();
+    for (index, rule) in rules.iter().enumerate() {
+        if rule.to.is_empty() {
+            continue;
+        }
+        let Some(attribute) = model.attributes.iter().find(|a| a.name == rule.to) else {
+            continue;
+        };
+        if matches!(attribute.collection, Collection::Bounded { .. })
+            && matches!(
+                &attribute.value_type,
+                TypeRef::Model { id } if bundle.models.contains_key(id)
+            )
+        {
+            candidates.push(index);
+        }
+    }
+    if candidates.len() != 1 {
+        return Err(failure(
+            ErrorReason::UnsupportedMapping,
+            Some(id),
+            None,
+            "/mappings",
+            if candidates.is_empty() {
+                "keyed mapping needs one unambiguous model collection attribute"
+            } else {
+                "keyed mapping matches more than one model collection attribute"
+            },
+        ));
+    }
+    let index = candidates[0];
+    if root && rules.len() != 1 {
+        return Err(failure(
+            ErrorReason::UnsupportedMapping,
+            Some(id),
+            Some(rules[index].to.as_str()),
+            "/mappings",
+            "root mapping cannot be combined with other rules",
+        ));
+    }
+    Ok(index)
+}
+
+fn compile_model(
+    id: &str,
+    model: &ModelDocument,
+    format: PlanFormat,
+    bundle: &Bundle,
+) -> ContractResult<Plan> {
     if format == PlanFormat::Xml {
         return compile_xml_model(id, model);
     }
@@ -576,29 +875,66 @@ fn compile_model(id: &str, model: &ModelDocument, format: PlanFormat) -> Contrac
         PlanFormat::Toml => model.mappings.toml.as_ref(),
         _ => None,
     };
-    if mapping
-        .is_some_and(|mapping| mapping.root_mappings.is_some() || mapping.child_mappings.is_some())
-    {
+    let rules = rules_for_format(model, format);
+    let mut mapping_keyed: Option<(usize, KeyedDescriptor)> = None;
+    if let Some(mapping) = mapping {
+        let root_descriptor = mapping
+            .root_mappings
+            .as_ref()
+            .filter(|descriptor| !descriptor.is_empty());
+        let child_descriptor = mapping
+            .child_mappings
+            .as_ref()
+            .filter(|descriptor| !descriptor.is_empty());
+        match (root_descriptor, child_descriptor) {
+            (Some(_), Some(_)) => {
+                return Err(failure(
+                    ErrorReason::UnsupportedMapping,
+                    Some(id),
+                    None,
+                    "/mappings",
+                    "mapping carries both root and child keyed descriptors",
+                ))
+            }
+            (Some(descriptor), None) => {
+                let index = mapping_keyed_target(id, model, bundle, &rules, true)?;
+                mapping_keyed = Some((
+                    index,
+                    KeyedDescriptor {
+                        mappings: descriptor.clone(),
+                        root: true,
+                    },
+                ));
+            }
+            (None, Some(descriptor)) => {
+                let index = mapping_keyed_target(id, model, bundle, &rules, false)?;
+                mapping_keyed = Some((
+                    index,
+                    KeyedDescriptor {
+                        mappings: descriptor.clone(),
+                        root: false,
+                    },
+                ));
+            }
+            (None, None) => {}
+        }
+    }
+    let has_rule_root = rules.iter().any(|rule| {
+        rule.root_mappings
+            .as_ref()
+            .is_some_and(|descriptor| !descriptor.is_empty())
+    });
+    if has_rule_root && rules.len() > 1 {
         return Err(failure(
             ErrorReason::UnsupportedMapping,
             Some(id),
             None,
             "/mappings",
-            "keyed root/child mappings are not compiled into KV plans",
+            "root mapping cannot be combined with other mappings",
         ));
     }
-    let rules = rules_for_format(model, format);
     let mut rows = Vec::with_capacity(rules.len());
-    for rule in &rules {
-        if rule.child_mappings.is_some() || rule.root_mappings.is_some() {
-            return Err(failure(
-                ErrorReason::UnsupportedMapping,
-                Some(id),
-                (!rule.to.is_empty()).then_some(rule.to.as_str()),
-                "/mappings",
-                "keyed root/child mappings are not compiled into KV plans",
-            ));
-        }
+    for (index, rule) in rules.iter().enumerate() {
         let wire = rule.key.first().cloned().unwrap_or_else(|| rule.to.clone());
         if rule.to.is_empty() {
             // Hook-only rule (`custom` without `to`): a placeholder row carrying
@@ -613,6 +949,7 @@ fn compile_model(id: &str, model: &ModelDocument, format: PlanFormat) -> Contrac
                 default: None,
                 empty_collection_default: false,
                 render_nil: RenderNil::Omit,
+                render_empty: RenderNil::Omit,
                 custom: rule.custom.clone(),
                 value_map: None,
             });
@@ -642,6 +979,53 @@ fn compile_model(id: &str, model: &ModelDocument, format: PlanFormat) -> Contrac
             ));
         }
         let render_nil = render_nil_from_rule(rule)?;
+        let render_empty = render_empty_from_rule(rule)?;
+        let rule_root = rule
+            .root_mappings
+            .as_ref()
+            .filter(|descriptor| !descriptor.is_empty());
+        let rule_child = rule
+            .child_mappings
+            .as_ref()
+            .filter(|descriptor| !descriptor.is_empty());
+        if rule_root.is_some() && rule_child.is_some() {
+            return Err(failure(
+                ErrorReason::UnsupportedMapping,
+                Some(id),
+                Some(&attribute.name),
+                "/mappings",
+                "rule carries both root and child keyed descriptors",
+            ));
+        }
+        let descriptor = if let Some(descriptor) = rule_root {
+            Some(KeyedDescriptor {
+                mappings: descriptor.clone(),
+                root: true,
+            })
+        } else if let Some(descriptor) = rule_child {
+            Some(KeyedDescriptor {
+                mappings: descriptor.clone(),
+                root: false,
+            })
+        } else if let Some((target_index, descriptor)) = &mapping_keyed {
+            (*target_index == index).then(|| descriptor.clone())
+        } else {
+            None
+        };
+        if let Some(descriptor) = descriptor {
+            rows.push(keyed_row(KeyedRowSpec {
+                id,
+                bundle,
+                format,
+                rule,
+                attribute,
+                descriptor: &descriptor,
+                wire,
+                render_nil,
+                render_empty,
+            })?);
+            continue;
+        }
         let mut absent_action = crate::plan::AbsentAction::Skip;
         let mut default = None;
         let mut empty_collection_default = false;
@@ -695,6 +1079,7 @@ fn compile_model(id: &str, model: &ModelDocument, format: PlanFormat) -> Contrac
                     default,
                     empty_collection_default,
                     render_nil,
+                    render_empty,
                     custom: rule.custom.clone(),
                     value_map: None,
                 });
@@ -709,6 +1094,7 @@ fn compile_model(id: &str, model: &ModelDocument, format: PlanFormat) -> Contrac
                     default,
                     empty_collection_default,
                     render_nil,
+                    render_empty,
                     custom: rule.custom.clone(),
                     value_map: None,
                 });
@@ -723,6 +1109,7 @@ fn compile_model(id: &str, model: &ModelDocument, format: PlanFormat) -> Contrac
                     default,
                     empty_collection_default,
                     render_nil,
+                    render_empty,
                     custom: rule.custom.clone(),
                     value_map: None,
                 });
@@ -742,7 +1129,7 @@ fn compile_model(id: &str, model: &ModelDocument, format: PlanFormat) -> Contrac
 pub fn compile_plan_graph(bundle: &Bundle, format: PlanFormat) -> ContractResult<PlanGraph> {
     let mut graph = PlanGraph::new();
     for (id, model) in &bundle.models {
-        let plan = compile_model(id, model, format)?;
+        let plan = compile_model(id, model, format, bundle)?;
         graph.insert(id.clone(), plan);
     }
     graph.validate().map_err(plan_error)?;
