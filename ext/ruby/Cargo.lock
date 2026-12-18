@@ -337,6 +337,7 @@ dependencies = [
  "num-bigint",
  "num-rational",
  "num-traits",
+ "rb-sys",
  "serde",
  "serde_json",
 ]

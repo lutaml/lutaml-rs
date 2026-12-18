@@ -33,17 +33,30 @@ unchanged for existing callers).
   context_generation)` — return the cached `PlanHandle` or `nil`.
 - `Lutaml::Native.clear_plans` — clear the registry and return the number of
   retired handles (`plan_cache_size` reports the current size).
-- `Lutaml::Native.hydrate_kv(handle, json_string_or_hash)` — hydrate through
-  the plan and return nested Ruby Hashes/Arrays/scalars keyed by attribute
-  Symbols. Explicit `nil` fields are present (`key => nil`); absent (`skip`)
-  fields are omitted. Integers become exact Ruby Integers, Floats Ruby
-  Floats (signed zero preserved), Decimal/Rational/temporal values exact
-  Strings, and Symbols Ruby Symbols.
-- `Lutaml::Native.emit_kv(handle, hash_or_to_hash)` — project the
-  attribute-keyed value back to the wire shape, run `Executor::hydrate` then
-  `Executor::emit`, and return the wire-direction Ruby Hash (String keys).
-  `emit_kv_json(handle, input)` returns the exact JSON text, preserving the
-  executor's number spellings and `render_nil` policies.
+- `Lutaml::Native.hydrate_kv(handle, json_string_or_hash, model_class = nil,
+  register = nil)` — hydrate through the plan. With no model class it returns
+  nested Ruby Hashes/Arrays/scalars keyed by attribute Symbols. Explicit
+  `nil` fields are present (`key => nil`); absent (`skip`) fields are
+  omitted. Integers become exact Ruby Integers, Floats Ruby Floats (signed
+  zero preserved), Decimal/Rational/temporal values exact Strings, and
+  Symbols Ruby Symbols.
+  Passing a model class (or `model:` / `model_class:`) constructs real Ruby
+  model instances: standard classes allocate through `allocate_for_walk`;
+  classes overriding `self.new` construct through their real `.new(**attrs)`
+  (`#1596`); custom `initialize` runs through the walk seed; frozen children
+  opt out of `lutaml_parent`/`lutaml_root` wiring; absent rows respect the
+  `using_default?` mark so a present alias spelling is never clobbered
+  (`#1603`). `hydrate_models` is the explicit alias and requires a class.
+- `Lutaml::Native.emit_kv(handle, hash_or_to_hash_or_instance, format = nil)`
+  — project an attribute-keyed Hash / `to_hash` object (or a real Ruby model
+  instance) back to the wire shape and return the wire-direction Ruby Hash
+  (String keys). Real instances read their attributes through the plan and
+  apply the Ruby type serialization seam, including a Hash-type subclass's
+  own `serialize` (`#1595`). `emit_kv_json(handle, input, format = nil)`
+  returns the exact JSON text, preserving number spellings and `render_nil`
+  policies, raising `JSON::GeneratorError` for non-finite Floats and invalid
+  UTF-8 (`#1592`); a model graph reaching an instance from itself raises
+  `Lutaml::Native::CyclicModelError` (`#1303`). `emit_models` is the alias.
 
 ### Plan keying and handle lifetime
 
@@ -98,13 +111,26 @@ With it, `Lutaml::Native` also exposes:
   Ruby Hash/Array values directly; failures raise `ParseError` carrying the
   structured diagnostic (`parse/LML-001`, `parse/LML-002`, ...).
 
-### GVL note
+### GVL release
 
-magnus 0.8.4 exposes no safe wrapper around `rb_thread_call_without_gvl`
-(the symbol is only available through raw `rb_sys` FFI and is listed as
-unwrapped in magnus' FFI coverage). Rather than using unsafe FFI hacks, every
-entry point converts Ruby arguments to owned Rust values first, runs the
-pure-Rust work (plan projection/hydration/emission, grammar/lens parsing,
-LML parsing) through a single `run_pure` helper that never touches a Ruby
-`VALUE`, and converts owned results back afterwards. When magnus provides a
-safe GVL-release primitive, `run_pure` is the one call site to change.
+magnus 0.8.4 has no safe wrapper around `rb_thread_call_without_gvl`, so the
+extension calls the `rb_sys` FFI directly with a panic-safe `extern "C"`
+trampoline over owned Rust data (`WithoutGvl`). Every entry point converts
+Ruby arguments to owned Rust values first, funnels the pure-Rust work (plan
+projection/hydration/emission, grammar/lens parsing, LML parsing) through
+`run_pure`, and converts owned results back afterwards. Nothing reachable
+from `run_pure` touches a Ruby `VALUE` while the GVL is released. Host
+construction and model-attribute reading run with the GVL held; instances
+built during hydration are rooted in a Ruby Array so `GC.stress` and
+`GC.compact` stay safe, and panics are caught in the trampoline and resumed
+after the GVL returns.
+
+### Precompiled platform gems
+
+`Rakefile` configures `RbSys::ExtensionTask` cross-compilation for
+`arm64-darwin`, `x86_64-darwin`, `x86_64-linux`, `aarch64-linux`, and
+`x64-mingw-ucrt`. `rake gem:native:any` builds the source gem,
+`rake checksums` / `rake gem:native:any:checksum` writes SHA512 checksum
+files under `checksums/`, and `.github/workflows/native-gems.yml` builds the
+platform gem matrix with `rb-sys-dock` and uploads the gems with a
+`CHECKSUMS-<platform>` manifest.
