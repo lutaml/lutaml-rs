@@ -1,0 +1,797 @@
+{
+  "lml_bundle": 1,
+  "roots": [
+    "Expressir::Repository@default"
+  ],
+  "models": {
+    "Expressir::Repository@default": {
+      "lml": 2,
+      "model": "Expressir::Repository",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "schemas",
+          "type": {
+            "kind": "model",
+            "id": "Expressir::Schema@default"
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "schemas"
+              ],
+              "to": "schemas",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Expressir::Schema@default": {
+      "lml": 2,
+      "model": "Expressir::Schema",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "name",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "version",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "entities",
+          "type": {
+            "kind": "model",
+            "id": "Expressir::Entity@default"
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "types",
+          "type": {
+            "kind": "model",
+            "id": "Expressir::TypeDecl@default"
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "functions",
+          "type": {
+            "kind": "model",
+            "id": "Expressir::FunctionDecl@default"
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "procedures",
+          "type": {
+            "kind": "model",
+            "id": "Expressir::ProcedureDecl@default"
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "rules",
+          "type": {
+            "kind": "model",
+            "id": "Expressir::RuleDecl@default"
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "subtypeConstraints",
+          "type": {
+            "kind": "model",
+            "id": "Expressir::SubtypeConstraintDecl@default"
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "constants",
+          "type": {
+            "kind": "model",
+            "id": "Expressir::ConstantDecl@default"
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "name"
+              ],
+              "to": "name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "version"
+              ],
+              "to": "version",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "entities"
+              ],
+              "to": "entities",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "types"
+              ],
+              "to": "types",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "functions"
+              ],
+              "to": "functions",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "procedures"
+              ],
+              "to": "procedures",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "rules"
+              ],
+              "to": "rules",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "subtypeConstraints"
+              ],
+              "to": "subtypeConstraints",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "constants"
+              ],
+              "to": "constants",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Expressir::Entity@default": {
+      "lml": 2,
+      "model": "Expressir::Entity",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "name",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "attributes",
+          "type": {
+            "kind": "model",
+            "id": "Expressir::Attribute@default"
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "whereRules",
+          "type": {
+            "kind": "model",
+            "id": "Expressir::WhereRule@default"
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "name"
+              ],
+              "to": "name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "attributes"
+              ],
+              "to": "attributes",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "whereRules"
+              ],
+              "to": "whereRules",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Expressir::Attribute@default": {
+      "lml": 2,
+      "model": "Expressir::Attribute",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "name",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "name"
+              ],
+              "to": "name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Expressir::WhereRule@default": {
+      "lml": 2,
+      "model": "Expressir::WhereRule",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "label",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "label"
+              ],
+              "to": "label",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Expressir::TypeDecl@default": {
+      "lml": 2,
+      "model": "Expressir::TypeDecl",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "name",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "whereRules",
+          "type": {
+            "kind": "model",
+            "id": "Expressir::WhereRule@default"
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "name"
+              ],
+              "to": "name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "whereRules"
+              ],
+              "to": "whereRules",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Expressir::FunctionDecl@default": {
+      "lml": 2,
+      "model": "Expressir::FunctionDecl",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "name",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "parameters",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "name"
+              ],
+              "to": "name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "parameters"
+              ],
+              "to": "parameters",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Expressir::ProcedureDecl@default": {
+      "lml": 2,
+      "model": "Expressir::ProcedureDecl",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "name",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "parameters",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "name"
+              ],
+              "to": "name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "parameters"
+              ],
+              "to": "parameters",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Expressir::RuleDecl@default": {
+      "lml": 2,
+      "model": "Expressir::RuleDecl",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "name",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "whereRules",
+          "type": {
+            "kind": "model",
+            "id": "Expressir::WhereRule@default"
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "name"
+              ],
+              "to": "name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "whereRules"
+              ],
+              "to": "whereRules",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Expressir::SubtypeConstraintDecl@default": {
+      "lml": 2,
+      "model": "Expressir::SubtypeConstraintDecl",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "name",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "name"
+              ],
+              "to": "name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Expressir::ConstantDecl@default": {
+      "lml": 2,
+      "model": "Expressir::ConstantDecl",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "name",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "name"
+              ],
+              "to": "name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "value_types": {},
+  "capabilities": [
+    "json"
+  ]
+}

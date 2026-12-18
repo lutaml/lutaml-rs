@@ -1,0 +1,948 @@
+lml "1.0"
+
+models BenchModel version "1.0.0" {
+  namespace BenchNs {
+    uri "https://example.org/bench"
+    prefix "bench"
+  }
+
+  class C00 {
+    definition "generated benchmark class 00"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d00" }
+  }
+
+  class C01 {
+    definition "generated benchmark class 01"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d01" }
+  }
+
+  class C02 {
+    definition "generated benchmark class 02"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d02" }
+  }
+
+  class C03 {
+    definition "generated benchmark class 03"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d03" }
+  }
+
+  class C04 {
+    definition "generated benchmark class 04"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d04" }
+  }
+
+  class C05 {
+    definition "generated benchmark class 05"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d05" }
+  }
+
+  class C06 {
+    definition "generated benchmark class 06"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d06" }
+  }
+
+  class C07 {
+    definition "generated benchmark class 07"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d07" }
+  }
+
+  class C08 {
+    definition "generated benchmark class 08"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d08" }
+  }
+
+  class C09 {
+    definition "generated benchmark class 09"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d09" }
+  }
+
+  class C10 {
+    definition "generated benchmark class 10"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d10" }
+  }
+
+  class C11 {
+    definition "generated benchmark class 11"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d11" }
+  }
+
+  class C12 {
+    definition "generated benchmark class 12"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d12" }
+  }
+
+  class C13 {
+    definition "generated benchmark class 13"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d13" }
+  }
+
+  class C14 {
+    definition "generated benchmark class 14"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d14" }
+  }
+
+  class C15 {
+    definition "generated benchmark class 15"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d15" }
+  }
+
+  class C16 {
+    definition "generated benchmark class 16"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d16" }
+  }
+
+  class C17 {
+    definition "generated benchmark class 17"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d17" }
+  }
+
+  class C18 {
+    definition "generated benchmark class 18"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d18" }
+  }
+
+  class C19 {
+    definition "generated benchmark class 19"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d19" }
+  }
+
+  class C20 {
+    definition "generated benchmark class 20"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d20" }
+  }
+
+  class C21 {
+    definition "generated benchmark class 21"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d21" }
+  }
+
+  class C22 {
+    definition "generated benchmark class 22"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d22" }
+  }
+
+  class C23 {
+    definition "generated benchmark class 23"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d23" }
+  }
+
+  class C24 {
+    definition "generated benchmark class 24"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d24" }
+  }
+
+  class C25 {
+    definition "generated benchmark class 25"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d25" }
+  }
+
+  class C26 {
+    definition "generated benchmark class 26"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d26" }
+  }
+
+  class C27 {
+    definition "generated benchmark class 27"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d27" }
+  }
+
+  class C28 {
+    definition "generated benchmark class 28"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d28" }
+  }
+
+  class C29 {
+    definition "generated benchmark class 29"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d29" }
+  }
+
+  class C30 {
+    definition "generated benchmark class 30"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d30" }
+  }
+
+  class C31 {
+    definition "generated benchmark class 31"
+    attribute a00, String
+    attribute a01, Integer
+    attribute a02, Float { cardinality 0..n }
+    attribute a03, Boolean
+    attribute a04, String { cardinality 0..n }
+    attribute a05, String { default: "d31" }
+  }
+
+  enum E00 {
+    value "x"
+    value y
+  }
+
+  enum E01 {
+    value "x"
+    value y
+  }
+
+  enum E02 {
+    value "x"
+    value y
+  }
+
+  enum E03 {
+    value "x"
+    value y
+  }
+
+  enum E04 {
+    value "x"
+    value y
+  }
+
+  enum E05 {
+    value "x"
+    value y
+  }
+
+  enum E06 {
+    value "x"
+    value y
+  }
+
+  enum E07 {
+    value "x"
+    value y
+  }
+
+}
+
+instances BenchInstances {
+  C00 "inst_00_0" {
+    a00 = "value_00_0"
+    a01 = 0
+    a03 = false
+  }
+
+  C00 "inst_00_1" {
+    a00 = "value_00_1"
+    a01 = 1
+    a03 = true
+  }
+
+  C00 "inst_00_2" {
+    a00 = "value_00_2"
+    a01 = 2
+    a03 = false
+  }
+
+  C01 "inst_01_0" {
+    a00 = "value_01_0"
+    a01 = 10
+    a03 = true
+  }
+
+  C01 "inst_01_1" {
+    a00 = "value_01_1"
+    a01 = 11
+    a03 = false
+  }
+
+  C01 "inst_01_2" {
+    a00 = "value_01_2"
+    a01 = 12
+    a03 = true
+  }
+
+  C02 "inst_02_0" {
+    a00 = "value_02_0"
+    a01 = 20
+    a03 = false
+  }
+
+  C02 "inst_02_1" {
+    a00 = "value_02_1"
+    a01 = 21
+    a03 = true
+  }
+
+  C02 "inst_02_2" {
+    a00 = "value_02_2"
+    a01 = 22
+    a03 = false
+  }
+
+  C03 "inst_03_0" {
+    a00 = "value_03_0"
+    a01 = 30
+    a03 = true
+  }
+
+  C03 "inst_03_1" {
+    a00 = "value_03_1"
+    a01 = 31
+    a03 = false
+  }
+
+  C03 "inst_03_2" {
+    a00 = "value_03_2"
+    a01 = 32
+    a03 = true
+  }
+
+  C04 "inst_04_0" {
+    a00 = "value_04_0"
+    a01 = 40
+    a03 = false
+  }
+
+  C04 "inst_04_1" {
+    a00 = "value_04_1"
+    a01 = 41
+    a03 = true
+  }
+
+  C04 "inst_04_2" {
+    a00 = "value_04_2"
+    a01 = 42
+    a03 = false
+  }
+
+  C05 "inst_05_0" {
+    a00 = "value_05_0"
+    a01 = 50
+    a03 = true
+  }
+
+  C05 "inst_05_1" {
+    a00 = "value_05_1"
+    a01 = 51
+    a03 = false
+  }
+
+  C05 "inst_05_2" {
+    a00 = "value_05_2"
+    a01 = 52
+    a03 = true
+  }
+
+  C06 "inst_06_0" {
+    a00 = "value_06_0"
+    a01 = 60
+    a03 = false
+  }
+
+  C06 "inst_06_1" {
+    a00 = "value_06_1"
+    a01 = 61
+    a03 = true
+  }
+
+  C06 "inst_06_2" {
+    a00 = "value_06_2"
+    a01 = 62
+    a03 = false
+  }
+
+  C07 "inst_07_0" {
+    a00 = "value_07_0"
+    a01 = 70
+    a03 = true
+  }
+
+  C07 "inst_07_1" {
+    a00 = "value_07_1"
+    a01 = 71
+    a03 = false
+  }
+
+  C07 "inst_07_2" {
+    a00 = "value_07_2"
+    a01 = 72
+    a03 = true
+  }
+
+  C08 "inst_08_0" {
+    a00 = "value_08_0"
+    a01 = 80
+    a03 = false
+  }
+
+  C08 "inst_08_1" {
+    a00 = "value_08_1"
+    a01 = 81
+    a03 = true
+  }
+
+  C08 "inst_08_2" {
+    a00 = "value_08_2"
+    a01 = 82
+    a03 = false
+  }
+
+  C09 "inst_09_0" {
+    a00 = "value_09_0"
+    a01 = 90
+    a03 = true
+  }
+
+  C09 "inst_09_1" {
+    a00 = "value_09_1"
+    a01 = 91
+    a03 = false
+  }
+
+  C09 "inst_09_2" {
+    a00 = "value_09_2"
+    a01 = 92
+    a03 = true
+  }
+
+  C10 "inst_10_0" {
+    a00 = "value_10_0"
+    a01 = 100
+    a03 = false
+  }
+
+  C10 "inst_10_1" {
+    a00 = "value_10_1"
+    a01 = 101
+    a03 = true
+  }
+
+  C10 "inst_10_2" {
+    a00 = "value_10_2"
+    a01 = 102
+    a03 = false
+  }
+
+  C11 "inst_11_0" {
+    a00 = "value_11_0"
+    a01 = 110
+    a03 = true
+  }
+
+  C11 "inst_11_1" {
+    a00 = "value_11_1"
+    a01 = 111
+    a03 = false
+  }
+
+  C11 "inst_11_2" {
+    a00 = "value_11_2"
+    a01 = 112
+    a03 = true
+  }
+
+  C12 "inst_12_0" {
+    a00 = "value_12_0"
+    a01 = 120
+    a03 = false
+  }
+
+  C12 "inst_12_1" {
+    a00 = "value_12_1"
+    a01 = 121
+    a03 = true
+  }
+
+  C12 "inst_12_2" {
+    a00 = "value_12_2"
+    a01 = 122
+    a03 = false
+  }
+
+  C13 "inst_13_0" {
+    a00 = "value_13_0"
+    a01 = 130
+    a03 = true
+  }
+
+  C13 "inst_13_1" {
+    a00 = "value_13_1"
+    a01 = 131
+    a03 = false
+  }
+
+  C13 "inst_13_2" {
+    a00 = "value_13_2"
+    a01 = 132
+    a03 = true
+  }
+
+  C14 "inst_14_0" {
+    a00 = "value_14_0"
+    a01 = 140
+    a03 = false
+  }
+
+  C14 "inst_14_1" {
+    a00 = "value_14_1"
+    a01 = 141
+    a03 = true
+  }
+
+  C14 "inst_14_2" {
+    a00 = "value_14_2"
+    a01 = 142
+    a03 = false
+  }
+
+  C15 "inst_15_0" {
+    a00 = "value_15_0"
+    a01 = 150
+    a03 = true
+  }
+
+  C15 "inst_15_1" {
+    a00 = "value_15_1"
+    a01 = 151
+    a03 = false
+  }
+
+  C15 "inst_15_2" {
+    a00 = "value_15_2"
+    a01 = 152
+    a03 = true
+  }
+
+  C16 "inst_16_0" {
+    a00 = "value_16_0"
+    a01 = 160
+    a03 = false
+  }
+
+  C16 "inst_16_1" {
+    a00 = "value_16_1"
+    a01 = 161
+    a03 = true
+  }
+
+  C16 "inst_16_2" {
+    a00 = "value_16_2"
+    a01 = 162
+    a03 = false
+  }
+
+  C17 "inst_17_0" {
+    a00 = "value_17_0"
+    a01 = 170
+    a03 = true
+  }
+
+  C17 "inst_17_1" {
+    a00 = "value_17_1"
+    a01 = 171
+    a03 = false
+  }
+
+  C17 "inst_17_2" {
+    a00 = "value_17_2"
+    a01 = 172
+    a03 = true
+  }
+
+  C18 "inst_18_0" {
+    a00 = "value_18_0"
+    a01 = 180
+    a03 = false
+  }
+
+  C18 "inst_18_1" {
+    a00 = "value_18_1"
+    a01 = 181
+    a03 = true
+  }
+
+  C18 "inst_18_2" {
+    a00 = "value_18_2"
+    a01 = 182
+    a03 = false
+  }
+
+  C19 "inst_19_0" {
+    a00 = "value_19_0"
+    a01 = 190
+    a03 = true
+  }
+
+  C19 "inst_19_1" {
+    a00 = "value_19_1"
+    a01 = 191
+    a03 = false
+  }
+
+  C19 "inst_19_2" {
+    a00 = "value_19_2"
+    a01 = 192
+    a03 = true
+  }
+
+  C20 "inst_20_0" {
+    a00 = "value_20_0"
+    a01 = 200
+    a03 = false
+  }
+
+  C20 "inst_20_1" {
+    a00 = "value_20_1"
+    a01 = 201
+    a03 = true
+  }
+
+  C20 "inst_20_2" {
+    a00 = "value_20_2"
+    a01 = 202
+    a03 = false
+  }
+
+  C21 "inst_21_0" {
+    a00 = "value_21_0"
+    a01 = 210
+    a03 = true
+  }
+
+  C21 "inst_21_1" {
+    a00 = "value_21_1"
+    a01 = 211
+    a03 = false
+  }
+
+  C21 "inst_21_2" {
+    a00 = "value_21_2"
+    a01 = 212
+    a03 = true
+  }
+
+  C22 "inst_22_0" {
+    a00 = "value_22_0"
+    a01 = 220
+    a03 = false
+  }
+
+  C22 "inst_22_1" {
+    a00 = "value_22_1"
+    a01 = 221
+    a03 = true
+  }
+
+  C22 "inst_22_2" {
+    a00 = "value_22_2"
+    a01 = 222
+    a03 = false
+  }
+
+  C23 "inst_23_0" {
+    a00 = "value_23_0"
+    a01 = 230
+    a03 = true
+  }
+
+  C23 "inst_23_1" {
+    a00 = "value_23_1"
+    a01 = 231
+    a03 = false
+  }
+
+  C23 "inst_23_2" {
+    a00 = "value_23_2"
+    a01 = 232
+    a03 = true
+  }
+
+  C24 "inst_24_0" {
+    a00 = "value_24_0"
+    a01 = 240
+    a03 = false
+  }
+
+  C24 "inst_24_1" {
+    a00 = "value_24_1"
+    a01 = 241
+    a03 = true
+  }
+
+  C24 "inst_24_2" {
+    a00 = "value_24_2"
+    a01 = 242
+    a03 = false
+  }
+
+  C25 "inst_25_0" {
+    a00 = "value_25_0"
+    a01 = 250
+    a03 = true
+  }
+
+  C25 "inst_25_1" {
+    a00 = "value_25_1"
+    a01 = 251
+    a03 = false
+  }
+
+  C25 "inst_25_2" {
+    a00 = "value_25_2"
+    a01 = 252
+    a03 = true
+  }
+
+  C26 "inst_26_0" {
+    a00 = "value_26_0"
+    a01 = 260
+    a03 = false
+  }
+
+  C26 "inst_26_1" {
+    a00 = "value_26_1"
+    a01 = 261
+    a03 = true
+  }
+
+  C26 "inst_26_2" {
+    a00 = "value_26_2"
+    a01 = 262
+    a03 = false
+  }
+
+  C27 "inst_27_0" {
+    a00 = "value_27_0"
+    a01 = 270
+    a03 = true
+  }
+
+  C27 "inst_27_1" {
+    a00 = "value_27_1"
+    a01 = 271
+    a03 = false
+  }
+
+  C27 "inst_27_2" {
+    a00 = "value_27_2"
+    a01 = 272
+    a03 = true
+  }
+
+  C28 "inst_28_0" {
+    a00 = "value_28_0"
+    a01 = 280
+    a03 = false
+  }
+
+  C28 "inst_28_1" {
+    a00 = "value_28_1"
+    a01 = 281
+    a03 = true
+  }
+
+  C28 "inst_28_2" {
+    a00 = "value_28_2"
+    a01 = 282
+    a03 = false
+  }
+
+  C29 "inst_29_0" {
+    a00 = "value_29_0"
+    a01 = 290
+    a03 = true
+  }
+
+  C29 "inst_29_1" {
+    a00 = "value_29_1"
+    a01 = 291
+    a03 = false
+  }
+
+  C29 "inst_29_2" {
+    a00 = "value_29_2"
+    a01 = 292
+    a03 = true
+  }
+
+  C30 "inst_30_0" {
+    a00 = "value_30_0"
+    a01 = 300
+    a03 = false
+  }
+
+  C30 "inst_30_1" {
+    a00 = "value_30_1"
+    a01 = 301
+    a03 = true
+  }
+
+  C30 "inst_30_2" {
+    a00 = "value_30_2"
+    a01 = 302
+    a03 = false
+  }
+
+  C31 "inst_31_0" {
+    a00 = "value_31_0"
+    a01 = 310
+    a03 = true
+  }
+
+  C31 "inst_31_1" {
+    a00 = "value_31_1"
+    a01 = 311
+    a03 = false
+  }
+
+  C31 "inst_31_2" {
+    a00 = "value_31_2"
+    a01 = 312
+    a03 = true
+  }
+
+}
