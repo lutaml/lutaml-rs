@@ -252,9 +252,16 @@ fn advance_frame<'p, 'a>(
             .attribute()
             .expect("non-unmapped row carries an attribute")
             .to_owned();
-        let Some(document) = frame.document.child(&wire) else {
-            frame.absent_rows.push(index);
-            continue;
+        // A root mapping row (`root_mappings:`) reads the whole document as
+        // its keyed map; the wire key is not looked up.
+        let document = if row.is_root_map() {
+            frame.document.clone()
+        } else {
+            let Some(document) = frame.document.child(&wire) else {
+                frame.absent_rows.push(index);
+                continue;
+            };
+            document
         };
         match row {
             KvRow::Scalar {

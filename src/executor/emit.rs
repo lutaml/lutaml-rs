@@ -20,6 +20,8 @@ enum EmitPendingKind {
 struct EmitPending {
     wire: String,
     collection: bool,
+    root: bool,
+    render_empty: RenderNil,
     kind: EmitPendingKind,
     items: Vec<EmitItem>,
     cursor: usize,
@@ -92,7 +94,11 @@ impl<'p, 'd> EmitFrame<'p, 'd> {
                 } else {
                     pending.built.into_iter().next().unwrap_or(Value::Null)
                 };
-                self.output.insert(pending.wire, value);
+                let is_empty =
+                    pending.collection && matches!(&value, Value::Array(items) if items.is_empty());
+                if let Some(value) = apply_render_empty(pending.render_empty, value, is_empty) {
+                    self.output.insert(pending.wire, value);
+                }
             }
             EmitPendingKind::ChildMap(plan) => {
                 let mapped = transform_child_map(
@@ -100,7 +106,20 @@ impl<'p, 'd> EmitFrame<'p, 'd> {
                     pending.built,
                     &self.document.node(self.node_id).plan_id,
                 )?;
-                self.output.insert(pending.wire, mapped);
+                if pending.root {
+                    // A root mapping's keyed entries are the document root.
+                    if let Value::Object(entries) = mapped {
+                        for (key, value) in entries.entries() {
+                            self.output.insert(key.clone(), value.clone());
+                        }
+                    }
+                } else {
+                    let is_empty = matches!(&mapped, Value::Object(entries) if entries.is_empty());
+                    if let Some(value) = apply_render_empty(pending.render_empty, mapped, is_empty)
+                    {
+                        self.output.insert(pending.wire, value);
+                    }
+                }
             }
         }
         Ok(())
@@ -215,6 +234,7 @@ fn advance_emit_frame(
                 attribute,
                 collection,
                 render_nil,
+                render_empty,
                 ..
             } => {
                 let field = frame.document.node(frame.node_id).field(attribute);
@@ -231,7 +251,11 @@ fn advance_emit_frame(
                     }
                     Some(value) => {
                         let emitted = convert_field_value(value, &plan_id)?;
-                        frame.output.insert(wire.clone(), emitted);
+                        let is_empty = value_is_empty(&emitted);
+                        if let Some(emitted) = apply_render_empty(*render_empty, emitted, is_empty)
+                        {
+                            frame.output.insert(wire.clone(), emitted);
+                        }
                     }
                 }
             }
@@ -240,6 +264,7 @@ fn advance_emit_frame(
                 attribute,
                 collection,
                 render_nil,
+                render_empty,
                 ..
             } => {
                 let field = frame.document.node(frame.node_id).field(attribute);
@@ -259,6 +284,8 @@ fn advance_emit_frame(
                         frame.pending = Some(EmitPending {
                             wire: wire.clone(),
                             collection: *collection,
+                            root: false,
+                            render_empty: *render_empty,
                             kind: EmitPendingKind::Model,
                             items,
                             cursor: 0,
@@ -271,7 +298,9 @@ fn advance_emit_frame(
                 wire,
                 attribute,
                 collection,
+                root,
                 render_nil,
+                render_empty,
                 child_mappings,
                 wire_names,
                 paths,
@@ -309,6 +338,8 @@ fn advance_emit_frame(
                         frame.pending = Some(EmitPending {
                             wire: wire.clone(),
                             collection: *collection,
+                            root: *root,
+                            render_empty: *render_empty,
                             kind: EmitPendingKind::ChildMap(child_plan),
                             items,
                             cursor: 0,
@@ -411,6 +442,28 @@ fn scalar_value(scalar: &ScalarValue) -> Value {
     match scalar {
         ScalarValue::Boolean(flag) => Value::Bool(*flag),
         ScalarValue::Text { value, .. } => Value::String(value.clone()),
+    }
+}
+
+fn value_is_empty(value: &Value) -> bool {
+    match value {
+        Value::String(text) => text.is_empty(),
+        Value::Array(items) => items.is_empty(),
+        Value::Object(map) => map.is_empty(),
+        _ => false,
+    }
+}
+
+/// Apply a row's `render_empty` policy to a present value. Empty strings,
+/// arrays and objects are the KV empty shapes (Ruby `Utils.empty?`).
+fn apply_render_empty(policy: RenderNil, value: Value, is_empty: bool) -> Option<Value> {
+    if !is_empty {
+        return Some(value);
+    }
+    match policy {
+        RenderNil::Omit => None,
+        RenderNil::AsNil => Some(Value::Null),
+        RenderNil::AsEmpty | RenderNil::AsBlank => Some(value),
     }
 }
 
