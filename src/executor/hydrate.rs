@@ -595,6 +595,7 @@ fn finalize_frame(
         plan_id: frame.plan_id.clone(),
         model: frame.plan.model.clone(),
         fields: std::mem::take(&mut frame.fields),
+        present_attributes: std::mem::take(&mut frame.present_attributes),
     })
 }
 

@@ -15,26 +15,70 @@ mod convert;
 mod errors;
 #[cfg(feature = "grammar")]
 mod grammar_api;
+mod host;
 mod plan_api;
 
 use plan_api::PlanHandle;
 
 include!(concat!(env!("OUT_DIR"), "/wiring.rs"));
 
+/// Owned Rust state carried across the GVL release.
+///
+/// `work` is an `FnOnce` over owned Rust data only; the trampoline catches
+/// any panic so an unwind never crosses the C FFI boundary, and the panic is
+/// resumed on the Ruby thread after the GVL is re-acquired.
+struct WithoutGvl<F, T> {
+    work: Option<F>,
+    result: Option<std::thread::Result<T>>,
+}
+
+unsafe extern "C" fn without_gvl_trampoline<F, T>(
+    data: *mut std::os::raw::c_void,
+) -> *mut std::os::raw::c_void
+where
+    F: FnOnce() -> T,
+{
+    let slot = &mut *(data as *mut WithoutGvl<F, T>);
+    if let Some(work) = slot.work.take() {
+        slot.result = Some(std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)));
+    }
+    std::ptr::null_mut()
+}
+
 /// Run pure-Rust work that does not touch any Ruby `VALUE`.
 ///
-/// magnus 0.8.4 exposes no safe wrapper for releasing the GVL:
-/// `rb_thread_call_without_gvl` / `rb_nogvl` are listed in magnus' FFI
-/// coverage as unwrapped, and only raw `rb_sys` declarations exist. Rather
-/// than invoking those symbols with unsafe code, every native entry point
-/// converts Ruby objects to owned Rust values first, funnels the pure-Rust
-/// work (plan execution, projection, grammar/lens parsing, LML parsing)
-/// through this helper, and converts owned results back afterwards. When
-/// magnus gains a safe GVL-release primitive this helper is the single place
-/// to release the GVL; nothing reachable from `work` touches a Ruby `VALUE`.
-#[inline]
-pub(crate) fn run_pure<T>(work: impl FnOnce() -> T) -> T {
-    work()
+/// magnus 0.8.4 exposes no safe wrapper for releasing the GVL, so this uses
+/// the raw `rb_sys::rb_thread_call_without_gvl` FFI with an `extern "C"`
+/// trampoline over owned Rust data. Every native entry point converts Ruby
+/// objects to owned Rust values first, funnels the pure-Rust work (plan
+/// execution, projection, grammar/lens parsing, LML parsing) through this
+/// helper, and converts owned results back afterwards. Nothing reachable
+/// from `work` touches a Ruby `VALUE` (or holds a Ruby handle) while the GVL
+/// is released; panics are caught in the trampoline and re-raised after the
+/// GVL returns.
+pub(crate) fn run_pure<T, F>(work: F) -> T
+where
+    F: FnOnce() -> T,
+{
+    let mut slot = WithoutGvl {
+        work: Some(work),
+        result: None,
+    };
+    // SAFETY: `slot` is stack-owned and outlives the call; the trampoline
+    // only touches `slot`, and `work` captures no Ruby `VALUE`.
+    unsafe {
+        rb_sys::rb_thread_call_without_gvl(
+            Some(without_gvl_trampoline::<F, T>),
+            (&mut slot as *mut WithoutGvl<F, T>).cast(),
+            None,
+            std::ptr::null_mut(),
+        );
+    }
+    match slot.result {
+        Some(Ok(value)) => value,
+        Some(Err(payload)) => std::panic::resume_unwind(payload),
+        None => panic!("rb_thread_call_without_gvl did not run the pure-Rust work"),
+    }
 }
 
 fn argument_error(ruby: &Ruby, error: &ContractError) -> Error {
@@ -124,9 +168,11 @@ fn define_lutaml_native(ruby: &Ruby) -> Result<(), Error> {
     native.define_singleton_method("resolve_plan", function!(plan_api::resolve_plan, 4))?;
     native.define_singleton_method("clear_plans", function!(plan_api::clear_plans, 0))?;
     native.define_singleton_method("plan_cache_size", function!(plan_api::plan_cache_size, 0))?;
-    native.define_singleton_method("hydrate_kv", function!(plan_api::hydrate_kv, 2))?;
-    native.define_singleton_method("emit_kv", function!(plan_api::emit_kv, 2))?;
-    native.define_singleton_method("emit_kv_json", function!(plan_api::emit_kv_json, 2))?;
+    native.define_singleton_method("hydrate_kv", function!(plan_api::hydrate_kv, -1))?;
+    native.define_singleton_method("hydrate_models", function!(plan_api::hydrate_models, -1))?;
+    native.define_singleton_method("emit_kv", function!(plan_api::emit_kv, -1))?;
+    native.define_singleton_method("emit_kv_json", function!(plan_api::emit_kv_json, -1))?;
+    native.define_singleton_method("emit_models", function!(plan_api::emit_models, -1))?;
 
     #[cfg(feature = "grammar")]
     grammar_api::init(ruby, native)?;
