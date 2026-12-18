@@ -1,0 +1,630 @@
+//! Explicit heap-frame-stack hydration for the key-value lane.
+
+use super::{ExecutionError, Executor, FieldValue, HydratedDocument, HydratedModel, HydratedValue};
+use crate::plan::{
+    AbsentAction, ChildMapPath, ChildMapPlan, KvRow, Plan, PlanGraph, PlanId, PolymorphicMap,
+    ScalarType,
+};
+use crate::value::{ObjectMap, Value};
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
+/// A reference to a document node: borrowed from the caller's input tree, or
+/// owned when a child-map row synthesizes the child document.
+#[derive(Clone)]
+pub(crate) enum DocRef<'a> {
+    Borrowed(&'a Value),
+    Owned(Rc<Value>),
+}
+
+impl<'a> DocRef<'a> {
+    fn value(&self) -> &Value {
+        match self {
+            Self::Borrowed(value) => value,
+            Self::Owned(value) => value.as_ref(),
+        }
+    }
+
+    fn is_object(&self) -> bool {
+        matches!(self.value(), Value::Object(_))
+    }
+
+    fn child(&self, key: &str) -> Option<DocRef<'a>> {
+        match self {
+            Self::Borrowed(value) => value.get(key).map(Self::Borrowed),
+            Self::Owned(value) => value
+                .get(key)
+                .map(|child| Self::Owned(Rc::new(child.clone()))),
+        }
+    }
+
+    fn array_children(&self) -> Option<Vec<DocRef<'a>>> {
+        match self {
+            Self::Borrowed(value) => value
+                .as_array()
+                .map(|items| items.iter().map(Self::Borrowed).collect()),
+            Self::Owned(value) => value.as_array().map(|items| {
+                items
+                    .iter()
+                    .map(|item| Self::Owned(Rc::new(item.clone())))
+                    .collect()
+            }),
+        }
+    }
+}
+
+struct Pending<'a> {
+    attribute: String,
+    collection: bool,
+    items: Vec<DocRef<'a>>,
+    plan_ids: Vec<PlanId>,
+    cursor: usize,
+    built: Vec<HydratedValue>,
+}
+
+struct Frame<'p, 'a> {
+    plan_id: PlanId,
+    plan: &'p Plan,
+    rows: &'p [KvRow],
+    document: DocRef<'a>,
+    row_index: usize,
+    fields: Vec<(String, FieldValue)>,
+    present_attributes: BTreeSet<String>,
+    absent_rows: Vec<usize>,
+    pending: Option<Pending<'a>>,
+}
+
+enum Step<'p, 'a> {
+    NeedChild {
+        plan_id: PlanId,
+        document: DocRef<'a>,
+    },
+    Complete(HydratedModel),
+    _Marker(std::marker::PhantomData<(&'p (), &'a ())>),
+}
+
+impl<'p, 'a> Frame<'p, 'a> {
+    fn new(plan_id: PlanId, plan: &'p Plan, document: DocRef<'a>) -> Result<Self, ExecutionError> {
+        let rows = plan
+            .kv_rows()
+            .ok_or_else(|| ExecutionError::UnsupportedRow {
+                plan_id: plan_id.clone(),
+                detail: "plan has no key-value rows".into(),
+            })?;
+        if !document.is_object() {
+            return Err(ExecutionError::NonObjectDocument {
+                plan_id: plan_id.clone(),
+            });
+        }
+        Ok(Self {
+            plan_id,
+            plan,
+            rows,
+            document,
+            row_index: 0,
+            fields: Vec::new(),
+            present_attributes: BTreeSet::new(),
+            absent_rows: Vec::new(),
+            pending: None,
+        })
+    }
+
+    fn set_field(&mut self, attribute: impl Into<String>, value: FieldValue) {
+        let attribute = attribute.into();
+        if let Some((_, slot)) = self.fields.iter_mut().find(|(name, _)| name == &attribute) {
+            *slot = value;
+        } else {
+            self.fields.push((attribute, value));
+        }
+    }
+
+    fn field(&self, attribute: &str) -> Option<&FieldValue> {
+        self.fields
+            .iter()
+            .find(|(name, _)| name == attribute)
+            .map(|(_, value)| value)
+    }
+
+    fn deliver_child(&mut self, node_id: usize) -> Result<(), ExecutionError> {
+        let Some(pending) = self.pending.as_mut() else {
+            return Err(ExecutionError::UnsupportedRow {
+                plan_id: self.plan_id.clone(),
+                detail: "child delivered with no pending row".into(),
+            });
+        };
+        pending.built.push(HydratedValue::Model(node_id));
+        pending.cursor += 1;
+        Ok(())
+    }
+
+    fn complete_pending(&mut self) -> Result<(), ExecutionError> {
+        let Some(pending) = self.pending.take() else {
+            return Ok(());
+        };
+        if pending.cursor < pending.items.len() {
+            // Put it back; the caller will continue requesting children.
+            self.pending = Some(pending);
+            return Ok(());
+        }
+        let value = if pending.collection {
+            HydratedValue::Array(pending.built)
+        } else {
+            pending
+                .built
+                .into_iter()
+                .next()
+                .unwrap_or(HydratedValue::Null)
+        };
+        let attribute = pending.attribute;
+        self.set_field(attribute.clone(), FieldValue::Value(value));
+        self.present_attributes.insert(attribute);
+        Ok(())
+    }
+}
+
+pub(crate) fn hydrate_document(
+    executor: &Executor,
+    graph: &PlanGraph,
+    plan_id: &str,
+    input: &Value,
+) -> Result<HydratedDocument, ExecutionError> {
+    let plan = graph
+        .plan(plan_id)
+        .ok_or_else(|| ExecutionError::UnknownPlan {
+            plan_id: plan_id.to_owned(),
+        })?;
+    let root = Frame::new(plan_id.to_owned(), plan, DocRef::Borrowed(input))?;
+    let mut stack: Vec<Frame<'_, '_>> = vec![root];
+    let mut arena: Vec<HydratedModel> = Vec::new();
+    loop {
+        let step = advance_frame(executor, graph, stack.last_mut().expect("root frame"))?;
+        match step {
+            Step::NeedChild {
+                plan_id: child_id,
+                document,
+            } => {
+                let child_plan =
+                    graph
+                        .plan(&child_id)
+                        .ok_or_else(|| ExecutionError::UnknownPlan {
+                            plan_id: child_id.clone(),
+                        })?;
+                if !child_plan.format.is_kv() {
+                    return Err(ExecutionError::UnsupportedFormat {
+                        plan_id: child_id.clone(),
+                        format: child_plan.format,
+                    });
+                }
+                stack.push(Frame::new(child_id, child_plan, document)?);
+            }
+            Step::Complete(model) => {
+                let node_id = arena.len();
+                arena.push(model);
+                stack.pop();
+                if let Some(parent) = stack.last_mut() {
+                    parent.deliver_child(node_id)?;
+                } else {
+                    return Ok(HydratedDocument {
+                        root: node_id,
+                        nodes: arena,
+                    });
+                }
+            }
+            Step::_Marker(_) => unreachable!(),
+        }
+    }
+}
+
+fn advance_frame<'p, 'a>(
+    executor: &Executor,
+    graph: &PlanGraph,
+    frame: &mut Frame<'p, 'a>,
+) -> Result<Step<'p, 'a>, ExecutionError> {
+    loop {
+        // Finish any pending child request first.
+        if let Some(pending) = &frame.pending {
+            if pending.cursor < pending.items.len() {
+                return Ok(Step::NeedChild {
+                    plan_id: pending.plan_ids[pending.cursor].clone(),
+                    document: pending.items[pending.cursor].clone(),
+                });
+            }
+            frame.complete_pending()?;
+        }
+
+        if frame.row_index >= frame.rows.len() {
+            return finalize_frame(executor, frame).map(Step::Complete);
+        }
+
+        let index = frame.row_index;
+        let row = &frame.rows[index];
+        frame.row_index += 1;
+
+        if let KvRow::Unmapped { .. } = row {
+            continue;
+        }
+        let wire = row
+            .wire()
+            .expect("non-unmapped row carries a wire name")
+            .to_owned();
+        let attribute = row
+            .attribute()
+            .expect("non-unmapped row carries an attribute")
+            .to_owned();
+        let Some(document) = frame.document.child(&wire) else {
+            frame.absent_rows.push(index);
+            continue;
+        };
+        match row {
+            KvRow::Scalar {
+                scalar_type,
+                collection,
+                ..
+            } => {
+                let field = hydrate_scalar_field(
+                    executor,
+                    &frame.plan_id,
+                    scalar_type,
+                    *collection,
+                    document.value(),
+                )?;
+                frame.set_field(attribute.clone(), field);
+                frame.present_attributes.insert(attribute);
+            }
+            KvRow::Model {
+                plan: child_plan_id,
+                polymorphic_map,
+                collection,
+                ..
+            } => {
+                if document.value().is_null() {
+                    frame.set_field(attribute.clone(), FieldValue::Null);
+                    frame.present_attributes.insert(attribute);
+                    continue;
+                }
+                let items: Vec<DocRef<'a>> = if *collection {
+                    match &document {
+                        DocRef::Borrowed(borrowed) => match borrowed.as_array() {
+                            Some(array) => array.iter().map(DocRef::Borrowed).collect(),
+                            None => vec![document.clone()],
+                        },
+                        DocRef::Owned(_) => match document.array_children() {
+                            Some(items) => items,
+                            None => vec![document.clone()],
+                        },
+                    }
+                } else {
+                    vec![document.clone()]
+                };
+                if items.is_empty() {
+                    frame.set_field(
+                        attribute.clone(),
+                        FieldValue::Value(HydratedValue::Array(Vec::new())),
+                    );
+                    frame.present_attributes.insert(attribute);
+                    continue;
+                }
+                let mut plan_ids = Vec::with_capacity(items.len());
+                for item in &items {
+                    if !item.is_object() {
+                        return Err(ExecutionError::Fallback {
+                            plan_id: frame.plan_id.clone(),
+                            detail: "non-object document where a model was expected".into(),
+                        });
+                    }
+                    let resolved = resolve_model_plan(
+                        child_plan_id,
+                        polymorphic_map.as_ref(),
+                        item.value(),
+                        &frame.plan_id,
+                    )?;
+                    plan_ids.push(resolved);
+                }
+                frame.pending = Some(Pending {
+                    attribute,
+                    collection: *collection,
+                    items,
+                    plan_ids,
+                    cursor: 0,
+                    built: Vec::new(),
+                });
+            }
+            KvRow::ChildMap {
+                collection,
+                child_mappings,
+                wire_names,
+                paths,
+                keys_only,
+                attr_type,
+                plan: row_plan,
+                ..
+            } => {
+                if document.value().is_null() {
+                    frame.set_field(attribute.clone(), FieldValue::Null);
+                    frame.present_attributes.insert(attribute);
+                    continue;
+                }
+                let object =
+                    document
+                        .value()
+                        .as_object()
+                        .ok_or_else(|| ExecutionError::Fallback {
+                            plan_id: frame.plan_id.clone(),
+                            detail: "non-object value where a child_map expects an object".into(),
+                        })?;
+                if !*collection {
+                    return Err(ExecutionError::UnsupportedRow {
+                        plan_id: frame.plan_id.clone(),
+                        detail: "singular child_map row".into(),
+                    });
+                }
+                let child_plan_view = ChildMapPlan {
+                    child_mappings: child_mappings.clone(),
+                    wire_names: wire_names.clone(),
+                    paths: paths.clone(),
+                    keys_only: *keys_only,
+                    attr_type: attr_type.clone(),
+                    plan: row_plan.clone(),
+                };
+                let child_plan_id =
+                    resolve_child_map_plan(graph, &child_plan_view, &frame.plan_id)?;
+                let keys_only = child_plan_view.keys_only
+                    && object
+                        .entries()
+                        .iter()
+                        .all(|(_, value)| value.as_object().is_some());
+                let mut items = Vec::with_capacity(object.len());
+                let mut plan_ids = Vec::with_capacity(object.len());
+                for (child_key, child_value) in object.entries() {
+                    let mut child_hash = ObjectMap::new();
+                    for attr_name in child_plan_view.child_mappings.keys() {
+                        let path = child_plan_view
+                            .paths
+                            .get(attr_name)
+                            .or_else(|| child_plan_view.child_mappings.get(attr_name))
+                            .cloned()
+                            .unwrap_or(ChildMapPath::Value);
+                        let wire_name = child_plan_view
+                            .wire_names
+                            .get(attr_name)
+                            .cloned()
+                            .unwrap_or_else(|| attr_name.clone());
+                        let extracted = extract_child_path(&path, child_key, child_value);
+                        child_hash.insert(wire_name, extracted);
+                    }
+                    if keys_only {
+                        if let Some(child_object) = child_value.as_object() {
+                            for (key, value) in child_object.entries() {
+                                child_hash.insert(key.clone(), value.clone());
+                            }
+                        }
+                    }
+                    items.push(DocRef::Owned(Rc::new(Value::Object(child_hash))));
+                    plan_ids.push(child_plan_id.clone());
+                }
+                if items.is_empty() {
+                    frame.set_field(
+                        attribute.clone(),
+                        FieldValue::Value(HydratedValue::Array(Vec::new())),
+                    );
+                    frame.present_attributes.insert(attribute);
+                    continue;
+                }
+                frame.pending = Some(Pending {
+                    attribute,
+                    collection: true,
+                    items,
+                    plan_ids,
+                    cursor: 0,
+                    built: Vec::new(),
+                });
+            }
+            KvRow::Unmapped { .. } => unreachable!(),
+        }
+    }
+}
+
+fn resolve_child_map_plan(
+    graph: &PlanGraph,
+    plan: &ChildMapPlan,
+    owner: &str,
+) -> Result<PlanId, ExecutionError> {
+    if let Some(plan_id) = &plan.plan {
+        if graph.plan(plan_id).is_some() {
+            return Ok(plan_id.clone());
+        }
+        return Err(ExecutionError::UnknownPlan {
+            plan_id: plan_id.clone(),
+        });
+    }
+    if !plan.attr_type.is_empty() && graph.plan(&plan.attr_type).is_some() {
+        return Ok(plan.attr_type.clone());
+    }
+    Err(ExecutionError::UnsupportedRow {
+        plan_id: owner.to_owned(),
+        detail: "child_map row carries no nested plan reference".into(),
+    })
+}
+
+fn extract_child_path(path: &ChildMapPath, key: &str, value: &Value) -> Value {
+    match path {
+        ChildMapPath::Key => Value::String(key.to_owned()),
+        ChildMapPath::Value => value.clone(),
+        ChildMapPath::Path(parts) => {
+            let mut current = value;
+            for part in parts {
+                match current.get(part) {
+                    Some(next) => current = next,
+                    None => return Value::Null,
+                }
+            }
+            current.clone()
+        }
+    }
+}
+
+fn resolve_model_plan(
+    declared: &str,
+    polymorphic: Option<&PolymorphicMap>,
+    document: &Value,
+    owner: &str,
+) -> Result<PlanId, ExecutionError> {
+    let Some(poly) = polymorphic else {
+        return Ok(declared.to_owned());
+    };
+    let Some(object) = document.as_object() else {
+        return Err(ExecutionError::Fallback {
+            plan_id: owner.to_owned(),
+            detail: "polymorphic child document is not an object".into(),
+        });
+    };
+    let discriminator = match object.get(&poly.discriminator) {
+        Some(Value::String(text)) => Some(text.clone()),
+        Some(Value::Number(number)) => Some(number.clone()),
+        Some(Value::Bool(flag)) => Some(if *flag { "true" } else { "false" }.to_owned()),
+        _ => None,
+    };
+    if let Some(key) = discriminator {
+        if let Some(case_plan) = poly.cases.get(&key) {
+            return Ok(case_plan.clone());
+        }
+    }
+    if let Some(fallthrough) = &poly.fallthrough {
+        return Ok(fallthrough.clone());
+    }
+    Err(ExecutionError::Fallback {
+        plan_id: owner.to_owned(),
+        detail: "polymorphic discriminator did not resolve to a plan".into(),
+    })
+}
+
+fn hydrate_scalar_field(
+    executor: &Executor,
+    plan_id: &str,
+    scalar_type: &ScalarType,
+    collection: bool,
+    value: &Value,
+) -> Result<FieldValue, ExecutionError> {
+    if value.is_null() {
+        return Ok(FieldValue::Null);
+    }
+    let cast_one = |item: &Value| -> Result<HydratedValue, ExecutionError> {
+        if item.is_null() {
+            return Ok(HydratedValue::Null);
+        }
+        executor.cast_scalar_type(scalar_type, item)
+    };
+    if collection {
+        let items = match value {
+            Value::Array(items) => items.iter().map(cast_one).collect::<Result<Vec<_>, _>>()?,
+            other => vec![cast_one(other)?],
+        };
+        Ok(FieldValue::Value(HydratedValue::Array(items)))
+    } else {
+        let _ = plan_id;
+        Ok(FieldValue::Value(cast_one(value)?))
+    }
+}
+
+fn finalize_frame(
+    executor: &Executor,
+    frame: &mut Frame<'_, '_>,
+) -> Result<HydratedModel, ExecutionError> {
+    // Apply absent rows in declaration order.
+    let absent_rows = std::mem::take(&mut frame.absent_rows);
+    for index in absent_rows {
+        let row = &frame.rows[index];
+        let attribute = row
+            .attribute()
+            .expect("absent row carries an attribute")
+            .to_owned();
+        let action = row.absent_action().unwrap_or(AbsentAction::Skip);
+        match action {
+            AbsentAction::Set => {
+                if frame.present_attributes.contains(&attribute) {
+                    // An alias sibling row hydrated the attribute; the absent
+                    // spelling must not clobber real data.
+                    continue;
+                }
+                let field = absent_set_value(executor, &frame.plan_id, row)?;
+                frame.set_field(attribute, field);
+            }
+            AbsentAction::Skip => {
+                if frame.field(&attribute).is_none() {
+                    frame.set_field(attribute, FieldValue::Absent);
+                }
+            }
+            AbsentAction::Walk => {
+                return Err(ExecutionError::Fallback {
+                    plan_id: frame.plan_id.clone(),
+                    detail: format!("absent attribute {attribute} requires the interpretive walk"),
+                });
+            }
+        }
+    }
+
+    // Collect unclaimed document keys into the unmapped target.
+    if let Some(unmapped) = frame.plan.unmapped_row() {
+        if let Some(object) = frame.document.value().as_object() {
+            let mut extras = Vec::new();
+            for (key, value) in object.entries() {
+                if !unmapped.claimed.contains(key) {
+                    extras.push((key.clone(), value.clone()));
+                }
+            }
+            if !extras.is_empty() {
+                let merged = match frame.field(&unmapped.target) {
+                    Some(FieldValue::Value(HydratedValue::Raw(Value::Object(existing)))) => {
+                        let mut map = existing.clone();
+                        for (key, value) in extras {
+                            map.insert(key, value);
+                        }
+                        Value::Object(map)
+                    }
+                    _ => Value::Object(ObjectMap::from_pairs(extras)),
+                };
+                frame.set_field(
+                    unmapped.target,
+                    FieldValue::Value(HydratedValue::Raw(merged)),
+                );
+            }
+        }
+    }
+
+    Ok(HydratedModel {
+        plan_id: frame.plan_id.clone(),
+        model: frame.plan.model.clone(),
+        fields: std::mem::take(&mut frame.fields),
+    })
+}
+
+fn absent_set_value(
+    executor: &Executor,
+    plan_id: &str,
+    row: &KvRow,
+) -> Result<FieldValue, ExecutionError> {
+    let collection = row.collection();
+    if let Some(default) = row.default_value() {
+        return match row {
+            KvRow::Scalar { scalar_type, .. } => {
+                hydrate_scalar_field(executor, plan_id, scalar_type, collection, default)
+            }
+            KvRow::Model { .. } | KvRow::ChildMap { .. } => {
+                if default.is_null() {
+                    Ok(FieldValue::Null)
+                } else {
+                    Err(ExecutionError::Fallback {
+                        plan_id: plan_id.to_owned(),
+                        detail: "malformed plan: Set absent action with a non-nil model default"
+                            .into(),
+                    })
+                }
+            }
+            KvRow::Unmapped { .. } => Ok(FieldValue::Absent),
+        };
+    }
+    if collection && row.empty_collection_default() {
+        return Ok(FieldValue::Value(HydratedValue::Array(Vec::new())));
+    }
+    Ok(FieldValue::Null)
+}

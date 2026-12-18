@@ -1,0 +1,446 @@
+//! Native LML parser boundary over the sealed LML PARG artifact.
+//!
+//! The LML language grammar lives in `lutaml`'s
+//! `lib/lutaml/lml/grammar/lml.parg` and its compiled sealed artifact
+//! (`lml.artifact.json`, entry `diagram`). This module wires the parser
+//! boundary: it loads that sealed artifact through
+//! [`crate::grammar::artifact`], runs parsanol's native parser over the
+//! input, and emits structured [`Diagnostic`] records matching the Ruby
+//! `Lutaml::Lml::Diagnostic` catalog (codes, severities, remedies).
+//!
+//! The pre-parse block-comment validation mirrors the Ruby
+//! `Lutaml::Lml::Preprocessor` (`parse/LML-002`) because the grammar's
+//! trivia would otherwise reject the text with an unrelated
+//! expected-token failure.
+//!
+//! What this boundary deliberately does not do: the parsed result is the
+//! parsanol shape tree. Transforming that tree into the document graph
+//! (`Lutaml::Lml::Document`), the `include <path>` splice with cycle and
+//! flat-namespace collision diagnostics, and per-file SHA256 manifests
+//! are downstream, tree-level work built on the same sealed artifact
+//! (card 05); they require the artifact and the document-graph contract,
+//! and are not faked here.
+//!
+//! Upstream requirement: the sealed `lml.artifact.json` (or its packed
+//! `.pargc` carrier) is not embedded in this crate. Callers supply its
+//! path or bytes; a native LML parse with no artifact is refused, not
+//! approximated.
+
+#![allow(clippy::result_large_err)] // Diagnostic is the serializable Ruby-parity record.
+
+use std::fmt;
+use std::path::Path;
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::grammar::artifact::{ArtifactCache, ArtifactError, GrammarArtifact};
+
+/// The entry point of the sealed LML grammar artifact.
+pub const LML_ENTRY: &str = "diagram";
+
+/// One diagnostic record: code, severity, source location, message, and
+/// remedy, mirroring `Lutaml::Lml::Diagnostic`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Diagnostic {
+    /// Namespaced diagnostic code (for example `parse/LML-001`).
+    pub code: String,
+    /// `"error"` or `"warning"`.
+    pub severity: String,
+    /// Source file, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// One-based line, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+    /// One-based column, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column: Option<usize>,
+    /// Span length, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<usize>,
+    /// Human-readable message.
+    pub message: String,
+    /// Suggested remedy from the catalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remedy: Option<String>,
+}
+
+/// The Ruby `Lutaml::Lml::Diagnostic::CODES` catalog, (code, severity,
+/// remedy) in declaration order.
+pub const DIAGNOSTIC_CODES: &[(&str, &str, &str)] = &[
+    (
+        "parse/LML-001",
+        "error",
+        "Fix the syntax at the reported position.",
+    ),
+    (
+        "parse/LML-002",
+        "error",
+        "Terminate the block comment with */.",
+    ),
+    (
+        "parse/LML-003",
+        "error",
+        "Check the include path and the included file.",
+    ),
+    (
+        "transfer/LML-T01",
+        "error",
+        "Pass a well-formed LML document in the transfer syntax (JSON, YAML, or XML) that declares the LML document root.",
+    ),
+    (
+        "validation/LML-V01",
+        "error",
+        "Rename or remove the duplicate definition.",
+    ),
+    (
+        "validation/LML-V02",
+        "error",
+        "Rename or remove the duplicate attribute.",
+    ),
+    (
+        "validation/LML-V03",
+        "error",
+        "Populate the mandatory attribute on the instance.",
+    ),
+    (
+        "validation/LML-V04",
+        "error",
+        "Use a value matching the declared primitive type.",
+    ),
+    (
+        "validation/LML-V05",
+        "error",
+        "Use one of the values declared for the attribute.",
+    ),
+    (
+        "validation/LML-V06",
+        "error",
+        "Declare the attribute or remove it from the instance.",
+    ),
+    (
+        "validation/LML-V07",
+        "error",
+        "Point the reference at an existing instance or attribute.",
+    ),
+    (
+        "validation/LML-V08",
+        "error",
+        "Break the reference cycle.",
+    ),
+    (
+        "validation/LML-V09",
+        "error",
+        "Use a value matching the attribute pattern.",
+    ),
+    (
+        "validation/LML-V10",
+        "error",
+        "Fix the attribute pattern so that it compiles.",
+    ),
+    (
+        "validation/LML-V11",
+        "error",
+        "Declare a source, bind rules to defined classes, and name each grammar once.",
+    ),
+    (
+        "hydration/LML-H01",
+        "error",
+        "Check the instance data against the compiled model.",
+    ),
+    (
+        "contract/LML-C01",
+        "error",
+        "Check the path of the input file.",
+    ),
+    (
+        "contract/LML-C02",
+        "error",
+        "Use one of the supported input formats.",
+    ),
+    (
+        "contract/LML-C03",
+        "error",
+        "Check the input file and its format.",
+    ),
+    (
+        "contract/LML-C04",
+        "error",
+        "Use a cardinality token such as 1, 0..1, or 0..n.",
+    ),
+    (
+        "contract/LML-C05",
+        "error",
+        "Check the imported view path and the imported files.",
+    ),
+    (
+        "contract/LML-C06",
+        "warning",
+        "Use a supported language version or upgrade lutaml-lml.",
+    ),
+];
+
+/// The catalog severity of a code.
+pub fn severity_for(code: &str) -> Option<&'static str> {
+    DIAGNOSTIC_CODES
+        .iter()
+        .find(|(candidate, _, _)| *candidate == code)
+        .map(|(_, severity, _)| *severity)
+}
+
+/// The catalog remedy of a code.
+pub fn remedy_for(code: &str) -> Option<&'static str> {
+    DIAGNOSTIC_CODES
+        .iter()
+        .find(|(candidate, _, _)| *candidate == code)
+        .map(|(_, _, remedy)| *remedy)
+}
+
+impl Diagnostic {
+    /// Build a diagnostic record, filling severity and remedy from the
+    /// catalog (default severity `error`; unknown codes get no remedy, as
+    /// the Ruby catalog would raise, but a Rust caller still gets a
+    /// structured record).
+    pub fn build(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: code.to_string(),
+            severity: severity_for(code).unwrap_or("error").to_string(),
+            file: None,
+            line: None,
+            column: None,
+            length: None,
+            message: message.into(),
+            remedy: remedy_for(code).map(str::to_string),
+        }
+    }
+
+    /// Attach the source file.
+    pub fn with_file(mut self, file: Option<impl Into<String>>) -> Self {
+        self.file = file.map(Into::into);
+        self
+    }
+
+    /// Attach source location fields.
+    pub fn with_location(
+        mut self,
+        line: Option<usize>,
+        column: Option<usize>,
+        length: Option<usize>,
+    ) -> Self {
+        self.line = line;
+        self.column = column;
+        self.length = length;
+        self
+    }
+
+    /// Override the severity.
+    pub fn with_severity(mut self, severity: impl Into<String>) -> Self {
+        self.severity = severity.into();
+        self
+    }
+
+    /// Override the remedy.
+    pub fn with_remedy(mut self, remedy: Option<impl Into<String>>) -> Self {
+        self.remedy = remedy.map(Into::into);
+        self
+    }
+
+    /// The `path:line:col: ` prefix used by [`Display`], empty when no
+    /// location fields are present.
+    pub fn location(&self) -> String {
+        let parts: Vec<String> = [
+            self.file.clone(),
+            self.line.map(|value| value.to_string()),
+            self.column.map(|value| value.to_string()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if parts.is_empty() {
+            String::new()
+        } else {
+            format!("{}: ", parts.join(":"))
+        }
+    }
+}
+
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{location}[{code}] {message}",
+            location = self.location(),
+            code = self.code,
+            message = self.message
+        )?;
+        if let Some(remedy) = self.remedy.as_deref().filter(|remedy| !remedy.is_empty()) {
+            write!(f, "\n  remedy: {remedy}")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for Diagnostic {}
+
+/// Pre-parse validation matching `Lutaml::Lml::Preprocessor`: a `/*`
+/// opened outside a string literal or line comment must close before end
+/// of input (`parse/LML-002`).
+pub fn validate_block_comments(text: &str, file: Option<&str>) -> Result<(), Diagnostic> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut quote: Option<char> = None;
+    let mut open_index: Option<usize> = None;
+    let mut pos = 0usize;
+    while pos < chars.len() {
+        let ch = chars[pos];
+        if let Some(active) = quote {
+            if ch == '\\' {
+                pos += 2;
+                continue;
+            }
+            if ch == active {
+                quote = None;
+            }
+            pos += 1;
+            continue;
+        }
+        if open_index.is_some() {
+            if chars[pos] == '*' && chars.get(pos + 1) == Some(&'/') {
+                open_index = None;
+                pos += 2;
+                continue;
+            }
+            pos += 1;
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+            pos += 1;
+            continue;
+        }
+        if ch == '/' && chars.get(pos + 1) == Some(&'/') {
+            // Skip to the newline (or end of input).
+            while pos < chars.len() && chars[pos] != '\n' {
+                pos += 1;
+            }
+            continue;
+        }
+        if ch == '/' && chars.get(pos + 1) == Some(&'*') {
+            open_index = Some(pos);
+            pos += 2;
+            continue;
+        }
+        pos += 1;
+    }
+    let Some(open) = open_index else {
+        return Ok(());
+    };
+    let prefix: String = chars[..open].iter().collect();
+    let line = prefix.matches('\n').count() + 1;
+    let column = match prefix.rfind('\n') {
+        Some(index) => prefix[index + 1..].chars().count() + 1,
+        None => prefix.chars().count() + 1,
+    };
+    Err(
+        Diagnostic::build("parse/LML-002", "unterminated block comment")
+            .with_file(file)
+            .with_location(Some(line), Some(column), None),
+    )
+}
+
+/// A native LML parser bound to a sealed LML PARG artifact.
+#[derive(Clone, Debug)]
+pub struct LmlParser {
+    artifact: Arc<GrammarArtifact>,
+    entry: String,
+}
+
+impl LmlParser {
+    /// Build a parser over a verified artifact (entry defaults to the
+    /// sealed LML artifact's `diagram` entry).
+    pub fn from_artifact(artifact: impl Into<Arc<GrammarArtifact>>) -> Self {
+        Self {
+            artifact: artifact.into(),
+            entry: LML_ENTRY.to_string(),
+        }
+    }
+
+    /// Build a parser over an artifact with a custom entry name.
+    pub fn with_entry(artifact: impl Into<Arc<GrammarArtifact>>, entry: impl Into<String>) -> Self {
+        Self {
+            artifact: artifact.into(),
+            entry: entry.into(),
+        }
+    }
+
+    /// Load the sealed LML artifact from a path (`.json`, `.pargc`, or
+    /// `.parg` source) through the process-wide cache.
+    pub fn from_path(path: impl AsRef<Path>) -> Result<Self, ArtifactError> {
+        let artifact = ArtifactCache::global().load_path(path)?;
+        Ok(Self::from_artifact(artifact))
+    }
+
+    /// Load the sealed LML artifact bytes (sealed JSON or packed
+    /// `PARGBIN1`) through the process-wide cache.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, ArtifactError> {
+        let artifact = ArtifactCache::global().load_bytes(bytes)?;
+        Ok(Self::from_artifact(artifact))
+    }
+
+    /// The underlying verified artifact.
+    pub fn artifact(&self) -> &Arc<GrammarArtifact> {
+        &self.artifact
+    }
+
+    /// The artifact entry this parser invokes.
+    pub fn entry(&self) -> &str {
+        &self.entry
+    }
+
+    /// Parse an LML source string and return the parsanol shape tree.
+    pub fn parse(&self, input: &str) -> Result<Value, Diagnostic> {
+        self.parse_file(input, None::<&str>)
+    }
+
+    /// Parse an LML source string with a source file name attached to any
+    /// diagnostic.
+    pub fn parse_file(
+        &self,
+        input: &str,
+        file: Option<impl Into<String>>,
+    ) -> Result<Value, Diagnostic> {
+        let file = file.map(Into::into);
+        validate_block_comments(input, file.as_deref())?;
+        match self.artifact.parse_shape(&self.entry, input) {
+            Ok(tree) => Ok(tree),
+            Err(ArtifactError::Parsanol(parsanol::PargError::ParseWire {
+                line,
+                column,
+                expected,
+                ..
+            })) => Err(Diagnostic::build(
+                "parse/LML-001",
+                format!("parse failed: expected {}", expected.join(", ")),
+            )
+            .with_file(file)
+            .with_location(Some(line), Some(column), None)),
+            Err(error) => {
+                Err(Diagnostic::build("parse/LML-001", error.to_string()).with_file(file))
+            }
+        }
+    }
+
+    /// Read and parse an LML file, attaching the path to diagnostics.
+    pub fn parse_path(&self, path: impl AsRef<Path>) -> Result<Value, Diagnostic> {
+        let path = path.as_ref();
+        let text = std::fs::read_to_string(path).map_err(|error| {
+            Diagnostic::build(
+                "parse/LML-001",
+                format!("cannot read {}: {error}", path.display()),
+            )
+            .with_file(Some(path.display().to_string()))
+        })?;
+        self.parse_file(&text, Some(path.display().to_string()))
+    }
+}

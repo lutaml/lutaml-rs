@@ -13,6 +13,10 @@ native = []
 # build.rs inlines src/codecs/mod.rs, which gates its TOML generator on this
 # feature name; the example does not use TOML, so the feature stays empty.
 toml = []
+# build.rs inlines src/lml/mod.rs, which gates its native parser on
+# this feature name; the example does not use the grammar, so the
+# feature stays empty.
+grammar = []
 
 [[bin]]
 name = "native_replay"

@@ -12,13 +12,18 @@ extern crate self as lutaml_rs;
 pub mod artifacts;
 #[cfg(feature = "generator")]
 pub mod codecs;
+pub mod executor;
 #[cfg(feature = "generator")]
 pub mod generator;
+#[cfg(feature = "grammar")]
+pub mod grammar;
 #[cfg(feature = "generator")]
 pub mod lml;
+pub mod plan;
 #[cfg(feature = "toml")]
 #[doc(hidden)]
 #[path = "codecs/toml.rs"]
 pub mod toml_rt;
+pub mod value;
 pub mod values;
 pub mod xml;
