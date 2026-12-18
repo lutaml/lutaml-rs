@@ -12,28 +12,38 @@ the compiled plan wire) will be added alongside these names rather than
 replacing them.
 """
 from ._lutaml_native import (
+    Graph,
+    GraphError,
     LutamlError,
+    NodeView,
     PortableBundle,
     Record,
     __version__,
     capabilities,
+    from_neutral,
     generate_json_codecs,
     generate_models,
     model_names,
+    to_neutral,
     validate_bundle,
     validate_portable,
     write_portable,
 )
 
 __all__ = [
+    "Graph",
+    "GraphError",
     "LutamlError",
+    "NodeView",
     "PortableBundle",
     "Record",
     "__version__",
     "capabilities",
+    "from_neutral",
     "generate_json_codecs",
     "generate_models",
     "model_names",
+    "to_neutral",
     "validate_bundle",
     "validate_portable",
     "write_portable",

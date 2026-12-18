@@ -28,6 +28,8 @@ use pyo3::types::{PyDict, PyDictMethods};
 #[cfg(feature = "portable")]
 use std::collections::BTreeMap;
 
+mod graph;
+
 #[cfg(feature = "portable")]
 use lutaml_rs::contracts::{
     Bundle, InputFormat, JsonCodecEmitter, ModelEmitter, TypeBinding, TypeBindings,
@@ -44,6 +46,13 @@ create_exception!(
     LutamlError,
     PyValueError,
     "Raised when a portable contract, parse or validation check fails."
+);
+
+create_exception!(
+    _lutaml_native,
+    GraphError,
+    LutamlError,
+    "Raised when a graph operation fails; carries the kernel error code."
 );
 
 fn contract_error(error: &ContractError) -> PyErr {
@@ -433,9 +442,11 @@ fn _lutaml_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add("LutamlError", py.get_type_bound::<LutamlError>())?;
+    m.add("GraphError", py.get_type_bound::<GraphError>())?;
     m.add_function(wrap_pyfunction!(validate_bundle, m)?)?;
     m.add_function(wrap_pyfunction!(capabilities, m)?)?;
     m.add_class::<PyRecord>()?;
+    graph::register(m)?;
     #[cfg(feature = "portable")]
     {
         m.add_class::<PortableBundle>()?;

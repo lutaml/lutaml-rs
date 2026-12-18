@@ -41,6 +41,43 @@ facet sets and cast semantics retain the trusted-binding requirement.
 The OMML fixture checks actual scalar values, qualified XML names and
 native refusals; it does not claim a complete OMML graph migration.
 
+## Live instance graph bindings
+
+`lutaml_rs::graph` provides the language-independent live instance graph
+kernel from issue #49: `GraphSchema`/`ModelSpec`/`AttributeSpec` registration,
+stable `NodeId` handles (`NodeView`/`HostView`), `get`/`set`/`insert`/
+`remove`/`move`/`link`/`unlink`/`clear` operations, path compilation to lenses,
+snapshot/restore, dirty sets and mutation logs, complement residue, cycle
+checks, and the shared `GraphRequest`/`GraphResponse` JSON protocol. Casting,
+validation, mutation ordering, and deterministic `ErrorCode`s live only in
+this kernel.
+
+Host bindings project the exact same handles and operation JSON:
+
+- Python (`ext/python`): `lutaml.Graph` / `lutaml.NodeView` / `lutaml.GraphError`
+  with `execute_json`, direct methods, path methods, `compile_path`, and
+  `to_neutral`/`from_neutral` value-map conversion (`lutaml_rs` re-exports the
+  same names).
+- Ruby (`ext/ruby`): `Lutaml::Native::Graph` / `NodeView` / `GraphError` with
+  `execute_json`, direct methods, path methods, and neutral conversion
+  helpers.
+- WASM/TS (`src/graph/wasm.rs`, `src/wasm/graph.mjs`): numeric graph handles,
+  `graph_execute_json`/`graph_apply_json`, node-view JSON exports, and thin
+  `Graph`/`NodeView` JS classes compatible with the same operation JSON.
+
+`tests/fixtures/graph/binding_sequence.json` pins the same request sequence,
+responses, and byte-identical snapshot; Rust (`tests/graph_bindings.rs`),
+Python (`ext/python/tests/test_graph.py`), Ruby
+(`ext/ruby/spec/graph_spec.rb`), and Node-WASM (`tests/wasm_graph/run.mjs`)
+all assert identical output.
+
+Remaining gap: path lenses address nodes, attribute slots, and collection
+entries (`items[0].name`, escaped segments) only. Structural children and
+links are addressable through `Address::Children`/`Child`/`Links` and the host
+methods, not through dotted path syntax yet. Dirty-state materialization is
+exposed as neutral maps (`InstanceGraph::dirty_value`,
+`mutation_log_value`, and the host `dirty`/`mutation_log` methods).
+
 ## Grammar pipeline
 
 The optional `grammar` feature integrates parsanol 1.8.14 as the PARG

@@ -298,6 +298,7 @@ pub(crate) fn execution_error(ruby: &Ruby, error: &ExecutionError) -> Error {
         }
         ExecutionError::Refusal(_)
         | ExecutionError::UnsupportedFormat { .. }
+        | ExecutionError::LaneUnavailable { .. }
         | ExecutionError::Fallback { .. }
         | ExecutionError::UnsupportedRow { .. }
         | ExecutionError::CustomType { .. } => unsupported_plan_shape(ruby, error.to_string()),
