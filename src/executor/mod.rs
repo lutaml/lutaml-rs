@@ -1,0 +1,574 @@
+//! Explicit frame-stack plan executor for key-value formats.
+//!
+//! Hydration and emission use heap-allocated frame stacks with one frame per
+//! model under construction, so depth is bounded by the heap and never by the
+//! call stack (a 20,000-level recursive model graph hydrates and emits
+//! without overflow). Hydrated models live in a flat arena; nested models are
+//! `NodeId` references, keeping both the object graph and its drop shallow.
+
+pub mod cast;
+mod emit;
+mod hydrate;
+
+pub use cast::cast_builtin;
+
+use crate::contracts::{BuiltinType, TypeBindings};
+use crate::plan::{PlanError, PlanFormat, PlanGraph, PlanId, Refusal, ScalarType};
+use crate::value::Value;
+use std::collections::BTreeMap;
+use std::fmt;
+
+pub type NodeId = usize;
+
+/// A cast scalar value: booleans, or a typed exact lexical string.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ScalarValue {
+    Boolean(bool),
+    Text { builtin: BuiltinType, value: String },
+}
+
+impl ScalarValue {
+    pub fn text(builtin: BuiltinType, value: impl Into<String>) -> Self {
+        Self::Text {
+            builtin,
+            value: value.into(),
+        }
+    }
+
+    pub fn is_boolean(&self) -> bool {
+        matches!(self, Self::Boolean(_))
+    }
+
+    pub fn as_boolean(&self) -> Option<bool> {
+        match self {
+            Self::Boolean(value) => Some(*value),
+            Self::Text { .. } => None,
+        }
+    }
+
+    pub fn builtin(&self) -> Option<&BuiltinType> {
+        match self {
+            Self::Text { builtin, .. } => Some(builtin),
+            Self::Boolean(_) => None,
+        }
+    }
+
+    pub fn as_text(&self) -> Option<&str> {
+        match self {
+            Self::Text { value, .. } => Some(value),
+            Self::Boolean(_) => None,
+        }
+    }
+
+    pub fn text_value(&self) -> Option<&str> {
+        self.as_text()
+    }
+}
+
+/// A hydrated attribute value. Nested models are arena references, so the
+/// value tree itself is shallow for recursive model graphs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HydratedValue {
+    Null,
+    Scalar(ScalarValue),
+    Array(Vec<HydratedValue>),
+    /// A neutral value carried verbatim (builtin `hash`, unmapped extras).
+    Raw(Value),
+    Model(NodeId),
+}
+
+impl HydratedValue {
+    pub fn as_scalar(&self) -> Option<&ScalarValue> {
+        match self {
+            Self::Scalar(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    pub fn as_text(&self) -> Option<&str> {
+        self.as_scalar().and_then(ScalarValue::as_text)
+    }
+
+    pub fn as_boolean(&self) -> Option<bool> {
+        self.as_scalar().and_then(ScalarValue::as_boolean)
+    }
+
+    pub fn as_array(&self) -> Option<&[HydratedValue]> {
+        match self {
+            Self::Array(items) => Some(items),
+            _ => None,
+        }
+    }
+
+    pub fn as_model(&self) -> Option<NodeId> {
+        match self {
+            Self::Model(id) => Some(*id),
+            _ => None,
+        }
+    }
+
+    pub fn as_raw(&self) -> Option<&Value> {
+        match self {
+            Self::Raw(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    pub fn is_null(&self) -> bool {
+        matches!(self, Self::Null)
+    }
+}
+
+/// Per-attribute field state. `Absent` is distinct from an explicit `Null`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FieldValue {
+    Absent,
+    Null,
+    Value(HydratedValue),
+}
+
+impl FieldValue {
+    pub fn is_absent(&self) -> bool {
+        matches!(self, Self::Absent)
+    }
+
+    pub fn is_null(&self) -> bool {
+        matches!(self, Self::Null)
+    }
+
+    pub fn value(&self) -> Option<&HydratedValue> {
+        match self {
+            Self::Value(value) => Some(value),
+            Self::Absent | Self::Null => None,
+        }
+    }
+
+    pub fn into_value(self) -> Option<HydratedValue> {
+        match self {
+            Self::Value(value) => Some(value),
+            Self::Absent | Self::Null => None,
+        }
+    }
+}
+
+/// One hydrated model instance in the document arena.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HydratedModel {
+    pub plan_id: PlanId,
+    pub model: String,
+    pub fields: Vec<(String, FieldValue)>,
+}
+
+impl HydratedModel {
+    pub fn new(plan_id: impl Into<PlanId>, model: impl Into<String>) -> Self {
+        Self {
+            plan_id: plan_id.into(),
+            model: model.into(),
+            fields: Vec::new(),
+        }
+    }
+
+    pub fn field(&self, attribute: &str) -> Option<&FieldValue> {
+        self.fields
+            .iter()
+            .find(|(name, _)| name == attribute)
+            .map(|(_, value)| value)
+    }
+
+    pub fn field_mut(&mut self, attribute: &str) -> Option<&mut FieldValue> {
+        self.fields
+            .iter_mut()
+            .find(|(name, _)| name == attribute)
+            .map(|(_, value)| value)
+    }
+
+    pub fn value(&self, attribute: &str) -> Option<&HydratedValue> {
+        self.field(attribute).and_then(FieldValue::value)
+    }
+
+    pub fn set_field(&mut self, attribute: impl Into<String>, value: FieldValue) {
+        let attribute = attribute.into();
+        if let Some((_, slot)) = self.fields.iter_mut().find(|(name, _)| name == &attribute) {
+            *slot = value;
+        } else {
+            self.fields.push((attribute, value));
+        }
+    }
+}
+
+/// A hydrated document: root instance plus the flat node arena.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HydratedDocument {
+    pub root: NodeId,
+    pub nodes: Vec<HydratedModel>,
+}
+
+impl HydratedDocument {
+    pub fn new(plan_id: impl Into<PlanId>, model: impl Into<String>) -> Self {
+        Self {
+            root: 0,
+            nodes: vec![HydratedModel::new(plan_id, model)],
+        }
+    }
+
+    pub fn from_node(plan_id: impl Into<PlanId>, model: impl Into<String>) -> (Self, NodeId) {
+        Self {
+            root: 0,
+            nodes: vec![HydratedModel::new(plan_id, model)],
+        }
+        .into_pair()
+    }
+
+    fn into_pair(self) -> (Self, NodeId) {
+        let root = self.root;
+        (self, root)
+    }
+
+    pub fn add_node(&mut self, plan_id: impl Into<PlanId>, model: impl Into<String>) -> NodeId {
+        let id = self.nodes.len();
+        self.nodes.push(HydratedModel::new(plan_id, model));
+        id
+    }
+
+    pub fn node(&self, id: NodeId) -> &HydratedModel {
+        &self.nodes[id]
+    }
+
+    pub fn node_mut(&mut self, id: NodeId) -> &mut HydratedModel {
+        &mut self.nodes[id]
+    }
+
+    pub fn root_node(&self) -> &HydratedModel {
+        &self.nodes[self.root]
+    }
+
+    pub fn root_model_mut(&mut self) -> &mut HydratedModel {
+        &mut self.nodes[self.root]
+    }
+
+    pub fn set_field(&mut self, node: NodeId, attribute: impl Into<String>, value: FieldValue) {
+        self.nodes[node].set_field(attribute, value);
+    }
+
+    pub fn set_root_field(&mut self, attribute: impl Into<String>, value: FieldValue) {
+        self.nodes[self.root].set_field(attribute, value);
+    }
+
+    pub fn field(&self, node: NodeId, attribute: &str) -> Option<&FieldValue> {
+        self.nodes[node].field(attribute)
+    }
+}
+
+/// A host-supplied native cast for an explicitly bound custom value type.
+pub type CustomCastFn = fn(&Value) -> Result<HydratedValue, ExecutionError>;
+
+/// Execution options for hydration.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HydrateOptions {
+    /// Runtime value-map overrides (`nil:`, `empty:`, `omitted:`) force the
+    /// interpretive absent path, which this native executor refuses.
+    pub runtime_value_map_override: bool,
+}
+
+/// The native KV plan executor.
+#[derive(Clone, Default)]
+pub struct Executor {
+    type_bindings: TypeBindings,
+    custom_casts: BTreeMap<String, CustomCastFn>,
+}
+
+impl Executor {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_type_bindings(mut self, type_bindings: TypeBindings) -> Self {
+        self.type_bindings = type_bindings;
+        self
+    }
+
+    pub fn type_bindings(&self) -> &TypeBindings {
+        &self.type_bindings
+    }
+
+    pub fn with_custom_cast(mut self, type_id: impl Into<String>, caster: CustomCastFn) -> Self {
+        self.custom_casts.insert(type_id.into(), caster);
+        self
+    }
+
+    pub fn register_custom_cast(&mut self, type_id: impl Into<String>, caster: CustomCastFn) {
+        self.custom_casts.insert(type_id.into(), caster);
+    }
+
+    /// Hydrate a neutral document through the root plan.
+    pub fn hydrate(
+        &self,
+        graph: &PlanGraph,
+        plan_id: &str,
+        input: &Value,
+    ) -> Result<HydratedDocument, ExecutionError> {
+        self.hydrate_with_options(graph, plan_id, input, &HydrateOptions::default())
+    }
+
+    pub fn hydrate_with_options(
+        &self,
+        graph: &PlanGraph,
+        plan_id: &str,
+        input: &Value,
+        options: &HydrateOptions,
+    ) -> Result<HydratedDocument, ExecutionError> {
+        if options.runtime_value_map_override {
+            return Err(ExecutionError::Refusal(Refusal::RuntimeValueMapOverride {
+                plan: plan_id.to_owned(),
+                attribute: None,
+            }));
+        }
+        self.gate_reachable(graph, plan_id)?;
+        let plan = graph
+            .plan(plan_id)
+            .ok_or_else(|| ExecutionError::UnknownPlan {
+                plan_id: plan_id.to_owned(),
+            })?;
+        if !plan.format.is_kv() {
+            return Err(ExecutionError::UnsupportedFormat {
+                plan_id: plan_id.to_owned(),
+                format: plan.format,
+            });
+        }
+        hydrate::hydrate_document(self, graph, plan_id, input)
+    }
+
+    /// Hydrate a `serde_json::Value` document.
+    pub fn hydrate_serde(
+        &self,
+        graph: &PlanGraph,
+        plan_id: &str,
+        input: &serde_json::Value,
+    ) -> Result<HydratedDocument, ExecutionError> {
+        let value = Value::from(input);
+        self.hydrate(graph, plan_id, &value)
+    }
+
+    /// Parse JSON with the crate's iterative parser, then hydrate.
+    pub fn hydrate_json(
+        &self,
+        graph: &PlanGraph,
+        plan_id: &str,
+        input: &str,
+    ) -> Result<HydratedDocument, ExecutionError> {
+        let value = Value::parse_json(input).map_err(|error| ExecutionError::InvalidInput {
+            detail: error.to_string(),
+        })?;
+        self.hydrate(graph, plan_id, &value)
+    }
+
+    /// Emit a hydrated document through the root plan with the explicit
+    /// frame-stack serializer.
+    pub fn emit(
+        &self,
+        graph: &PlanGraph,
+        plan_id: &str,
+        document: &HydratedDocument,
+    ) -> Result<Value, ExecutionError> {
+        self.gate_reachable(graph, plan_id)?;
+        let plan = graph
+            .plan(plan_id)
+            .ok_or_else(|| ExecutionError::UnknownPlan {
+                plan_id: plan_id.to_owned(),
+            })?;
+        if !plan.format.is_kv() {
+            return Err(ExecutionError::UnsupportedFormat {
+                plan_id: plan_id.to_owned(),
+                format: plan.format,
+            });
+        }
+        emit::emit_document(self, graph, plan_id, document)
+    }
+
+    /// Emit using the root node's own plan id.
+    pub fn emit_root(
+        &self,
+        graph: &PlanGraph,
+        document: &HydratedDocument,
+    ) -> Result<Value, ExecutionError> {
+        let plan_id = document.root_node().plan_id.clone();
+        self.emit(graph, &plan_id, document)
+    }
+
+    /// Cast a declared row scalar type.
+    pub(crate) fn cast_scalar_type(
+        &self,
+        scalar_type: &ScalarType,
+        value: &Value,
+    ) -> Result<HydratedValue, ExecutionError> {
+        match scalar_type {
+            ScalarType::Builtin(builtin) => cast_builtin(builtin, value),
+            ScalarType::Custom(type_id) => {
+                let binding = self
+                    .type_bindings
+                    .get(type_id)
+                    .filter(|binding| !binding.rust_type.trim().is_empty());
+                if binding.is_none() {
+                    return Err(ExecutionError::Refusal(Refusal::CustomTypeWithoutBinding {
+                        plan: String::new(),
+                        attribute: String::new(),
+                        type_id: type_id.clone(),
+                    }));
+                }
+                let Some(caster) = self.custom_casts.get(type_id) else {
+                    return Err(ExecutionError::CustomType {
+                        type_id: type_id.clone(),
+                        detail: "bound custom type has no native caster registered".into(),
+                    });
+                };
+                caster(value)
+            }
+        }
+    }
+
+    pub(crate) fn gate_reachable(
+        &self,
+        graph: &PlanGraph,
+        plan_id: &str,
+    ) -> Result<(), ExecutionError> {
+        graph.validate().map_err(ExecutionError::Plan)?;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut queue = vec![plan_id.to_owned()];
+        while let Some(id) = queue.pop() {
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            let plan = graph.plan(&id).ok_or_else(|| ExecutionError::UnknownPlan {
+                plan_id: id.clone(),
+            })?;
+            if let Some(refusal) = plan.refusals(&self.type_bindings).into_iter().next() {
+                return Err(ExecutionError::Refusal(refusal));
+            }
+            for referenced in plan.referenced_plans() {
+                queue.push(referenced);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Debug for Executor {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Executor")
+            .field(
+                "type_bindings",
+                &self.type_bindings.keys().collect::<Vec<_>>(),
+            )
+            .field(
+                "custom_casts",
+                &self.custom_casts.keys().collect::<Vec<_>>(),
+            )
+            .finish()
+    }
+}
+
+/// Errors returned by the native executor. `Fallback` signals a shape the
+/// plan does not cover (the host unwinds to the Ruby interpretive path);
+/// `CyclicModel` is the `CyclicModelError` parity error.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExecutionError {
+    Plan(PlanError),
+    Refusal(Refusal),
+    UnknownPlan {
+        plan_id: String,
+    },
+    UnsupportedFormat {
+        plan_id: String,
+        format: PlanFormat,
+    },
+    InvalidInput {
+        detail: String,
+    },
+    NonObjectDocument {
+        plan_id: String,
+    },
+    Fallback {
+        plan_id: String,
+        detail: String,
+    },
+    Cast {
+        builtin: String,
+        value: String,
+        detail: String,
+    },
+    CustomType {
+        type_id: String,
+        detail: String,
+    },
+    UnsupportedRow {
+        plan_id: String,
+        detail: String,
+    },
+    CyclicModel {
+        plan_id: String,
+        model: String,
+    },
+}
+
+impl ExecutionError {
+    pub fn is_cyclic(&self) -> bool {
+        matches!(self, Self::CyclicModel { .. })
+    }
+
+    pub fn is_fallback(&self) -> bool {
+        matches!(self, Self::Fallback { .. })
+    }
+
+    pub fn is_refusal(&self) -> bool {
+        matches!(self, Self::Refusal(_))
+    }
+}
+
+impl fmt::Display for ExecutionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Plan(error) => write!(f, "{error}"),
+            Self::Refusal(refusal) => write!(f, "refused: {refusal}"),
+            Self::UnknownPlan { plan_id } => write!(f, "unknown plan: {plan_id}"),
+            Self::UnsupportedFormat { plan_id, format } => {
+                write!(f, "plan {plan_id}: format {format} is not executable here")
+            }
+            Self::InvalidInput { detail } => write!(f, "invalid input: {detail}"),
+            Self::NonObjectDocument { plan_id } => {
+                write!(f, "plan {plan_id}: document must be an object")
+            }
+            Self::Fallback { plan_id, detail } => {
+                write!(f, "plan {plan_id}: fallback to interpretive walk: {detail}")
+            }
+            Self::Cast {
+                builtin,
+                value,
+                detail,
+            } => write!(f, "cast to {builtin} failed for {value}: {detail}"),
+            Self::CustomType { type_id, detail } => {
+                write!(f, "custom type {type_id}: {detail}")
+            }
+            Self::UnsupportedRow { plan_id, detail } => {
+                write!(f, "plan {plan_id}: unsupported row: {detail}")
+            }
+            Self::CyclicModel { plan_id, model } => write!(
+                f,
+                "CyclicModelError: model {model} (plan {plan_id}) is reachable from itself"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ExecutionError {}
+
+impl From<PlanError> for ExecutionError {
+    fn from(error: PlanError) -> Self {
+        Self::Plan(error)
+    }
+}
+
+impl From<Refusal> for ExecutionError {
+    fn from(refusal: Refusal) -> Self {
+        Self::Refusal(refusal)
+    }
+}

@@ -1,0 +1,1520 @@
+//! Versioned compiled-plan graph and refusal gates.
+//!
+//! A plan graph is a table keyed by plan identifier. Nested models reference
+//! child plans by identifier (`PlanId`) — never by inline expansion — so
+//! recursive and mutually recursive model graphs compile as finite graphs.
+//! A compile session stages every plan it builds and publishes the whole
+//! table atomically only when the outermost build succeeds.
+
+pub mod xml;
+
+pub use xml::{
+    XmlEngineRowKind, XmlRow, XmlRowKind, BUCKET_ROW_KINDS, CHILD_ROW_KINDS, CONTENT_KINDS,
+    EMITTABLE_KINDS, MERGEABLE_COLLECTION_ROW_KINDS, NESTED_ROW_KINDS, ORDERED_ROW_KINDS,
+    PER_NODE_ROW_KINDS, PLACEHOLDER_KINDS, SERIALIZABLE_KINDS, TEXT_ROW_KINDS,
+};
+
+use crate::contracts::{BuiltinType, ContractResult, CustomSerialization, TypeBindings};
+use crate::value::Value;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+pub type PlanId = String;
+
+/// The plan wire version this crate implements.
+pub const PLAN_VERSION: u32 = 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PlanFormat {
+    Json,
+    Yaml,
+    Xml,
+    Toml,
+    Hash,
+}
+
+impl PlanFormat {
+    pub fn is_kv(self) -> bool {
+        !matches!(self, Self::Xml)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Json => "json",
+            Self::Yaml => "yaml",
+            Self::Xml => "xml",
+            Self::Toml => "toml",
+            Self::Hash => "hash",
+        }
+    }
+}
+
+impl fmt::Display for PlanFormat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// The compiled absent-key action (#1311).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AbsentAction {
+    Set,
+    Skip,
+    Walk,
+}
+
+/// The `render_nil` policy attached to a compiled KV emission row.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum RenderNil {
+    #[default]
+    Omit,
+    AsNil,
+    AsEmpty,
+    AsBlank,
+}
+
+impl RenderNil {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Omit => "omit",
+            Self::AsNil => "as_nil",
+            Self::AsEmpty => "as_empty",
+            Self::AsBlank => "as_blank",
+        }
+    }
+}
+
+impl Serialize for RenderNil {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for RenderNil {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            Bool(bool),
+            Text(String),
+        }
+        match Wire::deserialize(deserializer)? {
+            Wire::Bool(true) => Ok(Self::AsNil),
+            Wire::Bool(false) => Ok(Self::Omit),
+            Wire::Text(text) => match text.as_str() {
+                "omit" | "omitted" => Ok(Self::Omit),
+                "as_nil" | "nil" => Ok(Self::AsNil),
+                "as_empty" | "empty" => Ok(Self::AsEmpty),
+                "as_blank" | "blank" => Ok(Self::AsBlank),
+                other => Err(serde::de::Error::custom(format!(
+                    "unknown render_nil policy: {other}"
+                ))),
+            },
+        }
+    }
+}
+
+/// Portable scalar type identifier: a builtin registry name, or a custom
+/// `Type::Value` identifier that must be bound through `type_bindings`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ScalarType {
+    Builtin(BuiltinType),
+    Custom(String),
+}
+
+impl ScalarType {
+    pub fn custom_id(&self) -> Option<&str> {
+        match self {
+            Self::Builtin(_) => None,
+            Self::Custom(id) => Some(id),
+        }
+    }
+
+    pub fn builtin(&self) -> Option<&BuiltinType> {
+        match self {
+            Self::Builtin(name) => Some(name),
+            Self::Custom(_) => None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ScalarTypeWire {
+    Name(String),
+    Tagged {
+        kind: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        id: Option<String>,
+    },
+}
+
+impl<'de> Deserialize<'de> for ScalarType {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match ScalarTypeWire::deserialize(deserializer)? {
+            ScalarTypeWire::Name(name) => builtin_from_name(&name)
+                .map(ScalarType::Builtin)
+                .map(Ok)
+                .unwrap_or_else(|| Ok(ScalarType::Custom(name))),
+            ScalarTypeWire::Tagged { kind, name, id } => match kind.as_str() {
+                "builtin" => {
+                    let name = name.ok_or_else(|| serde::de::Error::missing_field("name"))?;
+                    builtin_from_name(&name)
+                        .map(ScalarType::Builtin)
+                        .ok_or_else(|| serde::de::Error::custom(format!("unknown builtin: {name}")))
+                }
+                "value" | "custom" => {
+                    let id = id
+                        .or(name)
+                        .ok_or_else(|| serde::de::Error::missing_field("id"))?;
+                    Ok(ScalarType::Custom(id))
+                }
+                other => Err(serde::de::Error::custom(format!(
+                    "unknown scalar type kind: {other}"
+                ))),
+            },
+        }
+    }
+}
+
+impl Serialize for ScalarType {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Builtin(name) => name.serialize(serializer),
+            Self::Custom(id) => {
+                use serde::ser::SerializeMap;
+                let mut map = serializer.serialize_map(Some(2))?;
+                map.serialize_entry("kind", "value")?;
+                map.serialize_entry("id", id)?;
+                map.end()
+            }
+        }
+    }
+}
+
+fn builtin_from_name(name: &str) -> Option<BuiltinType> {
+    serde_json::from_value::<BuiltinType>(serde_json::Value::String(name.to_owned())).ok()
+}
+
+/// Compiled child-map path in a `child_map` row.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ChildMapPath {
+    Key,
+    Value,
+    Path(Vec<String>),
+}
+
+impl ChildMapPath {
+    pub fn from_slice(parts: &[&str]) -> Self {
+        Self::Path(parts.iter().map(|part| (*part).to_owned()).collect())
+    }
+}
+
+impl Serialize for ChildMapPath {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Key => serializer.serialize_str("key"),
+            Self::Value => serializer.serialize_str("value"),
+            Self::Path(parts) => parts.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ChildMapPath {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            One(String),
+            Many(Vec<String>),
+        }
+        match Wire::deserialize(deserializer)? {
+            Wire::One(name) => match name.as_str() {
+                "key" => Ok(Self::Key),
+                "value" => Ok(Self::Value),
+                _ => Ok(Self::Path(vec![name])),
+            },
+            Wire::Many(parts) => Ok(Self::Path(parts)),
+        }
+    }
+}
+
+/// Class-level discriminator (`polymorphic_map:`) carried by a `model` row.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolymorphicMap {
+    #[serde(alias = "key", alias = "name", alias = "attribute", alias = "field")]
+    pub discriminator: String,
+    #[serde(alias = "map", alias = "polymorphic_map", alias = "mapping")]
+    pub cases: BTreeMap<String, PlanId>,
+    /// Optional fallthrough plan; when absent, a mapped case resolving to the
+    /// row's declared plan uses the row's own plan.
+    #[serde(
+        default,
+        alias = "default",
+        alias = "fallback",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub fallthrough: Option<PlanId>,
+}
+
+/// The compiled child-map plan (child mappings, wire names, paths, keys-only
+/// flag, child attribute type, nested child plan identifier).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChildMapPlan {
+    #[serde(default, alias = "mappings")]
+    pub child_mappings: BTreeMap<String, ChildMapPath>,
+    #[serde(default, alias = "names")]
+    pub wire_names: BTreeMap<String, String>,
+    #[serde(default)]
+    pub paths: BTreeMap<String, ChildMapPath>,
+    #[serde(default)]
+    pub keys_only: bool,
+    #[serde(rename = "attr_type", default, alias = "attribute_type")]
+    pub attr_type: String,
+    #[serde(
+        default,
+        alias = "child_plan",
+        alias = "plan_id",
+        alias = "nested_plan",
+        alias = "plan_ref"
+    )]
+    pub plan: Option<PlanId>,
+}
+
+/// The catch-all `map_unmapped` target: collected unclaimed keys and the set
+/// of keys claimed by the plan's rules.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnmappedRow {
+    #[serde(alias = "attribute", alias = "to")]
+    pub target: String,
+    #[serde(default, alias = "claimed_keys", alias = "keys")]
+    pub claimed: BTreeSet<String>,
+}
+
+fn default_set() -> AbsentAction {
+    AbsentAction::Set
+}
+
+fn default_skip() -> AbsentAction {
+    AbsentAction::Skip
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// One compiled key-value row.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum KvRow {
+    Scalar {
+        #[serde(alias = "name", alias = "key", alias = "wire_name")]
+        wire: String,
+        #[serde(alias = "to")]
+        attribute: String,
+        #[serde(rename = "type", alias = "portable_type", alias = "type_id")]
+        scalar_type: ScalarType,
+        #[serde(default)]
+        collection: bool,
+        #[serde(default = "default_set", alias = "absent")]
+        absent_action: AbsentAction,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        default: Option<Value>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        empty_collection_default: bool,
+        #[serde(default, skip_serializing_if = "RenderNil::is_omit")]
+        render_nil: RenderNil,
+        #[serde(
+            default,
+            alias = "with",
+            alias = "custom_methods",
+            skip_serializing_if = "Option::is_none"
+        )]
+        custom: Option<CustomSerialization>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value_map: Option<BTreeMap<String, Value>>,
+    },
+    Model {
+        #[serde(alias = "name", alias = "key", alias = "wire_name")]
+        wire: String,
+        #[serde(alias = "to")]
+        attribute: String,
+        #[serde(
+            rename = "plan",
+            alias = "plan_id",
+            alias = "child_plan",
+            alias = "nested_plan",
+            alias = "plan_ref"
+        )]
+        plan: PlanId,
+        #[serde(default, alias = "register", skip_serializing_if = "Option::is_none")]
+        child_register: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        polymorphic_map: Option<PolymorphicMap>,
+        #[serde(default)]
+        collection: bool,
+        #[serde(default = "default_set", alias = "absent")]
+        absent_action: AbsentAction,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        default: Option<Value>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        empty_collection_default: bool,
+        #[serde(default, skip_serializing_if = "RenderNil::is_omit")]
+        render_nil: RenderNil,
+        #[serde(
+            default,
+            alias = "with",
+            alias = "custom_methods",
+            skip_serializing_if = "Option::is_none"
+        )]
+        custom: Option<CustomSerialization>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value_map: Option<BTreeMap<String, Value>>,
+    },
+    ChildMap {
+        #[serde(alias = "name", alias = "key", alias = "wire_name")]
+        wire: String,
+        #[serde(alias = "to")]
+        attribute: String,
+        #[serde(default, alias = "mappings")]
+        child_mappings: BTreeMap<String, ChildMapPath>,
+        #[serde(default, alias = "names")]
+        wire_names: BTreeMap<String, String>,
+        #[serde(default)]
+        paths: BTreeMap<String, ChildMapPath>,
+        #[serde(default)]
+        keys_only: bool,
+        #[serde(rename = "attr_type", default, alias = "attribute_type")]
+        attr_type: String,
+        #[serde(
+            default,
+            alias = "plan_id",
+            alias = "child_plan",
+            alias = "nested_plan",
+            alias = "plan_ref"
+        )]
+        plan: Option<PlanId>,
+        #[serde(default = "default_true")]
+        collection: bool,
+        #[serde(default = "default_skip", alias = "absent")]
+        absent_action: AbsentAction,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        default: Option<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        render_nil: Option<RenderNil>,
+        #[serde(
+            default,
+            alias = "with",
+            alias = "custom_methods",
+            skip_serializing_if = "Option::is_none"
+        )]
+        custom: Option<CustomSerialization>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value_map: Option<BTreeMap<String, Value>>,
+    },
+    Unmapped {
+        #[serde(alias = "attribute")]
+        target: String,
+        #[serde(default)]
+        claimed: BTreeSet<String>,
+    },
+}
+
+impl RenderNil {
+    pub fn is_omit(&self) -> bool {
+        matches!(self, Self::Omit)
+    }
+}
+
+impl KvRow {
+    pub fn kind_name(&self) -> &'static str {
+        match self {
+            Self::Scalar { .. } => "scalar",
+            Self::Model { .. } => "model",
+            Self::ChildMap { .. } => "child_map",
+            Self::Unmapped { .. } => "unmapped",
+        }
+    }
+
+    pub fn wire(&self) -> Option<&str> {
+        match self {
+            Self::Scalar { wire, .. } | Self::Model { wire, .. } | Self::ChildMap { wire, .. } => {
+                Some(wire)
+            }
+            Self::Unmapped { .. } => None,
+        }
+    }
+
+    pub fn attribute(&self) -> Option<&str> {
+        match self {
+            Self::Scalar { attribute, .. }
+            | Self::Model { attribute, .. }
+            | Self::ChildMap { attribute, .. } => Some(attribute),
+            Self::Unmapped { .. } => None,
+        }
+    }
+
+    pub fn collection(&self) -> bool {
+        match self {
+            Self::Scalar { collection, .. } | Self::Model { collection, .. } => *collection,
+            Self::ChildMap { collection, .. } => *collection,
+            Self::Unmapped { .. } => false,
+        }
+    }
+
+    pub fn absent_action(&self) -> Option<AbsentAction> {
+        match self {
+            Self::Scalar { absent_action, .. }
+            | Self::Model { absent_action, .. }
+            | Self::ChildMap { absent_action, .. } => Some(*absent_action),
+            Self::Unmapped { .. } => None,
+        }
+    }
+
+    pub fn render_nil(&self) -> RenderNil {
+        match self {
+            Self::Scalar { render_nil, .. } | Self::Model { render_nil, .. } => *render_nil,
+            Self::ChildMap { render_nil, .. } => render_nil.unwrap_or_default(),
+            Self::Unmapped { .. } => RenderNil::Omit,
+        }
+    }
+
+    pub fn custom(&self) -> Option<&CustomSerialization> {
+        match self {
+            Self::Scalar { custom, .. }
+            | Self::Model { custom, .. }
+            | Self::ChildMap { custom, .. } => custom.as_ref(),
+            Self::Unmapped { .. } => None,
+        }
+    }
+
+    pub fn value_map(&self) -> Option<&BTreeMap<String, Value>> {
+        match self {
+            Self::Scalar { value_map, .. }
+            | Self::Model { value_map, .. }
+            | Self::ChildMap { value_map, .. } => value_map.as_ref(),
+            Self::Unmapped { .. } => None,
+        }
+    }
+
+    pub fn child_map_plan(&self) -> Option<ChildMapPlan> {
+        match self {
+            Self::ChildMap {
+                child_mappings,
+                wire_names,
+                paths,
+                keys_only,
+                attr_type,
+                plan,
+                ..
+            } => Some(ChildMapPlan {
+                child_mappings: child_mappings.clone(),
+                wire_names: wire_names.clone(),
+                paths: paths.clone(),
+                keys_only: *keys_only,
+                attr_type: attr_type.clone(),
+                plan: plan.clone(),
+            }),
+            _ => None,
+        }
+    }
+
+    pub fn default_value(&self) -> Option<&Value> {
+        match self {
+            Self::Scalar { default, .. }
+            | Self::Model { default, .. }
+            | Self::ChildMap { default, .. } => default.as_ref(),
+            Self::Unmapped { .. } => None,
+        }
+    }
+
+    pub fn empty_collection_default(&self) -> bool {
+        match self {
+            Self::Scalar {
+                empty_collection_default,
+                ..
+            }
+            | Self::Model {
+                empty_collection_default,
+                ..
+            } => *empty_collection_default,
+            _ => false,
+        }
+    }
+
+    pub fn as_unmapped(&self) -> Option<UnmappedRow> {
+        match self {
+            Self::Unmapped { target, claimed } => Some(UnmappedRow {
+                target: target.clone(),
+                claimed: claimed.clone(),
+            }),
+            _ => None,
+        }
+    }
+}
+
+impl From<UnmappedRow> for KvRow {
+    fn from(row: UnmappedRow) -> Self {
+        Self::Unmapped {
+            target: row.target,
+            claimed: row.claimed,
+        }
+    }
+}
+
+/// Rows of a plan, typed by the plan's format lane.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlanRows {
+    Kv(Vec<KvRow>),
+    Xml(Vec<XmlRow>),
+}
+
+/// One versioned plan envelope.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plan {
+    pub plan_version: u32,
+    pub format: PlanFormat,
+    pub model: String,
+    pub register: Option<String>,
+    pub rows: PlanRows,
+    pub unmapped: Option<UnmappedRow>,
+    /// XML ordered-content metadata (`element_order`).
+    pub element_order: Option<Vec<String>>,
+    pub ordered: Option<bool>,
+}
+
+impl Plan {
+    pub fn kv(
+        format: PlanFormat,
+        model: impl Into<String>,
+        register: Option<String>,
+        rows: Vec<KvRow>,
+        unmapped: Option<UnmappedRow>,
+    ) -> Self {
+        Self {
+            plan_version: PLAN_VERSION,
+            format,
+            model: model.into(),
+            register,
+            rows: PlanRows::Kv(rows),
+            unmapped,
+            element_order: None,
+            ordered: None,
+        }
+    }
+
+    pub fn xml(
+        model: impl Into<String>,
+        register: Option<String>,
+        rows: Vec<XmlRow>,
+        element_order: Option<Vec<String>>,
+    ) -> Self {
+        Self {
+            plan_version: PLAN_VERSION,
+            format: PlanFormat::Xml,
+            model: model.into(),
+            register,
+            rows: PlanRows::Xml(rows),
+            unmapped: None,
+            element_order,
+            ordered: None,
+        }
+    }
+
+    pub fn kv_rows(&self) -> Option<&[KvRow]> {
+        match &self.rows {
+            PlanRows::Kv(rows) => Some(rows),
+            PlanRows::Xml(_) => None,
+        }
+    }
+
+    pub fn xml_rows(&self) -> Option<&[XmlRow]> {
+        match &self.rows {
+            PlanRows::Xml(rows) => Some(rows),
+            PlanRows::Kv(_) => None,
+        }
+    }
+
+    /// Any unmapped row, taking the envelope slot first and then scanning
+    /// inline `unmapped` rows.
+    pub fn unmapped_row(&self) -> Option<UnmappedRow> {
+        if let Some(unmapped) = &self.unmapped {
+            return Some(unmapped.clone());
+        }
+        self.kv_rows()
+            .and_then(|rows| rows.iter().find_map(KvRow::as_unmapped))
+    }
+
+    /// Nested plan identifiers referenced by this plan.
+    pub fn referenced_plans(&self) -> Vec<PlanId> {
+        let mut refs = Vec::new();
+        match &self.rows {
+            PlanRows::Kv(rows) => {
+                for row in rows {
+                    match row {
+                        KvRow::Model {
+                            plan,
+                            polymorphic_map,
+                            ..
+                        } => {
+                            refs.push(plan.clone());
+                            if let Some(map) = polymorphic_map {
+                                refs.extend(map.cases.values().cloned());
+                                if let Some(fallthrough) = &map.fallthrough {
+                                    refs.push(fallthrough.clone());
+                                }
+                            }
+                        }
+                        KvRow::ChildMap {
+                            plan: Some(plan), ..
+                        } => refs.push(plan.clone()),
+                        _ => {}
+                    }
+                }
+            }
+            PlanRows::Xml(rows) => {
+                for row in rows {
+                    if let Some(plan) = &row.plan {
+                        refs.push(plan.clone());
+                    }
+                }
+            }
+        }
+        refs
+    }
+
+    /// Refusal gate for plan execution under the supplied type bindings.
+    /// XML plans use the XML hydration gate; key-value plans use the KV gate.
+    pub fn refusals(&self, type_bindings: &TypeBindings) -> Vec<Refusal> {
+        if self.format == PlanFormat::Xml {
+            return self.xml_hydration_refusals(type_bindings);
+        }
+        let mut refusals = Vec::new();
+        let Some(rows) = self.kv_rows() else {
+            return refusals;
+        };
+        for row in rows {
+            let attribute = row.attribute().unwrap_or("").to_owned();
+            if let Some(custom) = row.custom() {
+                if let Some(hook) = custom.from.as_ref().or(custom.to.as_ref()) {
+                    refusals.push(Refusal::CustomMethod {
+                        plan: self.model.clone(),
+                        attribute: attribute.clone(),
+                        hook: hook.clone(),
+                    });
+                }
+            }
+            if let Some(map) = row.value_map() {
+                if !map.is_empty() {
+                    refusals.push(Refusal::RuntimeValueMapOverride {
+                        plan: self.model.clone(),
+                        attribute: Some(attribute.clone()),
+                    });
+                }
+            }
+            if let KvRow::Scalar {
+                scalar_type: ScalarType::Custom(type_id),
+                ..
+            } = row
+            {
+                if !binding_present(type_bindings, type_id) {
+                    refusals.push(Refusal::CustomTypeWithoutBinding {
+                        plan: self.model.clone(),
+                        attribute: attribute.clone(),
+                        type_id: type_id.clone(),
+                    });
+                }
+            }
+        }
+        refusals
+    }
+
+    /// Refusal gate for XML native serialization: only
+    /// `PlanSerializer::SERIALIZABLE_KINDS` and no ordered content without
+    /// `element_order`.
+    pub fn xml_serialization_refusals(&self) -> Vec<Refusal> {
+        let mut refusals = Vec::new();
+        let Some(rows) = self.xml_rows() else {
+            return refusals;
+        };
+        if self.ordered == Some(true) && self.element_order.is_none() {
+            refusals.push(Refusal::UnsupportedShape {
+                plan: self.model.clone(),
+                detail: "ordered model without element_order".into(),
+            });
+        }
+        for row in rows {
+            if row.kind == XmlRowKind::CustomMethod || row.has_custom_hook() {
+                refusals.push(Refusal::CustomMethod {
+                    plan: self.model.clone(),
+                    attribute: row.attribute.clone().unwrap_or_default(),
+                    hook: row
+                        .custom
+                        .as_ref()
+                        .and_then(|custom| custom.from.clone().or_else(|| custom.to.clone()))
+                        .unwrap_or_else(|| "custom_method".into()),
+                });
+            }
+            if !row.kind.is_serializable() {
+                refusals.push(Refusal::XmlRowNotSerializable {
+                    plan: self.model.clone(),
+                    row_kind: row.kind,
+                });
+            }
+            if row.kind == XmlRowKind::OrderedDeferred && self.element_order.is_none() {
+                refusals.push(Refusal::UnsupportedShape {
+                    plan: self.model.clone(),
+                    detail: "ordered_deferred row without element_order".into(),
+                });
+            }
+        }
+        refusals
+    }
+
+    /// Refusal gate for XML hydration into the native engine.
+    pub fn xml_hydration_refusals(&self, type_bindings: &TypeBindings) -> Vec<Refusal> {
+        let mut refusals = Vec::new();
+        let Some(rows) = self.xml_rows() else {
+            return refusals;
+        };
+        if self.ordered == Some(true) && self.element_order.is_none() {
+            refusals.push(Refusal::UnsupportedShape {
+                plan: self.model.clone(),
+                detail: "ordered model without element_order".into(),
+            });
+        }
+        for row in rows {
+            let attribute = row.attribute.clone().unwrap_or_default();
+            if row.kind == XmlRowKind::CustomMethod || row.has_custom_hook() {
+                refusals.push(Refusal::CustomMethod {
+                    plan: self.model.clone(),
+                    attribute: attribute.clone(),
+                    hook: row
+                        .custom
+                        .as_ref()
+                        .and_then(|custom| custom.from.clone().or_else(|| custom.to.clone()))
+                        .unwrap_or_else(|| "custom_method".into()),
+                });
+            }
+            match row.kind {
+                XmlRowKind::WildcardAny => refusals.push(Refusal::UnsupportedShape {
+                    plan: self.model.clone(),
+                    detail: "wildcard_any row".into(),
+                }),
+                XmlRowKind::Spelling => refusals.push(Refusal::UnsupportedShape {
+                    plan: self.model.clone(),
+                    detail: "spelling row (multiple-mapping spellings)".into(),
+                }),
+                XmlRowKind::Raw => {
+                    refusals.push(Refusal::UnsupportedShape {
+                        plan: self.model.clone(),
+                        detail: "raw capture row".into(),
+                    });
+                }
+                XmlRowKind::CollectionCb => refusals.push(Refusal::UnsupportedShape {
+                    plan: self.model.clone(),
+                    detail: "callback row".into(),
+                }),
+                XmlRowKind::ChildDeferred => refusals.push(Refusal::UnsupportedShape {
+                    plan: self.model.clone(),
+                    detail: "child_deferred row".into(),
+                }),
+                XmlRowKind::Polymorphic => refusals.push(Refusal::UnsupportedShape {
+                    plan: self.model.clone(),
+                    detail: "polymorphic row".into(),
+                }),
+                XmlRowKind::OrderedDeferred if self.element_order.is_none() => {
+                    refusals.push(Refusal::UnsupportedShape {
+                        plan: self.model.clone(),
+                        detail: "ordered_deferred row without element_order".into(),
+                    })
+                }
+                _ => {}
+            }
+            if row.instance_dependent {
+                refusals.push(Refusal::UnsupportedShape {
+                    plan: self.model.clone(),
+                    detail: "instance-dependent namespaced spelling".into(),
+                });
+            }
+            if let Some(ScalarType::Custom(type_id)) = &row.value_type {
+                if !binding_present(type_bindings, type_id) {
+                    refusals.push(Refusal::CustomTypeWithoutBinding {
+                        plan: self.model.clone(),
+                        attribute: attribute.clone(),
+                        type_id: type_id.clone(),
+                    });
+                }
+            }
+        }
+        refusals
+    }
+}
+
+fn binding_present(type_bindings: &TypeBindings, type_id: &str) -> bool {
+    type_bindings
+        .get(type_id)
+        .is_some_and(|binding| !binding.rust_type.trim().is_empty())
+}
+
+// ---- Plan wire serialization -------------------------------------------------
+
+impl Serialize for Plan {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let row_values: Vec<serde_json::Value> = match &self.rows {
+            PlanRows::Kv(rows) => rows
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<Result<_, _>>()
+                .map_err(serde::ser::Error::custom)?,
+            PlanRows::Xml(rows) => rows
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<Result<_, _>>()
+                .map_err(serde::ser::Error::custom)?,
+        };
+        let mut count = 6;
+        if self.element_order.is_some() {
+            count += 1;
+        }
+        if self.ordered.is_some() {
+            count += 1;
+        }
+        let mut map = serializer.serialize_map(Some(count))?;
+        map.serialize_entry("plan_version", &self.plan_version)?;
+        map.serialize_entry("format", &self.format)?;
+        map.serialize_entry("model", &self.model)?;
+        map.serialize_entry("register", &self.register)?;
+        map.serialize_entry("rows", &row_values)?;
+        map.serialize_entry("unmapped", &self.unmapped)?;
+        if let Some(order) = &self.element_order {
+            map.serialize_entry("element_order", order)?;
+        }
+        if let Some(ordered) = &self.ordered {
+            map.serialize_entry("ordered", ordered)?;
+        }
+        map.end()
+    }
+}
+
+/// Accept both flat child_map rows and rows carrying a nested
+/// `child_plan` object (the compiled child-map plan descriptor).
+fn normalize_kv_row_value(mut value: serde_json::Value) -> serde_json::Value {
+    let Some(object) = value.as_object_mut() else {
+        return value;
+    };
+    let default = object.get("default").cloned();
+    if let Some(default_value) = default {
+        if let Some(default_object) = default_value.as_object() {
+            if let Some(serde_json::Value::Bool(present)) = default_object.get("present") {
+                if !*present {
+                    object.remove("default");
+                } else if let Some(value) = default_object.get("value") {
+                    object.insert("default".to_owned(), value.clone());
+                }
+            }
+        }
+    }
+    if object.get("kind").and_then(serde_json::Value::as_str) != Some("child_map") {
+        return value;
+    }
+    let Some(nested) = object.remove("child_plan") else {
+        return value;
+    };
+    match nested {
+        serde_json::Value::Object(map) => {
+            for (key, nested_value) in map {
+                let target_key = match key.as_str() {
+                    "child_plan" | "child_plan_id" | "plan_id" => "plan".to_owned(),
+                    other => other.to_owned(),
+                };
+                object.entry(target_key).or_insert(nested_value);
+            }
+        }
+        serde_json::Value::String(plan_id) => {
+            object
+                .entry("plan".to_owned())
+                .or_insert(serde_json::Value::String(plan_id));
+        }
+        _ => {}
+    }
+    value
+}
+
+#[derive(Deserialize)]
+struct RawPlan {
+    #[serde(default)]
+    plan_version: Option<u32>,
+    format: PlanFormat,
+    model: String,
+    #[serde(default)]
+    register: Option<String>,
+    #[serde(default)]
+    rows: Vec<serde_json::Value>,
+    #[serde(default)]
+    unmapped: Option<UnmappedRow>,
+    #[serde(default)]
+    element_order: Option<Vec<String>>,
+    #[serde(default)]
+    ordered: Option<bool>,
+}
+
+impl<'de> Deserialize<'de> for Plan {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = RawPlan::deserialize(deserializer)?;
+        let rows = match raw.format {
+            PlanFormat::Xml => PlanRows::Xml(
+                raw.rows
+                    .into_iter()
+                    .map(serde_json::from_value::<XmlRow>)
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(serde::de::Error::custom)?,
+            ),
+            _ => PlanRows::Kv(
+                raw.rows
+                    .into_iter()
+                    .map(normalize_kv_row_value)
+                    .map(serde_json::from_value::<KvRow>)
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(serde::de::Error::custom)?,
+            ),
+        };
+        Ok(Plan {
+            plan_version: raw.plan_version.unwrap_or(PLAN_VERSION),
+            format: raw.format,
+            model: raw.model,
+            register: raw.register,
+            rows,
+            unmapped: raw.unmapped,
+            element_order: raw.element_order,
+            ordered: raw.ordered,
+        })
+    }
+}
+
+// ---- Graph -------------------------------------------------------------------
+
+/// A plan graph keyed by plan identifier.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanGraph {
+    pub plan_version: u32,
+    pub plans: BTreeMap<PlanId, Plan>,
+}
+
+impl Default for PlanGraph {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PlanGraph {
+    pub fn new() -> Self {
+        Self {
+            plan_version: PLAN_VERSION,
+            plans: BTreeMap::new(),
+        }
+    }
+
+    pub fn insert(&mut self, id: impl Into<PlanId>, plan: Plan) {
+        self.plans.insert(id.into(), plan);
+    }
+
+    pub fn plan(&self, id: &str) -> Option<&Plan> {
+        self.plans.get(id)
+    }
+
+    pub fn from_plan(id: impl Into<PlanId>, plan: Plan) -> Result<Self, PlanError> {
+        let mut graph = Self::new();
+        graph.plans.insert(id.into(), plan);
+        graph.validate()?;
+        Ok(graph)
+    }
+
+    /// Parse the graph wire: `{ "plan_version": 1, "plans": { id: envelope } }`,
+    /// or a bare `{ id: envelope }` table.
+    pub fn from_json(input: &str) -> Result<Self, PlanError> {
+        let value: serde_json::Value =
+            serde_json::from_str(input).map_err(|error| PlanError::InvalidWire {
+                plan_id: None,
+                detail: error.to_string(),
+            })?;
+        Self::from_value(value)
+    }
+
+    pub fn from_json_bytes(bytes: &[u8]) -> Result<Self, PlanError> {
+        let input = std::str::from_utf8(bytes).map_err(|error| PlanError::InvalidWire {
+            plan_id: None,
+            detail: error.to_string(),
+        })?;
+        Self::from_json(input)
+    }
+
+    pub fn from_value(value: serde_json::Value) -> Result<Self, PlanError> {
+        let serde_json::Value::Object(map) = value else {
+            return Err(PlanError::InvalidWire {
+                plan_id: None,
+                detail: "plan graph wire must be an object".into(),
+            });
+        };
+        let graph_version = match map.get("plan_version") {
+            Some(value) => value
+                .as_u64()
+                .and_then(|version| u32::try_from(version).ok())
+                .ok_or_else(|| PlanError::InvalidWire {
+                    plan_id: None,
+                    detail: "plan_version must be an unsigned integer".into(),
+                })?,
+            None => PLAN_VERSION,
+        };
+        if graph_version != PLAN_VERSION {
+            return Err(PlanError::UnsupportedVersion {
+                plan_id: "<graph>".into(),
+                found: graph_version,
+                supported: PLAN_VERSION,
+            });
+        }
+        let table = match map.get("plans") {
+            Some(serde_json::Value::Object(plans)) => plans.clone(),
+            Some(_) => {
+                return Err(PlanError::InvalidWire {
+                    plan_id: None,
+                    detail: "plans must be an object keyed by plan id".into(),
+                })
+            }
+            None => {
+                let mut table = serde_json::Map::new();
+                for (key, value) in map {
+                    if key == "plan_version" {
+                        continue;
+                    }
+                    table.insert(key, value);
+                }
+                table
+            }
+        };
+        let mut plans = BTreeMap::new();
+        for (id, value) in table {
+            let plan: Plan =
+                serde_json::from_value(value).map_err(|error| PlanError::InvalidWire {
+                    plan_id: Some(id.clone()),
+                    detail: error.to_string(),
+                })?;
+            plans.insert(id, plan);
+        }
+        let graph = PlanGraph {
+            plan_version: graph_version,
+            plans,
+        };
+        graph.validate()?;
+        Ok(graph)
+    }
+
+    pub fn to_json(&self) -> Result<String, PlanError> {
+        serde_json::to_string(self).map_err(|error| PlanError::InvalidWire {
+            plan_id: None,
+            detail: error.to_string(),
+        })
+    }
+
+    pub fn to_value(&self) -> Result<serde_json::Value, PlanError> {
+        serde_json::to_value(self).map_err(|error| PlanError::InvalidWire {
+            plan_id: None,
+            detail: error.to_string(),
+        })
+    }
+
+    /// Structural validation: supported version, graph closure (every plan
+    /// reference resolves; self-references are legal), and format/row match.
+    pub fn validate(&self) -> Result<(), PlanError> {
+        if self.plan_version != PLAN_VERSION {
+            return Err(PlanError::UnsupportedVersion {
+                plan_id: "<graph>".into(),
+                found: self.plan_version,
+                supported: PLAN_VERSION,
+            });
+        }
+        for (id, plan) in &self.plans {
+            if plan.plan_version != PLAN_VERSION {
+                return Err(PlanError::UnsupportedVersion {
+                    plan_id: id.clone(),
+                    found: plan.plan_version,
+                    supported: PLAN_VERSION,
+                });
+            }
+            match plan.format {
+                PlanFormat::Xml => {
+                    if !matches!(plan.rows, PlanRows::Xml(_)) {
+                        return Err(PlanError::InvalidWire {
+                            plan_id: Some(id.clone()),
+                            detail: "xml plan carries key-value rows".into(),
+                        });
+                    }
+                }
+                _ => {
+                    if !matches!(plan.rows, PlanRows::Kv(_)) {
+                        return Err(PlanError::InvalidWire {
+                            plan_id: Some(id.clone()),
+                            detail: "key-value plan carries xml rows".into(),
+                        });
+                    }
+                }
+            }
+            for referenced in plan.referenced_plans() {
+                if !self.plans.contains_key(&referenced) {
+                    return Err(PlanError::MissingPlan {
+                        plan_id: id.clone(),
+                        referenced,
+                    });
+                }
+            }
+            // Child-map plans may omit the plan id (legacy attr_type); a
+            // dangling explicit reference is still a graph-closure failure.
+            if let Some(rows) = plan.kv_rows() {
+                for row in rows {
+                    if let KvRow::ChildMap {
+                        plan: Some(plan_id),
+                        ..
+                    } = row
+                    {
+                        if !self.plans.contains_key(plan_id) {
+                            return Err(PlanError::MissingPlan {
+                                plan_id: id.clone(),
+                                referenced: plan_id.clone(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// First key-value refusal under the supplied bindings, if any.
+    pub fn gate(&self, type_bindings: &TypeBindings) -> Result<(), PlanError> {
+        for (id, plan) in &self.plans {
+            if let Some(refusal) = plan.refusals(type_bindings).into_iter().next() {
+                let _ = id;
+                return Err(PlanError::Refused(refusal));
+            }
+        }
+        Ok(())
+    }
+
+    /// All key-value refusals under the supplied bindings.
+    pub fn refusals(&self, type_bindings: &TypeBindings) -> Vec<Refusal> {
+        let mut all = Vec::new();
+        for plan in self.plans.values() {
+            all.extend(plan.refusals(type_bindings));
+        }
+        all
+    }
+
+    /// Gate for a runtime value-map override request. The engine refuses so
+    /// the host keeps the interpretive walk for that node.
+    pub fn gate_runtime_overrides(
+        &self,
+        type_bindings: &TypeBindings,
+        runtime_value_map_override: bool,
+    ) -> Result<(), PlanError> {
+        if runtime_value_map_override {
+            let plan = self
+                .plans
+                .keys()
+                .next()
+                .cloned()
+                .unwrap_or_else(|| "<graph>".into());
+            return Err(PlanError::Refused(Refusal::RuntimeValueMapOverride {
+                plan,
+                attribute: None,
+            }));
+        }
+        self.gate(type_bindings)
+    }
+
+    /// Refusals for every XML plan in the graph at serialization time.
+    pub fn xml_serialization_refusals(&self) -> Vec<Refusal> {
+        let mut all = Vec::new();
+        for plan in self.plans.values() {
+            all.extend(plan.xml_serialization_refusals());
+        }
+        all
+    }
+
+    /// Refusals for every XML plan in the graph at hydration time.
+    pub fn xml_hydration_refusals(&self, type_bindings: &TypeBindings) -> Vec<Refusal> {
+        let mut all = Vec::new();
+        for plan in self.plans.values() {
+            all.extend(plan.xml_hydration_refusals(type_bindings));
+        }
+        all
+    }
+}
+
+impl std::str::FromStr for PlanGraph {
+    type Err = PlanError;
+
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        Self::from_json(input)
+    }
+}
+
+impl Serialize for PlanGraph {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(2))?;
+        map.serialize_entry("plan_version", &self.plan_version)?;
+        map.serialize_entry("plans", &self.plans)?;
+        map.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for PlanGraph {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        PlanGraph::from_value(value).map_err(serde::de::Error::custom)
+    }
+}
+
+// ---- Errors and refusals -----------------------------------------------------
+
+/// A refusal gate outcome: the host keeps the interpretive Ruby path for that
+/// model; the engine never guesses a cast or absent outcome.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Refusal {
+    CustomMethod {
+        plan: String,
+        attribute: String,
+        hook: String,
+    },
+    CustomTypeWithoutBinding {
+        plan: String,
+        attribute: String,
+        type_id: String,
+    },
+    RuntimeValueMapOverride {
+        plan: String,
+        attribute: Option<String>,
+    },
+    UnsupportedShape {
+        plan: String,
+        detail: String,
+    },
+    XmlRowNotSerializable {
+        plan: String,
+        row_kind: XmlRowKind,
+    },
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::CustomMethod {
+                plan,
+                attribute,
+                hook,
+            } => write!(
+                f,
+                "plan {plan} attribute {attribute}: custom method hook {hook} is refused"
+            ),
+            Self::CustomTypeWithoutBinding {
+                plan,
+                attribute,
+                type_id,
+            } => write!(
+                f,
+                "plan {plan} attribute {attribute}: custom value type {type_id} has no type binding"
+            ),
+            Self::RuntimeValueMapOverride { plan, attribute } => {
+                write!(
+                    f,
+                    "plan {plan}: runtime value_map override{} is refused",
+                    attribute
+                        .as_ref()
+                        .map(|attribute| format!(" on {attribute}"))
+                        .unwrap_or_default()
+                )
+            }
+            Self::UnsupportedShape { plan, detail } => {
+                write!(f, "plan {plan}: unsupported shape: {detail}")
+            }
+            Self::XmlRowNotSerializable { plan, row_kind } => write!(
+                f,
+                "plan {plan}: xml row kind {} is not serialize-shaped",
+                row_kind.wire_name()
+            ),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlanError {
+    UnsupportedVersion {
+        plan_id: String,
+        found: u32,
+        supported: u32,
+    },
+    MissingPlan {
+        plan_id: String,
+        referenced: String,
+    },
+    InvalidWire {
+        plan_id: Option<PlanId>,
+        detail: String,
+    },
+    Refused(Refusal),
+    SessionAborted {
+        detail: String,
+    },
+}
+
+impl fmt::Display for PlanError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnsupportedVersion {
+                plan_id,
+                found,
+                supported,
+            } => write!(
+                f,
+                "plan {plan_id}: unsupported plan_version {found} (supported: {supported})"
+            ),
+            Self::MissingPlan {
+                plan_id,
+                referenced,
+            } => write!(
+                f,
+                "plan {plan_id}: referenced plan {referenced} is not in the graph"
+            ),
+            Self::InvalidWire { plan_id, detail } => match plan_id {
+                Some(plan_id) => write!(f, "plan {plan_id}: invalid wire: {detail}"),
+                None => write!(f, "invalid plan wire: {detail}"),
+            },
+            Self::Refused(refusal) => write!(f, "refused: {refusal}"),
+            Self::SessionAborted { detail } => {
+                write!(f, "compile session aborted; nothing committed: {detail}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for PlanError {}
+
+impl From<Refusal> for PlanError {
+    fn from(refusal: Refusal) -> Self {
+        Self::Refused(refusal)
+    }
+}
+
+// ---- Compile session ---------------------------------------------------------
+
+/// A compile session that stages plans and commits them atomically.
+///
+/// Recursion is resolved through the identifier: while a plan is being built,
+/// a nested request for the same id returns the id immediately (the cycle
+/// point). If any build in the session fails, the session is poisoned and
+/// `commit` returns an error without publishing anything, so a completed inner
+/// plan can never reference rows from a failed outer build.
+#[derive(Clone, Debug, Default)]
+pub struct CompileSession {
+    staged: BTreeMap<PlanId, Plan>,
+    building: BTreeSet<PlanId>,
+    failed: Option<String>,
+}
+
+impl CompileSession {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_building(&self, id: &str) -> bool {
+        self.building.contains(id)
+    }
+
+    pub fn staged_len(&self) -> usize {
+        self.staged.len()
+    }
+
+    pub fn staged_contains(&self, id: &str) -> bool {
+        self.staged.contains_key(id)
+    }
+
+    /// Build and stage one plan. Calling `build` with an id already staged or
+    /// currently under construction returns the id without invoking `builder`
+    /// — the self-referential/mutually recursive edge.
+    pub fn build<F>(&mut self, id: impl Into<PlanId>, builder: F) -> Result<PlanId, PlanError>
+    where
+        F: FnOnce(&mut CompileSession) -> Result<Plan, PlanError>,
+    {
+        let id = id.into();
+        if let Some(detail) = &self.failed {
+            return Err(PlanError::SessionAborted {
+                detail: detail.clone(),
+            });
+        }
+        if self.staged.contains_key(&id) || self.building.contains(&id) {
+            return Ok(id);
+        }
+        self.building.insert(id.clone());
+        let result = builder(self);
+        self.building.remove(&id);
+        match result {
+            Ok(plan) => {
+                if let Some(detail) = &self.failed {
+                    return Err(PlanError::SessionAborted {
+                        detail: detail.clone(),
+                    });
+                }
+                self.staged.insert(id.clone(), plan);
+                Ok(id)
+            }
+            Err(error) => {
+                self.failed = Some(error.to_string());
+                self.staged.clear();
+                Err(error)
+            }
+        }
+    }
+
+    /// Discard all staged plans and poison the session.
+    pub fn abort(&mut self) {
+        self.failed = Some("compile session aborted".into());
+        self.staged.clear();
+    }
+
+    /// Atomically publish all staged plans as a validated `PlanGraph`.
+    pub fn commit(self) -> Result<PlanGraph, PlanError> {
+        if let Some(detail) = self.failed {
+            return Err(PlanError::SessionAborted { detail });
+        }
+        let graph = PlanGraph {
+            plan_version: PLAN_VERSION,
+            plans: self.staged,
+        };
+        graph.validate()?;
+        Ok(graph)
+    }
+}
+
+/// Compatibility alias for callers that name the graph a table.
+pub type PlanGraphTable = BTreeMap<PlanId, Plan>;
+
+/// Convenience helper: number of refusals in a graph.
+pub fn refusal_count(graph: &PlanGraph, type_bindings: &TypeBindings) -> usize {
+    graph.refusals(type_bindings).len()
+}
+
+/// Helpers used by the generated-type bridge: a `ContractResult` adapter.
+pub fn bindings_from_contracts(bindings: &TypeBindings) -> &TypeBindings {
+    bindings
+}
+
+/// Keep the `ContractResult` alias referenced by doc links without pulling
+/// contract error wrapping into the plan API.
+pub type PlanContractResult<T> = ContractResult<T>;
