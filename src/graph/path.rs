@@ -2,6 +2,7 @@
 
 use super::error::{ErrorCode, GraphError};
 use super::model::{AttributeKey, NodeId, QualifiedName};
+use crate::value::Value;
 use std::fmt;
 use std::str::FromStr;
 
@@ -194,6 +195,66 @@ impl Lens {
             LensKind::Node(_) => None,
         }
     }
+
+    /// The wire name of this lens kind (`node`, `attribute`, or `entry`).
+    pub fn kind_name(&self) -> &'static str {
+        match &self.kind {
+            LensKind::Node(_) => "node",
+            LensKind::Attribute { .. } => "attribute",
+            LensKind::Entry { .. } => "entry",
+        }
+    }
+
+    /// The addressed collection index for an entry lens.
+    pub fn index(&self) -> Option<usize> {
+        match &self.kind {
+            LensKind::Entry { index, .. } => Some(*index),
+            _ => None,
+        }
+    }
+
+    /// A neutral value map describing this compiled lens, shared by every
+    /// host binding's `compile_path` surface.
+    pub fn to_neutral(&self) -> Value {
+        let path = Value::string(self.path.raw());
+        match &self.kind {
+            LensKind::Node(node) => Value::object([
+                ("path", path),
+                ("kind", Value::string("node")),
+                ("node", Value::number(node.raw().to_string())),
+            ]),
+            LensKind::Attribute { node, key, name } => Value::object([
+                ("path", path),
+                ("kind", Value::string("attribute")),
+                ("node", Value::number(node.raw().to_string())),
+                ("model_id", Value::string(key.model_id.clone())),
+                ("attribute_id", Value::string(key.attribute_id.clone())),
+                ("name", qualified_name_neutral(name)),
+            ]),
+            LensKind::Entry {
+                node,
+                key,
+                name,
+                index,
+            } => Value::object([
+                ("path", path),
+                ("kind", Value::string("entry")),
+                ("node", Value::number(node.raw().to_string())),
+                ("model_id", Value::string(key.model_id.clone())),
+                ("attribute_id", Value::string(key.attribute_id.clone())),
+                ("name", qualified_name_neutral(name)),
+                ("index", Value::number(index.to_string())),
+            ]),
+        }
+    }
+}
+
+fn qualified_name_neutral(name: &QualifiedName) -> Value {
+    let mut pairs = vec![("local_name", Value::string(name.local_name.clone()))];
+    if let Some(uri) = &name.namespace_uri {
+        pairs.push(("namespace_uri", Value::string(uri.clone())));
+    }
+    Value::object(pairs)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

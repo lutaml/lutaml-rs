@@ -344,6 +344,18 @@ impl GraphSchema {
         Self::default()
     }
 
+    /// Parse a schema document (`{"models": {...}}`) from JSON text.
+    pub fn from_json(input: &str) -> Result<Self, GraphError> {
+        serde_json::from_str(input)
+            .map_err(|error| GraphError::new(ErrorCode::InvalidWire, error.to_string()))
+    }
+
+    /// Render the schema as a JSON document.
+    pub fn to_json(&self) -> Result<String, GraphError> {
+        serde_json::to_string(self)
+            .map_err(|error| GraphError::new(ErrorCode::InvalidWire, error.to_string()))
+    }
+
     pub fn with_model(mut self, model: ModelSpec) -> Self {
         self.register(model);
         self

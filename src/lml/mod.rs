@@ -34,9 +34,9 @@ pub use executable::{ModelAttribute, ModelCodec, ModelFormat, ModelInstance, Mod
 pub use formatter::{format_canonical, quote_always, quote_scalar, CanonicalFormatter};
 pub use parse::parse_lml;
 pub use runtime::{
-    compile_model, hydrate_instance, CompiledAttribute, CompiledClass, CompiledDataType,
-    CompiledEnum, CompiledModel, CompiledPrimitive, CompiledTypeRef, HydratedAttribute,
-    HydratedInstance, LmlRuntime,
+    compile_model, hydrate_instance, load_directory, CompiledAttribute, CompiledClass,
+    CompiledDataType, CompiledEnum, CompiledModel, CompiledPrimitive, CompiledTypeRef,
+    HydratedAttribute, HydratedInstance, LmlRuntime,
 };
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;

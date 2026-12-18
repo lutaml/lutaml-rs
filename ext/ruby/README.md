@@ -130,6 +130,56 @@ and `canonical_diff(format, first, second, profile = nil)` (a Hash with
 
 ### GVL release
 
+magnus 0.8.4 exposes no safe wrapper around `rb_thread_call_without_gvl`
+(the symbol is only available through raw `rb_sys` FFI and is listed as
+unwrapped in magnus' FFI coverage). Rather than using unsafe FFI hacks, every
+entry point converts Ruby arguments to owned Rust values first, runs the
+pure-Rust work (plan projection/hydration/emission, grammar/lens parsing,
+LML parsing) through a single `run_pure` helper that never touches a Ruby
+`VALUE`, and converts owned results back afterwards. When magnus provides a
+safe GVL-release primitive, `run_pure` is the one call site to change.
+
+
+### Instance graph host bindings
+
+`Lutaml::Native::Graph` and `Lutaml::Native::NodeView` are thin Ruby views over
+the shared `lutaml_rs::graph::InstanceGraph` kernel (no model semantics are
+reimplemented in the extension):
+
+- `Lutaml::Native::Graph.new(schema)` (also `.from_schema`,
+  `.from_snapshot`) accepts a Ruby Hash or JSON String for the schema or
+  snapshot wire. `graph.schema_json`, `graph.snapshot_json`, `graph.revision`,
+  `graph.root`, `graph.node(id)`, `graph.nodes`, and `graph.node_ids` read
+  state.
+- `graph.execute_json(request_json)` forwards the shared `GraphRequest` JSON
+  protocol and returns the response envelope string. `graph.apply(operation)`
+  executes one operation Hash or JSON String.
+- Direct methods mirror the kernel operations: `create` (positional or
+  options Hash `{parent:, attribute:, name:, namespace_prefix:, index:}`),
+  attribute/collection/entry methods, children methods, `link`/`unlink`,
+  residue methods, `clear_node`/`remove_node`/`set_root`, path methods,
+  `dirty`, `clear_dirty`, and `mutation_log`.
+- Selectors accept an attribute id String/Symbol or selector Hash
+  (`{"by"=>"id"|"key"|"name", ...}`). Values accept Ruby scalars/Hashes/Arrays,
+  `NodeView` handles, or tagged input maps.
+- `NodeView` exposes `handle`/`node_id`, `model_id`, `name`,
+  `namespace_prefix`, `node`, `attribute`, `set_attribute`, collection/entry
+  methods, `children`, `links`, `residue`, and `compile_path`; `==`/`eql?`/
+  `hash`/`shares_node?` compare handle identity.
+- Kernel failures raise `Lutaml::Native::GraphError` (a
+  `Lutaml::Native::Error` subclass) with `code` (Symbol), `node`, `attribute`,
+  and `path`.
+- `Lutaml::Native.to_neutral` / `.from_neutral` convert Ruby values to and
+  from the neutral value map representation.
+
+`ext/ruby/spec/graph_spec.rb` replays the shared
+`tests/fixtures/graph/binding_sequence.json` fixture through `execute_json`
+and the direct methods and asserts the same responses and snapshot as the
+Rust, Python, and Node-WASM tests.
+
+Remaining gap: path lenses address attributes and collection entries only;
+children and links are addressed through their explicit operation addresses
+and host methods, not dotted path syntax.
 magnus 0.8.4 has no safe wrapper around `rb_thread_call_without_gvl`, so the
 extension calls the `rb_sys` FFI directly with a panic-safe `extern "C"`
 trampoline over owned Rust data (`WithoutGvl`). Every entry point converts

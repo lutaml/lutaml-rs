@@ -54,6 +54,8 @@ pub mod path;
 pub mod protocol;
 pub mod state;
 pub mod value;
+#[cfg(feature = "wasm")]
+pub mod wasm;
 
 pub use error::{ErrorCode, GraphError};
 pub use host::{HostView, NodeView};

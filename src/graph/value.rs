@@ -176,6 +176,23 @@ impl InputValue {
     pub fn collection(items: Vec<InputValue>) -> Self {
         Self::Collection(items)
     }
+
+    /// Encode a neutral document value from a host binding: `null` becomes
+    /// [`InputValue::Null`], arrays become a collection when `collection` is
+    /// true (and a neutral array otherwise), and everything else is carried
+    /// as a neutral [`Value`] for the kernel to cast.
+    pub fn from_neutral(value: Value, collection: bool) -> Self {
+        match value {
+            Value::Null => Self::Null,
+            Value::Array(items) if collection => Self::Collection(
+                items
+                    .into_iter()
+                    .map(|item| Self::from_neutral(item, false))
+                    .collect(),
+            ),
+            other => Self::Value(other),
+        }
+    }
 }
 
 impl From<Value> for InputValue {
