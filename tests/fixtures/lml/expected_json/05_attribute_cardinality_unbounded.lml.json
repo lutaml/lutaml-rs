@@ -1,0 +1,1 @@
+{"name":"M","lml_version":"1.0","classes":[{"name":"Studio","attributes":[{"name":"batch_ids","type":"String","cardinality":{"min":"0","max":"n"}}]}]}

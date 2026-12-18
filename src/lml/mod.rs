@@ -1,14 +1,47 @@
 //! Strict portable graph loading and immutable canonical identities.
 //! Imported directly by module-card tests until public wiring in card08f.
+//!
+//! This module also hosts the native LML document graph (the port of
+//! `Lutaml::Lml::Document` and its node classes), the JSON/YAML/XML transfers,
+//! the canonical LML formatter, the `.lml` text parser, and the pure-LML
+//! runtime.
+pub mod document;
+pub mod error;
+pub mod formatter;
+pub mod parse;
 #[cfg(all(feature = "grammar", not(test)))]
 pub mod parser;
+pub mod runtime;
+pub mod transfer;
 mod tree;
 mod validate;
+pub mod xml_transfer;
 mod yaml;
 
 use crate::contracts::*;
+pub use document::{
+    LmlAction, LmlAssociation, LmlAttribute, LmlCardinality, LmlCollection, LmlConstraint,
+    LmlDataType, LmlDerivedField, LmlDiagram, LmlDocument, LmlEnum, LmlFidelity,
+    LmlGrammarDeclaration, LmlGroup, LmlInstance, LmlInstanceCollection, LmlInstancesExport,
+    LmlInstancesImport, LmlLiteral, LmlMapping, LmlMappingRule, LmlMemberField, LmlNamespace,
+    LmlOperation, LmlOperationParameter, LmlPackage, LmlPrimitiveType, LmlReference,
+    LmlSerializationMapping, LmlStringFormat, LmlUmlClass, LmlValue, LmlViewFilter, LmlViewImport,
+    ModelVersions, SourcePosition,
+};
+pub use error::{LmlError, LmlErrorKind, LmlResult};
+pub use formatter::{format_canonical, quote_always, quote_scalar, CanonicalFormatter};
+pub use parse::parse_lml;
+pub use runtime::{
+    compile_model, hydrate_instance, CompiledAttribute, CompiledClass, CompiledDataType,
+    CompiledEnum, CompiledModel, CompiledPrimitive, CompiledTypeRef, HydratedAttribute,
+    HydratedInstance, LmlRuntime,
+};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
+pub use transfer::{
+    from_json, from_xml, from_yaml, to_json, to_xml, to_xml_with_prefix, to_yaml,
+    TRANSFER_XML_NAMESPACE, TRANSFER_XML_PREFIX,
+};
 pub use tree::Node;
 
 pub(crate) fn pointer(at: &str, member: &str) -> String {

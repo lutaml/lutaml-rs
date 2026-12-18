@@ -1,0 +1,13 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:name>M</lml:name>
+  <lml:class>
+    <lml:name>Studio</lml:name>
+    <lml:attribute>
+      <lml:name>firing_profile</lml:name>
+      <lml:type>FiringProfile</lml:type>
+      <lml:allowed_value>low</lml:allowed_value>
+      <lml:allowed_value>medium</lml:allowed_value>
+      <lml:allowed_value>high</lml:allowed_value>
+    </lml:attribute>
+  </lml:class>
+</lml:document>

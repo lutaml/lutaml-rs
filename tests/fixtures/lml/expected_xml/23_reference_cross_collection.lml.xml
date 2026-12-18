@@ -1,0 +1,23 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:instances>
+    <lml:name>Glazes</lml:name>
+    <lml:instance>
+      <lml:name>blue_matte</lml:name>
+      <lml:type>GlazeFormula</lml:type>
+      <lml:attribute>
+        <lml:name>components</lml:name>
+        <lml:type>String[]</lml:type>
+        <lml:literal_value>["silica","cobalt"]</lml:literal_value>
+      </lml:attribute>
+    </lml:instance>
+    <lml:instance>
+      <lml:name>tile_002</lml:name>
+      <lml:type>CeramicTile</lml:type>
+      <lml:attribute>
+        <lml:name>glaze</lml:name>
+        <lml:type>Hash</lml:type>
+        <lml:literal_value>{"reference":"Glazes.blue_matte"}</lml:literal_value>
+      </lml:attribute>
+    </lml:instance>
+  </lml:instances>
+</lml:document>

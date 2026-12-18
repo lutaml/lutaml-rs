@@ -1,0 +1,9 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:class>
+    <lml:name>Ceramic</lml:name>
+    <lml:attribute>
+      <lml:name>glazeType</lml:name>
+      <lml:type>GlazeType</lml:type>
+    </lml:attribute>
+  </lml:class>
+</lml:document>

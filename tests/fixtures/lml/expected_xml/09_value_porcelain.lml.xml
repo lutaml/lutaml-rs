@@ -1,0 +1,13 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:name>M</lml:name>
+  <lml:enum>
+    <lml:name>Finish</lml:name>
+    <lml:attribute>
+      <lml:name>Porcelain</lml:name>
+      <lml:attribute>
+        <lml:name>description</lml:name>
+        <lml:type>Ceramic material made from kaolin clay</lml:type>
+      </lml:attribute>
+    </lml:attribute>
+  </lml:enum>
+</lml:document>

@@ -1,0 +1,1 @@
+{"name":"NullStore","lml_version":"1.0","classes":[{"name":"Tracked","attributes":[{"name":"note","type":"String"},{"name":"absent","type":"String"}]}],"instance":{"type":"Tracked","attributes":[{"name":"note","type":"String","value":""},{"name":"absent","type":"Null"}]}}

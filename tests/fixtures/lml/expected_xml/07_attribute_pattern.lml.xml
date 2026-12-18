@@ -1,0 +1,11 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:name>M</lml:name>
+  <lml:class>
+    <lml:name>Studio</lml:name>
+    <lml:attribute>
+      <lml:name>color</lml:name>
+      <lml:type>String</lml:type>
+      <lml:pattern>\A#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})\z</lml:pattern>
+    </lml:attribute>
+  </lml:class>
+</lml:document>

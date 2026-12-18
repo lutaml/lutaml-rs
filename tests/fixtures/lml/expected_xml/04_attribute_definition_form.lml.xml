@@ -1,0 +1,15 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:name>M</lml:name>
+  <lml:class>
+    <lml:name>Studio</lml:name>
+    <lml:attribute>
+      <lml:name>location</lml:name>
+      <lml:type>String</lml:type>
+      <lml:property>
+        <lml:name>definition</lml:name>
+        <lml:type>String</lml:type>
+        <lml:literal_value>"Location of the studio"</lml:literal_value>
+      </lml:property>
+    </lml:attribute>
+  </lml:class>
+</lml:document>

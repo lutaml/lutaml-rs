@@ -1,0 +1,8 @@
+<lml:document xmlns:lml="https://www.lutaml.org/ns/lml" lml_version="1.0">
+  <lml:class>
+    <lml:name>Matte</lml:name>
+    <lml:definition>Non-reflective finish.
+
+A matte finish is a non-reflective finish that is often used in ceramics.</lml:definition>
+  </lml:class>
+</lml:document>
