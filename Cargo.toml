@@ -64,6 +64,11 @@ lanes = ["runtime", "yaml", "leptris", "toml"]
 # build stays parsanol-free.
 grammar = ["generator", "dep:parsanol"]
 
+# Rust-native canonical equivalence, digests, and structured diffs over
+# canon-rs (XML C14N, RFC 8785 JCS JSON, deterministic YAML). Opt-in so the
+# default build keeps its dependency surface unchanged.
+canon = ["dep:canon-rs"]
+
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["arbitrary_precision", "preserve_order"] }
@@ -81,3 +86,4 @@ teptris = { version = "=0.3.35", optional = true, default-features = false }
 yeptris = { version = "=0.6.109", optional = true }
 leptris = { version = "=1.10.0", optional = true }
 parsanol = { version = "=1.8.14", optional = true, default-features = false }
+canon-rs = { git = "https://github.com/lutaml/canon", rev = "9ce6acb3320629716e58b86957ef8f92ead43a97", package = "canon-rs", optional = true }

@@ -60,6 +60,44 @@ jobs:
                   subprocess.run(command, check=True)
           PY
 
+  native-canon:
+    name: Native canonical equivalence over canon-rs
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust with lint components
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import fcntl, subprocess
+          with open('/tmp/lutaml-1033-memory.lock', 'w') as lock:
+              fcntl.flock(lock, fcntl.LOCK_EX)
+              subprocess.run(['rustup', 'toolchain', 'install', '1.85.0', '--profile', 'minimal', '--component', 'rustfmt', '--component', 'clippy'], check=True)
+          PY
+      - name: Locked canon conformance and Rust-native lens laws
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import fcntl, subprocess
+          with open('/tmp/lutaml-1033-memory.lock', 'w') as lock:
+              fcntl.flock(lock, fcntl.LOCK_EX)
+              commands = [
+                  ['cargo', 'fetch', '--locked'],
+                  ['rustfmt', '--edition', '2021', '--check', 'src/canon.rs', 'tests/canon.rs',
+                   'tests/canon_lens_laws.rs', 'src/portable/wasm.rs'],
+                  ['cargo', 'clippy', '--locked', '--lib', '--test', 'canon', '--test', 'canon_lens_laws', '--features', 'canon', '--', '-D', 'warnings'],
+                  ['cargo', 'test', '--locked', '--features', 'canon', '--lib', 'canon', '--', '--nocapture'],
+                  ['cargo', 'test', '--locked', '--features', 'canon', '--test', 'canon', '--test', 'canon_lens_laws', '--', '--nocapture'],
+                  ['cargo', 'check', '--locked', '--no-default-features', '--features', 'runtime,canon'],
+              ]
+              for command in commands:
+                  print('$', ' '.join(command), flush=True)
+                  subprocess.run(command, check=True)
+          PY
+
   native-xml:
     name: Native XML codecs over moxml-rs
     runs-on: ubuntu-22.04

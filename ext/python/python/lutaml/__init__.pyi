@@ -1,3 +1,5 @@
+from typing import Optional
+
 from ._lutaml_native import (
     LutamlError as LutamlError,
     PortableBundle as PortableBundle,
@@ -11,5 +13,14 @@ from ._lutaml_native import (
     validate_portable as validate_portable,
     write_portable as write_portable,
 )
+
+def canonical_form(format: str, text: str) -> str: ...
+def canonical_digest(format: str, text: str) -> str: ...
+def canonical_equivalent(
+    format: str, first: str, second: str, profile: Optional[str] = None
+) -> bool: ...
+def canonical_diff(
+    format: str, first: str, second: str, profile: Optional[str] = None
+) -> str: ...
 
 __all__: list[str]

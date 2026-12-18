@@ -136,3 +136,20 @@ def test_capabilities_and_version():
     assert "portable-v2" in lutaml.capabilities()
     assert isinstance(lutaml.__version__, str)
     assert lutaml.__version__
+
+
+def test_canonical_equivalence_matches_rust_canon_when_compiled():
+    if "canonical-equivalence" not in lutaml.capabilities():
+        pytest.skip("build with the `canon` feature to expose canonical-equivalence")
+    assert lutaml.canonical_form("xml", '<r b="2" a="1"/>') == '<r a="1" b="2"></r>'
+    assert (
+        lutaml.canonical_digest("xml", '<r b="2" a="1"/>')
+        == "c26e858d13007de4510422bd23a80bd7fd6bababd661a242586896ab2fae7023"
+    )
+    assert lutaml.canonical_equivalent("json", '{"b":2,"a":1}', '{"a":1,"b":2}')
+    assert not lutaml.canonical_equivalent("json", '{"a":1}', '{"a":2}')
+    diff = json.loads(lutaml.canonical_diff("json", '{"a":1}', '{"a":2}'))
+    assert diff["equivalent"] is False
+    assert diff["differences"][0]["path"] == "a"
+    with pytest.raises(lutaml.LutamlError):
+        lutaml.canonical_form("toml", "a = 1")

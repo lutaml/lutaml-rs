@@ -18,6 +18,44 @@ portable profile on the Ruby side. See `docs/_references/lml-conformance.adoc`
 in lutaml/lutaml-model.
 
 
+## Canonical equivalence
+
+The optional `canon` feature consumes `canon-rs` (revision
+[`9ce6acb`](https://github.com/lutaml/canon/commit/9ce6acb3320629716e58b86957ef8f92ead43a97))
+as the Rust-native port of the Ruby `canon` contract: XML inclusive C14N 1.1,
+JSON RFC 8785 JCS, deterministic key-sorted YAML, SHA-256 digests, and
+structured comparison. It is off by default; the default build's dependency
+surface is unchanged (`cargo test --features canon` runs the canon suites).
+
+The `lutaml_rs::canon` module provides:
+
+- `Format` for XML/JSON/YAML with shared `PlanFormat`, LML `ModelFormat`, and
+  name mapping, plus `parse_profile` for the five canon match profiles.
+- `canonical_form`, `canonical_bytes`, and `canonical_digest` (and
+  `ruby_canonical_form` / `ruby_canonical_digest` for Ruby `Canon` parity).
+- `equivalent` / `equivalent_with_profile` and structured `diff` /
+  `diff_with_profile` / `compare` over `canon_rs`, wrapped in `CanonError`
+  with `ErrorReason` conversion (`to_contract_error`).
+- `diff_json` / `comparison_json`: the shared binding JSON comparison object.
+
+`tests/canon.rs` pins canonical forms, digests, profile behavior, and error
+mapping. `tests/canon_lens_laws.rs` is the Rust-native lens-laws oracle
+(GetPut, PutGet, PutPut, edit-aware put, and complement stability where
+representable) over plan hydrate/emit (KV JSON/YAML and XML), the portable
+runtime, and the executable LML codecs — no Ruby subprocess is used. The
+`native-canon` CI job runs these locked tests.
+
+Bindings expose the same identities behind their own opt-in `canon` feature:
+Python `canonical_form` / `canonical_digest` / `canonical_equivalent` /
+`canonical_diff`; Ruby `Lutaml::Native.canonical_form` /
+`canonical_digest` / `canonical_equivalent` /
+`canonical_equivalent_with_profile` / `canonical_diff`; and WASM
+`portable_canonical_form` / `portable_canonical_bytes` /
+`portable_canonical_digest` / `portable_equivalent` /
+`portable_equivalent_with_profile` / `portable_diff_json`. Binding default
+builds keep their previous dependency surface.
+
+
 ## Explicit model choices
 
 The optional v2 `choices` declaration uses version 1, validation `explicit`,
