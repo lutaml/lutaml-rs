@@ -2,8 +2,16 @@
 //! wire mappings, validation, and round-trips for realistic model shapes.
 
 use lutaml_rs::contracts::BuiltinType;
+use lutaml_rs::executor::xml::{XmlExecutor, XmlPlanClass, XmlPlanSet};
+use lutaml_rs::executor::{FieldValue, HydratedValue};
 use lutaml_rs::lml::{LmlErrorKind, LmlRuntime, ModelFormat, ModelInstance, ModelValue};
-use std::collections::BTreeMap;
+use lutaml_rs::plan::{Plan, PlanGraph, ScalarType, XmlRow, XmlRowKind};
+use std::collections::{BTreeMap, BTreeSet};
+
+fn executable_fixture(name: &str) -> String {
+    std::fs::read_to_string(format!("tests/fixtures/lml/executable/{name}"))
+        .unwrap_or_else(|error| panic!("cannot read fixture {name}: {error}"))
+}
 
 const SHOP: &str = r#"lml "1.0"
 
@@ -779,4 +787,411 @@ class Vessel {
     let item = runtime.codec("Item").unwrap();
     assert!(item.attribute("code").unwrap().collection);
     assert!(runtime.codec("Base").is_ok());
+}
+
+#[test]
+fn keyed_key_value_rules_execute_map_key_and_map_value() {
+    let runtime = load_runtime(&executable_fixture("keyed.lml"));
+
+    let registry = runtime.codec("Registry").unwrap();
+    let registry_json = r#"{"entries":{"a":"Alpha","b":"Beta"}}"#;
+    let registry_instance = registry.from_json(registry_json).unwrap();
+    let entries = registry_instance
+        .get("entries")
+        .and_then(ModelValue::as_list)
+        .unwrap();
+    assert_eq!(entries.len(), 2);
+    let first = entries[0].as_instance().unwrap();
+    assert_eq!(first.get("id").and_then(ModelValue::as_str), Some("a"));
+    assert_eq!(
+        first.get("name").and_then(ModelValue::as_str),
+        Some("Alpha")
+    );
+    assert_eq!(registry.to_json(&registry_instance).unwrap(), registry_json);
+    let yaml = registry.to_yaml(&registry_instance).unwrap();
+    assert!(yaml.contains("a: Alpha"), "{yaml}");
+    let from_yaml = registry.from_yaml(&yaml).unwrap();
+    assert_eq!(from_yaml.get("entries"), registry_instance.get("entries"));
+    let toml = registry.to_toml(&registry_instance).unwrap();
+    assert_eq!(
+        registry.from_toml(&toml).unwrap().get("entries"),
+        registry_instance.get("entries")
+    );
+
+    // Key-only keyed collection: the map key materializes the child key
+    // attribute and child objects omit it on emission.
+    let catalog = runtime.codec("Catalog").unwrap();
+    let catalog_json = r#"{"groups":{"g1":{"title":"One"},"g2":{"title":"Two"}}}"#;
+    let catalog_instance = catalog.from_json(catalog_json).unwrap();
+    let groups = catalog_instance
+        .get("groups")
+        .and_then(ModelValue::as_list)
+        .unwrap();
+    assert_eq!(groups.len(), 2);
+    let first_group = groups[0].as_instance().unwrap();
+    assert_eq!(
+        first_group.get("id").and_then(ModelValue::as_str),
+        Some("g1")
+    );
+    assert_eq!(
+        first_group.get("title").and_then(ModelValue::as_str),
+        Some("One")
+    );
+    assert_eq!(catalog.to_json(&catalog_instance).unwrap(), catalog_json);
+    let catalog_yaml = catalog.to_yaml(&catalog_instance).unwrap();
+    assert_eq!(
+        catalog.from_yaml(&catalog_yaml).unwrap().get("groups"),
+        catalog_instance.get("groups")
+    );
+
+    // `map_value to_instance` is the same value attribute as as_attribute.
+    let to_instance = load_runtime(
+        "class Entry {\n  attribute id, String\n  attribute name, String\n}\nclass Registry {\n  attribute entries, Entry { cardinality 0..n }\n}\nmapping key_value Entry {\n  map \"id\" id\n  map \"name\" name\n}\nmapping key_value Registry {\n  map \"entries\" entries\n  map_key as_attribute id\n  map_value to_instance name\n}\n",
+    );
+    let codec = to_instance.codec("Registry").unwrap();
+    let instance = codec.from_json(registry_json).unwrap();
+    assert_eq!(codec.to_json(&instance).unwrap(), registry_json);
+
+    // Keyed rules need a model collection target to attach to.
+    let bad = load_runtime(
+        "class Only {\n  attribute name, String\n}\nmapping key_value Only {\n  map \"name\" name\n  map_key to_instance id\n}\n",
+    );
+    let error = bad.codec("Only").unwrap_err();
+    assert_eq!(error.kind, LmlErrorKind::Validation);
+    assert!(error.message.contains("map_key"), "{}", error.message);
+}
+
+#[test]
+fn non_null_model_defaults_materialize_model_and_scalar_fields() {
+    let runtime = load_runtime(&executable_fixture("defaults.lml"));
+    let person_codec = runtime.codec("Person").unwrap();
+    let person = person_codec.from_json(r#"{"name":"Ada"}"#).unwrap();
+
+    let address = person
+        .get("address")
+        .and_then(ModelValue::as_instance)
+        .unwrap();
+    assert_eq!(
+        address.get("city").and_then(ModelValue::as_str),
+        Some("Paris")
+    );
+    assert_eq!(address.get("zip").and_then(ModelValue::as_i64), Some(75001));
+    assert_eq!(
+        address.get("country").and_then(ModelValue::as_str),
+        Some("FR")
+    );
+
+    let previous = person
+        .get("previous")
+        .and_then(ModelValue::as_list)
+        .unwrap();
+    assert_eq!(previous.len(), 1);
+    let previous_address = previous[0].as_instance().unwrap();
+    assert_eq!(
+        previous_address.get("city").and_then(ModelValue::as_str),
+        Some("Lyon")
+    );
+    assert_eq!(
+        previous_address.get("country").and_then(ModelValue::as_str),
+        Some("FR")
+    );
+
+    let grades = person.get("grades").and_then(ModelValue::as_list).unwrap();
+    assert_eq!(
+        grades
+            .iter()
+            .filter_map(ModelValue::as_i64)
+            .collect::<Vec<_>>(),
+        vec![1, 2]
+    );
+    assert_eq!(
+        person.get("note").and_then(ModelValue::as_str),
+        Some("none")
+    );
+    person_codec.validate(&person).unwrap();
+
+    let json = person_codec.to_json(&person).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(parsed["address"]["city"], "Paris");
+    assert_eq!(parsed["address"]["zip"], 75001);
+    assert_eq!(parsed["address"]["country"], "FR");
+    assert_eq!(parsed["previous"][0]["country"], "FR");
+    assert_eq!(parsed["grades"], serde_json::json!([1, 2]));
+    assert_eq!(person_codec.from_json(&json).unwrap(), person);
+
+    let yaml = person_codec.to_yaml(&person).unwrap();
+    assert_eq!(
+        person_codec.from_yaml(&yaml).unwrap().get("address"),
+        person.get("address")
+    );
+
+    let from_xml = person_codec
+        .from_xml("<Person><name>Ada</name></Person>")
+        .unwrap();
+    assert_eq!(from_xml.get("address"), person.get("address"));
+    assert_eq!(from_xml.get("previous"), person.get("previous"));
+    let xml = person_codec.to_xml(&person).unwrap();
+    assert!(
+        xml.contains("<address><city>Paris</city><zip>75001</zip><country>FR</country></address>"),
+        "{xml}"
+    );
+    assert_eq!(person_codec.from_xml(&xml).unwrap(), person);
+}
+
+#[test]
+fn mixed_content_preserves_interleaved_order_roundtrip() {
+    let runtime = load_runtime(&executable_fixture("mixed.lml"));
+    let codec = runtime.codec("Paragraph").unwrap();
+    let xml = "<p>Hello <em>big</em> world <em>again</em>!</p>";
+    let paragraph = codec.from_xml(xml).unwrap();
+
+    let texts: Vec<&str> = paragraph
+        .get("text")
+        .and_then(ModelValue::as_list)
+        .unwrap()
+        .iter()
+        .filter_map(ModelValue::as_str)
+        .collect();
+    assert_eq!(texts, vec!["Hello ", " world ", "!"]);
+    let emphasis = paragraph
+        .get("emphasis")
+        .and_then(ModelValue::as_list)
+        .unwrap();
+    assert_eq!(emphasis.len(), 2);
+    assert_eq!(
+        emphasis[0]
+            .as_instance()
+            .unwrap()
+            .get("text")
+            .and_then(ModelValue::as_str),
+        Some("big")
+    );
+    assert_eq!(
+        emphasis[1]
+            .as_instance()
+            .unwrap()
+            .get("text")
+            .and_then(ModelValue::as_str),
+        Some("again")
+    );
+
+    assert_eq!(codec.to_xml(&paragraph).unwrap(), xml);
+    assert_eq!(
+        codec.from_xml(&codec.to_xml(&paragraph).unwrap()).unwrap(),
+        paragraph
+    );
+
+    let json = codec.to_json(&paragraph).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        parsed["text"],
+        serde_json::json!(["Hello ", " world ", "!"])
+    );
+    assert_eq!(parsed["emphasis"][1]["text"], "again");
+
+    // mixed_content requires the map_content attribute to be a collection.
+    let bad = load_runtime(
+        "class Bad {\n  attribute text, String\n}\nmapping xml Bad {\n  element \"bad\"\n  mixed_content\n  map_content text\n}\n",
+    );
+    let error = bad.codec("Bad").unwrap_err();
+    assert_eq!(error.kind, LmlErrorKind::Validation);
+    assert!(error.message.contains("mixed_content"), "{}", error.message);
+}
+
+#[test]
+fn namespace_emission_preserves_prefixed_spellings() {
+    let runtime = load_runtime(&executable_fixture("prefixed.lml"));
+    let codec = runtime.codec("Container").unwrap();
+
+    let prefixed = r#"<ali:ali-container xmlns:ali="http://www.niso.org/schemas/ali/1.0/"><ali:free_to_read start_date="2014-01-01" end_date="2014-12-31"/></ali:ali-container>"#;
+    let container = codec.from_xml(prefixed).unwrap();
+    assert_eq!(codec.to_xml(&container).unwrap(), prefixed);
+
+    let default_form = r#"<ali-container xmlns="http://www.niso.org/schemas/ali/1.0/"><free_to_read start_date="2014-01-01" end_date="2014-12-31"/></ali-container>"#;
+    let from_default = codec.from_xml(default_form).unwrap();
+    assert_eq!(
+        from_default.get("free_to_read"),
+        container.get("free_to_read")
+    );
+    assert_eq!(codec.to_xml(&from_default).unwrap(), default_form);
+
+    // A fresh instance uses the default xmlns form (Ruby semantics).
+    let fresh = codec
+        .from_json(r#"{"free_to_read":[{"start_date":"2014-01-01","end_date":"2014-12-31"}]}"#)
+        .unwrap();
+    assert_eq!(codec.to_xml(&fresh).unwrap(), default_form);
+}
+
+#[test]
+fn map_content_value_map_parsing_and_execution() {
+    let source = executable_fixture("value_map.lml");
+    let document = lutaml_rs::lml::parse_lml(&source).unwrap();
+    let canonical = lutaml_rs::lml::format_canonical(&document);
+    assert!(canonical.contains("value_map"), "{canonical}");
+    let reparsed = lutaml_rs::lml::parse_lml(&canonical).unwrap();
+    assert_eq!(lutaml_rs::lml::format_canonical(&reparsed), canonical);
+    let transfer_xml = lutaml_rs::lml::to_xml(&document).unwrap();
+    let back = lutaml_rs::lml::from_xml(&transfer_xml).unwrap();
+    assert_eq!(lutaml_rs::lml::format_canonical(&back), canonical);
+    let transfer_json = lutaml_rs::lml::to_json(&document).unwrap();
+    let back_json = lutaml_rs::lml::from_json(&transfer_json).unwrap();
+    assert_eq!(lutaml_rs::lml::format_canonical(&back_json), canonical);
+
+    let runtime = load_runtime(&source);
+
+    let location = runtime.codec("Location").unwrap();
+    let empty = location.from_xml(r#"<location type="x"/>"#).unwrap();
+    assert_eq!(empty.get("value"), Some(&ModelValue::Null));
+    assert_eq!(location.to_xml(&empty).unwrap(), r#"<location type="x"/>"#);
+    let filled = location
+        .from_xml(r#"<location type="x">4.0</location>"#)
+        .unwrap();
+    assert_eq!(
+        filled.get("value").and_then(ModelValue::as_str),
+        Some("4.0")
+    );
+    assert_eq!(
+        location.to_xml(&filled).unwrap(),
+        r#"<location type="x">4.0</location>"#
+    );
+    let from_map = location
+        .from_map(&BTreeMap::from([(
+            "type".to_owned(),
+            ModelValue::string("whole"),
+        )]))
+        .unwrap();
+    assert_eq!(
+        location.to_xml(&from_map).unwrap(),
+        r#"<location type="whole"/>"#
+    );
+
+    // from: { empty: :empty } hydrates an empty element to an empty string
+    // instead of nil.
+    let spot = runtime.codec("Spot").unwrap();
+    let empty_spot = spot.from_xml(r#"<spot type="x"/>"#).unwrap();
+    assert_eq!(
+        empty_spot.get("label").and_then(ModelValue::as_str),
+        Some("")
+    );
+    let text_spot = spot.from_xml(r#"<spot type="x">hello</spot>"#).unwrap();
+    assert_eq!(
+        text_spot.get("label").and_then(ModelValue::as_str),
+        Some("hello")
+    );
+    assert_eq!(
+        spot.to_xml(&text_spot).unwrap(),
+        r#"<spot type="x">hello</spot>"#
+    );
+
+    // from: { empty: :omitted } leaves the attribute absent.
+    let hidden = runtime.codec("Hidden").unwrap();
+    let empty_hidden = hidden.from_xml(r#"<hidden type="x"/>"#).unwrap();
+    assert!(empty_hidden.get("label").is_none(), "{empty_hidden:?}");
+    let hidden_from_map = hidden
+        .from_map(&BTreeMap::from([(
+            "type".to_owned(),
+            ModelValue::string("y"),
+        )]))
+        .unwrap();
+    assert_eq!(
+        hidden.to_xml(&hidden_from_map).unwrap(),
+        r#"<hidden type="y"/>"#
+    );
+}
+
+#[test]
+fn deep_xml_plan_execution_is_heap_bounded() {
+    let mut graph = PlanGraph::new();
+    let rows = vec![
+        XmlRow {
+            kind: XmlRowKind::Scalar,
+            attribute: Some("name".into()),
+            spelling: vec!["name".into()],
+            value_type: Some(ScalarType::Builtin(BuiltinType::String)),
+            ..Default::default()
+        },
+        XmlRow {
+            kind: XmlRowKind::Nested,
+            attribute: Some("child".into()),
+            spelling: vec!["child".into()],
+            plan: Some("node".into()),
+            ..Default::default()
+        },
+    ];
+    graph.insert("node", Plan::xml("Node", None, rows, None));
+    let mut classes = BTreeMap::new();
+    classes.insert(
+        "node".to_string(),
+        XmlPlanClass {
+            element: "node".into(),
+            namespace: None,
+            attributes: Vec::new(),
+            render_nil: BTreeSet::new(),
+            mixed_content: false,
+            value_maps: BTreeMap::new(),
+        },
+    );
+    let plan = XmlPlanSet { graph, classes };
+    let depth = 20_000usize;
+    let mut xml = String::from("<node>");
+    for _ in 0..depth {
+        xml.push_str("<name>n</name><child>");
+    }
+    xml.push_str("<name>leaf</name>");
+    for _ in 0..depth {
+        xml.push_str("</child>");
+    }
+    xml.push_str("</node>");
+
+    let executor = XmlExecutor::new();
+    let document = executor.hydrate(&plan, "node", &xml).unwrap();
+    assert_eq!(document.nodes.len(), depth + 1);
+    let mut id = document.root;
+    let mut hops = 0usize;
+    while let Some(FieldValue::Value(HydratedValue::Model(next))) = document.node(id).field("child")
+    {
+        id = *next;
+        hops += 1;
+    }
+    assert_eq!(hops, depth);
+    assert_eq!(
+        document
+            .node(id)
+            .value("name")
+            .and_then(HydratedValue::as_text),
+        Some("leaf")
+    );
+    let emitted = executor.emit(&plan, "node", &document).unwrap();
+    assert_eq!(emitted, xml);
+}
+
+#[test]
+fn lml_codec_xml_execution_is_deep_safe() {
+    let runtime = load_runtime(&executable_fixture("recursive.lml"));
+    let codec = runtime.codec("Node").unwrap();
+    let depth = 20_000usize;
+    let mut xml = String::from("<node>");
+    for _ in 0..depth {
+        xml.push_str("<name>n</name><child>");
+    }
+    xml.push_str("<name>leaf</name>");
+    for _ in 0..depth {
+        xml.push_str("</child>");
+    }
+    xml.push_str("</node>");
+
+    let instance = codec.from_xml(&xml).unwrap();
+    let mut current = &instance;
+    let mut hops = 0usize;
+    while let Some(ModelValue::Instance(next)) = current.get("child") {
+        current = next;
+        hops += 1;
+    }
+    assert_eq!(hops, depth);
+    assert_eq!(
+        current.get("name").and_then(ModelValue::as_str),
+        Some("leaf")
+    );
+    assert_eq!(codec.to_xml(&instance).unwrap(), xml);
+    codec.validate(&instance).unwrap();
 }

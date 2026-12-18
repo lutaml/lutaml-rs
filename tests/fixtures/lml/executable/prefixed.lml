@@ -1,0 +1,26 @@
+namespace PrefixNs {
+  uri "http://www.niso.org/schemas/ali/1.0/"
+  prefix "ali"
+}
+
+class FreeToRead {
+  attribute start_date, Date
+  attribute end_date, Date
+}
+
+class Container {
+  attribute free_to_read, FreeToRead { cardinality 0..n }
+}
+
+mapping xml FreeToRead {
+  element "free_to_read"
+  namespace PrefixNs
+  map_attribute "start_date" start_date
+  map_attribute "end_date" end_date
+}
+
+mapping xml Container {
+  element "ali-container"
+  namespace PrefixNs
+  map_element "free_to_read" free_to_read
+}

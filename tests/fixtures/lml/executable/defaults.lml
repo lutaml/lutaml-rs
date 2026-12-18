@@ -1,0 +1,17 @@
+class Address {
+  attribute city, String
+  attribute zip, Integer
+  attribute country, String { default: "FR" }
+}
+
+class Person {
+  attribute name, String
+  attribute address, Address { default: { city: "Paris", zip: 75001 } }
+  attribute previous, Address { cardinality 0..n
+    default [ { city: "Lyon" } ]
+  }
+  attribute grades, Integer { cardinality 0..n
+    default [1, 2]
+  }
+  attribute note, String { default: "none" }
+}

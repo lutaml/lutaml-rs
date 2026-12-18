@@ -796,9 +796,53 @@ fn serialization_mapping_element(mapping: &LmlSerializationMapping) -> XmlNode {
         element
             .children
             .extend(opt_text_element("mode", &rule.mode));
+        if let Some(value_map) = &rule.value_map {
+            element.children.push(value_map_element(value_map));
+        }
         node.children.push(element);
     }
     node
+}
+
+fn value_map_element(value_map: &LmlValueMap) -> XmlNode {
+    let mut node = XmlNode::element("value_map");
+    for (direction, entries) in [("from", &value_map.from), ("to", &value_map.to)] {
+        if entries.is_empty() {
+            continue;
+        }
+        let mut dir = XmlNode::element(direction.to_string());
+        for (key, value) in entries {
+            dir.children.push(
+                XmlNode::element("entry")
+                    .attr("key", key.clone())
+                    .attr("value", value.clone()),
+            );
+        }
+        node.children.push(dir);
+    }
+    node
+}
+
+fn value_map_from(node: &XmlNode) -> Option<LmlValueMap> {
+    let vm = node.child("value_map")?;
+    let entries = |direction: &str| -> std::collections::BTreeMap<String, String> {
+        vm.child(direction)
+            .map_or_else(std::collections::BTreeMap::new, |dir| {
+                dir.children_named("entry")
+                    .into_iter()
+                    .filter_map(|entry| {
+                        Some((
+                            entry.attr_value("key")?.to_owned(),
+                            entry.attr_value("value")?.to_owned(),
+                        ))
+                    })
+                    .collect()
+            })
+    };
+    Some(LmlValueMap {
+        from: entries("from"),
+        to: entries("to"),
+    })
 }
 
 fn string_format_element(format: &LmlStringFormat) -> XmlNode {
@@ -1730,6 +1774,7 @@ fn serialization_mapping_from(node: &XmlNode) -> LmlSerializationMapping {
                 wire: opt_text(rule, "wire"),
                 field: opt_text(rule, "field"),
                 mode: opt_text(rule, "mode"),
+                value_map: value_map_from(rule),
             })
             .collect(),
         position: None,

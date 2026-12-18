@@ -1,0 +1,38 @@
+class Entry {
+  attribute id, String
+  attribute name, String
+}
+
+class Registry {
+  attribute entries, Entry { cardinality 0..n }
+}
+
+class Group {
+  attribute id, String
+  attribute title, String
+}
+
+class Catalog {
+  attribute groups, Group { cardinality 0..n }
+}
+
+mapping key_value Entry {
+  map "id" id
+  map "name" name
+}
+
+mapping key_value Registry {
+  map "entries" entries
+  map_key to_instance id
+  map_value as_attribute name
+}
+
+mapping key_value Group {
+  map "id" id
+  map "title" title
+}
+
+mapping key_value Catalog {
+  map "groups" groups
+  map_key to_instance id
+}

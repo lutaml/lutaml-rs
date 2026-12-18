@@ -1,0 +1,20 @@
+class Emphasis {
+  attribute text, String
+}
+
+class Paragraph {
+  attribute text, String { cardinality 0..n }
+  attribute emphasis, Emphasis { cardinality 0..n }
+}
+
+mapping xml Emphasis {
+  element "em"
+  map_content text
+}
+
+mapping xml Paragraph {
+  element "p"
+  mixed_content
+  map_content text
+  map_element "em" emphasis
+}

@@ -14,7 +14,7 @@ pub mod xml;
 pub use cast::cast_builtin;
 pub use xml::{XmlAttribute, XmlDocument, XmlElement, XmlName, XmlNamespaceDecl, XmlNode};
 
-use crate::contracts::{BuiltinType, TypeBindings};
+use crate::contracts::{BuiltinType, ContentToken, TypeBindings};
 use crate::plan::{PlanError, PlanFormat, PlanGraph, PlanId, Refusal, ScalarType};
 use crate::value::Value;
 use std::collections::BTreeMap;
@@ -169,11 +169,17 @@ pub struct HydratedModel {
     pub model: String,
     pub fields: Vec<(String, FieldValue)>,
     pub present_attributes: std::collections::BTreeSet<String>,
+    /// Ordered-content tokens for mixed-content models: the document order of
+    /// element children and text segments, referencing `(attribute, index)`.
+    pub content_order: Vec<ContentToken>,
 }
 
 impl PartialEq for HydratedModel {
     fn eq(&self, other: &Self) -> bool {
-        self.plan_id == other.plan_id && self.model == other.model && self.fields == other.fields
+        self.plan_id == other.plan_id
+            && self.model == other.model
+            && self.fields == other.fields
+            && self.content_order == other.content_order
     }
 }
 
@@ -186,6 +192,7 @@ impl HydratedModel {
             model: model.into(),
             fields: Vec::new(),
             present_attributes: std::collections::BTreeSet::new(),
+            content_order: Vec::new(),
         }
     }
 
@@ -227,6 +234,9 @@ impl HydratedModel {
 pub struct HydratedDocument {
     pub root: NodeId,
     pub nodes: Vec<HydratedModel>,
+    /// Namespace prefixes observed on the parsed document (`uri` → prefix).
+    /// XML emission uses them to preserve prefixed input spellings.
+    pub namespace_prefixes: BTreeMap<String, String>,
 }
 
 impl HydratedDocument {
@@ -234,6 +244,7 @@ impl HydratedDocument {
         Self {
             root: 0,
             nodes: vec![HydratedModel::new(plan_id, model)],
+            namespace_prefixes: BTreeMap::new(),
         }
     }
 
@@ -241,6 +252,7 @@ impl HydratedDocument {
         Self {
             root: 0,
             nodes: vec![HydratedModel::new(plan_id, model)],
+            namespace_prefixes: BTreeMap::new(),
         }
         .into_pair()
     }

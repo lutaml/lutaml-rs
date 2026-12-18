@@ -1,0 +1,32 @@
+class Location {
+  attribute type, String
+  attribute value, String
+}
+
+class Spot {
+  attribute type, String
+  attribute label, String
+}
+
+class Hidden {
+  attribute type, String
+  attribute label, String
+}
+
+mapping xml Location {
+  element "location"
+  map_attribute "type" type
+  map_content value value_map { to { nil empty } }
+}
+
+mapping xml Spot {
+  element "spot"
+  map_attribute "type" type
+  map_content label, value_map: { from: { empty: empty }, to: { nil: omitted } }
+}
+
+mapping xml Hidden {
+  element "hidden"
+  map_attribute "type" type
+  map_content label value_map { from { empty omitted } }
+}

@@ -2085,6 +2085,7 @@ impl<'a> Parser<'a> {
                     wire: Some(wire),
                     field: Some(field),
                     mode: None,
+                    value_map: None,
                 });
                 continue;
             }
@@ -2097,17 +2098,20 @@ impl<'a> Parser<'a> {
                     wire: Some(wire),
                     field: Some(field),
                     mode: None,
+                    value_map: None,
                 });
                 continue;
             }
             if self.peek_keyword("map_content") {
                 self.consume_keyword_now("map_content");
                 let field = self.read_scalar()?;
+                let value_map = self.parse_rule_value_map_option()?;
                 mapping.rules.push(LmlMappingRule {
                     kind: Some("content".into()),
                     wire: None,
                     field: Some(field),
                     mode: None,
+                    value_map,
                 });
                 continue;
             }
@@ -2124,6 +2128,7 @@ impl<'a> Parser<'a> {
                     wire: None,
                     field: Some(field),
                     mode,
+                    value_map: None,
                 });
                 continue;
             }
@@ -2140,6 +2145,7 @@ impl<'a> Parser<'a> {
                     wire: None,
                     field: Some(field),
                     mode,
+                    value_map: None,
                 });
                 continue;
             }
@@ -2179,6 +2185,7 @@ impl<'a> Parser<'a> {
                         wire: Some(wire),
                         field,
                         mode: None,
+                        value_map: None,
                     });
                 }
                 continue;
@@ -2207,10 +2214,158 @@ impl<'a> Parser<'a> {
                     wire: entry.wire,
                     field: entry.to,
                     mode: None,
+                    value_map: None,
                 });
             }
             Ok(ParsedMapping::Serialization(mapping))
         }
+    }
+
+    /// Parse the optional `value_map` suffix of a mapping rule:
+    /// `map_content value value_map { to { nil empty } }` (a comma and colon
+    /// separators are tolerated, as is an options block closing the rule).
+    fn parse_rule_value_map_option(&mut self) -> LmlResult<Option<LmlValueMap>> {
+        let saved = self.pos;
+        self.skip_trivia()?;
+        if self.peek_char() == Some(',') {
+            self.bump();
+            self.skip_trivia()?;
+        }
+        if self.peek_keyword("value_map") {
+            self.consume_keyword_now("value_map");
+            self.skip_inline();
+            if matches!(self.peek_char(), Some(':') | Some('=')) {
+                self.bump();
+            }
+            self.skip_trivia()?;
+            return Ok(Some(self.parse_value_map_block()?));
+        }
+        if self.peek_char() == Some('{') {
+            self.expect_char('{')?;
+            let mut found = None;
+            loop {
+                self.skip_trivia()?;
+                if self.consume_char('}') {
+                    break;
+                }
+                if self.eof() {
+                    return Err(self.error("unterminated mapping rule options"));
+                }
+                if self.peek_keyword("value_map") {
+                    self.consume_keyword_now("value_map");
+                    self.skip_inline();
+                    if matches!(self.peek_char(), Some(':') | Some('=')) {
+                        self.bump();
+                    }
+                    self.skip_trivia()?;
+                    found = Some(self.parse_value_map_block()?);
+                    continue;
+                }
+                let _ = self.read_scalar()?;
+                self.skip_inline();
+                if matches!(self.peek_char(), Some(':') | Some('=')) {
+                    self.bump();
+                }
+                self.skip_trivia()?;
+                if self.peek_char() == Some('{') {
+                    self.skip_brace_group()?;
+                } else if !matches!(self.peek_char(), Some('}') | None) {
+                    let _ = self.read_scalar()?;
+                }
+            }
+            return Ok(found);
+        }
+        self.pos = saved;
+        Ok(None)
+    }
+
+    fn skip_brace_group(&mut self) -> LmlResult<()> {
+        self.expect_char('{')?;
+        let mut depth = 1usize;
+        while depth > 0 {
+            let Some(ch) = self.bump() else {
+                return Err(self.error("unterminated brace group"));
+            };
+            match ch {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                '"' | '\'' => {
+                    while let Some(inner) = self.bump() {
+                        if inner == ch {
+                            break;
+                        }
+                        if inner == '\\' {
+                            let _ = self.bump();
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn parse_value_map_block(&mut self) -> LmlResult<LmlValueMap> {
+        self.expect_char('{')?;
+        let mut map = LmlValueMap::default();
+        loop {
+            self.skip_trivia()?;
+            if self.consume_char('}') {
+                break;
+            }
+            if self.eof() {
+                return Err(self.error("unterminated value_map block"));
+            }
+            let direction = self.read_value_map_token()?;
+            self.skip_inline();
+            if matches!(self.peek_char(), Some(':') | Some('=')) {
+                self.bump();
+            }
+            self.skip_trivia()?;
+            self.expect_char('{')?;
+            let mut entries = std::collections::BTreeMap::new();
+            loop {
+                self.skip_trivia()?;
+                if self.consume_char('}') {
+                    break;
+                }
+                if self.eof() {
+                    return Err(self.error("unterminated value_map entry block"));
+                }
+                let key = self.read_value_map_token()?;
+                self.skip_inline();
+                if matches!(self.peek_char(), Some(':') | Some('=')) {
+                    self.bump();
+                }
+                self.skip_trivia()?;
+                let value = self.read_value_map_token()?;
+                entries.insert(key, value);
+                self.skip_inline();
+                self.consume_char(',');
+            }
+            match direction.as_str() {
+                "from" => map.from = entries,
+                "to" => map.to = entries,
+                other => return Err(self.error(format!("unknown value_map direction {other:?}"))),
+            }
+            self.skip_inline();
+            self.consume_char(',');
+        }
+        Ok(map)
+    }
+
+    fn read_value_map_token(&mut self) -> LmlResult<String> {
+        self.skip_inline();
+        if self.peek_char() == Some(':') {
+            self.bump();
+        }
+        self.skip_inline();
+        let token = if matches!(self.peek_char(), Some('"' | '\'')) {
+            self.read_quoted_raw()?
+        } else {
+            self.read_word()?
+        };
+        Ok(token.trim_start_matches(':').to_owned())
     }
 
     // ---- instances ----

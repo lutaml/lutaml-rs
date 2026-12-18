@@ -1032,6 +1032,17 @@ pub struct LmlSerializationMapping {
     pub position: Option<SourcePosition>,
 }
 
+/// The missing-value mapping declared on one mapping rule
+/// (`value_map: { from: { … }, to: { … } }`). Keys and values are the
+/// missing-value categories `nil`, `empty` and `omitted`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LmlValueMap {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub from: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub to: std::collections::BTreeMap<String, String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LmlMappingRule {
     #[serde(default, skip_serializing_if = "skip::is_none")]
@@ -1042,6 +1053,8 @@ pub struct LmlMappingRule {
     pub field: Option<String>,
     #[serde(default, skip_serializing_if = "skip::is_none")]
     pub mode: Option<String>,
+    #[serde(default, skip_serializing_if = "skip::is_none")]
+    pub value_map: Option<LmlValueMap>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

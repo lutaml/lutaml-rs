@@ -664,7 +664,11 @@ pub(crate) fn hydrate_document(
     let document = XmlDocument::from_value(input)?;
     let mut arena = Vec::new();
     let root = hydrate_element(executor, graph, plan_id, &document.root, &mut arena)?;
-    Ok(HydratedDocument { root, nodes: arena })
+    Ok(HydratedDocument {
+        root,
+        nodes: arena,
+        namespace_prefixes: std::collections::BTreeMap::new(),
+    })
 }
 
 fn hydrate_element(
@@ -903,6 +907,7 @@ fn hydrate_element(
         model: plan.model.clone(),
         fields,
         present_attributes,
+        content_order: Vec::new(),
     };
     Ok(node_id)
 }
@@ -1219,688 +1224,1264 @@ pub fn element_attribute<'a>(
 }
 
 mod lml_execution {
-//! XML plan execution over the compiled XML row vocabulary.
-//!
-//! The XML twin of the key-value executor: a plan graph of `PlanFormat::Xml`
-//! plans rows of `XmlRow` kinds for element scalars, collections, nested
-//! models and character content. Root metadata (element name, namespace,
-//! attribute rows and `render_nil` attributes) lives on each class plan in
-//! [`XmlPlanSet`]. Hydration produces the same arena-backed
-//! [`HydratedDocument`] as the key-value lane; emission renders a compact,
-//! deterministic XML document.
+    //! XML plan execution over the compiled XML row vocabulary.
+    //!
+    //! The XML twin of the key-value executor: a plan graph of `PlanFormat::Xml`
+    //! plans rows of `XmlRow` kinds for element scalars, collections, nested
+    //! models and character content. Root metadata (element name, namespace,
+    //! attribute rows and `render_nil` attributes) lives on each class plan in
+    //! [`XmlPlanSet`]. Hydration produces the same arena-backed
+    //! [`HydratedDocument`] as the key-value lane; emission renders a compact,
+    //! deterministic XML document.
 
-use super::super::{ExecutionError, FieldValue, HydratedDocument, HydratedModel, HydratedValue, NodeId};
-use crate::contracts::BuiltinType;
-use crate::plan::{PlanGraph, PlanId, ScalarType, XmlRow, XmlRowKind};
-use crate::value::Value;
-use crate::xml::tree::{self, XmlElement};
-use std::collections::{BTreeMap, BTreeSet};
+    use super::super::{
+        ExecutionError, FieldValue, HydratedDocument, HydratedModel, HydratedValue, NodeId,
+    };
+    use crate::contracts::{BuiltinType, ContentToken, TextSource};
+    use crate::plan::{PlanGraph, PlanId, ScalarType, XmlRow, XmlRowKind};
+    use crate::value::Value;
+    use crate::xml::tree::{self, XmlElement};
+    use std::collections::{BTreeMap, BTreeSet};
 
-/// Root namespace metadata for one XML model plan.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct XmlPlanNamespace {
-    pub uri: String,
-    pub prefix: Option<String>,
-}
-
-/// One XML attribute row bound to a model member.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct XmlPlanAttribute {
-    pub attribute: String,
-    pub wire: String,
-    pub value_type: BuiltinType,
-}
-
-/// Root metadata for one compiled XML model plan.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct XmlPlanClass {
-    pub element: String,
-    pub namespace: Option<XmlPlanNamespace>,
-    pub attributes: Vec<XmlPlanAttribute>,
-    /// Members whose absent or null value still emits an empty element.
-    pub render_nil: BTreeSet<String>,
-}
-
-/// A complete executable XML plan: the shared plan graph plus per-class root
-/// metadata.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct XmlPlanSet {
-    pub graph: PlanGraph,
-    pub classes: BTreeMap<PlanId, XmlPlanClass>,
-}
-
-impl XmlPlanSet {
-    pub fn new(graph: PlanGraph, classes: BTreeMap<PlanId, XmlPlanClass>) -> Self {
-        Self { graph, classes }
-    }
-}
-
-/// Executor for XML plans. Mirrors the frame-stack key-value executor API for
-/// the row subset LML mappings compile to.
-#[derive(Clone, Debug, Default)]
-pub struct XmlExecutor;
-
-impl XmlExecutor {
-    pub fn new() -> Self {
-        Self
+    /// Root namespace metadata for one XML model plan.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct XmlPlanNamespace {
+        pub uri: String,
+        pub prefix: Option<String>,
     }
 
-    pub fn hydrate(
-        &self,
+    /// One XML attribute row bound to a model member.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct XmlPlanAttribute {
+        pub attribute: String,
+        pub wire: String,
+        pub value_type: BuiltinType,
+    }
+
+    /// Missing-value mapping for one XML content row (`value_map`): `from`
+    /// maps source states (`nil`, `empty`, `omitted`) to model states, `to` maps
+    /// model states to wire states.
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct XmlValueMap {
+        pub from: BTreeMap<String, String>,
+        pub to: BTreeMap<String, String>,
+    }
+
+    /// Root metadata for one compiled XML model plan.
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct XmlPlanClass {
+        pub element: String,
+        pub namespace: Option<XmlPlanNamespace>,
+        pub attributes: Vec<XmlPlanAttribute>,
+        /// Members whose absent or null value still emits an empty element.
+        pub render_nil: BTreeSet<String>,
+        /// Mixed content mode: direct text runs interleave with child elements
+        /// and are replayed in document order on emission.
+        pub mixed_content: bool,
+        /// Per-attribute `value_map` declarations (missing-value mapping).
+        pub value_maps: BTreeMap<String, XmlValueMap>,
+    }
+
+    /// A complete executable XML plan: the shared plan graph plus per-class root
+    /// metadata.
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct XmlPlanSet {
+        pub graph: PlanGraph,
+        pub classes: BTreeMap<PlanId, XmlPlanClass>,
+    }
+
+    impl XmlPlanSet {
+        pub fn new(graph: PlanGraph, classes: BTreeMap<PlanId, XmlPlanClass>) -> Self {
+            Self { graph, classes }
+        }
+    }
+
+    /// Executor for XML plans. Mirrors the frame-stack key-value executor API for
+    /// the row subset LML mappings compile to.
+    #[derive(Clone, Debug, Default)]
+    pub struct XmlExecutor;
+
+    impl XmlExecutor {
+        pub fn new() -> Self {
+            Self
+        }
+
+        /// Parse and hydrate an XML document. Traversal uses an explicit heap
+        /// frame stack (matching the key-value executor's depth guarantee).
+        pub fn hydrate(
+            &self,
+            plan: &XmlPlanSet,
+            plan_id: &str,
+            input: &str,
+        ) -> Result<HydratedDocument, ExecutionError> {
+            let root = tree::parse(input).map_err(|error| ExecutionError::InvalidInput {
+                detail: format!("invalid XML: {error}"),
+            })?;
+            let class = plan
+                .classes
+                .get(plan_id)
+                .ok_or_else(|| ExecutionError::UnknownPlan {
+                    plan_id: plan_id.to_owned(),
+                })?;
+            let expected = local_name(&class.element);
+            if root.local_name != expected {
+                return Err(ExecutionError::InvalidInput {
+                    detail: format!(
+                        "expected root element <{expected}>, found <{}>",
+                        root.local_name
+                    ),
+                });
+            }
+            let mut prefixes = BTreeMap::new();
+            collect_prefixes(&root, &mut prefixes);
+            hydrate_document(plan, plan_id, &root, prefixes)
+        }
+
+        pub fn emit(
+            &self,
+            plan: &XmlPlanSet,
+            plan_id: &str,
+            document: &HydratedDocument,
+        ) -> Result<String, ExecutionError> {
+            self.emit_with_prefixes(plan, plan_id, document, &BTreeMap::new())
+        }
+
+        /// Emit using the supplied namespace-prefix preferences (`uri` → prefix)
+        /// to preserve prefixed spellings observed on the source document.
+        pub fn emit_with_prefixes(
+            &self,
+            plan: &XmlPlanSet,
+            plan_id: &str,
+            document: &HydratedDocument,
+            prefixes: &BTreeMap<String, String>,
+        ) -> Result<String, ExecutionError> {
+            if !plan.classes.contains_key(plan_id) {
+                return Err(ExecutionError::UnknownPlan {
+                    plan_id: plan_id.to_owned(),
+                });
+            }
+            emit_document(plan, plan_id, document, prefixes)
+        }
+    }
+
+    fn collect_prefixes(root: &tree::XmlElement, prefixes: &mut BTreeMap<String, String>) {
+        let mut stack: Vec<&tree::XmlElement> = vec![root];
+        while let Some(element) = stack.pop() {
+            if let (Some(prefix), Some(uri)) = (&element.prefix, &element.namespace) {
+                if !prefix.is_empty() {
+                    prefixes
+                        .entry(uri.clone())
+                        .or_insert_with(|| prefix.clone());
+                }
+            }
+            for attribute in &element.attributes {
+                if let (Some(prefix), Some(uri)) = (&attribute.prefix, &attribute.namespace) {
+                    if !prefix.is_empty() {
+                        prefixes
+                            .entry(uri.clone())
+                            .or_insert_with(|| prefix.clone());
+                    }
+                }
+            }
+            for child in &element.children {
+                stack.push(child);
+            }
+        }
+    }
+
+    /// Parse and hydrate an XML document through one plan.
+    pub fn hydrate_xml(
         plan: &XmlPlanSet,
         plan_id: &str,
         input: &str,
     ) -> Result<HydratedDocument, ExecutionError> {
-        let root = tree::parse(input).map_err(|error| ExecutionError::InvalidInput {
-            detail: format!("invalid XML: {error}"),
-        })?;
-        let class = plan
-            .classes
-            .get(plan_id)
-            .ok_or_else(|| ExecutionError::UnknownPlan {
-                plan_id: plan_id.to_owned(),
-            })?;
-        let expected = local_name(&class.element);
-        if root.local_name != expected {
-            return Err(ExecutionError::InvalidInput {
-                detail: format!(
-                    "expected root element <{expected}>, found <{}>",
-                    root.local_name
-                ),
-            });
-        }
-        let mut arena = Vec::new();
-        let root_id = hydrate_element(plan, plan_id, &root, &mut arena)?;
-        Ok(HydratedDocument {
-            root: root_id,
-            nodes: arena,
-        })
+        XmlExecutor::new().hydrate(plan, plan_id, input)
     }
 
-    pub fn emit(
-        &self,
+    /// Emit a hydrated document through one plan.
+    pub fn emit_xml(
         plan: &XmlPlanSet,
         plan_id: &str,
         document: &HydratedDocument,
     ) -> Result<String, ExecutionError> {
-        if !plan.classes.contains_key(plan_id) {
-            return Err(ExecutionError::UnknownPlan {
-                plan_id: plan_id.to_owned(),
-            });
-        }
-        let root = emit_node(plan, plan_id, document.root, document, None, None)?;
-        let mut out = String::new();
-        write_element(&root, &mut out);
-        Ok(out)
+        XmlExecutor::new().emit(plan, plan_id, document)
     }
-}
 
-/// Parse and hydrate an XML document through one plan.
-pub fn hydrate_xml(
-    plan: &XmlPlanSet,
-    plan_id: &str,
-    input: &str,
-) -> Result<HydratedDocument, ExecutionError> {
-    XmlExecutor::new().hydrate(plan, plan_id, input)
-}
-
-/// Emit a hydrated document through one plan.
-pub fn emit_xml(
-    plan: &XmlPlanSet,
-    plan_id: &str,
-    document: &HydratedDocument,
-) -> Result<String, ExecutionError> {
-    XmlExecutor::new().emit(plan, plan_id, document)
-}
-
-fn local_name(name: &str) -> &str {
-    name.rsplit(':').next().unwrap_or(name)
-}
-
-fn row_spellings<'a>(row: &'a XmlRow, attribute: &'a str) -> Vec<&'a str> {
-    if row.spelling.is_empty() {
-        vec![attribute]
-    } else {
-        row.spelling.iter().map(String::as_str).collect()
+    fn local_name(name: &str) -> &str {
+        name.rsplit(':').next().unwrap_or(name)
     }
-}
 
-fn matches_spelling(element: &XmlElement, spellings: &[&str]) -> bool {
-    spellings
-        .iter()
-        .any(|spelling| element.local_name == local_name(spelling))
-}
-
-fn cast_text(
-    scalar_type: Option<&ScalarType>,
-    text: &str,
-) -> Result<HydratedValue, ExecutionError> {
-    let builtin = match scalar_type {
-        Some(ScalarType::Builtin(builtin)) => builtin.clone(),
-        Some(ScalarType::Custom(type_id)) => {
-            return Err(ExecutionError::CustomType {
-                type_id: type_id.clone(),
-                detail: "custom scalar types are not executable in the XML plan".into(),
-            })
-        }
-        None => BuiltinType::String,
-    };
-    let value = Value::String(text.to_owned());
-    // Reuse the key-value scalar cast contracts (exact dates, numbers, ...).
-    super::super::cast_builtin(&builtin, &value)
-}
-
-fn set_field(node: &mut HydratedModel, attribute: &str, value: FieldValue) {
-    node.set_field(attribute.to_owned(), value);
-}
-
-fn hydrate_element(
-    plan: &XmlPlanSet,
-    plan_id: &str,
-    element: &XmlElement,
-    arena: &mut Vec<HydratedModel>,
-) -> Result<NodeId, ExecutionError> {
-    let compiled = plan
-        .graph
-        .plan(plan_id)
-        .ok_or_else(|| ExecutionError::UnknownPlan {
-            plan_id: plan_id.to_owned(),
-        })?;
-    let rows = compiled
-        .xml_rows()
-        .ok_or_else(|| ExecutionError::UnsupportedRow {
-            plan_id: plan_id.to_owned(),
-            detail: "plan has no XML rows".into(),
-        })?;
-    let class = plan
-        .classes
-        .get(plan_id)
-        .ok_or_else(|| ExecutionError::UnknownPlan {
-            plan_id: plan_id.to_owned(),
-        })?;
-    let node_id = arena.len();
-    arena.push(HydratedModel::new(
-        plan_id.to_owned(),
-        compiled.model.clone(),
-    ));
-
-    let mut fields: Vec<(String, FieldValue)> = Vec::new();
-    for attribute in &class.attributes {
-        if let Some(text) = element.attribute(&attribute.wire) {
-            let value = cast_text(
-                Some(&ScalarType::Builtin(attribute.value_type.clone())),
-                text,
-            )?;
-            fields.push((attribute.attribute.clone(), FieldValue::Value(value)));
+    fn row_spellings<'a>(row: &'a XmlRow, attribute: &'a str) -> Vec<&'a str> {
+        if row.spelling.is_empty() {
+            vec![attribute]
+        } else {
+            row.spelling.iter().map(String::as_str).collect()
         }
     }
 
-    for row in rows {
-        let Some(attribute) = row.attribute.clone() else {
-            continue;
-        };
-        match row.kind {
-            XmlRowKind::Content | XmlRowKind::ContentDeferred => {
-                let text = element.text.trim();
-                if text.is_empty() {
-                    fields.push((attribute, FieldValue::Null));
-                } else {
-                    let value = cast_text(row.value_type.as_ref(), text)?;
-                    fields.push((attribute, FieldValue::Value(value)));
-                }
-            }
-            XmlRowKind::Scalar => {
-                let spellings = row_spellings(row, &attribute);
-                if let Some(child) = element
-                    .children
-                    .iter()
-                    .find(|child| matches_spelling(child, &spellings))
-                {
-                    let value = cast_text(row.value_type.as_ref(), &child.text)?;
-                    fields.push((attribute, FieldValue::Value(value)));
-                }
-            }
-            XmlRowKind::CollectionNative => {
-                let spellings = row_spellings(row, &attribute);
-                let matches: Vec<&XmlElement> = element
-                    .children
-                    .iter()
-                    .filter(|child| matches_spelling(child, &spellings))
-                    .collect();
-                if let Some(child_plan) = &row.plan {
-                    if matches.is_empty() {
-                        continue;
-                    }
-                    let mut items = Vec::with_capacity(matches.len());
-                    for child in matches {
-                        let child_id = hydrate_element(plan, child_plan, child, arena)?;
-                        items.push(HydratedValue::Model(child_id));
-                    }
-                    fields.push((attribute, FieldValue::Value(HydratedValue::Array(items))));
-                } else if !matches.is_empty() {
-                    let mut items = Vec::with_capacity(matches.len());
-                    for child in matches {
-                        items.push(cast_text(row.value_type.as_ref(), &child.text)?);
-                    }
-                    fields.push((attribute, FieldValue::Value(HydratedValue::Array(items))));
-                }
-            }
-            XmlRowKind::Nested => {
-                let spellings = row_spellings(row, &attribute);
-                if let Some(child) = element
-                    .children
-                    .iter()
-                    .find(|child| matches_spelling(child, &spellings))
-                {
-                    let child_plan =
-                        row.plan
-                            .as_deref()
-                            .ok_or_else(|| ExecutionError::UnsupportedRow {
-                                plan_id: plan_id.to_owned(),
-                                detail: "nested row carries no child plan".into(),
-                            })?;
-                    let child_id = hydrate_element(plan, child_plan, child, arena)?;
-                    fields.push((attribute, FieldValue::Value(HydratedValue::Model(child_id))));
-                }
-            }
-            other => {
-                return Err(ExecutionError::UnsupportedRow {
-                    plan_id: plan_id.to_owned(),
-                    detail: format!("xml row kind {} is not executable", other.wire_name()),
+    fn matches_spelling(element: &XmlElement, spellings: &[&str]) -> bool {
+        spellings
+            .iter()
+            .any(|spelling| element.local_name == local_name(spelling))
+    }
+
+    fn cast_text(
+        scalar_type: Option<&ScalarType>,
+        text: &str,
+    ) -> Result<HydratedValue, ExecutionError> {
+        let builtin = match scalar_type {
+            Some(ScalarType::Builtin(builtin)) => builtin.clone(),
+            Some(ScalarType::Custom(type_id)) => {
+                return Err(ExecutionError::CustomType {
+                    type_id: type_id.clone(),
+                    detail: "custom scalar types are not executable in the XML plan".into(),
                 })
             }
-        }
+            None => BuiltinType::String,
+        };
+        let value = Value::String(text.to_owned());
+        // Reuse the key-value scalar cast contracts (exact dates, numbers, ...).
+        super::super::cast_builtin(&builtin, &value)
     }
 
-    let node = &mut arena[node_id];
-    for (attribute, value) in fields {
-        set_field(node, &attribute, value);
+    fn row_child_indices(element: &tree::XmlElement, row: &XmlRow, attribute: &str) -> Vec<usize> {
+        let spellings = row_spellings(row, attribute);
+        element
+            .children
+            .iter()
+            .enumerate()
+            .filter(|(_, child)| matches_spelling(child, &spellings))
+            .map(|(index, _)| index)
+            .collect()
     }
-    Ok(node_id)
-}
 
-struct OutElement {
-    name: String,
-    namespace: Option<String>,
-    attributes: Vec<(String, String)>,
-    children: Vec<OutElement>,
-    text: String,
-}
+    struct HydratePending<'a> {
+        attribute: String,
+        plan_id: String,
+        items: Vec<&'a tree::XmlElement>,
+        cursor: usize,
+        built: Vec<HydratedValue>,
+        collection: bool,
+    }
 
-fn escape_text(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-}
+    struct HydrateFrame<'a> {
+        plan_id: String,
+        plan_model: String,
+        rows: &'a [XmlRow],
+        class: &'a XmlPlanClass,
+        element: &'a tree::XmlElement,
+        row_index: usize,
+        fields: Vec<(String, FieldValue)>,
+        pending: Option<HydratePending<'a>>,
+        content_order: Vec<ContentToken>,
+        mixed_text_segments: Vec<String>,
+        mixed_content_attr: Option<String>,
+    }
 
-fn escape_attr(text: &str) -> String {
-    escape_text(text).replace('"', "&quot;")
-}
+    enum HydrateStep<'a> {
+        NeedChild {
+            plan_id: String,
+            element: &'a tree::XmlElement,
+        },
+        Complete {
+            plan_id: String,
+            model: String,
+            fields: Vec<(String, FieldValue)>,
+            content_order: Vec<ContentToken>,
+        },
+    }
 
-fn write_element(element: &OutElement, out: &mut String) {
-    out.push('<');
-    out.push_str(&element.name);
-    if let Some(namespace) = &element.namespace {
-        out.push_str(" xmlns=\"");
-        out.push_str(&escape_attr(namespace));
-        out.push('"');
-    }
-    for (name, value) in &element.attributes {
-        out.push(' ');
-        out.push_str(name);
-        out.push_str("=\"");
-        out.push_str(&escape_attr(value));
-        out.push('"');
-    }
-    if element.children.is_empty() && element.text.is_empty() {
-        out.push_str("/>");
-        return;
-    }
-    out.push('>');
-    for child in &element.children {
-        write_element(child, out);
-    }
-    if !element.text.is_empty() {
-        out.push_str(&escape_text(&element.text));
-    }
-    out.push_str("</");
-    out.push_str(&element.name);
-    out.push('>');
-}
-
-fn value_text(value: &HydratedValue, plan_id: &str) -> Result<String, ExecutionError> {
-    Ok(match value {
-        HydratedValue::Null => String::new(),
-        HydratedValue::Scalar(super::super::ScalarValue::Boolean(flag)) => {
-            if *flag { "true" } else { "false" }.to_owned()
-        }
-        HydratedValue::Scalar(super::super::ScalarValue::Text { value, .. }) => value.clone(),
-        HydratedValue::Raw(Value::Null) => String::new(),
-        HydratedValue::Raw(Value::Bool(flag)) => if *flag { "true" } else { "false" }.to_owned(),
-        HydratedValue::Raw(Value::Number(number)) => number.clone(),
-        HydratedValue::Raw(Value::String(text)) => text.clone(),
-        HydratedValue::Raw(_) | HydratedValue::Array(_) | HydratedValue::Model(_) => {
-            return Err(ExecutionError::UnsupportedRow {
+    impl<'a> HydrateFrame<'a> {
+        fn new(
+            plan: &'a XmlPlanSet,
+            plan_id: &str,
+            element: &'a tree::XmlElement,
+        ) -> Result<Self, ExecutionError> {
+            let compiled = plan
+                .graph
+                .plan(plan_id)
+                .ok_or_else(|| ExecutionError::UnknownPlan {
+                    plan_id: plan_id.to_owned(),
+                })?;
+            let rows = compiled
+                .xml_rows()
+                .ok_or_else(|| ExecutionError::UnsupportedRow {
+                    plan_id: plan_id.to_owned(),
+                    detail: "plan has no XML rows".into(),
+                })?;
+            let class = plan
+                .classes
+                .get(plan_id)
+                .ok_or_else(|| ExecutionError::UnknownPlan {
+                    plan_id: plan_id.to_owned(),
+                })?;
+            let mut frame = Self {
                 plan_id: plan_id.to_owned(),
-                detail: "non-scalar value on an XML text row".into(),
+                plan_model: compiled.model.clone(),
+                rows,
+                class,
+                element,
+                row_index: 0,
+                fields: Vec::new(),
+                pending: None,
+                content_order: Vec::new(),
+                mixed_text_segments: Vec::new(),
+                mixed_content_attr: None,
+            };
+            for attribute in &class.attributes {
+                if let Some(text) = element.attribute(local_name(&attribute.wire)) {
+                    let value = cast_text(
+                        Some(&ScalarType::Builtin(attribute.value_type.clone())),
+                        text,
+                    )?;
+                    frame.set_field(attribute.attribute.clone(), FieldValue::Value(value));
+                }
+            }
+            if class.mixed_content {
+                frame.prepare_mixed_content();
+            }
+            Ok(frame)
+        }
+
+        fn set_field(&mut self, attribute: String, value: FieldValue) {
+            if let Some((_, slot)) = self.fields.iter_mut().find(|(name, _)| name == &attribute) {
+                *slot = value;
+            } else {
+                self.fields.push((attribute, value));
+            }
+        }
+
+        fn prepare_mixed_content(&mut self) {
+            let mut assignments: Vec<Option<(String, usize)>> =
+                vec![None; self.element.children.len()];
+            for row in self.rows {
+                let Some(attribute) = row.attribute.clone() else {
+                    continue;
+                };
+                match row.kind {
+                    XmlRowKind::Content | XmlRowKind::ContentDeferred => {
+                        if self.mixed_content_attr.is_none() {
+                            self.mixed_content_attr = Some(attribute);
+                        }
+                    }
+                    XmlRowKind::Scalar | XmlRowKind::Nested => {
+                        let indices = row_child_indices(self.element, row, &attribute);
+                        if let Some(index) = indices.first() {
+                            if assignments[*index].is_none() {
+                                assignments[*index] = Some((attribute, 0));
+                            }
+                        }
+                    }
+                    XmlRowKind::CollectionNative => {
+                        let indices = row_child_indices(self.element, row, &attribute);
+                        for (item_index, index) in indices.into_iter().enumerate() {
+                            if assignments[index].is_none() {
+                                assignments[index] = Some((attribute.clone(), item_index));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let mut text_index = 0u64;
+            for content in &self.element.content {
+                match content {
+                    tree::TreeContent::Text(text) | tree::TreeContent::Cdata(text) => {
+                        if let Some(attribute) = self.mixed_content_attr.clone() {
+                            self.content_order.push(ContentToken::Text {
+                                source: TextSource::Member {
+                                    attribute,
+                                    index: text_index,
+                                },
+                            });
+                            self.mixed_text_segments.push(text.clone());
+                            text_index += 1;
+                        }
+                    }
+                    tree::TreeContent::Element(child_index) => {
+                        if let Some(Some((attribute, item_index))) = assignments.get(*child_index) {
+                            self.content_order.push(ContentToken::Element {
+                                attribute: attribute.clone(),
+                                index: *item_index as u64,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn hydrate_document(
+        plan: &XmlPlanSet,
+        plan_id: &str,
+        root: &tree::XmlElement,
+        prefixes: BTreeMap<String, String>,
+    ) -> Result<HydratedDocument, ExecutionError> {
+        let root_frame = HydrateFrame::new(plan, plan_id, root)?;
+        let mut stack: Vec<HydrateFrame<'_>> = vec![root_frame];
+        let mut arena: Vec<HydratedModel> = Vec::new();
+        loop {
+            let step = advance_hydrate_frame(stack.last_mut().expect("root frame"))?;
+            match step {
+                HydrateStep::NeedChild {
+                    plan_id: child_id,
+                    element,
+                } => {
+                    stack.push(HydrateFrame::new(plan, &child_id, element)?);
+                }
+                HydrateStep::Complete {
+                    plan_id,
+                    model,
+                    fields,
+                    content_order,
+                } => {
+                    let node_id = arena.len();
+                    let mut hydrated = HydratedModel::new(plan_id, model);
+                    hydrated.present_attributes = fields
+                        .iter()
+                        .filter(|(_, value)| !value.is_absent())
+                        .map(|(name, _)| name.clone())
+                        .collect();
+                    hydrated.fields = fields;
+                    hydrated.content_order = content_order;
+                    arena.push(hydrated);
+                    stack.pop();
+                    if let Some(parent) = stack.last_mut() {
+                        let pending = parent.pending.as_mut().ok_or_else(|| {
+                            ExecutionError::UnsupportedRow {
+                                plan_id: parent.plan_id.clone(),
+                                detail: "child delivered with no pending row".into(),
+                            }
+                        })?;
+                        pending.built.push(HydratedValue::Model(node_id));
+                        pending.cursor += 1;
+                    } else {
+                        return Ok(HydratedDocument {
+                            root: node_id,
+                            nodes: arena,
+                            namespace_prefixes: prefixes,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    fn advance_hydrate_frame<'a>(
+        frame: &mut HydrateFrame<'a>,
+    ) -> Result<HydrateStep<'a>, ExecutionError> {
+        loop {
+            if let Some(pending) = &mut frame.pending {
+                if pending.cursor < pending.items.len() {
+                    let cursor = pending.cursor;
+                    return Ok(HydrateStep::NeedChild {
+                        plan_id: pending.plan_id.clone(),
+                        element: pending.items[cursor],
+                    });
+                }
+                let pending = frame.pending.take().expect("pending checked");
+                let value = if pending.collection {
+                    HydratedValue::Array(pending.built)
+                } else {
+                    pending
+                        .built
+                        .into_iter()
+                        .next()
+                        .unwrap_or(HydratedValue::Null)
+                };
+                frame.set_field(pending.attribute, FieldValue::Value(value));
+                continue;
+            }
+            if frame.row_index >= frame.rows.len() {
+                let fields = std::mem::take(&mut frame.fields);
+                let content_order = std::mem::take(&mut frame.content_order);
+                return Ok(HydrateStep::Complete {
+                    plan_id: frame.plan_id.clone(),
+                    model: frame.plan_model.clone(),
+                    fields,
+                    content_order,
+                });
+            }
+            let index = frame.row_index;
+            frame.row_index += 1;
+            let row = &frame.rows[index];
+            let Some(attribute) = row.attribute.clone() else {
+                continue;
+            };
+            match row.kind {
+                XmlRowKind::Content | XmlRowKind::ContentDeferred => {
+                    let value_map = frame.class.value_maps.get(&attribute);
+                    if frame.class.mixed_content {
+                        let segments = frame.mixed_text_segments.clone();
+                        if segments.is_empty() {
+                            let empty_mode = value_map
+                                .and_then(|vm| vm.from.get("empty"))
+                                .map(String::as_str);
+                            match empty_mode {
+                                Some("nil") => {
+                                    frame.set_field(attribute, FieldValue::Null);
+                                }
+                                Some("empty") => {
+                                    let value = content_value(row, "", true)?;
+                                    frame.set_field(attribute, FieldValue::Value(value));
+                                }
+                                Some("omitted") => {
+                                    frame.set_field(attribute, FieldValue::Absent);
+                                }
+                                _ => {
+                                    frame.set_field(attribute, FieldValue::Null);
+                                }
+                            }
+                        } else if row.collection {
+                            let mut items = Vec::with_capacity(segments.len());
+                            for segment in &segments {
+                                items.push(cast_text(row.value_type.as_ref(), segment)?);
+                            }
+                            frame.set_field(
+                                attribute,
+                                FieldValue::Value(HydratedValue::Array(items)),
+                            );
+                        } else {
+                            let joined = segments.concat();
+                            let value = cast_text(row.value_type.as_ref(), &joined)?;
+                            frame.set_field(attribute, FieldValue::Value(value));
+                        }
+                        continue;
+                    }
+                    let text = frame.element.text.trim();
+                    if text.is_empty() {
+                        let mode = value_map
+                            .and_then(|vm| vm.from.get("empty"))
+                            .map(String::as_str);
+                        match mode {
+                            Some("nil") => {
+                                frame.set_field(attribute, FieldValue::Null);
+                            }
+                            Some("empty") => {
+                                let value = content_value(row, "", false)?;
+                                frame.set_field(attribute, FieldValue::Value(value));
+                            }
+                            Some("omitted") => {
+                                frame.set_field(attribute, FieldValue::Absent);
+                            }
+                            _ => {
+                                frame.set_field(attribute, FieldValue::Null);
+                            }
+                        }
+                    } else {
+                        let value = cast_text(row.value_type.as_ref(), text)?;
+                        frame.set_field(attribute, FieldValue::Value(value));
+                    }
+                }
+                XmlRowKind::Scalar => {
+                    let indices = row_child_indices(frame.element, row, &attribute);
+                    if let Some(index) = indices.first() {
+                        let child = &frame.element.children[*index];
+                        let value = cast_text(row.value_type.as_ref(), &child.text)?;
+                        frame.set_field(attribute, FieldValue::Value(value));
+                    }
+                }
+                XmlRowKind::CollectionNative => {
+                    let indices = row_child_indices(frame.element, row, &attribute);
+                    if let Some(child_plan) = &row.plan {
+                        if indices.is_empty() {
+                            continue;
+                        }
+                        let items: Vec<&tree::XmlElement> = indices
+                            .into_iter()
+                            .map(|index| &frame.element.children[index])
+                            .collect();
+                        frame.pending = Some(HydratePending {
+                            attribute,
+                            plan_id: child_plan.clone(),
+                            items,
+                            cursor: 0,
+                            built: Vec::new(),
+                            collection: true,
+                        });
+                    } else if !indices.is_empty() {
+                        let mut items = Vec::with_capacity(indices.len());
+                        for index in indices {
+                            let child = &frame.element.children[index];
+                            items.push(cast_text(row.value_type.as_ref(), &child.text)?);
+                        }
+                        frame.set_field(attribute, FieldValue::Value(HydratedValue::Array(items)));
+                    }
+                }
+                XmlRowKind::Nested => {
+                    let indices = row_child_indices(frame.element, row, &attribute);
+                    if let Some(index) = indices.first() {
+                        let child_plan =
+                            row.plan
+                                .clone()
+                                .ok_or_else(|| ExecutionError::UnsupportedRow {
+                                    plan_id: frame.plan_id.clone(),
+                                    detail: "nested row carries no child plan".into(),
+                                })?;
+                        let child = &frame.element.children[*index];
+                        frame.pending = Some(HydratePending {
+                            attribute,
+                            plan_id: child_plan,
+                            items: vec![child],
+                            cursor: 0,
+                            built: Vec::new(),
+                            collection: false,
+                        });
+                    }
+                }
+                other => {
+                    return Err(ExecutionError::UnsupportedRow {
+                        plan_id: frame.plan_id.clone(),
+                        detail: format!("xml row kind {} is not executable", other.wire_name()),
+                    })
+                }
+            }
+        }
+    }
+
+    fn content_value(
+        row: &XmlRow,
+        text: &str,
+        mixed: bool,
+    ) -> Result<HydratedValue, ExecutionError> {
+        let cast = cast_text(row.value_type.as_ref(), text)?;
+        if mixed && row.collection {
+            Ok(HydratedValue::Array(vec![cast]))
+        } else {
+            Ok(cast)
+        }
+    }
+
+    /// One emitted element in the flat output arena.
+    struct OutElement {
+        name: String,
+        /// `(prefix, uri)`: prefix `None` is the default `xmlns="uri"` form.
+        namespace: Option<(Option<String>, String)>,
+        attributes: Vec<(String, String)>,
+        content: Vec<OutItem>,
+    }
+
+    #[derive(Clone)]
+    enum OutItem {
+        Text(String),
+        Element(usize),
+    }
+
+    fn escape_text(text: &str) -> String {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    }
+
+    fn escape_attr(text: &str) -> String {
+        escape_text(text).replace('"', "&quot;")
+    }
+
+    enum WriteStep {
+        Open(usize),
+        Close(usize),
+        Text(usize, usize),
+    }
+
+    fn write_document(root: usize, arena: &[OutElement], out: &mut String) {
+        let mut stack = vec![WriteStep::Open(root)];
+        while let Some(step) = stack.pop() {
+            match step {
+                WriteStep::Open(index) => {
+                    let element = &arena[index];
+                    out.push('<');
+                    out.push_str(&element.name);
+                    if let Some((prefix, uri)) = &element.namespace {
+                        out.push_str(" xmlns");
+                        if let Some(prefix) = prefix {
+                            out.push(':');
+                            out.push_str(prefix);
+                        }
+                        out.push_str("=\"");
+                        out.push_str(&escape_attr(uri));
+                        out.push('"');
+                    }
+                    for (name, value) in &element.attributes {
+                        out.push(' ');
+                        out.push_str(name);
+                        out.push_str("=\"");
+                        out.push_str(&escape_attr(value));
+                        out.push('"');
+                    }
+                    if element.content.is_empty() {
+                        out.push_str("/>");
+                    } else {
+                        out.push('>');
+                        stack.push(WriteStep::Close(index));
+                        for item_index in (0..element.content.len()).rev() {
+                            match &element.content[item_index] {
+                                OutItem::Element(child) => stack.push(WriteStep::Open(*child)),
+                                OutItem::Text(_) => stack.push(WriteStep::Text(index, item_index)),
+                            }
+                        }
+                    }
+                }
+                WriteStep::Close(index) => {
+                    out.push_str("</");
+                    out.push_str(&arena[index].name);
+                    out.push('>');
+                }
+                WriteStep::Text(element_index, item_index) => {
+                    if let OutItem::Text(text) = &arena[element_index].content[item_index] {
+                        out.push_str(&escape_text(text));
+                    }
+                }
+            }
+        }
+    }
+
+    fn value_text(value: &HydratedValue, plan_id: &str) -> Result<String, ExecutionError> {
+        Ok(match value {
+            HydratedValue::Null => String::new(),
+            HydratedValue::Scalar(super::super::ScalarValue::Boolean(flag)) => {
+                if *flag { "true" } else { "false" }.to_owned()
+            }
+            HydratedValue::Scalar(super::super::ScalarValue::Text { value, .. }) => value.clone(),
+            HydratedValue::Raw(Value::Null) => String::new(),
+            HydratedValue::Raw(Value::Bool(flag)) => {
+                if *flag { "true" } else { "false" }.to_owned()
+            }
+            HydratedValue::Raw(Value::Number(number)) => number.clone(),
+            HydratedValue::Raw(Value::String(text)) => text.clone(),
+            HydratedValue::Raw(_) | HydratedValue::Array(_) | HydratedValue::Model(_) => {
+                return Err(ExecutionError::UnsupportedRow {
+                    plan_id: plan_id.to_owned(),
+                    detail: "non-scalar value on an XML text row".into(),
+                })
+            }
+        })
+    }
+
+    fn field_value<'a>(
+        document: &'a HydratedDocument,
+        node_id: NodeId,
+        attribute: &str,
+    ) -> Option<&'a FieldValue> {
+        document.node(node_id).field(attribute)
+    }
+
+    #[derive(Clone)]
+    struct NsCtx {
+        uri: String,
+        prefix: Option<String>,
+    }
+
+    struct EmitPending {
+        attribute: String,
+        child_plan: String,
+        element_name: String,
+        items: Vec<Option<NodeId>>,
+        cursor: usize,
+    }
+
+    struct EmitFrame<'a> {
+        rows: &'a [XmlRow],
+        render_nil: &'a BTreeSet<String>,
+        plan_id: String,
+        node_id: NodeId,
+        effective: Option<NsCtx>,
+        row_index: usize,
+        out: OutElement,
+        items_by_attribute: BTreeMap<String, Vec<OutItem>>,
+        default_children: Vec<OutItem>,
+        default_text: Vec<OutItem>,
+        pending: Option<EmitPending>,
+        content_order: Vec<ContentToken>,
+    }
+
+    enum EmitStep {
+        NeedChild {
+            node_id: NodeId,
+            plan_id: String,
+            element_name: String,
+            inherited: Option<NsCtx>,
+        },
+        Complete,
+    }
+
+    impl<'a> EmitFrame<'a> {
+        fn new(
+            plan: &'a XmlPlanSet,
+            plan_id: &str,
+            node_id: NodeId,
+            document: &HydratedDocument,
+            element_override: Option<String>,
+            inherited: Option<NsCtx>,
+            prefixes: &BTreeMap<String, String>,
+        ) -> Result<Self, ExecutionError> {
+            let compiled = plan
+                .graph
+                .plan(plan_id)
+                .ok_or_else(|| ExecutionError::UnknownPlan {
+                    plan_id: plan_id.to_owned(),
+                })?;
+            let rows = compiled
+                .xml_rows()
+                .ok_or_else(|| ExecutionError::UnsupportedRow {
+                    plan_id: plan_id.to_owned(),
+                    detail: "plan has no XML rows".into(),
+                })?;
+            let class = plan
+                .classes
+                .get(plan_id)
+                .ok_or_else(|| ExecutionError::UnknownPlan {
+                    plan_id: plan_id.to_owned(),
+                })?;
+            let raw_name = element_override.unwrap_or_else(|| class.element.clone());
+            let local = local_name(&raw_name).to_owned();
+            let (declaration, effective) = match &class.namespace {
+                Some(namespace) => {
+                    let desired_prefix = prefixes.get(&namespace.uri).cloned();
+                    if inherited
+                        .as_ref()
+                        .is_some_and(|ctx| ctx.uri == namespace.uri && ctx.prefix == desired_prefix)
+                    {
+                        (None, inherited)
+                    } else {
+                        let ctx = NsCtx {
+                            uri: namespace.uri.clone(),
+                            prefix: desired_prefix.clone(),
+                        };
+                        (Some((desired_prefix, namespace.uri.clone())), Some(ctx))
+                    }
+                }
+                None => {
+                    if inherited.as_ref().is_some_and(|ctx| ctx.prefix.is_none()) {
+                        (Some((None, String::new())), None)
+                    } else {
+                        (None, None)
+                    }
+                }
+            };
+            let name = match effective.as_ref().and_then(|ctx| ctx.prefix.as_deref()) {
+                Some(prefix) => format!("{prefix}:{local}"),
+                None => local,
+            };
+            let mut out = OutElement {
+                name,
+                namespace: declaration,
+                attributes: Vec::new(),
+                content: Vec::new(),
+            };
+            for attribute in &class.attributes {
+                let Some(field) = field_value(document, node_id, &attribute.attribute) else {
+                    continue;
+                };
+                let FieldValue::Value(value) = field else {
+                    continue;
+                };
+                if matches!(value, HydratedValue::Null) {
+                    continue;
+                }
+                let text = value_text(value, plan_id)?;
+                out.attributes.push((attribute.wire.clone(), text));
+            }
+            let content_order = document.node(node_id).content_order.clone();
+            Ok(Self {
+                rows,
+                render_nil: &class.render_nil,
+                plan_id: plan_id.to_owned(),
+                node_id,
+                effective,
+                row_index: 0,
+                out,
+                items_by_attribute: BTreeMap::new(),
+                default_children: Vec::new(),
+                default_text: Vec::new(),
+                pending: None,
+                content_order,
             })
         }
-    })
-}
 
-fn field_value<'a>(
-    document: &'a HydratedDocument,
-    node_id: NodeId,
-    attribute: &str,
-) -> Option<&'a FieldValue> {
-    document.node(node_id).field(attribute)
-}
-
-fn emit_node(
-    plan: &XmlPlanSet,
-    plan_id: &str,
-    node_id: NodeId,
-    document: &HydratedDocument,
-    element_override: Option<&str>,
-    inherited_ns: Option<&str>,
-) -> Result<OutElement, ExecutionError> {
-    let compiled = plan
-        .graph
-        .plan(plan_id)
-        .ok_or_else(|| ExecutionError::UnknownPlan {
-            plan_id: plan_id.to_owned(),
-        })?;
-    let rows = compiled
-        .xml_rows()
-        .ok_or_else(|| ExecutionError::UnsupportedRow {
-            plan_id: plan_id.to_owned(),
-            detail: "plan has no XML rows".into(),
-        })?;
-    let class = plan
-        .classes
-        .get(plan_id)
-        .ok_or_else(|| ExecutionError::UnknownPlan {
-            plan_id: plan_id.to_owned(),
-        })?;
-    let name = element_override
-        .map(str::to_owned)
-        .unwrap_or_else(|| class.element.clone());
-    let (namespace, effective_ns) = match &class.namespace {
-        Some(namespace) => {
-            if inherited_ns == Some(namespace.uri.as_str()) {
-                (None, Some(namespace.uri.clone()))
-            } else {
-                (Some(namespace.uri.clone()), Some(namespace.uri.clone()))
-            }
+        fn push_child_item(&mut self, attribute: &str, item: OutItem) {
+            self.items_by_attribute
+                .entry(attribute.to_owned())
+                .or_default()
+                .push(item.clone());
+            self.default_children.push(item);
         }
-        None => {
-            if inherited_ns.is_some() {
-                (Some(String::new()), None)
-            } else {
-                (None, None)
-            }
-        }
-    };
-    let mut out = OutElement {
-        name,
-        namespace,
-        attributes: Vec::new(),
-        children: Vec::new(),
-        text: String::new(),
-    };
-
-    for attribute in &class.attributes {
-        let Some(field) = field_value(document, node_id, &attribute.attribute) else {
-            continue;
-        };
-        let FieldValue::Value(value) = field else {
-            continue;
-        };
-        if matches!(value, HydratedValue::Null) {
-            continue;
-        }
-        let text = value_text(value, plan_id)?;
-        out.attributes.push((attribute.wire.clone(), text));
     }
 
-    for row in rows {
-        let Some(attribute) = row.attribute.as_deref() else {
-            continue;
-        };
-        let field = field_value(document, node_id, attribute);
-        let render_nil = class.render_nil.contains(attribute);
-        match row.kind {
-            XmlRowKind::Content | XmlRowKind::ContentDeferred => {
-                if let Some(FieldValue::Value(value)) = field {
-                    let text = match value {
-                        HydratedValue::Array(items) => {
-                            let mut joined = String::new();
-                            for item in items {
-                                joined.push_str(&value_text(item, plan_id)?);
-                            }
-                            joined
-                        }
-                        other => value_text(other, plan_id)?,
-                    };
-                    out.text.push_str(&text);
-                }
-            }
-            XmlRowKind::Scalar => {
-                let spellings = row_spellings(row, attribute);
-                let element_name = local_name(spellings[0]).to_owned();
-                match field.and_then(FieldValue::value) {
-                    None | Some(HydratedValue::Null) => {
-                        if render_nil {
-                            out.children.push(OutElement {
-                                name: element_name,
-                                namespace: None,
-                                attributes: Vec::new(),
-                                children: Vec::new(),
-                                text: String::new(),
-                            });
-                        }
-                    }
-                    Some(HydratedValue::Array(items)) => {
-                        for item in items {
-                            if matches!(item, HydratedValue::Null) {
-                                if render_nil {
-                                    out.children.push(OutElement {
-                                        name: element_name.clone(),
-                                        namespace: None,
-                                        attributes: Vec::new(),
-                                        children: Vec::new(),
-                                        text: String::new(),
-                                    });
-                                }
-                                continue;
-                            }
-                            out.children.push(OutElement {
-                                name: element_name.clone(),
-                                namespace: None,
-                                attributes: Vec::new(),
-                                children: Vec::new(),
-                                text: value_text(item, plan_id)?,
-                            });
-                        }
-                    }
-                    Some(value) => out.children.push(OutElement {
-                        name: element_name,
-                        namespace: None,
-                        attributes: Vec::new(),
-                        children: Vec::new(),
-                        text: value_text(value, plan_id)?,
-                    }),
-                }
-            }
-            XmlRowKind::Nested => {
-                let spellings = row_spellings(row, attribute);
-                emit_nested(
-                    plan,
-                    plan_id,
-                    document,
-                    row,
-                    &spellings,
-                    field,
-                    render_nil,
-                    effective_ns.as_deref(),
-                    &mut out.children,
-                )?;
-            }
-            XmlRowKind::CollectionNative => {
-                let spellings = row_spellings(row, attribute);
-                if row.plan.is_some() {
-                    emit_nested(
+    fn child_element_name(local: &str, effective: Option<&NsCtx>) -> String {
+        match effective.and_then(|ctx| ctx.prefix.as_deref()) {
+            Some(prefix) => format!("{prefix}:{local}"),
+            None => local.to_owned(),
+        }
+    }
+
+    fn push_empty_out(arena: &mut Vec<OutElement>, name: &str) -> usize {
+        let index = arena.len();
+        arena.push(OutElement {
+            name: name.to_owned(),
+            namespace: None,
+            attributes: Vec::new(),
+            content: Vec::new(),
+        });
+        index
+    }
+
+    fn push_scalar_out(arena: &mut Vec<OutElement>, name: &str, text: String) -> usize {
+        let mut content = Vec::new();
+        if !text.is_empty() {
+            content.push(OutItem::Text(text));
+        }
+        let index = arena.len();
+        arena.push(OutElement {
+            name: name.to_owned(),
+            namespace: None,
+            attributes: Vec::new(),
+            content,
+        });
+        index
+    }
+
+    fn emit_document(
+        plan: &XmlPlanSet,
+        plan_id: &str,
+        document: &HydratedDocument,
+        prefixes: &BTreeMap<String, String>,
+    ) -> Result<String, ExecutionError> {
+        let root = EmitFrame::new(plan, plan_id, document.root, document, None, None, prefixes)?;
+        let mut stack: Vec<EmitFrame<'_>> = vec![root];
+        let mut arena: Vec<OutElement> = Vec::new();
+        loop {
+            let step =
+                advance_emit_frame(stack.last_mut().expect("root frame"), document, &mut arena)?;
+            match step {
+                EmitStep::NeedChild {
+                    node_id,
+                    plan_id: child_plan,
+                    element_name,
+                    inherited,
+                } => {
+                    stack.push(EmitFrame::new(
                         plan,
-                        plan_id,
+                        &child_plan,
+                        node_id,
                         document,
-                        row,
-                        &spellings,
-                        field,
-                        render_nil,
-                        effective_ns.as_deref(),
-                        &mut out.children,
-                    )?;
-                } else {
-                    let element_name = local_name(spellings[0]).to_owned();
+                        Some(element_name),
+                        inherited,
+                        prefixes,
+                    )?);
+                }
+                EmitStep::Complete => {
+                    let frame = stack.pop().expect("frame stack non-empty");
+                    let finished = finish_emit_frame(frame, &mut arena);
+                    if let Some(parent) = stack.last_mut() {
+                        let pending_attribute = {
+                            let pending = parent.pending.as_mut().ok_or_else(|| {
+                                ExecutionError::UnsupportedRow {
+                                    plan_id: parent.plan_id.clone(),
+                                    detail: "child emitted with no pending row".into(),
+                                }
+                            })?;
+                            pending.attribute.clone()
+                        };
+                        parent.push_child_item(&pending_attribute, OutItem::Element(finished));
+                    } else {
+                        let mut out = String::new();
+                        write_document(finished, &arena, &mut out);
+                        return Ok(out);
+                    }
+                }
+            }
+        }
+    }
+
+    fn advance_emit_frame<'a>(
+        frame: &mut EmitFrame<'a>,
+        document: &HydratedDocument,
+        arena: &mut Vec<OutElement>,
+    ) -> Result<EmitStep, ExecutionError> {
+        loop {
+            if frame.pending.is_some() {
+                let inherited = frame.effective.clone();
+                let next = {
+                    let pending = frame.pending.as_mut().expect("pending checked");
+                    if pending.cursor < pending.items.len() {
+                        let cursor = pending.cursor;
+                        pending.cursor += 1;
+                        Some((
+                            pending.attribute.clone(),
+                            pending.child_plan.clone(),
+                            pending.element_name.clone(),
+                            pending.items[cursor],
+                        ))
+                    } else {
+                        None
+                    }
+                };
+                match next {
+                    Some((attribute, child_plan, element_name, item)) => match item {
+                        None => {
+                            let index = push_empty_out(arena, &element_name);
+                            frame.push_child_item(&attribute, OutItem::Element(index));
+                            continue;
+                        }
+                        Some(node_id) => {
+                            return Ok(EmitStep::NeedChild {
+                                node_id,
+                                plan_id: child_plan,
+                                element_name,
+                                inherited,
+                            });
+                        }
+                    },
+                    None => {
+                        frame.pending = None;
+                    }
+                }
+            }
+            if frame.row_index >= frame.rows.len() {
+                return Ok(EmitStep::Complete);
+            }
+            let rows: &'a [XmlRow] = frame.rows;
+            let index = frame.row_index;
+            frame.row_index += 1;
+            let row = &rows[index];
+            let Some(attribute) = row.attribute.clone() else {
+                continue;
+            };
+            let field = field_value(document, frame.node_id, &attribute);
+            let render_nil = frame.render_nil.contains(&attribute);
+            match row.kind {
+                XmlRowKind::Content | XmlRowKind::ContentDeferred => {
+                    if let Some(FieldValue::Value(value)) = field {
+                        let texts: Vec<String> = match value {
+                            HydratedValue::Array(items) => {
+                                let mut texts = Vec::with_capacity(items.len());
+                                for item in items {
+                                    texts.push(value_text(item, &frame.plan_id)?);
+                                }
+                                texts
+                            }
+                            other => vec![value_text(other, &frame.plan_id)?],
+                        };
+                        for text in texts {
+                            frame
+                                .items_by_attribute
+                                .entry(attribute.clone())
+                                .or_default()
+                                .push(OutItem::Text(text.clone()));
+                            frame.default_text.push(OutItem::Text(text));
+                        }
+                    }
+                }
+                XmlRowKind::Scalar => {
+                    let spellings = row_spellings(row, &attribute);
+                    let element_name =
+                        child_element_name(local_name(spellings[0]), frame.effective.as_ref());
                     match field.and_then(FieldValue::value) {
                         None | Some(HydratedValue::Null) => {
                             if render_nil {
-                                out.children.push(OutElement {
-                                    name: element_name,
-                                    namespace: None,
-                                    attributes: Vec::new(),
-                                    children: Vec::new(),
-                                    text: String::new(),
-                                });
+                                let index = push_empty_out(arena, &element_name);
+                                frame.push_child_item(&attribute, OutItem::Element(index));
                             }
                         }
                         Some(HydratedValue::Array(items)) => {
                             for item in items {
                                 if matches!(item, HydratedValue::Null) {
                                     if render_nil {
-                                        out.children.push(OutElement {
-                                            name: element_name.clone(),
-                                            namespace: None,
-                                            attributes: Vec::new(),
-                                            children: Vec::new(),
-                                            text: String::new(),
-                                        });
+                                        let index = push_empty_out(arena, &element_name);
+                                        frame.push_child_item(&attribute, OutItem::Element(index));
                                     }
                                     continue;
                                 }
-                                out.children.push(OutElement {
-                                    name: element_name.clone(),
-                                    namespace: None,
-                                    attributes: Vec::new(),
-                                    children: Vec::new(),
-                                    text: value_text(item, plan_id)?,
-                                });
+                                let text = value_text(item, &frame.plan_id)?;
+                                let index = push_scalar_out(arena, &element_name, text);
+                                frame.push_child_item(&attribute, OutItem::Element(index));
                             }
                         }
-                        Some(value) => out.children.push(OutElement {
-                            name: element_name,
-                            namespace: None,
-                            attributes: Vec::new(),
-                            children: Vec::new(),
-                            text: value_text(value, plan_id)?,
-                        }),
+                        Some(value) => {
+                            let text = value_text(value, &frame.plan_id)?;
+                            let index = push_scalar_out(arena, &element_name, text);
+                            frame.push_child_item(&attribute, OutItem::Element(index));
+                        }
+                    }
+                }
+                XmlRowKind::Nested => {
+                    let spellings = row_spellings(row, &attribute);
+                    let element_name =
+                        child_element_name(local_name(spellings[0]), frame.effective.as_ref());
+                    let child_plan =
+                        row.plan
+                            .clone()
+                            .ok_or_else(|| ExecutionError::UnsupportedRow {
+                                plan_id: frame.plan_id.clone(),
+                                detail: "nested row carries no child plan".into(),
+                            })?;
+                    let mut items = Vec::new();
+                    collect_nested_items(
+                        field.and_then(FieldValue::value),
+                        render_nil,
+                        &frame.plan_id,
+                        &mut items,
+                    )?;
+                    if !items.is_empty() {
+                        frame.pending = Some(EmitPending {
+                            attribute,
+                            child_plan,
+                            element_name,
+                            items,
+                            cursor: 0,
+                        });
+                    }
+                }
+                XmlRowKind::CollectionNative => {
+                    let spellings = row_spellings(row, &attribute);
+                    let element_name =
+                        child_element_name(local_name(spellings[0]), frame.effective.as_ref());
+                    if let Some(child_plan) = row.plan.clone() {
+                        let mut items = Vec::new();
+                        collect_nested_items(
+                            field.and_then(FieldValue::value),
+                            render_nil,
+                            &frame.plan_id,
+                            &mut items,
+                        )?;
+                        if !items.is_empty() {
+                            frame.pending = Some(EmitPending {
+                                attribute,
+                                child_plan,
+                                element_name,
+                                items,
+                                cursor: 0,
+                            });
+                        }
+                    } else {
+                        match field.and_then(FieldValue::value) {
+                            None | Some(HydratedValue::Null) => {
+                                if render_nil {
+                                    let index = push_empty_out(arena, &element_name);
+                                    frame.push_child_item(&attribute, OutItem::Element(index));
+                                }
+                            }
+                            Some(HydratedValue::Array(items)) => {
+                                for item in items {
+                                    if matches!(item, HydratedValue::Null) {
+                                        if render_nil {
+                                            let index = push_empty_out(arena, &element_name);
+                                            frame.push_child_item(
+                                                &attribute,
+                                                OutItem::Element(index),
+                                            );
+                                        }
+                                        continue;
+                                    }
+                                    let text = value_text(item, &frame.plan_id)?;
+                                    let index = push_scalar_out(arena, &element_name, text);
+                                    frame.push_child_item(&attribute, OutItem::Element(index));
+                                }
+                            }
+                            Some(value) => {
+                                let text = value_text(value, &frame.plan_id)?;
+                                let index = push_scalar_out(arena, &element_name, text);
+                                frame.push_child_item(&attribute, OutItem::Element(index));
+                            }
+                        }
+                    }
+                }
+                other => {
+                    return Err(ExecutionError::UnsupportedRow {
+                        plan_id: frame.plan_id.clone(),
+                        detail: format!("xml row kind {} is not executable", other.wire_name()),
+                    })
+                }
+            }
+        }
+    }
+
+    fn collect_nested_items(
+        value: Option<&HydratedValue>,
+        render_nil: bool,
+        plan_id: &str,
+        items: &mut Vec<Option<NodeId>>,
+    ) -> Result<(), ExecutionError> {
+        match value {
+            None | Some(HydratedValue::Null) => {
+                if render_nil {
+                    items.push(None);
+                }
+            }
+            Some(HydratedValue::Model(node)) => items.push(Some(*node)),
+            Some(HydratedValue::Array(entries)) => {
+                for item in entries {
+                    match item {
+                        HydratedValue::Model(node) => items.push(Some(*node)),
+                        HydratedValue::Null | HydratedValue::Raw(Value::Null) => {
+                            if render_nil {
+                                items.push(None);
+                            }
+                        }
+                        _ => {
+                            return Err(ExecutionError::UnsupportedRow {
+                                plan_id: plan_id.to_owned(),
+                                detail: "non-model item in a nested XML collection".into(),
+                            })
+                        }
                     }
                 }
             }
-            other => {
+            Some(_) => {
                 return Err(ExecutionError::UnsupportedRow {
                     plan_id: plan_id.to_owned(),
-                    detail: format!("xml row kind {} is not executable", other.wire_name()),
+                    detail: "non-model value on a nested XML row".into(),
                 })
             }
         }
-    }
-    Ok(out)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn emit_nested(
-    plan: &XmlPlanSet,
-    plan_id: &str,
-    document: &HydratedDocument,
-    row: &XmlRow,
-    spellings: &[&str],
-    field: Option<&FieldValue>,
-    render_nil: bool,
-    inherited_ns: Option<&str>,
-    children: &mut Vec<OutElement>,
-) -> Result<(), ExecutionError> {
-    let element_name = local_name(spellings[0]);
-    let emit_one = |node: NodeId, children: &mut Vec<OutElement>| -> Result<(), ExecutionError> {
-        let child_plan = row
-            .plan
-            .as_deref()
-            .ok_or_else(|| ExecutionError::UnsupportedRow {
-                plan_id: plan_id.to_owned(),
-                detail: "nested row carries no child plan".into(),
-            })?;
-        children.push(emit_node(
-            plan,
-            child_plan,
-            node,
-            document,
-            Some(element_name),
-            inherited_ns,
-        )?);
         Ok(())
-    };
-    let empty = |children: &mut Vec<OutElement>| {
-        children.push(OutElement {
-            name: element_name.to_owned(),
-            namespace: None,
-            attributes: Vec::new(),
-            children: Vec::new(),
-            text: String::new(),
-        });
-    };
-    match field.and_then(FieldValue::value) {
-        None | Some(HydratedValue::Null) => {
-            if render_nil {
-                empty(children);
-            }
-        }
-        Some(HydratedValue::Model(node)) => emit_one(*node, children)?,
-        Some(HydratedValue::Array(items)) => {
-            for item in items {
-                match item {
-                    HydratedValue::Model(node) => emit_one(*node, children)?,
-                    HydratedValue::Null => {
-                        if render_nil {
-                            empty(children);
-                        }
+    }
+
+    fn finish_emit_frame(frame: EmitFrame<'_>, arena: &mut Vec<OutElement>) -> usize {
+        let assembled = if !frame.content_order.is_empty() {
+            let mut content = Vec::new();
+            for token in &frame.content_order {
+                let lookup = match token {
+                    ContentToken::Element { attribute, index } => {
+                        Some((attribute.as_str(), *index as usize))
                     }
-                    HydratedValue::Raw(Value::Null) => {
-                        if render_nil {
-                            empty(children);
-                        }
+                    ContentToken::Text {
+                        source: TextSource::Member { attribute, index },
                     }
-                    _ => {
-                        return Err(ExecutionError::UnsupportedRow {
-                            plan_id: plan_id.to_owned(),
-                            detail: "non-model item in a nested XML collection".into(),
-                        })
+                    | ContentToken::Cdata {
+                        source: TextSource::Member { attribute, index },
+                    } => Some((attribute.as_str(), *index as usize)),
+                    _ => None,
+                };
+                if let Some((attribute, index)) = lookup {
+                    if let Some(item) = frame
+                        .items_by_attribute
+                        .get(attribute)
+                        .and_then(|items| items.get(index))
+                    {
+                        content.push(item.clone());
                     }
                 }
             }
-        }
-        Some(_) => {
-            return Err(ExecutionError::UnsupportedRow {
-                plan_id: plan_id.to_owned(),
-                detail: "non-model value on a nested XML row".into(),
-            })
-        }
+            content
+        } else {
+            let mut content = frame.default_children.clone();
+            content.extend(frame.default_text.clone());
+            content
+        };
+        let content: Vec<OutItem> = assembled
+            .into_iter()
+            .filter(|item| !matches!(item, OutItem::Text(text) if text.is_empty()))
+            .collect();
+        let mut out = frame.out;
+        out.content = content;
+        let index = arena.len();
+        arena.push(out);
+        index
     }
-    Ok(())
-}
-
 }
 
 pub use lml_execution::{
-    XmlExecutor, XmlPlanAttribute, XmlPlanClass, XmlPlanNamespace, XmlPlanSet,
-    emit_xml, hydrate_xml,
+    emit_xml, hydrate_xml, XmlExecutor, XmlPlanAttribute, XmlPlanClass, XmlPlanNamespace,
+    XmlPlanSet, XmlValueMap,
 };

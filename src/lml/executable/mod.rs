@@ -18,7 +18,9 @@ use crate::executor::{
     cast_builtin, ExecutionError, Executor, FieldValue, HydratedDocument, HydratedModel,
     HydratedValue, ScalarValue,
 };
-use crate::plan::{AbsentAction, KvRow, Plan, PlanFormat, PlanGraph, RenderNil, ScalarType};
+use crate::plan::{
+    AbsentAction, ChildMapPath, KvRow, Plan, PlanFormat, PlanGraph, RenderNil, ScalarType,
+};
 use crate::value::{ObjectMap, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -244,11 +246,12 @@ impl From<ModelInstance> for ModelValue {
 }
 
 /// A model instance: a class name and an attribute-name keyed value map.
-#[derive(Clone)]
 pub struct ModelInstance {
     class_name: String,
     fields: BTreeMap<String, ModelValue>,
     codec: Option<ModelCodec>,
+    content_order: Vec<crate::contracts::ContentToken>,
+    namespace_prefixes: BTreeMap<String, String>,
 }
 
 impl ModelInstance {
@@ -257,6 +260,8 @@ impl ModelInstance {
             class_name: class_name.into(),
             fields: BTreeMap::new(),
             codec: None,
+            content_order: Vec::new(),
+            namespace_prefixes: BTreeMap::new(),
         }
     }
 
@@ -265,7 +270,32 @@ impl ModelInstance {
             class_name: class_name.into(),
             fields,
             codec: None,
+            content_order: Vec::new(),
+            namespace_prefixes: BTreeMap::new(),
         }
+    }
+
+    /// Ordered-content tokens for mixed-content XML models.
+    pub fn content_order(&self) -> &[crate::contracts::ContentToken] {
+        &self.content_order
+    }
+
+    pub fn set_content_order(&mut self, order: Vec<crate::contracts::ContentToken>) {
+        self.content_order = order;
+    }
+
+    pub fn with_content_order(mut self, order: Vec<crate::contracts::ContentToken>) -> Self {
+        self.content_order = order;
+        self
+    }
+
+    /// Namespace prefixes observed on the source XML document (`uri` → prefix).
+    pub fn namespace_prefixes(&self) -> &BTreeMap<String, String> {
+        &self.namespace_prefixes
+    }
+
+    pub fn set_namespace_prefixes(&mut self, prefixes: BTreeMap<String, String>) {
+        self.namespace_prefixes = prefixes;
     }
 
     pub fn class_name(&self) -> &str {
@@ -280,8 +310,8 @@ impl ModelInstance {
         &mut self.fields
     }
 
-    pub fn into_fields(self) -> BTreeMap<String, ModelValue> {
-        self.fields
+    pub fn into_fields(mut self) -> BTreeMap<String, ModelValue> {
+        std::mem::take(&mut self.fields)
     }
 
     pub fn get(&self, attribute: &str) -> Option<&ModelValue> {
@@ -378,6 +408,139 @@ impl fmt::Debug for ModelInstance {
             .field("class_name", &self.class_name)
             .field("fields", &self.fields)
             .finish()
+    }
+}
+
+enum CloneTemplate {
+    Plain(ModelValue),
+    Child(usize),
+    List(Vec<CloneTemplate>),
+    Map(BTreeMap<String, CloneTemplate>),
+}
+
+struct ModelCloneTemplate {
+    class_name: String,
+    codec: Option<ModelCodec>,
+    content_order: Vec<crate::contracts::ContentToken>,
+    namespace_prefixes: BTreeMap<String, String>,
+    fields: BTreeMap<String, CloneTemplate>,
+}
+
+fn clone_template<'a>(
+    value: &'a ModelValue,
+    sources: &mut Vec<&'a ModelInstance>,
+) -> CloneTemplate {
+    match value {
+        ModelValue::Instance(child) => {
+            let index = sources.len();
+            sources.push(child);
+            CloneTemplate::Child(index)
+        }
+        ModelValue::List(items) => CloneTemplate::List(
+            items
+                .iter()
+                .map(|item| clone_template(item, sources))
+                .collect(),
+        ),
+        ModelValue::Map(map) => CloneTemplate::Map(
+            map.iter()
+                .map(|(key, value)| (key.clone(), clone_template(value, sources)))
+                .collect(),
+        ),
+        other => CloneTemplate::Plain(other.clone()),
+    }
+}
+
+fn resolve_clone_template(
+    template: CloneTemplate,
+    built: &mut [Option<ModelInstance>],
+) -> ModelValue {
+    match template {
+        CloneTemplate::Plain(value) => value,
+        CloneTemplate::Child(index) => ModelValue::Instance(
+            built[index]
+                .take()
+                .expect("post-order clone builds children before parents"),
+        ),
+        CloneTemplate::List(items) => ModelValue::List(
+            items
+                .into_iter()
+                .map(|item| resolve_clone_template(item, built))
+                .collect(),
+        ),
+        CloneTemplate::Map(map) => ModelValue::Map(
+            map.into_iter()
+                .map(|(key, value)| (key, resolve_clone_template(value, built)))
+                .collect(),
+        ),
+    }
+}
+
+// Iterative deep clone: a deeply nested model chain must not consume one
+// call-stack frame per level.
+impl Clone for ModelInstance {
+    fn clone(&self) -> Self {
+        let mut sources: Vec<&ModelInstance> = vec![self];
+        let mut templates: Vec<ModelCloneTemplate> = Vec::new();
+        let mut index = 0;
+        while index < sources.len() {
+            let source = sources[index];
+            let mut fields = BTreeMap::new();
+            for (name, value) in &source.fields {
+                fields.insert(name.clone(), clone_template(value, &mut sources));
+            }
+            templates.push(ModelCloneTemplate {
+                class_name: source.class_name.clone(),
+                codec: source.codec.clone(),
+                content_order: source.content_order.clone(),
+                namespace_prefixes: source.namespace_prefixes.clone(),
+                fields,
+            });
+            index += 1;
+        }
+        let mut built: Vec<Option<ModelInstance>> = (0..templates.len()).map(|_| None).collect();
+        for (slot, template) in templates.into_iter().enumerate().rev() {
+            let fields = template
+                .fields
+                .into_iter()
+                .map(|(name, value)| (name, resolve_clone_template(value, &mut built)))
+                .collect();
+            built[slot] = Some(ModelInstance {
+                class_name: template.class_name,
+                fields,
+                codec: template.codec,
+                content_order: template.content_order,
+                namespace_prefixes: template.namespace_prefixes,
+            });
+        }
+        built[0].take().expect("root clone built")
+    }
+}
+
+// Iterative drop: nested model values are drained onto a heap worklist so a
+// deep model chain releases without consuming call-stack frames.
+impl Drop for ModelInstance {
+    fn drop(&mut self) {
+        if self.fields.is_empty() {
+            return;
+        }
+        let fields = std::mem::take(&mut self.fields);
+        let mut work: Vec<ModelValue> = fields.into_values().collect();
+        while let Some(mut value) = work.pop() {
+            match &mut value {
+                ModelValue::Instance(instance) => {
+                    let inner = std::mem::take(&mut instance.fields);
+                    work.extend(inner.into_values());
+                }
+                ModelValue::List(items) => work.append(items),
+                ModelValue::Map(map) => {
+                    for (_, child) in std::mem::take(map) {
+                        work.push(child);
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 }
 
@@ -548,7 +711,7 @@ impl ModelCodec {
         let document = XmlExecutor::new()
             .hydrate(&self.set.xml, &self.class, input)
             .map_err(|error| execution_error_at(error, Some(&self.class)))?;
-        let instance = self.set.document_to_instance(&document, document.root);
+        let instance = self.set.document_to_instance(&document, document.root)?;
         self.normalize_instance(instance)
     }
 
@@ -556,7 +719,12 @@ impl ModelCodec {
         let normalized = self.normalize(instance)?;
         let document = self.set.instance_to_document(&self.class, &normalized)?;
         XmlExecutor::new()
-            .emit(&self.set.xml, &self.class, &document)
+            .emit_with_prefixes(
+                &self.set.xml,
+                &self.class,
+                &document,
+                normalized.namespace_prefixes(),
+            )
             .map_err(|error| execution_error_at(error, Some(&self.class)))
     }
 
@@ -599,8 +767,10 @@ impl ModelCodec {
             )));
         }
         instance.codec = Some(self.clone());
-        self.set.coerce_instance(&self.class, instance)?;
-        self.set.apply_defaults(&self.class, instance)
+        self.set
+            .coerce_instance_with(&self.set, &self.class, instance)?;
+        self.set
+            .apply_defaults_with_set(&self.set, &self.class, instance)
     }
 
     fn normalize(&self, instance: &ModelInstance) -> LmlResult<ModelInstance> {
@@ -625,8 +795,10 @@ impl ModelCodec {
             )));
         }
         instance.codec = Some(self.clone());
-        self.set.coerce_instance(&self.class, instance)?;
-        self.set.apply_defaults(&self.class, instance)?;
+        self.set
+            .coerce_instance_with(&self.set, &self.class, instance)?;
+        self.set
+            .apply_defaults_with_set(&self.set, &self.class, instance)?;
         self.set.validate_instance(&self.class, instance)
     }
 }
@@ -857,7 +1029,7 @@ impl ExecutableSet {
         let document = Executor::new()
             .hydrate(graph, class_name, value)
             .map_err(|error| execution_error_at(error, Some(class_name)))?;
-        Ok(self.document_to_instance(&document, document.root))
+        self.document_to_instance(&document, document.root)
     }
 
     fn graph(&self, format: KvFormat) -> LmlResult<&PlanGraph> {
@@ -866,63 +1038,128 @@ impl ExecutableSet {
         })
     }
 
-    fn document_to_instance(&self, document: &HydratedDocument, node_id: usize) -> ModelInstance {
-        let node = document.node(node_id);
-        let mut fields = BTreeMap::new();
-        for (name, field) in &node.fields {
-            match field {
-                FieldValue::Absent => {}
-                FieldValue::Null => {
-                    fields.insert(name.clone(), ModelValue::Null);
+    fn document_to_instance(
+        &self,
+        document: &HydratedDocument,
+        node_id: usize,
+    ) -> LmlResult<ModelInstance> {
+        if node_id >= document.nodes.len() {
+            return Err(LmlError::validation(format!(
+                "hydrated document has no node {node_id}"
+            )));
+        }
+        let mut state = vec![0u8; document.nodes.len()];
+        let mut order = Vec::new();
+        let mut stack: Vec<(usize, bool)> = vec![(node_id, false)];
+        while let Some((id, expanded)) = stack.pop() {
+            if expanded {
+                state[id] = 2;
+                order.push(id);
+                continue;
+            }
+            match state[id] {
+                2 => continue,
+                1 => {
+                    return Err(LmlError::validation(format!(
+                        "cycle in hydrated document at node {id}"
+                    )))
                 }
-                FieldValue::Value(value) => {
-                    fields.insert(name.clone(), hydrated_to_model_value(document, value));
+                _ => {}
+            }
+            state[id] = 1;
+            stack.push((id, true));
+            let mut children = Vec::new();
+            for (_, field) in &document.node(id).fields {
+                if let FieldValue::Value(value) = field {
+                    collect_hydrated_models(value, &mut children);
                 }
             }
+            for child in children.into_iter().rev() {
+                if child >= document.nodes.len() {
+                    return Err(LmlError::validation(format!(
+                        "hydrated document references dangling node {child}"
+                    )));
+                }
+                stack.push((child, false));
+            }
         }
-        ModelInstance::from_map(node.plan_id.clone(), fields)
+        let mut built: Vec<Option<ModelInstance>> =
+            (0..document.nodes.len()).map(|_| None).collect();
+        for id in order {
+            let node = document.node(id);
+            let mut fields = BTreeMap::new();
+            for (name, field) in &node.fields {
+                match field {
+                    FieldValue::Absent => {}
+                    FieldValue::Null => {
+                        fields.insert(name.clone(), ModelValue::Null);
+                    }
+                    FieldValue::Value(value) => {
+                        fields.insert(
+                            name.clone(),
+                            hydrated_value_to_model_value(value, &mut built)?,
+                        );
+                    }
+                }
+            }
+            let mut instance = ModelInstance::from_map(node.plan_id.clone(), fields);
+            instance.set_content_order(node.content_order.clone());
+            built[id] = Some(instance);
+        }
+        let mut root = built[node_id]
+            .take()
+            .ok_or_else(|| LmlError::validation("hydrated root node was not built"))?;
+        root.set_namespace_prefixes(document.namespace_prefixes.clone());
+        Ok(root)
     }
 
-    fn instance_to_document(
+    fn instance_to_document<'a>(
         &self,
         class_name: &str,
-        instance: &ModelInstance,
+        instance: &'a ModelInstance,
     ) -> LmlResult<HydratedDocument> {
-        let mut arena = Vec::new();
-        let root = self.instance_to_node(class_name, instance, &mut arena)?;
-        Ok(HydratedDocument { root, nodes: arena })
-    }
-
-    fn instance_to_node(
-        &self,
-        class_name: &str,
-        instance: &ModelInstance,
-        arena: &mut Vec<HydratedModel>,
-    ) -> LmlResult<usize> {
         if !self.classes.contains_key(class_name) {
             return Err(LmlError::invalid(format!(
                 "unknown model class {class_name}"
             )));
         }
-        let node_id = arena.len();
-        arena.push(HydratedModel::new(
-            class_name.to_owned(),
-            class_name.to_owned(),
-        ));
-        for (name, value) in &instance.fields {
-            let field = match value {
-                ModelValue::Null => FieldValue::Null,
-                other => FieldValue::Value(self.model_value_to_hydrated(other, arena)?),
-            };
-            arena[node_id].set_field(name.clone(), field);
+        let mut arena: Vec<HydratedModel> = Vec::new();
+        let mut root_node = HydratedModel::new(class_name.to_owned(), class_name.to_owned());
+        root_node.content_order = instance.content_order.clone();
+        arena.push(root_node);
+        let mut work: Vec<(usize, String, &'a ModelInstance)> =
+            vec![(0, class_name.to_owned(), instance)];
+        while let Some((node_id, current_class, current)) = work.pop() {
+            let mut fields = Vec::new();
+            for (name, value) in &current.fields {
+                let field = match value {
+                    ModelValue::Null => FieldValue::Null,
+                    other => FieldValue::Value(
+                        self.model_value_to_hydrated(other, &mut arena, &mut work)?,
+                    ),
+                };
+                fields.push((name.clone(), field));
+            }
+            let target = &mut arena[node_id];
+            target.plan_id = current_class.clone();
+            target.model = current_class;
+            target.content_order = current.content_order.clone();
+            for (name, field) in fields {
+                target.set_field(name, field);
+            }
         }
-        Ok(node_id)
+        Ok(HydratedDocument {
+            root: 0,
+            nodes: arena,
+            namespace_prefixes: instance.namespace_prefixes.clone(),
+        })
     }
 
-    fn model_value_to_hydrated(
+    fn model_value_to_hydrated<'a>(
         &self,
-        value: &ModelValue,
+        value: &'a ModelValue,
         arena: &mut Vec<HydratedModel>,
+        work: &mut Vec<(usize, String, &'a ModelInstance)>,
     ) -> LmlResult<HydratedValue> {
         Ok(match value {
             ModelValue::Null => HydratedValue::Null,
@@ -935,7 +1172,7 @@ impl ExecutableSet {
             ModelValue::List(items) => {
                 let mut converted = Vec::with_capacity(items.len());
                 for item in items {
-                    converted.push(self.model_value_to_hydrated(item, arena)?);
+                    converted.push(self.model_value_to_hydrated(item, arena, work)?);
                 }
                 HydratedValue::Array(converted)
             }
@@ -951,7 +1188,16 @@ impl ExecutableSet {
                 } else {
                     child.class_name.clone()
                 };
-                let child_id = self.instance_to_node(&child_class, child, arena)?;
+                if !self.classes.contains_key(&child_class) {
+                    return Err(LmlError::invalid(format!(
+                        "unknown model class {child_class}"
+                    )));
+                }
+                let child_id = arena.len();
+                let mut node = HydratedModel::new(child_class.clone(), child_class.clone());
+                node.content_order = child.content_order.clone();
+                arena.push(node);
+                work.push((child_id, child_class, child));
                 HydratedValue::Model(child_id)
             }
         })
@@ -1036,15 +1282,174 @@ impl ExecutableSet {
                         }
                     }
                 },
-                KvRow::ChildMap { attribute, .. } => {
-                    return Err(LmlError::validation(format!(
-                        "attribute {attribute}: keyed key_value mappings are not executable"
-                    )))
-                }
+                KvRow::ChildMap {
+                    wire,
+                    attribute,
+                    child_mappings,
+                    wire_names,
+                    attr_type,
+                    plan,
+                    collection,
+                    render_nil,
+                    ..
+                } => match instance.fields.get(attribute) {
+                    None | Some(ModelValue::Null) => {
+                        if let Some(value) =
+                            render_nil_value(render_nil.unwrap_or_default(), *collection)
+                        {
+                            output.insert(wire.clone(), value);
+                        }
+                    }
+                    Some(value) => {
+                        let items: Vec<&ModelValue> = match value {
+                            ModelValue::List(items) => items.iter().collect(),
+                            ModelValue::Instance(_) | ModelValue::Map(_) => vec![value],
+                            _ => {
+                                return Err(LmlError::validation(format!(
+                                    "attribute {attribute}: expected keyed model instances"
+                                )))
+                            }
+                        };
+                        let child_plan = plan.as_deref().unwrap_or(attr_type.as_str());
+                        let key_attribute = child_mappings.iter().find_map(|(name, path)| {
+                            matches!(path, ChildMapPath::Key).then_some(name.as_str())
+                        });
+                        let value_attribute = child_mappings.iter().find_map(|(name, path)| {
+                            matches!(path, ChildMapPath::Value).then_some(name.as_str())
+                        });
+                        let mut child_map = ObjectMap::new();
+                        for item in items {
+                            if matches!(item, ModelValue::Null) {
+                                continue;
+                            }
+                            let ModelValue::Instance(child) = item else {
+                                return Err(LmlError::validation(format!(
+                                    "attribute {attribute}: expected keyed model instances"
+                                )));
+                            };
+                            let child_class = if child.class_name().is_empty() {
+                                child_plan
+                            } else {
+                                child.class_name()
+                            };
+                            let key = key_attribute
+                                .and_then(|key_attr| child.fields.get(key_attr))
+                                .and_then(model_value_to_key);
+                            let Some(key) = key else {
+                                continue;
+                            };
+                            let emitted = if let Some(value_attr) = value_attribute {
+                                self.emit_attribute_value(format, child_class, value_attr, child)?
+                            } else {
+                                let mut object = self.emit_kv_value(format, child_class, child)?;
+                                if let Some(key_attr) = key_attribute {
+                                    let key_wire = wire_names
+                                        .get(key_attr)
+                                        .cloned()
+                                        .unwrap_or_else(|| key_attr.to_owned());
+                                    if let Value::Object(map) = object {
+                                        let filtered = ObjectMap::from_pairs(
+                                            map.entries()
+                                                .iter()
+                                                .filter(|(name, _)| name != &key_wire)
+                                                .map(|(name, value)| (name.clone(), value.clone())),
+                                        );
+                                        object = Value::Object(filtered);
+                                    }
+                                }
+                                object
+                            };
+                            child_map.insert(key, emitted);
+                        }
+                        output.insert(wire.clone(), Value::Object(child_map));
+                    }
+                },
                 KvRow::Unmapped { .. } => {}
             }
         }
         Ok(Value::Object(output))
+    }
+
+    /// Emit one attribute of a nested model through its own key-value row.
+    fn emit_attribute_value(
+        &self,
+        format: KvFormat,
+        class_name: &str,
+        attribute: &str,
+        instance: &ModelInstance,
+    ) -> LmlResult<Value> {
+        let graph = self.graph(format)?;
+        let plan = graph
+            .plan(class_name)
+            .ok_or_else(|| LmlError::invalid(format!("unknown model class {class_name}")))?;
+        let rows = plan
+            .kv_rows()
+            .ok_or_else(|| LmlError::invalid(format!("plan {class_name} has no key-value rows")))?;
+        let row = rows
+            .iter()
+            .find(|row| row.attribute() == Some(attribute))
+            .ok_or_else(|| {
+                LmlError::validation(format!(
+                    "attribute {attribute}: not mapped in key-value plan for {class_name}"
+                ))
+            })?;
+        match instance.fields.get(attribute) {
+            None | Some(ModelValue::Null) => Ok(Value::Null),
+            Some(value) => match row {
+                KvRow::Scalar {
+                    scalar_type,
+                    collection,
+                    ..
+                } => {
+                    if let ModelValue::List(items) = value {
+                        if *collection {
+                            let mut values = Vec::with_capacity(items.len());
+                            for item in items {
+                                values.push(model_value_to_neutral_scalar(
+                                    item,
+                                    scalar_type,
+                                    attribute,
+                                )?);
+                            }
+                            return Ok(Value::Array(values));
+                        }
+                    }
+                    let converted = model_value_to_neutral_scalar(value, scalar_type, attribute)?;
+                    if *collection {
+                        Ok(Value::Array(vec![converted]))
+                    } else {
+                        Ok(converted)
+                    }
+                }
+                KvRow::Model {
+                    plan: child_plan,
+                    collection,
+                    ..
+                } => {
+                    if let ModelValue::List(items) = value {
+                        if *collection {
+                            let mut values = Vec::with_capacity(items.len());
+                            for item in items {
+                                values.push(
+                                    self.emit_nested_model(format, child_plan, item, attribute)?,
+                                );
+                            }
+                            return Ok(Value::Array(values));
+                        }
+                    }
+                    let converted = self.emit_nested_model(format, child_plan, value, attribute)?;
+                    if *collection {
+                        Ok(Value::Array(vec![converted]))
+                    } else {
+                        Ok(converted)
+                    }
+                }
+                KvRow::ChildMap { .. } => Err(LmlError::validation(format!(
+                    "attribute {attribute}: nested keyed key_value mappings are not executable"
+                ))),
+                KvRow::Unmapped { .. } => Ok(Value::Null),
+            },
+        }
     }
 
     fn emit_nested_model(
@@ -1077,111 +1482,146 @@ impl ExecutableSet {
         self.emit_kv_value(format, class, instance)
     }
 
-    fn coerce_instance(&self, class_name: &str, instance: &mut ModelInstance) -> LmlResult<()> {
-        let schema = self
-            .classes
-            .get(class_name)
-            .ok_or_else(|| LmlError::invalid(format!("unknown model class {class_name}")))?
-            .clone();
-        for attribute in &schema.attributes {
-            let Some(value) = instance.fields.get_mut(&attribute.name) else {
-                continue;
-            };
-            let AttrType::Model(child_class) = &attribute.ty else {
-                continue;
-            };
-            let child_codec = ModelCodec {
-                set: Arc::new(self.clone()),
-                class: child_class.clone(),
-            };
-            if attribute.collection {
-                if let ModelValue::List(items) = value {
+    fn coerce_instance_with<'a>(
+        &self,
+        set: &Arc<ExecutableSet>,
+        class_name: &str,
+        instance: &'a mut ModelInstance,
+    ) -> LmlResult<()> {
+        let mut work: Vec<(String, &'a mut ModelInstance)> =
+            vec![(class_name.to_owned(), instance)];
+        while let Some((current_class, current)) = work.pop() {
+            let schema = self
+                .classes
+                .get(&current_class)
+                .ok_or_else(|| LmlError::invalid(format!("unknown model class {current_class}")))?
+                .clone();
+            if current.class_name.is_empty() {
+                current.class_name = current_class.clone();
+            }
+            current.codec = Some(ModelCodec {
+                set: set.clone(),
+                class: current_class.clone(),
+            });
+            let children = coerce_children(current, &schema, set)?;
+            work.extend(children);
+        }
+        Ok(())
+    }
+
+    fn apply_defaults_with_set(
+        &self,
+        set: &Arc<ExecutableSet>,
+        class_name: &str,
+        instance: &mut ModelInstance,
+    ) -> LmlResult<()> {
+        let mut stack = BTreeSet::new();
+        self.apply_defaults_with_stack(set, class_name, instance, &mut stack)
+    }
+
+    fn apply_defaults_with_stack<'a>(
+        &self,
+        set: &Arc<ExecutableSet>,
+        class_name: &str,
+        instance: &'a mut ModelInstance,
+        stack: &mut BTreeSet<String>,
+    ) -> LmlResult<()> {
+        let mut work: Vec<(String, &'a mut ModelInstance)> =
+            vec![(class_name.to_owned(), instance)];
+        while let Some((current_class, current)) = work.pop() {
+            let schema = self
+                .classes
+                .get(&current_class)
+                .ok_or_else(|| LmlError::invalid(format!("unknown model class {current_class}")))?
+                .clone();
+            let mut inserts: Vec<(String, ModelValue)> = Vec::new();
+            for attribute in &schema.attributes {
+                if current.fields.contains_key(&attribute.name) {
+                    continue;
+                }
+                if let Some(literal) = &attribute.default {
+                    let value = self.default_value(set, attribute, literal, stack)?;
+                    inserts.push((attribute.name.clone(), value));
+                }
+            }
+            for (name, value) in inserts {
+                current.fields.insert(name, value);
+            }
+            let children = model_child_refs(current, &schema)?;
+            work.extend(children);
+        }
+        Ok(())
+    }
+
+    fn default_value(
+        &self,
+        set: &Arc<ExecutableSet>,
+        attribute: &AttrSchema,
+        literal: &LmlLiteral,
+        stack: &mut BTreeSet<String>,
+    ) -> LmlResult<ModelValue> {
+        let neutral = literal_to_neutral(literal);
+        self.materialize_default(
+            set,
+            &attribute.name,
+            &attribute.ty,
+            attribute.collection,
+            &neutral,
+            stack,
+        )
+    }
+
+    /// Materialize one literal default against a declared attribute type.
+    /// Model-typed defaults are built as nested model instances (recursively
+    /// applying the child's own defaults), so scalar fields inside a model
+    /// default are cast through their declared builtin types.
+    fn materialize_default(
+        &self,
+        set: &Arc<ExecutableSet>,
+        attribute: &str,
+        ty: &AttrType,
+        collection: bool,
+        neutral: &Value,
+        stack: &mut BTreeSet<String>,
+    ) -> LmlResult<ModelValue> {
+        match ty {
+            AttrType::Model(child_class) => {
+                if neutral.is_null() {
+                    return Ok(ModelValue::Null);
+                }
+                if collection {
+                    let items = match neutral {
+                        Value::Array(items) => items.iter().collect::<Vec<_>>(),
+                        other => vec![other],
+                    };
+                    let mut values = Vec::with_capacity(items.len());
                     for item in items {
-                        coerce_nested(item, child_class, &child_codec)?;
+                        values.push(self.materialize_model_default(
+                            set,
+                            attribute,
+                            child_class,
+                            item,
+                            stack,
+                        )?);
                     }
-                }
-            } else {
-                coerce_nested(value, child_class, &child_codec)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn apply_defaults(&self, class_name: &str, instance: &mut ModelInstance) -> LmlResult<()> {
-        let schema = self
-            .classes
-            .get(class_name)
-            .ok_or_else(|| LmlError::invalid(format!("unknown model class {class_name}")))?
-            .clone();
-        let mut inserts: Vec<(String, ModelValue)> = Vec::new();
-        for attribute in &schema.attributes {
-            if instance.fields.contains_key(&attribute.name) {
-                continue;
-            }
-            if let Some(literal) = &attribute.default {
-                let value = self.default_value(attribute, literal)?;
-                inserts.push((attribute.name.clone(), value));
-            }
-        }
-        for (name, value) in inserts {
-            instance.fields.insert(name, value);
-        }
-        for attribute in &schema.attributes {
-            let AttrType::Model(child_class) = &attribute.ty else {
-                continue;
-            };
-            if let Some(value) = instance.fields.get_mut(&attribute.name) {
-                match value {
-                    ModelValue::Instance(child) => {
-                        if child.class_name.is_empty() {
-                            child.class_name = child_class.clone();
-                        }
-                        if child.class_name == *child_class {
-                            self.coerce_instance(child_class, child)?;
-                            self.apply_defaults(child_class, child)?;
-                        }
-                    }
-                    ModelValue::List(items) => {
-                        for item in items {
-                            if let ModelValue::Instance(child) = item {
-                                if child.class_name.is_empty() {
-                                    child.class_name = child_class.clone();
-                                }
-                                if child.class_name == *child_class {
-                                    self.coerce_instance(child_class, child)?;
-                                    self.apply_defaults(child_class, child)?;
-                                }
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn default_value(&self, attribute: &AttrSchema, literal: &LmlLiteral) -> LmlResult<ModelValue> {
-        match &attribute.ty {
-            AttrType::Model(_) => {
-                if literal.is_null() {
-                    Ok(ModelValue::Null)
+                    Ok(ModelValue::List(values))
                 } else {
-                    Err(LmlError::validation(format!(
-                        "attribute {}: non-null model defaults are not executable",
-                        attribute.name
-                    )))
+                    if matches!(neutral, Value::Array(_)) {
+                        return Err(LmlError::validation(format!(
+                            "attribute {attribute}: expected an object literal for the {child_class} default"
+                        )));
+                    }
+                    self.materialize_model_default(set, attribute, child_class, neutral, stack)
                 }
             }
             AttrType::Scalar(builtin) => {
-                let neutral = literal_to_neutral(literal);
                 let cast_one = |neutral: &Value| -> LmlResult<ModelValue> {
                     let cast = cast_builtin(builtin, neutral)
-                        .map_err(|error| execution_error_at(error, Some(&attribute.name)))?;
+                        .map_err(|error| execution_error_at(error, Some(attribute)))?;
                     Ok(hydrated_scalar_to_model(&cast))
                 };
-                if attribute.collection {
-                    let items = match &neutral {
+                if collection {
+                    let items = match neutral {
                         Value::Array(items) => items.clone(),
                         other => vec![other.clone()],
                     };
@@ -1191,179 +1631,301 @@ impl ExecutableSet {
                     }
                     Ok(ModelValue::List(values))
                 } else {
-                    cast_one(&neutral)
+                    cast_one(neutral)
                 }
             }
         }
     }
 
-    fn validate_instance(&self, class_name: &str, instance: &ModelInstance) -> LmlResult<()> {
-        let schema = self
-            .classes
-            .get(class_name)
-            .ok_or_else(|| LmlError::invalid(format!("unknown model class {class_name}")))?;
-        if instance.class_name != class_name {
+    fn materialize_model_default(
+        &self,
+        set: &Arc<ExecutableSet>,
+        attribute: &str,
+        child_class: &str,
+        neutral: &Value,
+        stack: &mut BTreeSet<String>,
+    ) -> LmlResult<ModelValue> {
+        let object = neutral.as_object().ok_or_else(|| {
+            LmlError::validation(format!(
+                "attribute {attribute}: expected an object literal for the {child_class} default"
+            ))
+        })?;
+        if !stack.insert(child_class.to_owned()) {
             return Err(LmlError::validation(format!(
-                "instance class {} does not match expected {class_name}",
-                instance.class_name
+                "attribute {attribute}: recursive model default for class {child_class}"
             )));
         }
-        for name in instance.fields.keys() {
-            if !schema.attribute_index.contains_key(name) {
-                return Err(LmlError::validation(format!(
-                    "{class_name}.{name}: attribute is not declared"
-                )));
+        let result = (|| -> LmlResult<ModelValue> {
+            let schema = self
+                .classes
+                .get(child_class)
+                .ok_or_else(|| LmlError::invalid(format!("unknown model class {child_class}")))?
+                .clone();
+            let mut fields = BTreeMap::new();
+            for (key, value) in object.entries() {
+                let attr = schema.attribute(key).or_else(|| {
+                    schema
+                        .xml_mappings
+                        .iter()
+                        .flat_map(|mapping| mapping.rules.iter())
+                        .find(|rule| {
+                            rule.kind.as_deref().unwrap_or("map") == "map"
+                                && rule.wire.as_deref() == Some(key.as_str())
+                        })
+                        .and_then(|rule| rule.field.as_deref())
+                        .and_then(|field| schema.attribute(field))
+                });
+                let attr = attr.ok_or_else(|| {
+                    LmlError::validation(format!(
+                        "{child_class}.{key}: attribute is not declared in the {child_class} default"
+                    ))
+                })?;
+                let materialized = self.materialize_default(
+                    set,
+                    &attr.name,
+                    &attr.ty,
+                    attr.collection,
+                    value,
+                    stack,
+                )?;
+                fields.insert(attr.name.clone(), materialized);
             }
-        }
-        for attribute in &schema.attributes {
-            let value = instance.fields.get(&attribute.name);
-            let present = value.is_some_and(|value| !matches!(value, ModelValue::Null));
-            if attribute.required && !present {
-                return Err(LmlError::validation(format!(
-                    "{class_name}.{}: required attribute is missing",
-                    attribute.name
-                )));
-            }
-            let Some(value) = value else {
-                continue;
+            let codec = ModelCodec {
+                set: set.clone(),
+                class: child_class.to_owned(),
             };
-            if matches!(value, ModelValue::Null) {
-                continue;
+            let mut child = ModelInstance::from_map(child_class.to_owned(), fields);
+            child.codec = Some(codec);
+            self.coerce_instance_with(set, child_class, &mut child)?;
+            self.apply_defaults_with_stack(set, child_class, &mut child, stack)?;
+            Ok(ModelValue::Instance(child))
+        })();
+        stack.remove(child_class);
+        result
+    }
+
+    fn validate_instance<'a>(
+        &self,
+        class_name: &str,
+        instance: &'a ModelInstance,
+    ) -> LmlResult<()> {
+        let mut work: Vec<(String, &'a ModelInstance)> = vec![(class_name.to_owned(), instance)];
+        while let Some((expected_class, current)) = work.pop() {
+            let schema = self.classes.get(&expected_class).ok_or_else(|| {
+                LmlError::invalid(format!("unknown model class {expected_class}"))
+            })?;
+            if current.class_name != expected_class {
+                return Err(LmlError::validation(format!(
+                    "instance class {} does not match expected {expected_class}",
+                    current.class_name
+                )));
             }
-            if attribute.collection {
-                let Some(items) = value.as_list() else {
+            for name in current.fields.keys() {
+                if !schema.attribute_index.contains_key(name) {
                     return Err(LmlError::validation(format!(
-                        "{class_name}.{}: expected a collection value",
-                        attribute.name
-                    )));
-                };
-                let count = items.len() as u64;
-                if count < attribute.min {
-                    return Err(LmlError::validation(format!(
-                        "{class_name}.{}: expected at least {} value(s), found {count}",
-                        attribute.name, attribute.min
+                        "{expected_class}.{name}: attribute is not declared"
                     )));
                 }
-                if let Some(max) = attribute.max {
-                    if count > max {
+            }
+            for attribute in &schema.attributes {
+                let value = current.fields.get(&attribute.name);
+                let present = value.is_some_and(|value| !matches!(value, ModelValue::Null));
+                if attribute.required && !present {
+                    return Err(LmlError::validation(format!(
+                        "{expected_class}.{}: required attribute is missing",
+                        attribute.name
+                    )));
+                }
+                let Some(value) = value else {
+                    continue;
+                };
+                if matches!(value, ModelValue::Null) {
+                    continue;
+                }
+                let values: Vec<&'a ModelValue> = if attribute.collection {
+                    let Some(items) = value.as_list() else {
                         return Err(LmlError::validation(format!(
-                            "{class_name}.{}: expected at most {max} value(s), found {count}",
+                            "{expected_class}.{}: expected a collection value",
+                            attribute.name
+                        )));
+                    };
+                    let count = items.len() as u64;
+                    if count < attribute.min {
+                        return Err(LmlError::validation(format!(
+                            "{expected_class}.{}: expected at least {} value(s), found {count}",
+                            attribute.name, attribute.min
+                        )));
+                    }
+                    if let Some(max) = attribute.max {
+                        if count > max {
+                            return Err(LmlError::validation(format!(
+                                "{expected_class}.{}: expected at most {max} value(s), found {count}",
+                                attribute.name
+                            )));
+                        }
+                    }
+                    items.iter().collect()
+                } else {
+                    if value.as_list().is_some() {
+                        return Err(LmlError::validation(format!(
+                            "{expected_class}.{}: expected a scalar value",
                             attribute.name
                         )));
                     }
+                    vec![value]
+                };
+                for item in values {
+                    match &attribute.ty {
+                        AttrType::Model(child_class) => {
+                            let ModelValue::Instance(child) = item else {
+                                return Err(LmlError::validation(format!(
+                                    "{expected_class}.{}: expected an instance of {child_class}",
+                                    attribute.name
+                                )));
+                            };
+                            let child_name = if child.class_name.is_empty() {
+                                child_class.clone()
+                            } else {
+                                child.class_name.clone()
+                            };
+                            if &child_name != child_class {
+                                return Err(LmlError::validation(format!(
+                                    "{expected_class}.{}: expected {child_class}, found {child_name}",
+                                    attribute.name
+                                )));
+                            }
+                            if !self.classes.contains_key(child_class) {
+                                return Err(LmlError::validation(format!(
+                                    "{expected_class}.{}: unknown nested class {child_class}",
+                                    attribute.name
+                                )));
+                            }
+                            work.push((child_class.clone(), child));
+                        }
+                        AttrType::Scalar(builtin) => {
+                            self.validate_scalar_value(&expected_class, attribute, builtin, item)?;
+                        }
+                    }
                 }
-                for item in items {
-                    self.validate_value(class_name, attribute, item)?;
-                }
-            } else {
-                if value.as_list().is_some() {
-                    return Err(LmlError::validation(format!(
-                        "{class_name}.{}: expected a scalar value",
-                        attribute.name
-                    )));
-                }
-                if attribute.min > 1 {
-                    // A scalar attribute's minimum is a presence bound.
-                }
-                self.validate_value(class_name, attribute, value)?;
             }
         }
         Ok(())
     }
 
-    fn validate_value(
+    fn validate_scalar_value(
         &self,
         class_name: &str,
         attribute: &AttrSchema,
+        builtin: &BuiltinType,
         value: &ModelValue,
     ) -> LmlResult<()> {
-        match &attribute.ty {
-            AttrType::Model(child_class) => {
-                let ModelValue::Instance(child) = value else {
-                    return Err(LmlError::validation(format!(
-                        "{class_name}.{}: expected an instance of {child_class}",
-                        attribute.name
-                    )));
-                };
-                let child_name = if child.class_name.is_empty() {
-                    child_class.clone()
-                } else {
-                    child.class_name.clone()
-                };
-                if &child_name != child_class {
-                    return Err(LmlError::validation(format!(
-                        "{class_name}.{}: expected {child_class}, found {child_name}",
-                        attribute.name
-                    )));
-                }
-                if !self.classes.contains_key(child_class) {
-                    return Err(LmlError::validation(format!(
-                        "{class_name}.{}: unknown nested class {child_class}",
-                        attribute.name
-                    )));
-                }
-                self.validate_instance(child_class, child)
-            }
-            AttrType::Scalar(builtin) => {
-                if matches!(value, ModelValue::Null) {
-                    return Ok(());
-                }
-                let neutral = scalar_to_neutral(value).ok_or_else(|| {
-                    LmlError::validation(format!(
-                        "{class_name}.{}: expected a scalar value",
-                        attribute.name
-                    ))
-                })?;
-                cast_builtin(builtin, &neutral).map_err(|error| {
-                    execution_error_at(error, Some(&format!("{class_name}.{}", attribute.name)))
-                })?;
-                let lexical = lexical_text(&neutral);
-                if !attribute.values.is_empty() && !attribute.values.contains(&lexical) {
-                    return Err(LmlError::validation(format!(
-                        "{class_name}.{}: value {lexical:?} is not one of [{}]",
-                        attribute.name,
-                        attribute.values.join(", ")
-                    )));
-                }
-                if let Some(pattern) = &attribute.pattern {
-                    let regex = regex::Regex::new(pattern).map_err(|error| {
-                        LmlError::validation(format!(
-                            "{class_name}.{}: invalid pattern {pattern:?}: {error}",
-                            attribute.name
-                        ))
-                    })?;
-                    if !regex.is_match(&lexical) {
-                        return Err(LmlError::validation(format!(
-                            "{class_name}.{}: value {lexical:?} does not match pattern {pattern:?}",
-                            attribute.name
-                        )));
-                    }
-                }
-                Ok(())
+        if matches!(value, ModelValue::Null) {
+            return Ok(());
+        }
+        let neutral = scalar_to_neutral(value).ok_or_else(|| {
+            LmlError::validation(format!(
+                "{class_name}.{}: expected a scalar value",
+                attribute.name
+            ))
+        })?;
+        cast_builtin(builtin, &neutral).map_err(|error| {
+            execution_error_at(error, Some(&format!("{class_name}.{}", attribute.name)))
+        })?;
+        let lexical = lexical_text(&neutral);
+        if !attribute.values.is_empty() && !attribute.values.contains(&lexical) {
+            return Err(LmlError::validation(format!(
+                "{class_name}.{}: value {lexical:?} is not one of [{}]",
+                attribute.name,
+                attribute.values.join(", ")
+            )));
+        }
+        if let Some(pattern) = &attribute.pattern {
+            let regex = regex::Regex::new(pattern).map_err(|error| {
+                LmlError::validation(format!(
+                    "{class_name}.{}: invalid pattern {pattern:?}: {error}",
+                    attribute.name
+                ))
+            })?;
+            if !regex.is_match(&lexical) {
+                return Err(LmlError::validation(format!(
+                    "{class_name}.{}: value {lexical:?} does not match pattern {pattern:?}",
+                    attribute.name
+                )));
             }
         }
+        Ok(())
     }
 }
 
-fn coerce_nested(
-    value: &mut ModelValue,
+fn coerce_children<'a>(
+    instance: &'a mut ModelInstance,
+    schema: &ClassSchema,
+    set: &Arc<ExecutableSet>,
+) -> LmlResult<Vec<(String, &'a mut ModelInstance)>> {
+    let model_attrs: BTreeMap<String, (String, bool)> = schema
+        .attributes
+        .iter()
+        .filter_map(|attribute| match &attribute.ty {
+            AttrType::Model(child) => Some((
+                attribute.name.clone(),
+                (child.clone(), attribute.collection),
+            )),
+            AttrType::Scalar(_) => None,
+        })
+        .collect();
+    let mut children = Vec::new();
+    for (name, value) in instance.fields.iter_mut() {
+        let Some((child_class, collection)) = model_attrs.get(name) else {
+            continue;
+        };
+        let child_class = child_class.clone();
+        let collection = *collection;
+        let child_codec = ModelCodec {
+            set: set.clone(),
+            class: child_class.clone(),
+        };
+        if collection {
+            if let ModelValue::List(items) = value {
+                for item in items {
+                    coerce_nested_item(item, &child_class, &child_codec, &mut children)?;
+                }
+            }
+        } else {
+            coerce_nested_item(value, &child_class, &child_codec, &mut children)?;
+        }
+    }
+    Ok(children)
+}
+
+fn coerce_nested_item<'a>(
+    value: &'a mut ModelValue,
     child_class: &str,
     child_codec: &ModelCodec,
+    children: &mut Vec<(String, &'a mut ModelInstance)>,
 ) -> LmlResult<()> {
     match value {
-        ModelValue::Map(map) => {
-            let mut child = ModelInstance::from_map(child_class.to_owned(), map.clone());
+        ModelValue::Map(_) => {
+            let taken = std::mem::replace(value, ModelValue::Null);
+            let ModelValue::Map(map) = taken else {
+                unreachable!("matched map");
+            };
+            let mut child = ModelInstance::from_map(child_class.to_owned(), map);
             child.codec = Some(child_codec.clone());
-            child_codec.set.coerce_instance(child_class, &mut child)?;
             *value = ModelValue::Instance(child);
-            Ok(())
+            match value {
+                ModelValue::Instance(child) => {
+                    children.push((child_class.to_owned(), child));
+                    Ok(())
+                }
+                _ => unreachable!("assigned instance"),
+            }
         }
         ModelValue::Instance(child) => {
             if child.class_name.is_empty() {
                 child.class_name = child_class.to_owned();
             }
             child.codec = Some(child_codec.clone());
-            child_codec.set.coerce_instance(child_class, child)?;
+            children.push((child_class.to_owned(), child));
             Ok(())
         }
         ModelValue::Null => Ok(()),
@@ -1371,6 +1933,53 @@ fn coerce_nested(
             "expected a nested {child_class} value"
         ))),
     }
+}
+
+/// Mutable references to the nested model instances of one instance (for
+/// iterative default application).
+fn model_child_refs<'a>(
+    instance: &'a mut ModelInstance,
+    schema: &ClassSchema,
+) -> LmlResult<Vec<(String, &'a mut ModelInstance)>> {
+    let model_attrs: BTreeMap<String, (String, bool)> = schema
+        .attributes
+        .iter()
+        .filter_map(|attribute| match &attribute.ty {
+            AttrType::Model(child) => Some((
+                attribute.name.clone(),
+                (child.clone(), attribute.collection),
+            )),
+            AttrType::Scalar(_) => None,
+        })
+        .collect();
+    let mut children = Vec::new();
+    for (name, value) in instance.fields.iter_mut() {
+        let Some((child_class, collection)) = model_attrs.get(name) else {
+            continue;
+        };
+        if *collection {
+            if let ModelValue::List(items) = value {
+                for item in items {
+                    if let ModelValue::Instance(child) = item {
+                        if child.class_name.is_empty() {
+                            child.class_name = child_class.clone();
+                        }
+                        if child.class_name == *child_class {
+                            children.push((child_class.clone(), child));
+                        }
+                    }
+                }
+            }
+        } else if let ModelValue::Instance(child) = value {
+            if child.class_name.is_empty() {
+                child.class_name = child_class.clone();
+            }
+            if child.class_name == *child_class {
+                children.push((child_class.clone(), child));
+            }
+        }
+    }
+    Ok(children)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1537,9 +2146,17 @@ fn find_kv_mapping(schema: &ClassSchema, format: KvFormat) -> Option<&LmlSeriali
         })
 }
 
-fn kv_rules(schema: &ClassSchema, format: KvFormat) -> LmlResult<Vec<(String, String)>> {
+struct KvRuleSet {
+    rules: Vec<(String, String)>,
+    key: Option<String>,
+    value: Option<String>,
+}
+
+fn kv_rules(schema: &ClassSchema, format: KvFormat) -> LmlResult<KvRuleSet> {
     if let Some(mapping) = find_kv_mapping(schema, format) {
         let mut rules = Vec::new();
+        let mut key = None;
+        let mut value = None;
         for rule in &mapping.rules {
             match rule.kind.as_deref().unwrap_or("map") {
                 "map" => {
@@ -1549,16 +2166,44 @@ fn kv_rules(schema: &ClassSchema, format: KvFormat) -> LmlResult<Vec<(String, St
                     let wire = rule.wire.clone().unwrap_or_else(|| field.clone());
                     rules.push((wire, field));
                 }
-                "key" | "value" => {
-                    return Err(LmlError::validation(format!(
-                        "class {}: keyed key_value mapping rules (map_key/map_value) are not executable",
-                        schema.name
-                    )));
+                "key" => {
+                    let field = rule.field.clone().ok_or_else(|| {
+                        LmlError::validation(format!(
+                            "class {}: map_key rule has no field",
+                            schema.name
+                        ))
+                    })?;
+                    if let Some(existing) = &key {
+                        if existing != &field {
+                            return Err(LmlError::validation(format!(
+                                "class {}: multiple map_key rules ({existing:?}, {field:?})",
+                                schema.name
+                            )));
+                        }
+                    }
+                    key = Some(field);
+                }
+                "value" => {
+                    let field = rule.field.clone().ok_or_else(|| {
+                        LmlError::validation(format!(
+                            "class {}: map_value rule has no field",
+                            schema.name
+                        ))
+                    })?;
+                    if let Some(existing) = &value {
+                        if existing != &field {
+                            return Err(LmlError::validation(format!(
+                                "class {}: multiple map_value rules ({existing:?}, {field:?})",
+                                schema.name
+                            )));
+                        }
+                    }
+                    value = Some(field);
                 }
                 _ => {}
             }
         }
-        return Ok(rules);
+        return Ok(KvRuleSet { rules, key, value });
     }
     let wire_rules: Vec<(String, String)> = schema
         .wire_mappings
@@ -1574,14 +2219,40 @@ fn kv_rules(schema: &ClassSchema, format: KvFormat) -> LmlResult<Vec<(String, St
             Some((wire, field))
         })
         .collect();
-    if !wire_rules.is_empty() {
-        return Ok(wire_rules);
+    let rules = if !wire_rules.is_empty() {
+        wire_rules
+    } else {
+        schema
+            .attributes
+            .iter()
+            .map(|attribute| (attribute.name.clone(), attribute.name.clone()))
+            .collect()
+    };
+    Ok(KvRuleSet {
+        rules,
+        key: None,
+        value: None,
+    })
+}
+
+/// The compiled key-value wire name of one class attribute.
+fn kv_wire_for_attribute(schema: &ClassSchema, format: KvFormat, attribute: &str) -> String {
+    if let Some(mapping) = find_kv_mapping(schema, format) {
+        if let Some(rule) = mapping.rules.iter().find(|rule| {
+            rule.kind.as_deref().unwrap_or("map") == "map"
+                && rule.field.as_deref() == Some(attribute)
+        }) {
+            return rule.wire.clone().unwrap_or_else(|| attribute.to_owned());
+        }
     }
-    Ok(schema
-        .attributes
-        .iter()
-        .map(|attribute| (attribute.name.clone(), attribute.name.clone()))
-        .collect())
+    if let Some(entry) = schema.wire_mappings.iter().find(|entry| {
+        entry.format.as_deref().is_some_and(|value| {
+            value == format.as_str() || value == "key_value" || value == "hash"
+        }) && entry.to.as_deref() == Some(attribute)
+    }) {
+        return entry.wire.clone().unwrap_or_else(|| attribute.to_owned());
+    }
+    attribute.to_owned()
 }
 
 fn compile_kv_graph(
@@ -1590,9 +2261,56 @@ fn compile_kv_graph(
 ) -> LmlResult<PlanGraph> {
     let mut graph = PlanGraph::new();
     for (name, schema) in classes {
-        let rules = kv_rules(schema, format)?;
-        let mut rows = Vec::with_capacity(rules.len());
-        for (wire, field) in rules {
+        let ruleset = kv_rules(schema, format)?;
+        let keyed = ruleset.key.is_some() || ruleset.value.is_some();
+        if ruleset.value.is_some() && ruleset.key.is_none() {
+            return Err(LmlError::validation(format!(
+                "class {name}: map_value requires a map_key rule"
+            )));
+        }
+        if let (Some(key), Some(value)) = (&ruleset.key, &ruleset.value) {
+            if key == value {
+                return Err(LmlError::validation(format!(
+                    "class {name}: map_key and map_value must target different attributes ({key:?})"
+                )));
+            }
+        }
+        let keyed_target: Option<usize> = if keyed {
+            let targets: Vec<usize> = ruleset
+                .rules
+                .iter()
+                .enumerate()
+                .filter_map(|(index, (_, field))| {
+                    let attribute = schema.attribute(field)?;
+                    (matches!(attribute.ty, AttrType::Model(_)) && attribute.collection)
+                        .then_some(index)
+                })
+                .collect();
+            match targets.as_slice() {
+                [single] => Some(*single),
+                [] => {
+                    return Err(LmlError::validation(format!(
+                        "class {name}: map_key/map_value need a map rule for a model collection attribute"
+                    )))
+                }
+                many => {
+                    let names: Vec<String> = many
+                        .iter()
+                        .map(|index| ruleset.rules[*index].1.clone())
+                        .collect();
+                    return Err(LmlError::validation(format!(
+                        "class {name}: map_key/map_value target multiple model collection attributes ({}); declare one",
+                        names.join(", ")
+                    )));
+                }
+            }
+        } else {
+            None
+        };
+        let mut rows = Vec::with_capacity(ruleset.rules.len());
+        for (index, (wire, field)) in ruleset.rules.iter().enumerate() {
+            let wire = wire.clone();
+            let field = field.clone();
             let attribute = schema.attribute(&field).ok_or_else(|| {
                 LmlError::validation(format!(
                     "class {name}: mapping wire {wire:?} targets unknown attribute {field:?}"
@@ -1607,16 +2325,70 @@ fn compile_kv_graph(
             let mut absent_action = AbsentAction::Skip;
             let mut default = None;
             if let Some(literal) = &attribute.default {
-                match &attribute.ty {
-                    AttrType::Model(_) if !literal.is_null() => {
+                let model_typed = matches!(attribute.ty, AttrType::Model(_));
+                if model_typed && !literal.is_null() {
+                    // Non-null model defaults are materialized by the
+                    // executable codec's default pass; the plan row itself
+                    // stays absent so the plan executor never has to synthesize
+                    // a child node from a literal.
+                } else {
+                    absent_action = AbsentAction::Set;
+                    default = Some(literal_to_neutral(literal));
+                }
+            }
+            if Some(index) == keyed_target {
+                let AttrType::Model(child) = &attribute.ty else {
+                    unreachable!("keyed targets are model collections");
+                };
+                let child_schema = classes.get(child).ok_or_else(|| {
+                    LmlError::validation(format!(
+                        "class {name}.{field}: unknown model class {child:?}"
+                    ))
+                })?;
+                let mut child_mappings = BTreeMap::new();
+                if let Some(key) = &ruleset.key {
+                    if child_schema.attribute(key).is_none() {
                         return Err(LmlError::validation(format!(
-                            "class {name}.{field}: non-null model defaults are not executable"
+                            "class {name}.{field}: map_key targets unknown {child} attribute {key:?}"
                         )));
                     }
-                    _ => {}
+                    child_mappings.insert(key.clone(), ChildMapPath::Key);
                 }
-                absent_action = AbsentAction::Set;
-                default = Some(literal_to_neutral(literal));
+                if let Some(value) = &ruleset.value {
+                    if child_schema.attribute(value).is_none() {
+                        return Err(LmlError::validation(format!(
+                            "class {name}.{field}: map_value targets unknown {child} attribute {value:?}"
+                        )));
+                    }
+                    child_mappings.insert(value.clone(), ChildMapPath::Value);
+                }
+                let wire_names: BTreeMap<String, String> = child_mappings
+                    .keys()
+                    .map(|child_attribute| {
+                        (
+                            child_attribute.clone(),
+                            kv_wire_for_attribute(child_schema, format, child_attribute),
+                        )
+                    })
+                    .collect();
+                let paths = child_mappings.clone();
+                rows.push(KvRow::ChildMap {
+                    wire,
+                    attribute: field,
+                    child_mappings,
+                    wire_names,
+                    paths,
+                    keys_only: ruleset.value.is_none(),
+                    attr_type: child.clone(),
+                    plan: Some(child.clone()),
+                    collection,
+                    absent_action,
+                    default,
+                    render_nil: attribute.render_nil.then_some(RenderNil::AsNil),
+                    custom: None,
+                    value_map: None,
+                });
+                continue;
             }
             match &attribute.ty {
                 AttrType::Model(child) => rows.push(KvRow::Model {
@@ -1691,38 +2463,49 @@ fn node_to_value(node: &crate::lml::tree::Node) -> LmlResult<Value> {
     })
 }
 
-fn hydrated_to_model_value(document: &HydratedDocument, value: &HydratedValue) -> ModelValue {
+fn collect_hydrated_models(value: &HydratedValue, out: &mut Vec<usize>) {
     match value {
+        HydratedValue::Model(node_id) => out.push(*node_id),
+        HydratedValue::Array(items) => {
+            for item in items {
+                collect_hydrated_models(item, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn hydrated_value_to_model_value(
+    value: &HydratedValue,
+    built: &mut [Option<ModelInstance>],
+) -> LmlResult<ModelValue> {
+    Ok(match value {
         HydratedValue::Null => ModelValue::Null,
         HydratedValue::Scalar(ScalarValue::Boolean(flag)) => ModelValue::Bool(*flag),
         HydratedValue::Scalar(ScalarValue::Text { builtin, value }) => ModelValue::Text {
             builtin: builtin.clone(),
             value: value.clone(),
         },
-        HydratedValue::Array(items) => ModelValue::List(
-            items
-                .iter()
-                .map(|item| hydrated_to_model_value(document, item))
-                .collect(),
-        ),
-        HydratedValue::Model(node_id) => {
-            let node = document.node(*node_id);
-            let mut fields = BTreeMap::new();
-            for (name, field) in &node.fields {
-                match field {
-                    FieldValue::Absent => {}
-                    FieldValue::Null => {
-                        fields.insert(name.clone(), ModelValue::Null);
-                    }
-                    FieldValue::Value(value) => {
-                        fields.insert(name.clone(), hydrated_to_model_value(document, value));
-                    }
-                }
+        HydratedValue::Array(items) => {
+            let mut converted = Vec::with_capacity(items.len());
+            for item in items {
+                converted.push(hydrated_value_to_model_value(item, built)?);
             }
-            ModelValue::Instance(ModelInstance::from_map(node.plan_id.clone(), fields))
+            ModelValue::List(converted)
+        }
+        HydratedValue::Model(node_id) => {
+            let instance = built
+                .get_mut(*node_id)
+                .and_then(|slot| slot.take())
+                .ok_or_else(|| {
+                    LmlError::validation(format!(
+                        "hydrated document references model node {node_id} more than once"
+                    ))
+                })?;
+            ModelValue::Instance(instance)
         }
         HydratedValue::Raw(value) => neutral_to_model_value(value),
-    }
+    })
 }
 
 fn neutral_to_model_value(value: &Value) -> ModelValue {
@@ -1773,6 +2556,14 @@ fn lexical_text(value: &Value) -> String {
         Value::Number(number) => number.clone(),
         Value::String(text) => text.clone(),
         _ => value.to_json_string(),
+    }
+}
+
+fn model_value_to_key(value: &ModelValue) -> Option<String> {
+    match value {
+        ModelValue::Text { value, .. } | ModelValue::Number(value) => Some(value.clone()),
+        ModelValue::Bool(flag) => Some(flag.to_string()),
+        _ => None,
     }
 }
 

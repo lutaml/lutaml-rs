@@ -1,0 +1,10 @@
+class Node {
+  attribute name, String
+  attribute child, Node
+}
+
+mapping xml Node {
+  element "node"
+  map_element "name" name
+  map_element "child" child
+}
