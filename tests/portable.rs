@@ -792,13 +792,14 @@ fn default_bindings_constants_hydrate_and_preserve_presence() {
     assert_eq!(root.value("code").and_then(|v| v.as_text()), Some("abc"));
     assert!(root.field("bare").unwrap().is_absent());
     // Emit keeps the explicit values; declaration-absent members stay absent,
-    // and the default empty collection is emitted as data.
+    // and the declared `render.empty: omit` policy omits the default empty
+    // collection like Ruby's `render_empty: false`.
     let emitted = runtime.emit_json(&hydrated).unwrap();
     let emitted: Value = serde_json::from_str(&emitted).unwrap();
     assert_eq!(emitted["lang"], "en");
     assert_eq!(emitted["flag"], false);
     assert!(emitted.get("note").is_none());
-    assert_eq!(emitted["tags"], json!([]));
+    assert!(emitted.get("tags").is_none());
     assert_eq!(emitted["ratio"], "0.25");
     assert_eq!(emitted["code"], "abc");
     assert_eq!(emitted["fixed"], "kept");
@@ -853,5 +854,485 @@ fn lml_and_portable_generation_paths_produce_identical_rust_consumers() {
     assert!(via_portable["models.rs"].contains("pub struct LmlValueTypeExportFixtures_Account"));
     assert!(
         portable_json["json_codecs.rs"].contains("fn read_LmlValueTypeExportFixtures_Account_json")
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Issue #58 residual semantics: render_empty, keyed mappings, facets, hooks
+// ---------------------------------------------------------------------------
+
+use lutaml_rs::plan::{ChildMapPath, KvRow, PlanFormat, PlanGraph, Refusal, RenderNil};
+
+fn render_bundle() -> String {
+    json!({
+        "lml_bundle": 1,
+        "roots": ["Render::Doc@default"],
+        "models": {
+            "Render::Doc@default": {
+                "lml": 2,
+                "model": "Render::Doc",
+                "register": "default",
+                "attributes": [
+                    {"name": "nil_mode", "type": {"kind": "builtin", "name": "string"}},
+                    {"name": "empty_mode", "type": {"kind": "builtin", "name": "string"}},
+                    {"name": "omit_mode", "type": {"kind": "builtin", "name": "string"}},
+                    {"name": "true_mode", "type": {"kind": "builtin", "name": "string"}},
+                    {"name": "items", "type": {"kind": "builtin", "name": "string"},
+                     "collection": {"min": 0, "max": null}},
+                    {"name": "dropped", "type": {"kind": "builtin", "name": "string"},
+                     "collection": {"min": 0, "max": null}}
+                ],
+                "mappings": {"json": {"rules": [
+                    {"key": ["nil_mode"], "to": "nil_mode",
+                     "render": {"nil": "omit", "empty": "as_nil", "default": false}},
+                    {"key": ["empty_mode"], "to": "empty_mode",
+                     "render": {"nil": "omit", "empty": "as_empty", "default": false}},
+                    {"key": ["omit_mode"], "to": "omit_mode",
+                     "render": {"nil": "omit", "empty": "omit", "default": false}},
+                    {"key": ["true_mode"], "to": "true_mode",
+                     "render": {"nil": "omit", "empty": true, "default": false}},
+                    {"key": ["items"], "to": "items",
+                     "render": {"nil": "as_empty", "empty": "as_empty", "default": false}},
+                    {"key": ["dropped"], "to": "dropped",
+                     "render": {"nil": "omit", "empty": "omit", "default": false}}
+                ]}}
+            }
+        },
+        "value_types": {},
+        "capabilities": ["json"]
+    })
+    .to_string()
+}
+
+#[test]
+fn render_empty_policy_is_compiled_and_applied() {
+    let declaration = PortableDeclaration::load_json(&render_bundle()).unwrap();
+    let graph = declaration.plan_graph(PlanFormat::Json).unwrap();
+    let plan = graph.plan("Render::Doc@default").unwrap();
+    let rows = plan.kv_rows().unwrap();
+    let policies: Vec<RenderNil> = rows.iter().map(KvRow::render_empty).collect();
+    assert_eq!(
+        policies,
+        vec![
+            RenderNil::AsNil,
+            RenderNil::AsEmpty,
+            RenderNil::Omit,
+            RenderNil::AsEmpty,
+            RenderNil::AsEmpty,
+            RenderNil::Omit,
+        ]
+    );
+    // The plan wire carries and round-trips the policy.
+    let wire = graph.to_json().unwrap();
+    assert!(wire.contains("render_empty"));
+    let reloaded = PlanGraph::from_json(&wire).unwrap();
+    assert_eq!(
+        reloaded
+            .plan("Render::Doc@default")
+            .unwrap()
+            .kv_rows()
+            .unwrap()
+            .iter()
+            .map(KvRow::render_empty)
+            .collect::<Vec<_>>(),
+        policies
+    );
+
+    let runtime = PortableRuntime::new(declaration, MaterializeOptions::default()).unwrap();
+    let output = runtime
+        .round_trip_json(
+            "Render::Doc@default",
+            r#"{"nil_mode":"","empty_mode":"","omit_mode":"","true_mode":"","items":[],"dropped":[]}"#,
+        )
+        .unwrap();
+    let output: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(output["nil_mode"], Value::Null);
+    assert_eq!(output["empty_mode"], "");
+    assert!(output.get("omit_mode").is_none(), "{output}");
+    assert_eq!(output["true_mode"], "");
+    assert_eq!(output["items"], json!([]));
+    assert!(output.get("dropped").is_none(), "{output}");
+
+    // Non-empty values are untouched by every empty policy.
+    let output = runtime
+        .round_trip_json(
+            "Render::Doc@default",
+            r#"{"nil_mode":"n","empty_mode":"e","omit_mode":"o","true_mode":"t","items":["x"],"dropped":["y"]}"#,
+        )
+        .unwrap();
+    let output: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(output["nil_mode"], "n");
+    assert_eq!(output["empty_mode"], "e");
+    assert_eq!(output["omit_mode"], "o");
+    assert_eq!(output["true_mode"], "t");
+    assert_eq!(output["items"], json!(["x"]));
+    assert_eq!(output["dropped"], json!(["y"]));
+}
+
+fn keyed_bundle() -> String {
+    let render = json!({"nil": "omit", "empty": "omit", "default": false});
+    json!({
+        "lml_bundle": 1,
+        "roots": [
+            "Keyed::KeyedOnly@default",
+            "Keyed::MappingChild@default",
+            "Keyed::MappingRoot@default",
+            "Keyed::Parent@default",
+            "Keyed::Root@default"
+        ],
+        "models": {
+            "Keyed::Child@default": {
+                "lml": 2, "model": "Keyed::Child", "register": "default",
+                "attributes": [
+                    {"name": "id", "type": {"kind": "builtin", "name": "string"}},
+                    {"name": "name", "type": {"kind": "builtin", "name": "string"}}
+                ],
+                "mappings": {"json": {"rules": [
+                    {"key": ["id"], "to": "id", "render": render},
+                    {"key": ["name"], "to": "name", "render": render}
+                ]}}
+            },
+            "Keyed::Parent@default": {
+                "lml": 2, "model": "Keyed::Parent", "register": "default",
+                "attributes": [
+                    {"name": "entries", "type": {"kind": "model", "id": "Keyed::Child@default"},
+                     "collection": {"min": 0, "max": null}}
+                ],
+                "mappings": {"json": {"rules": [
+                    {"key": ["entries"], "to": "entries",
+                     "child_mappings": {"id": "key", "name": "name"}, "render": render}
+                ]}}
+            },
+            "Keyed::KeyedOnly@default": {
+                "lml": 2, "model": "Keyed::KeyedOnly", "register": "default",
+                "attributes": [
+                    {"name": "entries", "type": {"kind": "model", "id": "Keyed::Child@default"},
+                     "collection": {"min": 0, "max": null}}
+                ],
+                "mappings": {"json": {"rules": [
+                    {"key": ["entries"], "to": "entries",
+                     "child_mappings": {"id": "key"}, "render": render}
+                ]}}
+            },
+            "Keyed::MappingChild@default": {
+                "lml": 2, "model": "Keyed::MappingChild", "register": "default",
+                "attributes": [
+                    {"name": "entries", "type": {"kind": "model", "id": "Keyed::Child@default"},
+                     "collection": {"min": 0, "max": null}}
+                ],
+                "mappings": {"json": {
+                    "rules": [{"key": ["entries"], "to": "entries", "render": render}],
+                    "child_mappings": {"id": "key", "name": "name"}
+                }}
+            },
+            "Keyed::MappingRoot@default": {
+                "lml": 2, "model": "Keyed::MappingRoot", "register": "default",
+                "attributes": [
+                    {"name": "entries", "type": {"kind": "model", "id": "Keyed::Child@default"},
+                     "collection": {"min": 0, "max": null}}
+                ],
+                "mappings": {"json": {
+                    "rules": [{"key": ["entries"], "to": "entries", "render": render}],
+                    "root_mappings": {"id": "key", "name": "name"}
+                }}
+            },
+            "Keyed::Root@default": {
+                "lml": 2, "model": "Keyed::Root", "register": "default",
+                "attributes": [
+                    {"name": "entries", "type": {"kind": "model", "id": "Keyed::Child@default"},
+                     "collection": {"min": 0, "max": null}}
+                ],
+                "mappings": {"json": {"rules": [
+                    {"key": ["root_mapping"], "to": "entries",
+                     "root_mappings": {"id": "key", "name": "name"}, "render": render}
+                ]}}
+            }
+        },
+        "value_types": {},
+        "capabilities": ["json"]
+    })
+    .to_string()
+}
+
+#[test]
+fn keyed_child_and_root_mappings_compile_and_round_trip() {
+    let declaration = PortableDeclaration::load_json(&keyed_bundle()).unwrap();
+    let runtime = PortableRuntime::new(declaration, MaterializeOptions::default()).unwrap();
+    let graph = runtime.graph(PlanFormat::Json).unwrap();
+
+    match &graph
+        .plan("Keyed::Parent@default")
+        .unwrap()
+        .kv_rows()
+        .unwrap()[0]
+    {
+        KvRow::ChildMap {
+            child_mappings,
+            wire_names,
+            keys_only,
+            root,
+            plan,
+            collection,
+            ..
+        } => {
+            assert_eq!(child_mappings["id"], ChildMapPath::Key);
+            assert_eq!(child_mappings["name"], ChildMapPath::from_slice(&["name"]));
+            assert_eq!(wire_names["name"], "name");
+            assert!(!*keys_only);
+            assert!(!*root);
+            assert_eq!(plan.as_deref(), Some("Keyed::Child@default"));
+            assert!(*collection);
+        }
+        other => panic!("expected child_map row, got {other:?}"),
+    }
+
+    let child_input = r#"{"entries":{"a":{"name":"x"},"b":{"name":"y"}}}"#;
+    assert_eq!(
+        runtime
+            .round_trip_json("Keyed::Parent@default", child_input)
+            .unwrap(),
+        child_input
+    );
+    assert_eq!(
+        runtime
+            .round_trip_json("Keyed::MappingChild@default", child_input)
+            .unwrap(),
+        child_input
+    );
+
+    match &graph
+        .plan("Keyed::KeyedOnly@default")
+        .unwrap()
+        .kv_rows()
+        .unwrap()[0]
+    {
+        KvRow::ChildMap { keys_only, .. } => assert!(*keys_only),
+        other => panic!("expected child_map row, got {other:?}"),
+    }
+    let key_only_input = r#"{"entries":{"a":{"name":"x"}}}"#;
+    assert_eq!(
+        runtime
+            .round_trip_json("Keyed::KeyedOnly@default", key_only_input)
+            .unwrap(),
+        key_only_input
+    );
+
+    match &graph
+        .plan("Keyed::Root@default")
+        .unwrap()
+        .kv_rows()
+        .unwrap()[0]
+    {
+        KvRow::ChildMap {
+            root,
+            plan,
+            child_mappings,
+            ..
+        } => {
+            assert!(*root);
+            assert_eq!(plan.as_deref(), Some("Keyed::Child@default"));
+            assert_eq!(child_mappings["id"], ChildMapPath::Key);
+        }
+        other => panic!("expected root child_map row, got {other:?}"),
+    }
+    let root_input = r#"{"a":{"name":"x"},"b":{"name":"y"}}"#;
+    for model in ["Keyed::Root@default", "Keyed::MappingRoot@default"] {
+        assert!(graph.plan(model).unwrap().kv_rows().unwrap()[0].is_root_map());
+        assert_eq!(
+            runtime.round_trip_json(model, root_input).unwrap(),
+            root_input
+        );
+    }
+
+    // Hydrated children carry the map key as the key member.
+    let hydrated = runtime
+        .hydrate_json("Keyed::Root@default", root_input)
+        .unwrap();
+    let entries = hydrated
+        .root_node()
+        .value("entries")
+        .and_then(lutaml_rs::executor::HydratedValue::as_array)
+        .unwrap();
+    let first = entries[0]
+        .as_model()
+        .map(|node| hydrated.node(node))
+        .unwrap();
+    assert_eq!(first.value("id").and_then(|v| v.as_text()), Some("a"));
+    assert_eq!(first.value("name").and_then(|v| v.as_text()), Some("x"));
+}
+
+fn facet_bundle(pattern: &str, white_space: &str, default: &str) -> String {
+    json!({
+        "lml_bundle": 1,
+        "roots": ["Facet::Doc@default"],
+        "models": {
+            "Facet::Doc@default": {
+                "lml": 2, "model": "Facet::Doc", "register": "default",
+                "attributes": [
+                    {"name": "slug", "type": {"kind": "value", "id": "Facet::Slug@default"},
+                     "default": {"present": true, "value": default}}
+                ],
+                "mappings": {}
+            }
+        },
+        "value_types": {
+            "Facet::Slug@default": {
+                "base": "string",
+                "facets": {"pattern": pattern, "white_space": white_space}
+            }
+        },
+        "capabilities": []
+    })
+    .to_string()
+}
+
+#[test]
+fn pattern_and_white_space_facets_are_enforced_on_defaults() {
+    let bindings = binding(&["Facet::Slug@default"]);
+
+    // A default matching the anchored pattern and normalized whitespace
+    // materializes.
+    let declaration =
+        PortableDeclaration::load_json(&facet_bundle("[a-z ]+", "collapse", "a b")).unwrap();
+    declaration.materialize_with(&bindings).unwrap();
+
+    // A default that breaks the pattern is refused.
+    let declaration =
+        PortableDeclaration::load_json(&facet_bundle("[a-z]+", "preserve", "ABC")).unwrap();
+    let error = declaration.materialize_with(&bindings).unwrap_err();
+    assert_eq!(error.reason, ErrorReason::NonSerializableDefault);
+    let detail = error.detail.unwrap();
+    assert!(detail.contains("pattern"), "{detail}");
+
+    // A default that is not normalized for its white_space mode is refused.
+    let declaration =
+        PortableDeclaration::load_json(&facet_bundle("[a-z ]+", "collapse", " a  b ")).unwrap();
+    let error = declaration.materialize_with(&bindings).unwrap_err();
+    assert_eq!(error.reason, ErrorReason::NonSerializableDefault);
+    let detail = error.detail.unwrap();
+    assert!(detail.contains("white_space"), "{detail}");
+    assert!(detail.contains("collapse"), "{detail}");
+
+    let declaration =
+        PortableDeclaration::load_json(&facet_bundle("[a-z ]+", "replace", "a\tb")).unwrap();
+    let error = declaration.materialize_with(&bindings).unwrap_err();
+    assert_eq!(error.reason, ErrorReason::NonSerializableDefault);
+    assert!(error.detail.unwrap().contains("white_space"));
+
+    // An uncompilable pattern is invalid at facet parsing.
+    let declaration = PortableDeclaration::load_json(&facet_bundle("(", "preserve", "a")).unwrap();
+    let error = declaration.materialize_with(&bindings).unwrap_err();
+    assert_eq!(error.reason, ErrorReason::InvalidDocument);
+    assert!(error.detail.unwrap().contains("does not compile"));
+}
+
+fn hooks_bundle() -> String {
+    let render = json!({"nil": "omit", "empty": "omit", "default": false});
+    json!({
+        "lml_bundle": 1,
+        "roots": ["Hook::Measure@default"],
+        "models": {
+            "Hook::Measure@default": {
+                "lml": 2, "model": "Hook::Measure", "register": "default",
+                "attributes": [
+                    {"name": "amount", "type": {"kind": "builtin", "name": "integer"}},
+                    {"name": "category", "type": {"kind": "builtin", "name": "string"}},
+                    {"name": "note", "type": {"kind": "builtin", "name": "string"}}
+                ],
+                "mappings": {"json": {"rules": [
+                    {"key": ["amount"], "to": "amount", "render": render},
+                    {"key": ["wire_category"], "to": "category",
+                     "custom": {"to": "category_to_kv", "from": "category_from_kv"},
+                     "render": render},
+                    {"key": ["note"], "custom": {"to": "note_to_kv"}, "render": render}
+                ]}}
+            }
+        },
+        "value_types": {},
+        "capabilities": ["json"]
+    })
+    .to_string()
+}
+
+#[test]
+fn per_key_hook_refusals_and_installed_slots_match_the_plan_gate() {
+    use lutaml_rs::portable::bindings::{HookDirection, SerializationHook};
+
+    let declaration = PortableDeclaration::load_json(&hooks_bundle()).unwrap();
+    let materialized = declaration.materialize().unwrap();
+    let model_id = "Hook::Measure@default";
+    assert_eq!(
+        materialized.model(model_id).unwrap().hooks,
+        vec![
+            SerializationHook {
+                name: "category_from_kv".into(),
+                direction: HookDirection::Read,
+            },
+            SerializationHook {
+                name: "category_to_kv".into(),
+                direction: HookDirection::Write,
+            },
+            SerializationHook {
+                name: "note_to_kv".into(),
+                direction: HookDirection::Write,
+            },
+        ]
+    );
+
+    // Every declared hook slot (both directions of a bidirectional rule and
+    // the one-direction hook-only rule) is a per-key plan refusal.
+    let graph = declaration.plan_graph(PlanFormat::Json).unwrap();
+    let refusals = graph.plan(model_id).unwrap().refusals(&TypeBindings::new());
+    let mut custom: Vec<(String, String)> = refusals
+        .iter()
+        .filter_map(|refusal| match refusal {
+            Refusal::CustomMethod {
+                attribute, hook, ..
+            } => Some((attribute.clone(), hook.clone())),
+            _ => None,
+        })
+        .collect();
+    custom.sort();
+    assert_eq!(
+        custom,
+        vec![
+            ("category".to_string(), "category_from_kv".to_string()),
+            ("category".to_string(), "category_to_kv".to_string()),
+            ("note".to_string(), "note_to_kv".to_string()),
+        ]
+    );
+
+    // The runtime plan gate refuses by the keyed rule and names the hook.
+    let runtime = PortableRuntime::new(declaration, MaterializeOptions::default()).unwrap();
+    let error = runtime
+        .round_trip_json(model_id, r#"{"amount":1}"#)
+        .unwrap_err();
+    assert_eq!(error.reason, ErrorReason::CustomSerialization);
+    assert_eq!(error.attribute.as_deref(), Some("category"));
+    assert_eq!(error.rule.as_deref(), Some("category_from_kv"));
+    let detail = error.detail.unwrap();
+    assert!(detail.contains("category_from_kv"), "{detail}");
+    assert!(detail.contains("not implemented"), "{detail}");
+
+    // The installed-slot seam mirrors the same names and directions.
+    let mut hooks = runtime.hooks(model_id).unwrap();
+    assert_eq!(hooks.direction("note_to_kv"), Some(HookDirection::Write));
+    let error = hooks.custom_serialization("category_from_kv").unwrap_err();
+    assert_eq!(error.reason, ErrorReason::CustomSerialization);
+    let detail = error.detail.unwrap();
+    assert!(detail.contains("read hook"), "{detail}");
+    assert!(detail.contains("category_from_kv"), "{detail}");
+    let error = hooks.custom_serialization("note_to_kv").unwrap_err();
+    assert_eq!(error.reason, ErrorReason::CustomSerialization);
+    assert!(error.detail.unwrap().contains("write hook"));
+
+    for name in ["category_from_kv", "category_to_kv", "note_to_kv"] {
+        hooks.install(name).unwrap();
+        assert!(hooks.is_installed(name));
+        hooks.custom_serialization(name).unwrap();
+    }
+    assert_eq!(
+        hooks.install("ghost").unwrap_err().reason,
+        ErrorReason::CustomSerialization
     );
 }

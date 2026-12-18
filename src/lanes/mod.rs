@@ -135,6 +135,7 @@ pub fn capability(format: PlanFormat) -> LaneCapability {
                 "runtime_value_map_override",
                 "null_value",
                 "render_nil_as_nil",
+                "render_empty_as_nil",
             ],
         ),
         PlanFormat::Hash => (
@@ -175,6 +176,12 @@ pub fn lane_refusals(plan: &Plan, _bindings: &TypeBindings) -> Vec<Refusal> {
                         refusals.push(Refusal::UnsupportedShape {
                             plan: plan.model.clone(),
                             detail: "toml has no null value (render_nil as_nil)".into(),
+                        });
+                    }
+                    if row.render_empty() == crate::plan::RenderNil::AsNil {
+                        refusals.push(Refusal::UnsupportedShape {
+                            plan: plan.model.clone(),
+                            detail: "toml has no null value (render_empty as_nil)".into(),
                         });
                     }
                     if let Some(Value::Null) = row.default_value() {
