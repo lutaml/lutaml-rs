@@ -553,6 +553,102 @@ impl PortableFacets {
         Ok(facets)
     }
 
+    /// Check a declared default value against the facets (Ruby
+    /// `v2_projector.rb` `check_facets!`): the materialization gate refuses
+    /// defaults that violate their declared value type facets.
+    pub fn default_violation(&self, value: &NeutralValue) -> Option<String> {
+        if let Some(values) = &self.enumeration {
+            if !values.contains(value) {
+                return Some("is not one of the declared enumeration values".into());
+            }
+        }
+        let text = match value {
+            NeutralValue::String(text) => Some(text.clone()),
+            NeutralValue::Signed(number) => Some(number.to_string()),
+            NeutralValue::Unsigned(number) => Some(number.to_string()),
+            _ => None,
+        };
+        if self.length.is_some() || self.min_length.is_some() || self.max_length.is_some() {
+            let Some(text) = &text else {
+                return Some("must be a string for length facets".into());
+            };
+            let length = text.chars().count() as u64;
+            if let Some(exact) = self.length {
+                if length != exact {
+                    return Some(format!("length {length} does not equal {exact}"));
+                }
+            }
+            if let Some(min) = self.min_length {
+                if length < min {
+                    return Some(format!("length {length} is below min_length {min}"));
+                }
+            }
+            if let Some(max) = self.max_length {
+                if length > max {
+                    return Some(format!("length {length} exceeds max_length {max}"));
+                }
+            }
+        }
+        if self.total_digits.is_some() || self.fraction_digits.is_some() {
+            let Some(text) = &text else {
+                return Some("must be a number for digit facets".into());
+            };
+            let unsigned = text.strip_prefix('-').unwrap_or(text);
+            let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+            if !whole.bytes().all(|b| b.is_ascii_digit())
+                || !fraction.bytes().all(|b| b.is_ascii_digit())
+            {
+                return Some("must be a decimal number for digit facets".into());
+            }
+            let total = (whole.len() + fraction.len()) as u64;
+            if let Some(limit) = self.total_digits {
+                if total > limit {
+                    return Some(format!("total digits {total} exceed {limit}"));
+                }
+            }
+            if let Some(limit) = self.fraction_digits {
+                if fraction.len() as u64 > limit {
+                    return Some(format!("fraction digits {} exceed {limit}", fraction.len()));
+                }
+            }
+        }
+        let bounds_present = self.min_inclusive.is_some()
+            || self.max_inclusive.is_some()
+            || self.min_exclusive.is_some()
+            || self.max_exclusive.is_some();
+        if bounds_present {
+            let Some(text) = &text else {
+                return Some("must be a number for ordered bounds".into());
+            };
+            let parsed = match crate::values::parse_decimal(text) {
+                Ok(parsed) => parsed,
+                Err(_) => return Some(format!("{text:?} is not a decimal number")),
+            };
+            let check = |bound: &str| crate::values::parse_decimal(bound).ok();
+            if let Some(bound) = self.min_inclusive.as_deref().and_then(check) {
+                if parsed < bound {
+                    return Some(format!("{text} is below min_inclusive {bound}"));
+                }
+            }
+            if let Some(bound) = self.max_inclusive.as_deref().and_then(check) {
+                if parsed > bound {
+                    return Some(format!("{text} is above max_inclusive {bound}"));
+                }
+            }
+            if let Some(bound) = self.min_exclusive.as_deref().and_then(check) {
+                if parsed <= bound {
+                    return Some(format!("{text} is not above min_exclusive {bound}"));
+                }
+            }
+            if let Some(bound) = self.max_exclusive.as_deref().and_then(check) {
+                if parsed >= bound {
+                    return Some(format!("{text} is not below max_exclusive {bound}"));
+                }
+            }
+        }
+        None
+    }
+
     fn check_consistency(&self, at: &str) -> ContractResult<()> {
         if let (Some(min), Some(max)) = (self.min_length, self.max_length) {
             if min > max {
@@ -979,6 +1075,30 @@ impl MaterializedDeclaration {
                     &at,
                     format!("no trusted binding for {class_name}"),
                 ));
+            }
+        }
+        if let (ResolvedType::Value { facets, .. }, DefaultValue::Present(neutral)) =
+            (&resolved_type, &attribute.default)
+        {
+            let single = matches!(attribute.collection, Collection::Scalar(_));
+            let items: Vec<&NeutralValue> = if single {
+                vec![neutral]
+            } else {
+                match neutral {
+                    NeutralValue::Array(items) => items.iter().collect(),
+                    other => vec![other],
+                }
+            };
+            for item in items {
+                if let Some(problem) = facets.default_violation(item) {
+                    return Err(failure(
+                        ErrorReason::NonSerializableDefault,
+                        Some(id),
+                        Some(&attribute.name),
+                        format!("{at}/default"),
+                        format!("attribute {}: default {problem}", attribute.name),
+                    ));
+                }
             }
         }
         let default_value = match &attribute.default {
