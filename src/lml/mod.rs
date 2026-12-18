@@ -7,6 +7,7 @@
 //! runtime.
 pub mod document;
 pub mod error;
+pub mod executable;
 pub mod formatter;
 pub mod parse;
 #[cfg(all(feature = "grammar", not(test)))]
@@ -29,6 +30,7 @@ pub use document::{
     ModelVersions, SourcePosition,
 };
 pub use error::{LmlError, LmlErrorKind, LmlResult};
+pub use executable::{ModelAttribute, ModelCodec, ModelFormat, ModelInstance, ModelValue};
 pub use formatter::{format_canonical, quote_always, quote_scalar, CanonicalFormatter};
 pub use parse::parse_lml;
 pub use runtime::{
