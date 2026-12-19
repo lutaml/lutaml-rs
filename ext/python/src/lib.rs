@@ -102,6 +102,14 @@ fn validate_bundle(py: Python<'_>) -> PyResult<Py<PyAny>> {
     Ok(identity.into_any().unbind())
 }
 
+/// Run a declarative document-registry detection request (JSON) and return
+/// the JSON response envelope. Mirrors
+/// ``lutaml_rs::registry::wire::detect_json``.
+#[pyfunction]
+fn registry_detect_json(py: Python<'_>, request: String) -> String {
+    py.allow_threads(|| lutaml_rs::registry::wire::detect_json(&request))
+}
+
 /// Describe the native surfaces compiled into this build.
 #[pyfunction]
 fn capabilities() -> Vec<&'static str> {
@@ -563,6 +571,7 @@ fn _lutaml_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("LmlIoError", py.get_type_bound::<LmlIoError>())?;
     m.add_function(wrap_pyfunction!(validate_bundle, m)?)?;
     m.add_function(wrap_pyfunction!(capabilities, m)?)?;
+    m.add_function(wrap_pyfunction!(registry_detect_json, m)?)?;
     m.add_class::<PyRecord>()?;
     graph::register(m)?;
     #[cfg(feature = "portable")]

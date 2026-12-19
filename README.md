@@ -218,6 +218,33 @@ a fresh `perf-ledger --format json --out FILE` run; see `bench/README.md` for
 the workloads, min-of-N methodology, budget thresholds and the owner-approved
 ledger refresh procedure (CI never rewrites the ledger).
 
+## Declarative document registry
+
+`lutaml_rs::registry` implements the SOTA 2027 declarative document registry
+(lutaml/lutaml#1701). `Registry` binds `DocumentDeclaration`s to extensions,
+media types, content probes, and model roots with deterministic precedence:
+explicit declaration, then media type, then model root, then extension, then
+content probe; within a tier higher `priority` wins and equal-priority ties
+are refused with a structured `RegistryError::Ambiguous`. Unknown matches
+return `RegistryError::Unknown` or `NoEvidence`.
+
+Built-in declarations cover XML, JSON, YAML, TOML, INI, and LML. `Registry::parse`
+dispatches through the existing parsers (XML element tree, exact JSON value
+parser, YAML tree parser, TOML reader, LML parser, built-in INI reader), and
+`FormatKind::plan_format()` maps XML/JSON/YAML/TOML to the existing
+`PlanFormat` for the executor and lane probes. Grammar-defined formats parse
+through a `GrammarLens` registered with `RegistryBuilder::register_grammar`
+when the `grammar` feature is compiled. No environment variable selects a
+parser or lane.
+
+`registry::wire::detect_json` defines the language-neutral JSON protocol,
+exposed as `lutaml.registry_detect_json` (Python),
+`Lutaml::Native.registry_detect_json` (Ruby), and `registry_detect_json`
+(WASM). `tests/fixtures/registry/decisions.json` is replayed identically by
+Rust, Python, Ruby, and Node-WASM tests. See `docs/registry.adoc` for the
+declaration model, precedence table, parser/feature matrix, wire protocol, and
+binding gaps.
+
 ## Serialization lanes
 
 `lutaml-rs` orchestrates the Rust serialization lane family explicitly through
