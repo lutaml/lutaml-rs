@@ -1092,6 +1092,7 @@ fn constrained_descriptor_records_the_lml_grammar_declaration() {
     assert_eq!(attached.put_templates.len(), 2);
     assert_eq!(attached.put_templates[0].attribute, "sections");
     assert_eq!(attached.put_templates[0].template, "[{name}]\n");
+    assert_eq!(attached.bounds, LmlSecurityBounds::default());
 
     // The declaration is part of the descriptor identity: its digest differs
     // from the declaration-free descriptor, round-trips, and converts back.
@@ -1109,6 +1110,24 @@ fn constrained_descriptor_records_the_lml_grammar_declaration() {
         ]
     );
     assert_eq!(lml.put_templates().len(), 2);
+    assert_eq!(lml.bounds, LmlSecurityBounds::default());
+
+    // Declared security bounds survive the descriptor round-trip.
+    let mut bounded_declaration = declaration.clone();
+    bounded_declaration.bounds.max_input_bytes = 16;
+    let bounded_descriptor = ConstraintDescriptor::from_artifact_with_declaration(
+        &artifact,
+        "main",
+        Some(&bounded_declaration),
+    )
+    .unwrap();
+    let bounded = bounded_descriptor.declaration.as_ref().unwrap();
+    assert_eq!(bounded.bounds.max_input_bytes, 16);
+    assert_eq!(bounded.to_lml().bounds.max_input_bytes, 16);
+    assert_ne!(
+        bounded_descriptor.descriptor_sha256,
+        descriptor.descriptor_sha256
+    );
 
     // A declaration whose root disagrees with the artifact is refused.
     let wrong_root = lutaml_rs::lml::LmlGrammarDeclaration {
@@ -1123,6 +1142,53 @@ fn constrained_descriptor_records_the_lml_grammar_declaration() {
         ConstraintError::DeclarationRootMismatch { ref declared, ref artifact_root }
             if declared == "not_ini" && artifact_root == "ini"
     ));
+}
+
+#[test]
+fn constrained_decoder_shares_artifact_security_bounds() {
+    let artifact = GrammarArtifact::load_path(fixture("ini.parg")).expect("loads");
+    let mut envelope = artifact.envelope().clone();
+    envelope["bounds"] = json!({"max_input_bytes": 8, "max_tree_depth": 4});
+    let bounded = GrammarArtifact::from_json(&resign(envelope)).expect("signed bounded artifact");
+    let descriptor = ConstraintDescriptor::from_artifact(&bounded, "main").unwrap();
+    let bounds = descriptor.bounds.as_ref().expect("bounds recorded");
+    assert_eq!(bounds.max_input_bytes, 8);
+    assert_eq!(bounds.max_tree_depth, 4);
+    let decoder = ConstrainedDecoder::new(std::sync::Arc::new(bounded), "main").unwrap();
+    assert_eq!(
+        decoder
+            .descriptor()
+            .bounds
+            .as_ref()
+            .unwrap()
+            .max_input_bytes,
+        8
+    );
+    assert!(decoder.state("[core]").is_ok());
+
+    // Oversized prefixes are refused with the shared bounds code before
+    // probing or generation.
+    let error = decoder.state("[core]\nname = x\n").unwrap_err();
+    assert!(matches!(
+        error,
+        ConstraintError::Bounds(ref bound) if bound.code() == "security/LML-S01"
+    ));
+    assert!(error.to_string().contains("max_input_bytes"));
+    let error = decoder
+        .generate_from("[", &["core]\nname = x\n".to_string()], 2)
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        ConstraintError::Bounds(ref bound) if bound.code() == "security/LML-S01"
+    ));
+
+    // The default artifact declares no bounds and accepts the same input.
+    let plain = ConstrainedDecoder::from_path(fixture("ini.parg"), "main").unwrap();
+    assert!(plain.descriptor().bounds.is_none());
+    let generated = plain
+        .generate_from("[", &["core]\nname = x\n".to_string()], 2)
+        .unwrap();
+    assert!(generated.complete);
 }
 
 #[test]

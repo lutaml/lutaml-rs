@@ -1,8 +1,8 @@
 mod values {
     pub use lutaml_rs::values::*;
 }
-use lutaml_rs::lml::*;
 use lutaml_rs::contracts;
+use lutaml_rs::lml::*;
 use lutaml_rs::*;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
