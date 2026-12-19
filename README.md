@@ -140,6 +140,17 @@ The pipeline provides:
   `parse_with_trivia` returns `(bound_map, trivia)` and `write_with_trivia`
   takes both, re-anchoring captured comment spans by model-node identity
   and emitting them verbatim at the anchor.
+- `grammar::constrained`: grammar-constrained generation derived from the
+  same verified artifact (and optional LML grammar-bindings declaration):
+  `ConstraintDescriptor` pins the identity, root, terminals, bindings, and
+  canonical descriptor digest; `ConstrainedDecoder` reports the allowed
+  next characters, allowed grammar terminals, completion state, allowed
+  tokens for a vocabulary, and deterministic generation for an input
+  prefix. Stale/mismatched artifact identities and tampered descriptors
+  are refused. The descriptor and decoder are exposed through the Ruby
+  `Lutaml::Native::ConstrainedDecoder` class and the WASM
+  `portable_grammar_constrained_*` exports; the Python extension does not
+  yet enable the optional `grammar` feature.
 - `lml::parser`: the native LML parser boundary over the sealed LML PARG
   artifact, with structured `Diagnostic` records matching the Ruby
   `Lutaml::Lml::Diagnostic` catalog and the pre-parse block-comment

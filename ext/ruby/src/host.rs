@@ -1053,6 +1053,7 @@ impl<'r> ModelBuilder<'r> {
             model: plan.model.clone(),
             fields,
             present_attributes: present,
+            content_order: Vec::new(),
         });
         Ok(node_id)
     }
@@ -1147,6 +1148,7 @@ pub(crate) fn emit_model(
     let document = HydratedDocument {
         root,
         nodes: builder.nodes,
+        namespace_prefixes: std::collections::BTreeMap::new(),
     };
     let executor = Executor::new();
     crate::run_pure(|| executor.emit(&entry.graph, &entry.root_plan_id, &document))

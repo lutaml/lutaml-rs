@@ -812,3 +812,486 @@ fn diagnostic_catalog_matches_ruby_codes() {
     assert!(warning.location().is_empty());
     assert!(warning.remedy.is_some());
 }
+
+// ---------------------------------------------------------------------------
+// Grammar-constrained generation (issue #1699)
+// ---------------------------------------------------------------------------
+
+use lutaml_rs::grammar::constrained::{
+    ArtifactIdentity, ConstrainedDecoder, ConstrainedState, ConstraintDescriptor, ConstraintError,
+    GenerationStatus, GrammarDeclaration, RuleBinding, DESCRIPTOR_FORMAT,
+};
+use lutaml_rs::lml::parse_lml;
+
+const CONSTRAINED_GOLDEN: &str = include_str!("fixtures/grammar/constrained_states.json");
+
+fn constrained_golden() -> Value {
+    serde_json::from_str(CONSTRAINED_GOLDEN).expect("constrained golden fixture parses")
+}
+
+fn grammar_file(name: &str) -> &'static str {
+    match name {
+        "ini" => "ini.parg",
+        "ports" => "ports.parg",
+        "pubid" => "pubid_gb.parg",
+        other => panic!("unknown constrained golden grammar {other:?}"),
+    }
+}
+
+#[test]
+fn constrained_descriptor_is_derived_from_the_verified_artifact() {
+    let artifact = GrammarArtifact::load_path(fixture("ini.parg")).expect("ini loads");
+    let descriptor = ConstraintDescriptor::from_artifact(&artifact, "main").expect("descriptor");
+    assert_eq!(descriptor.format, DESCRIPTOR_FORMAT);
+    assert_eq!(descriptor.source_hash, artifact.source_hash());
+    assert_eq!(descriptor.semantics_hash, artifact.semantics_hash());
+    assert_eq!(descriptor.checksum.as_deref(), artifact.checksum());
+    assert_eq!(descriptor.grammar.as_deref(), Some("IniBound"));
+    assert_eq!(descriptor.version.as_deref(), Some("1.0.0"));
+    assert_eq!(descriptor.entry, "main");
+    assert_eq!(descriptor.root, "ini");
+    assert_eq!(descriptor.bindings, artifact.bindings("main"));
+    assert_eq!(descriptor.terminals.len(), 18);
+    assert!(descriptor
+        .terminals
+        .iter()
+        .all(|terminal| terminal.kind == lutaml_rs::grammar::TerminalKind::Class));
+    assert_eq!(descriptor.declaration, None);
+    assert_eq!(
+        descriptor.compute_digest().unwrap(),
+        descriptor.descriptor_sha256
+    );
+
+    // Deterministic derivation: same artifact and entry give identical bytes.
+    let again = ConstraintDescriptor::from_artifact(&artifact, "main").unwrap();
+    assert_eq!(descriptor, again);
+    assert_eq!(descriptor.to_json(), again.to_json());
+    let via_path = ConstraintDescriptor::from_path(fixture("ini.parg"), "main").unwrap();
+    assert_eq!(descriptor, via_path);
+    let round = ConstraintDescriptor::from_json(&descriptor.to_json()).unwrap();
+    assert_eq!(descriptor, round);
+
+    // Terminals come from the artifact grammar atoms, not a second grammar.
+    let grammar = artifact.parsanol().grammar("main").unwrap();
+    let mut expected = std::collections::BTreeSet::new();
+    for atom in &grammar.atoms {
+        match atom {
+            parsanol::portable::grammar::Atom::Str { pattern } => {
+                expected.insert((lutaml_rs::grammar::TerminalKind::Literal, pattern.clone()));
+            }
+            parsanol::portable::grammar::Atom::Re { pattern } => {
+                expected.insert((lutaml_rs::grammar::TerminalKind::Class, pattern.clone()));
+            }
+            _ => {}
+        }
+    }
+    let actual: std::collections::BTreeSet<_> = descriptor
+        .terminals
+        .iter()
+        .map(|terminal| (terminal.kind, terminal.pattern.clone()))
+        .collect();
+    assert_eq!(actual, expected);
+
+    // Ports declares one class terminal and one binding.
+    let ports = GrammarArtifact::load_path(fixture("ports.parg")).unwrap();
+    let ports_descriptor = ConstraintDescriptor::from_artifact(&ports, "main").unwrap();
+    assert_eq!(ports_descriptor.root, "main");
+    assert_eq!(ports_descriptor.terminals.len(), 1);
+    assert_eq!(ports_descriptor.terminals[0].pattern, r"[\x30-\x39]");
+    assert_eq!(ports_descriptor.bindings.len(), 1);
+}
+
+#[test]
+fn constrained_descriptor_pins_golden_and_refuses_stale_identity() {
+    let golden = constrained_golden();
+    assert_eq!(golden["format"], DESCRIPTOR_FORMAT);
+    let descriptors = golden["descriptors"].as_object().unwrap();
+    for (name, pin) in descriptors {
+        let decoder = ConstrainedDecoder::from_path(fixture(grammar_file(name)), "main").unwrap();
+        let descriptor = decoder.descriptor();
+        assert_eq!(descriptor.format, pin["format"], "{name}");
+        assert_eq!(descriptor.entry, pin["entry"], "{name}");
+        assert_eq!(descriptor.root, pin["root"], "{name}");
+        assert_eq!(
+            descriptor.grammar.as_deref(),
+            pin["grammar"].as_str(),
+            "{name}"
+        );
+        assert_eq!(
+            descriptor.version.as_deref(),
+            pin["version"].as_str(),
+            "{name}"
+        );
+        assert_eq!(descriptor.source_hash, pin["source_hash"], "{name}");
+        assert_eq!(descriptor.semantics_hash, pin["semantics_hash"], "{name}");
+        assert_eq!(
+            descriptor.checksum.as_deref(),
+            pin["checksum"].as_str(),
+            "{name}"
+        );
+        assert_eq!(
+            descriptor.terminals.len() as u64,
+            pin["terminal_count"].as_u64().unwrap(),
+            "{name}"
+        );
+        assert_eq!(
+            descriptor.bindings.len() as u64,
+            pin["binding_count"].as_u64().unwrap(),
+            "{name}"
+        );
+        assert_eq!(
+            descriptor.descriptor_sha256, pin["descriptor_sha256"],
+            "{name}"
+        );
+        // The descriptor round-trips through its canonical JSON.
+        let reloaded = ConstraintDescriptor::from_json(&descriptor.to_json()).unwrap();
+        assert_eq!(&reloaded, descriptor, "{name}");
+    }
+
+    let ini = GrammarArtifact::load_path(fixture("ini.parg")).unwrap();
+    let ports = GrammarArtifact::load_path(fixture("ports.parg")).unwrap();
+    let ini_identity = ArtifactIdentity::of(&ini);
+    let ports_identity = ArtifactIdentity::of(&ports);
+    assert!(ini_identity.matches(&ini_identity));
+    assert!(!ini_identity.matches(&ports_identity));
+
+    // A matching identity opens; a mismatched pin refuses.
+    let decoder = ConstrainedDecoder::with_identity(ini.clone(), "main", &ini_identity).unwrap();
+    assert_eq!(decoder.descriptor().source_hash, ini_identity.source_hash);
+    let error = ConstrainedDecoder::with_identity(ports.clone(), "main", &ini_identity)
+        .expect_err("stale identity refuses");
+    assert!(matches!(error, ConstraintError::IdentityMismatch { .. }));
+
+    // A descriptor built for ini is refused against the ports artifact.
+    let ini_descriptor = decoder.descriptor().clone();
+    let error = ConstrainedDecoder::from_descriptor(ports.clone(), &ini_descriptor)
+        .expect_err("stale descriptor refuses against another artifact");
+    assert!(matches!(error, ConstraintError::IdentityMismatch { .. }));
+
+    // A descriptor with the correct artifact identity but a stale expected
+    // pin refuses via from_json_with_identity.
+    let ini_json = ini_descriptor.to_json();
+    let error = ConstraintDescriptor::from_json_with_identity(&ini_json, &ports_identity)
+        .expect_err("stale expected identity refuses");
+    assert!(matches!(error, ConstraintError::IdentityMismatch { .. }));
+    let parsed = ConstraintDescriptor::from_json_with_identity(&ini_json, &ini_identity).unwrap();
+    assert_eq!(parsed, ini_descriptor);
+
+    // Tampering with the descriptor digest is refused.
+    let mut tampered: Value = serde_json::from_str(&ini_json).unwrap();
+    tampered["descriptor_sha256"] =
+        json!("0000000000000000000000000000000000000000000000000000000000000000");
+    let error = ConstraintDescriptor::from_json(&tampered.to_string())
+        .expect_err("tampered digest refuses");
+    assert!(matches!(
+        error,
+        ConstraintError::DescriptorDigestMismatch { .. }
+    ));
+
+    // A stale source hash re-sealed with a fresh digest still fails the
+    // expected identity pin.
+    let mut stale: ConstraintDescriptor =
+        serde_json::from_str(&ini_json).expect("descriptor deserializes");
+    stale.source_hash = "deadbeef".repeat(8);
+    stale.descriptor_sha256 = stale.compute_digest().unwrap();
+    let stale_json = stale.to_json();
+    let error = ConstraintDescriptor::from_json_with_identity(&stale_json, &ini_identity)
+        .expect_err("stale source_hash refuses");
+    assert!(matches!(error, ConstraintError::IdentityMismatch { .. }));
+
+    // An unsupported format is refused even with a valid digest.
+    let mut other_format: ConstraintDescriptor =
+        serde_json::from_str(&ini_json).expect("descriptor deserializes");
+    other_format.format = "lutaml-constrained/v999".to_string();
+    other_format.descriptor_sha256 = other_format.compute_digest().unwrap();
+    let error = ConstraintDescriptor::from_json(&other_format.to_json())
+        .expect_err("unknown descriptor format refuses");
+    assert!(matches!(error, ConstraintError::InvalidDescriptor(_)));
+
+    // Unknown entries are refused by name.
+    let error = ConstraintDescriptor::from_artifact(&ini, "missing").unwrap_err();
+    assert!(matches!(
+        error,
+        ConstraintError::UnknownEntry { ref entry, ref entries }
+            if entry == "missing" && entries == &vec!["main".to_string()]
+    ));
+
+    // A wrong checksum pin is refused even when the hashes match.
+    let wrong_checksum = ArtifactIdentity {
+        checksum: Some("sha256:00".to_string()),
+        ..ini_identity.clone()
+    };
+    let error = ConstraintDescriptor::from_json_with_identity(&ini_json, &wrong_checksum)
+        .expect_err("wrong checksum pin refuses");
+    assert!(matches!(error, ConstraintError::IdentityMismatch { .. }));
+}
+
+#[test]
+fn constrained_descriptor_records_the_lml_grammar_declaration() {
+    let document = parse_lml(include_str!("fixtures/lml/grammar_lens/ini_block.lml"))
+        .expect("grammar lens LML parses");
+    let declaration = &document.grammars[0];
+    let artifact = GrammarArtifact::load_path(fixture("ini.parg")).unwrap();
+    let descriptor =
+        ConstraintDescriptor::from_artifact_with_declaration(&artifact, "main", Some(declaration))
+            .expect("declaration attaches");
+    let attached = descriptor
+        .declaration
+        .as_ref()
+        .expect("declaration recorded");
+    assert_eq!(attached.name.as_deref(), Some("ini"));
+    assert_eq!(attached.source.as_deref(), Some("ini.parg"));
+    assert_eq!(attached.root.as_deref(), Some("main"));
+    assert_eq!(
+        attached.bindings,
+        vec![
+            RuleBinding {
+                rule: "section".to_string(),
+                class: "Section".to_string(),
+            },
+            RuleBinding {
+                rule: "setting".to_string(),
+                class: "Setting".to_string(),
+            },
+        ]
+    );
+    assert_eq!(attached.put_templates.len(), 2);
+    assert_eq!(attached.put_templates[0].attribute, "sections");
+    assert_eq!(attached.put_templates[0].template, "[{name}]\n");
+
+    // The declaration is part of the descriptor identity: its digest differs
+    // from the declaration-free descriptor, round-trips, and converts back.
+    let plain = ConstraintDescriptor::from_artifact(&artifact, "main").unwrap();
+    assert_ne!(descriptor.descriptor_sha256, plain.descriptor_sha256);
+    let round = ConstraintDescriptor::from_json(&descriptor.to_json()).unwrap();
+    assert_eq!(round, descriptor);
+    let restored: GrammarDeclaration = attached.clone();
+    let lml = restored.to_lml();
+    assert_eq!(
+        lml.rule_bindings(),
+        vec![
+            ("section".to_string(), "Section".to_string()),
+            ("setting".to_string(), "Setting".to_string()),
+        ]
+    );
+    assert_eq!(lml.put_templates().len(), 2);
+
+    // A declaration whose root disagrees with the artifact is refused.
+    let wrong_root = lutaml_rs::lml::LmlGrammarDeclaration {
+        root: Some("not_ini".to_string()),
+        ..Default::default()
+    };
+    let error =
+        ConstraintDescriptor::from_artifact_with_declaration(&artifact, "main", Some(&wrong_root))
+            .unwrap_err();
+    assert!(matches!(
+        error,
+        ConstraintError::DeclarationRootMismatch { ref declared, ref artifact_root }
+            if declared == "not_ini" && artifact_root == "ini"
+    ));
+}
+
+#[test]
+fn constrained_states_match_the_cross_runtime_golden_fixture() {
+    let golden = constrained_golden();
+    let cases = golden["cases"].as_array().expect("golden cases");
+    assert!(!cases.is_empty());
+    let mut decoders: BTreeMap<&str, ConstrainedDecoder> = BTreeMap::new();
+    for case in cases {
+        let grammar = case["grammar"].as_str().unwrap();
+        let entry = case["entry"].as_str().unwrap();
+        let prefix = case["prefix"].as_str().unwrap();
+        let vocabulary: Vec<String> = case["vocabulary"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_str().unwrap().to_string())
+            .collect();
+        let decoder = decoders.entry(grammar).or_insert_with(|| {
+            ConstrainedDecoder::from_path(fixture(grammar_file(grammar)), entry).unwrap()
+        });
+        let state = decoder.state(prefix).unwrap();
+        assert_eq!(
+            serde_json::to_value(&state).unwrap(),
+            case["state"],
+            "state mismatch for {grammar} at {prefix:?}"
+        );
+        let allowed_tokens = decoder.allowed_tokens(prefix, &vocabulary).unwrap();
+        assert_eq!(
+            json!(allowed_tokens),
+            case["allowed_tokens"],
+            "allowed token mismatch for {grammar} at {prefix:?}"
+        );
+        // The serialized state deserializes back to the same record.
+        let round: ConstrainedState =
+            serde_json::from_value(case["state"].clone()).expect("state round-trips");
+        assert_eq!(round, state);
+    }
+}
+
+#[test]
+fn constrained_states_report_completion_transitions_and_refusals() {
+    // Ports: digits are alive from the start, any digit run completes, and a
+    // non-digit prefix is dead with no allowed continuation.
+    let ports = ConstrainedDecoder::from_path(fixture("ports.parg"), "main").unwrap();
+    let empty = ports.state("").unwrap();
+    assert_eq!(empty.status, GenerationStatus::Alive);
+    assert!(!empty.complete && empty.viable);
+    assert_eq!(
+        empty.allowed_characters,
+        ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+            .iter()
+            .map(|ch| ch.to_string())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(empty.allowed_terminals.len(), 1);
+    assert_eq!(empty.position, 0);
+
+    let next = ports.advance(&empty, "8").unwrap();
+    assert_eq!(next.prefix, "8");
+    assert_eq!(next.position, 1);
+    assert_eq!(next.status, GenerationStatus::Complete);
+    assert!(next.complete && next.viable);
+    assert_eq!(ports.step("", "8").unwrap(), GenerationStatus::Complete);
+    assert_eq!(ports.step("", "x").unwrap(), GenerationStatus::Dead);
+
+    let dead = ports.state("x").unwrap();
+    assert_eq!(dead.status, GenerationStatus::Dead);
+    assert!(!dead.complete && !dead.viable);
+    assert!(dead.allowed_characters.is_empty());
+    assert!(dead.allowed_terminals.is_empty());
+    let dead_after = ports.state("80x").unwrap();
+    assert_eq!(dead_after.status, GenerationStatus::Dead);
+
+    // INI: an unclosed section is alive (the closing bracket is allowed); an
+    // invalid setting opener is dead; a complete setting is complete.
+    let ini = ConstrainedDecoder::from_path(fixture("ini.parg"), "main").unwrap();
+    let unclosed = ini.state("[unclosed").unwrap();
+    assert_eq!(unclosed.status, GenerationStatus::Alive);
+    assert!(unclosed.allowed_characters.contains(&"]".to_string()));
+    assert!(unclosed
+        .allowed_terminals
+        .iter()
+        .any(|terminal| terminal.pattern == r"[\]]"));
+    let invalid = ini.state("=novalue").unwrap();
+    assert_eq!(invalid.status, GenerationStatus::Dead);
+    assert!(invalid.allowed_characters.is_empty());
+    assert!(invalid.allowed_terminals.is_empty());
+    let invalid_section = ini.state("[core]=").unwrap();
+    assert_eq!(invalid_section.status, GenerationStatus::Dead);
+    let complete = ini.state("[core]\nname =").unwrap();
+    assert_eq!(complete.status, GenerationStatus::Complete);
+    assert!(complete.complete);
+    let current = ini.state("[core]").unwrap();
+    assert_eq!(current.status, GenerationStatus::Complete);
+    let advance = ini.advance(&current, "\nname = x").unwrap();
+    assert_eq!(advance.status, GenerationStatus::Complete);
+    assert_eq!(advance.prefix, "[core]\nname = x");
+
+    // Pubid: a partial publisher code is alive (the continuation characters
+    // are reported), a complete identifier has no further characters.
+    let pubid = ConstrainedDecoder::from_path(fixture("pubid_gb.parg"), "main").unwrap();
+    let partial = pubid.state("GB/").unwrap();
+    assert_eq!(partial.status, GenerationStatus::Alive);
+    assert_eq!(
+        partial.allowed_characters,
+        vec!["T".to_string(), "Z".to_string()]
+    );
+    let complete_pubid = pubid.state("GB/T 1.1-2020").unwrap();
+    assert_eq!(complete_pubid.status, GenerationStatus::Complete);
+    assert!(complete_pubid.allowed_characters.is_empty());
+    let dead_pubid = pubid.state("nonsense").unwrap();
+    assert_eq!(dead_pubid.status, GenerationStatus::Dead);
+}
+
+#[test]
+fn constrained_generation_parses_through_the_lens_and_materializes_the_model() {
+    // The lens and the constrained decoder share the verified artifact.
+    let lens = ini_lens();
+    let decoder = lens.constrained_decoder().expect("lens has decoder");
+    assert_eq!(decoder.descriptor(), &lens.constraint_descriptor().unwrap());
+    assert_eq!(decoder.identity(), ArtifactIdentity::of(lens.artifact()));
+
+    // INI: generate from a non-complete prefix with one completion token.
+    let generated = decoder
+        .generate_from("[", &["core]\nname = x\n".to_string()], 4)
+        .expect("generates");
+    assert!(generated.complete, "{generated:?}");
+    assert_eq!(generated.text, "[core]\nname = x\n");
+    assert_eq!(generated.tokens, vec!["core]\nname = x\n".to_string()]);
+    let bound = lens.values(&generated.text).expect("generated INI parses");
+    assert_eq!(
+        bound,
+        json!({
+            "sections": [{ "name": "core" }],
+            "settings": [{ "key": "name", "value": "x" }]
+        })
+    );
+
+    // Ports: the declared cast materializes the integer model.
+    let ports_lens =
+        GrammarLens::from_path("ports", "main", fixture("ports.parg"), BTreeMap::new())
+            .expect("ports lens");
+    let ports_decoder = ports_lens.constrained_decoder().unwrap();
+    let generated = ports_decoder
+        .generate(&["8080".to_string()], 4)
+        .expect("ports generates");
+    assert!(generated.complete);
+    assert_eq!(generated.text, "8080");
+    assert_eq!(
+        ports_lens.values(&generated.text).unwrap(),
+        json!({ "port": 8080 })
+    );
+
+    // Pubid: greedy token generation stops at the first complete identifier
+    // ("GB/T 1.1", the year optional); a single full-token vocabulary emits
+    // the full four-field model. Both parse with zero syntax errors.
+    let pubid_lens =
+        GrammarLens::from_path("pubid", "main", fixture("pubid_gb.parg"), BTreeMap::new())
+            .expect("pubid lens");
+    let pubid_decoder = pubid_lens.constrained_decoder().unwrap();
+    let partial = pubid_decoder
+        .generate(
+            &[
+                "GB/T".to_string(),
+                " ".to_string(),
+                "1.1".to_string(),
+                "-2020".to_string(),
+            ],
+            8,
+        )
+        .expect("pubid generates");
+    assert!(partial.complete);
+    assert_eq!(partial.text, "GB/T 1.1");
+    assert_eq!(
+        partial.tokens,
+        vec!["GB/T".to_string(), " ".to_string(), "1.1".to_string()]
+    );
+    assert_eq!(
+        pubid_lens.values(&partial.text).unwrap(),
+        json!({ "publisher_code": "GB/T", "number": "1", "part": "1" })
+    );
+
+    let full = pubid_decoder
+        .generate(&["GB/T 1.1-2020".to_string()], 4)
+        .expect("pubid full generates");
+    assert!(full.complete);
+    assert_eq!(full.text, "GB/T 1.1-2020");
+    assert_eq!(
+        pubid_lens.values(&full.text).unwrap(),
+        json!({
+            "publisher_code": "GB/T",
+            "number": "1",
+            "part": "1",
+            "year": "2020"
+        })
+    );
+
+    // A token vocabulary unable to complete reports complete = false rather
+    // than failing; the generated text is still parse-checked.
+    let incomplete = ports_decoder
+        .generate(&[], 4)
+        .expect("empty vocabulary is a no-op");
+    assert!(!incomplete.complete);
+    assert_eq!(incomplete.text, "");
+}

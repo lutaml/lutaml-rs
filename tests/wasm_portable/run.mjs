@@ -152,6 +152,72 @@ if (typeof wasm.portable_grammar_values === 'function') {
   assertEqual(wasm.portable_grammar_canonical_sha256(artifact, 'ini', 'main', iniInput),
     '1ae756ad64921bd8b26a7dbaa237bae4c8a6329b02bb6f86334830f90006b307',
     'grammar lens canonical sha256');
+  if (typeof wasm.portable_grammar_constrained_state === 'function') {
+    const sortedJson = value => {
+      if (Array.isArray(value)) return `[${value.map(sortedJson).join(',')}]`;
+      if (value && typeof value === 'object') {
+        return `{${Object.keys(value).sort()
+          .map(key => `${JSON.stringify(key)}:${sortedJson(value[key])}`)
+          .join(',')}}`;
+      }
+      return JSON.stringify(value);
+    };
+    const golden = JSON.parse(fixture('grammar/constrained_states.json'));
+    const artifacts = {
+      ini: fixture('grammar/ini.artifact.json'),
+      ports: fixture('grammar/ports.artifact.json'),
+      pubid: fixture('grammar/pubid_gb.artifact.json'),
+    };
+    for (const [name, pin] of Object.entries(golden.descriptors)) {
+      const descriptor = JSON.parse(
+        wasm.portable_grammar_constrained_descriptor(artifacts[name], pin.entry, ''),
+      );
+      assertEqual(descriptor.format, pin.format, `constrained descriptor format ${name}`);
+      assertEqual(descriptor.root, pin.root, `constrained descriptor root ${name}`);
+      assertEqual(descriptor.source_hash, pin.source_hash, `constrained descriptor source ${name}`);
+      assertEqual(descriptor.semantics_hash, pin.semantics_hash, `constrained descriptor semantics ${name}`);
+      assertEqual(descriptor.checksum, pin.checksum, `constrained descriptor checksum ${name}`);
+      assertEqual(descriptor.terminals.length, pin.terminal_count, `constrained descriptor terminals ${name}`);
+      assertEqual(descriptor.bindings.length, pin.binding_count, `constrained descriptor bindings ${name}`);
+      assertEqual(descriptor.descriptor_sha256, pin.descriptor_sha256, `constrained descriptor digest ${name}`);
+    }
+    for (const item of golden.cases) {
+      const state = JSON.parse(
+        wasm.portable_grammar_constrained_state(artifacts[item.grammar], item.entry, item.prefix),
+      );
+      assertEqual(sortedJson(state), sortedJson(item.state),
+        `constrained state ${item.grammar} at ${JSON.stringify(item.prefix)}`);
+      const allowed = JSON.parse(
+        wasm.portable_grammar_constrained_allowed_tokens(
+          artifacts[item.grammar], item.entry, item.prefix, JSON.stringify(item.vocabulary),
+        ),
+      );
+      assertEqual(JSON.stringify(allowed), JSON.stringify(item.allowed_tokens),
+        `constrained allowed tokens ${item.grammar} at ${JSON.stringify(item.prefix)}`);
+    }
+    const pubidGenerated = JSON.parse(
+      wasm.portable_grammar_constrained_generate(
+        artifacts.pubid, 'main', '', JSON.stringify(['GB/T', ' ', '1.1', '-2020']), 8,
+      ),
+    );
+    assertEqual(pubidGenerated.text, 'GB/T 1.1', 'constrained generated pubid text');
+    assertEqual(pubidGenerated.complete, true, 'constrained generated pubid complete');
+    const iniDescriptor = JSON.parse(
+      wasm.portable_grammar_constrained_descriptor(artifacts.ini, 'main', ''),
+    );
+    const stale = JSON.stringify({
+      source_hash: iniDescriptor.source_hash,
+      semantics_hash: iniDescriptor.semantics_hash,
+      checksum: iniDescriptor.checksum,
+    });
+    const staleError = failure(
+      () => wasm.portable_grammar_constrained_descriptor(artifacts.ports, 'main', stale),
+      'invalid_document',
+      'stale constrained identity refused',
+    );
+    assert(String(staleError.detail).includes('identity mismatch'),
+      'stale constrained identity detail');
+  }
 } else {
   console.log('grammar lens exports absent: build with `--features runtime,wasm,grammar` to exercise them');
 }

@@ -9,11 +9,15 @@ use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
 use lutaml_rs::grammar::artifact::ArtifactCache;
+use lutaml_rs::grammar::constrained::{
+    ArtifactIdentity, ConstrainedDecoder as NativeConstrainedDecoder, ConstraintError,
+};
 use lutaml_rs::grammar::lens::LensError;
 use lutaml_rs::grammar::{ArtifactError, GrammarArtifact, GrammarLens as NativeLens};
 use lutaml_rs::lml::parser::{Diagnostic, LmlParser, LML_ENTRY};
 use magnus::{
-    function, method, prelude::*, typed_data::Obj, Error, Module, RHash, RModule, Ruby, Value,
+    function, method, prelude::*, typed_data::Obj, Error, Integer, Module, RHash, RModule, Ruby,
+    Value,
 };
 
 use crate::convert::{json_to_ruby, ruby_string, ruby_string_map, ruby_to_json};
@@ -405,6 +409,151 @@ pub(crate) fn lens_render(
     GrammarLensHandle::render(ruby, &lens, input, variant)
 }
 
+fn constraint_error(ruby: &Ruby, error: &ConstraintError) -> Error {
+    match error {
+        ConstraintError::UnknownEntry { .. } => argument(ruby, error.to_string()),
+        ConstraintError::Oracle(_) => native_error(ruby, "ParseError", error.to_string()),
+        _ => native_error(ruby, "ArtifactError", error.to_string()),
+    }
+}
+
+fn ruby_string_list(ruby: &Ruby, value: Value, label: &str) -> Result<Vec<String>, Error> {
+    let json = ruby_to_json(ruby, value)?;
+    serde_json::from_value(json)
+        .map_err(|_| argument(ruby, format!("{label} must be an Array of Strings")))
+}
+
+fn required_cap(ruby: &Ruby, value: Value) -> Result<usize, Error> {
+    let integer =
+        Integer::from_value(value).ok_or_else(|| argument(ruby, "cap must be an Integer"))?;
+    let raw = integer
+        .to_i64()
+        .map_err(|_| argument(ruby, "cap is out of range"))?;
+    usize::try_from(raw).map_err(|_| argument(ruby, "cap must be non-negative"))
+}
+
+fn constrained_identity_hash(ruby: &Ruby, identity: &ArtifactIdentity) -> Result<RHash, Error> {
+    let hash = ruby.hash_new();
+    hash.aset(
+        ruby.to_symbol("source_hash"),
+        ruby.str_new(&identity.source_hash),
+    )?;
+    hash.aset(
+        ruby.to_symbol("semantics_hash"),
+        ruby.str_new(&identity.semantics_hash),
+    )?;
+    hash.aset(
+        ruby.to_symbol("checksum"),
+        optional_string(ruby, identity.checksum.as_deref()),
+    )?;
+    Ok(hash)
+}
+
+/// `Lutaml::Native::ConstrainedDecoder` — grammar-constrained generation
+/// over one verified PARG artifact entry.
+#[magnus::wrap(class = "Lutaml::Native::ConstrainedDecoder", free_immediately)]
+pub(crate) struct ConstrainedDecoderHandle {
+    decoder: NativeConstrainedDecoder,
+}
+
+impl ConstrainedDecoderHandle {
+    pub(crate) fn load(ruby: &Ruby, args: &[Value]) -> Result<Obj<Self>, Error> {
+        check_arity(ruby, args, 2, 3, "ConstrainedDecoder.load")?;
+        let path = ruby_string(
+            ruby,
+            required_arg(ruby, args, 0, "artifact path")?,
+            "artifact path",
+        )?;
+        let entry = ruby_string(ruby, required_arg(ruby, args, 1, "entry")?, "entry")?;
+        let artifact = crate::run_pure(|| ArtifactCache::global().load_path(&path))
+            .map_err(|error| artifact_error(ruby, &error))?;
+        let decoder = match optional_arg(args, 2) {
+            Some(value) => {
+                let json = ruby_to_json(ruby, value)?;
+                let identity: ArtifactIdentity = serde_json::from_value(json).map_err(|_| {
+                    argument(
+                        ruby,
+                        "expected identity must be a Hash with source_hash and semantics_hash",
+                    )
+                })?;
+                crate::run_pure(|| {
+                    NativeConstrainedDecoder::with_identity(artifact, &entry, &identity)
+                })
+            }
+            None => crate::run_pure(|| NativeConstrainedDecoder::new(artifact, &entry)),
+        }
+        .map_err(|error| constraint_error(ruby, &error))?;
+        Ok(ruby.obj_wrap(ConstrainedDecoderHandle { decoder }))
+    }
+
+    pub(crate) fn descriptor(ruby: &Ruby, this: &Self) -> Result<Value, Error> {
+        json_to_ruby(ruby, &this.decoder.descriptor().to_value())
+    }
+
+    pub(crate) fn state(ruby: &Ruby, this: &Self, prefix: Value) -> Result<Value, Error> {
+        let prefix = ruby_string(ruby, prefix, "prefix")?;
+        let state = crate::run_pure(|| this.decoder.state(&prefix))
+            .map_err(|error| constraint_error(ruby, &error))?;
+        let value =
+            serde_json::to_value(&state).map_err(|error| argument(ruby, error.to_string()))?;
+        json_to_ruby(ruby, &value)
+    }
+
+    pub(crate) fn allowed_tokens(
+        ruby: &Ruby,
+        this: &Self,
+        prefix: Value,
+        vocabulary: Value,
+    ) -> Result<Value, Error> {
+        let prefix = ruby_string(ruby, prefix, "prefix")?;
+        let vocabulary = ruby_string_list(ruby, vocabulary, "vocabulary")?;
+        let allowed = crate::run_pure(|| this.decoder.allowed_tokens(&prefix, &vocabulary))
+            .map_err(|error| constraint_error(ruby, &error))?;
+        let value =
+            serde_json::to_value(&allowed).map_err(|error| argument(ruby, error.to_string()))?;
+        json_to_ruby(ruby, &value)
+    }
+
+    pub(crate) fn generate(ruby: &Ruby, this: &Self, args: &[Value]) -> Result<Value, Error> {
+        check_arity(ruby, args, 2, 2, "ConstrainedDecoder#generate")?;
+        let vocabulary = ruby_string_list(ruby, args[0], "vocabulary")?;
+        let cap = required_cap(ruby, args[1])?;
+        let generated = crate::run_pure(|| this.decoder.generate(&vocabulary, cap))
+            .map_err(|error| constraint_error(ruby, &error))?;
+        let value =
+            serde_json::to_value(&generated).map_err(|error| argument(ruby, error.to_string()))?;
+        json_to_ruby(ruby, &value)
+    }
+
+    pub(crate) fn generate_from(ruby: &Ruby, this: &Self, args: &[Value]) -> Result<Value, Error> {
+        check_arity(ruby, args, 3, 3, "ConstrainedDecoder#generate_from")?;
+        let prefix = ruby_string(ruby, args[0], "prefix")?;
+        let vocabulary = ruby_string_list(ruby, args[1], "vocabulary")?;
+        let cap = required_cap(ruby, args[2])?;
+        let generated = crate::run_pure(|| this.decoder.generate_from(&prefix, &vocabulary, cap))
+            .map_err(|error| constraint_error(ruby, &error))?;
+        let value =
+            serde_json::to_value(&generated).map_err(|error| argument(ruby, error.to_string()))?;
+        json_to_ruby(ruby, &value)
+    }
+
+    pub(crate) fn entry(&self) -> String {
+        self.decoder.entry().to_owned()
+    }
+
+    pub(crate) fn source_hash(&self) -> String {
+        self.decoder.descriptor().source_hash.clone()
+    }
+
+    pub(crate) fn semantics_hash(&self) -> String {
+        self.decoder.descriptor().semantics_hash.clone()
+    }
+
+    pub(crate) fn identity(ruby: &Ruby, this: &Self) -> Result<RHash, Error> {
+        constrained_identity_hash(ruby, &this.decoder.identity())
+    }
+}
+
 pub(crate) fn init(ruby: &Ruby, native: RModule) -> Result<(), Error> {
     native.define_singleton_method("verify_artifact", function!(verify_artifact, 1))?;
     native.define_singleton_method("load_lml_artifact", function!(load_lml_artifact, -1))?;
@@ -440,5 +589,33 @@ pub(crate) fn init(ruby: &Ruby, native: RModule) -> Result<(), Error> {
         "writer_available?",
         method!(GrammarLensHandle::writer_available, 0),
     )?;
+
+    let constrained = native.define_class("ConstrainedDecoder", ruby.class_object())?;
+    constrained.undef_default_alloc_func();
+    constrained.define_singleton_method("load", function!(ConstrainedDecoderHandle::load, -1))?;
+    constrained.define_method(
+        "descriptor",
+        method!(ConstrainedDecoderHandle::descriptor, 0),
+    )?;
+    constrained.define_method("state", method!(ConstrainedDecoderHandle::state, 1))?;
+    constrained.define_method(
+        "allowed_tokens",
+        method!(ConstrainedDecoderHandle::allowed_tokens, 2),
+    )?;
+    constrained.define_method("generate", method!(ConstrainedDecoderHandle::generate, -1))?;
+    constrained.define_method(
+        "generate_from",
+        method!(ConstrainedDecoderHandle::generate_from, -1),
+    )?;
+    constrained.define_method("entry", method!(ConstrainedDecoderHandle::entry, 0))?;
+    constrained.define_method(
+        "source_hash",
+        method!(ConstrainedDecoderHandle::source_hash, 0),
+    )?;
+    constrained.define_method(
+        "semantics_hash",
+        method!(ConstrainedDecoderHandle::semantics_hash, 0),
+    )?;
+    constrained.define_method("identity", method!(ConstrainedDecoderHandle::identity, 0))?;
     Ok(())
 }
