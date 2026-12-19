@@ -153,6 +153,14 @@ including residue ordering and round trips.
 * `edit.residue_node_removal` — documented transition rather than a refusal:
   removing a node discards the residue tokens attached to that node; no
   cross-node residue transfer is supported.
+* `edit.path_filter_unsupported` — Ruby `Lutaml::Path` filter expressions,
+  glob patterns, and deep wildcards (`[a='1']`, `*`, `**`) are outside the
+  concrete Rust graph path parser.
+* `edit.path_patch_wire_unsupported` — Ruby `Lutaml::Path::Patch` JSON wire
+  composition is not ported; graph protocol operations are the Rust mutation
+  wire.
+* `edit.host_delta_put_unsupported` — plan delta put is a Rust API only in this
+  change; host bindings do not expose `Executor::delta_put`.
 
 == Remaining gaps
 
