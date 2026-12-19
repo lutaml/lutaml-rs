@@ -18,9 +18,6 @@ use codecs::RustJsonEmitter;
 use contracts::*;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-#[allow(dead_code, unused_imports)]
-#[path = "../src/lml/mod.rs"]
-mod lml;
 fn attribute(name: &str, t: BuiltinType) -> Attribute {
     Attribute {
         name: name.into(),
@@ -414,7 +411,7 @@ fn verify_oracle(files: &BTreeMap<&str, Vec<u8>>) -> Result<serde_json::Value, C
 fn pinned_oracle() -> (Bundle, Vec<serde_json::Value>) {
     let files = oracle_files();
     let manifest = verify_oracle(&files).unwrap();
-    let snapshot = lml::load(&files["schema.json"], InputFormat::Json).unwrap();
+    let snapshot = lutaml_rs::lml::load(&files["schema.json"], InputFormat::Json).unwrap();
     snapshot
         .verify_checksum(manifest["lml_checksum"].as_str().unwrap())
         .unwrap();
@@ -478,7 +475,7 @@ fn consumer_bundle() -> (Bundle, Vec<serde_json::Value>) {
     let mut b = fixture();
     let (oracle_bundle, oracle_cases) = pinned_oracle();
     b.models.extend(oracle_bundle.models);
-    let mut preservation = lml::load(
+    let mut preservation = lutaml_rs::lml::load(
         include_bytes!("../src/lml/fixtures/02d-preservation.schema.json"),
         InputFormat::Json,
     )
