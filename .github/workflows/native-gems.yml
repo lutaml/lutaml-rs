@@ -175,6 +175,7 @@ jobs:
         uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
         with:
           api-token: ${{ secrets.RUBYGEMS_API_TOKEN }}
+          audience: ""
 
       - name: Publish gems
         working-directory: release
