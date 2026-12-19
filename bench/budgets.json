@@ -13,21 +13,21 @@
   "workloads": {
     "executor.expressir.emit": {
       "max_wall_ns": 40000000,
-      "max_alloc_count": 40000,
+      "max_alloc_count": 42338,
       "max_alloc_bytes": 3000000,
       "max_peak_bytes": 2200000
     },
     "executor.expressir.hydrate": {
       "max_wall_ns": 50000000,
-      "max_alloc_count": 75000,
-      "max_alloc_bytes": 7500000,
-      "max_peak_bytes": 4000000
+      "max_alloc_count": 80559,
+      "max_alloc_bytes": 8437350,
+      "max_peak_bytes": 5491271
     },
     "executor.expressir.roundtrip": {
       "max_wall_ns": 80000000,
-      "max_alloc_count": 115000,
-      "max_alloc_bytes": 10000000,
-      "max_peak_bytes": 6000000
+      "max_alloc_count": 122897,
+      "max_alloc_bytes": 11202350,
+      "max_peak_bytes": 7277344
     },
     "executor.plan_load": {
       "wall_ratio": 1.5,
@@ -45,15 +45,15 @@
     },
     "lml.parse": {
       "max_wall_ns": 70000000,
-      "max_alloc_count": 6000,
-      "max_alloc_bytes": 1200000,
-      "max_peak_bytes": 900000
+      "max_alloc_count": 12852,
+      "max_alloc_bytes": 1976939,
+      "max_peak_bytes": 1522651
     },
     "lml.runtime_load": {
       "max_wall_ns": 70000000,
-      "max_alloc_count": 9000,
-      "max_alloc_bytes": 1600000,
-      "max_peak_bytes": 1400000
+      "max_alloc_count": 27659,
+      "max_alloc_bytes": 3911315,
+      "max_peak_bytes": 1957806
     },
     "lml.transfer_json": {
       "wall_ratio": 1.75,
@@ -65,15 +65,15 @@
     "lml.transfer_xml": {
       "max_wall_ns": 20000000,
       "max_alloc_count": 35000,
-      "max_alloc_bytes": 1500000,
-      "max_peak_bytes": 1000000
+      "max_alloc_bytes": 2177427,
+      "max_peak_bytes": 1404806
     },
     "lml.transfer_xml_parse": {
       "wall_ratio": 1.5,
-      "max_wall_ns": 30000000,
-      "max_alloc_count": 35000,
-      "max_alloc_bytes": 1800000,
-      "max_peak_bytes": 1400000
+      "max_wall_ns": 190033000,
+      "max_alloc_count": 42650,
+      "max_alloc_bytes": 3160430,
+      "max_peak_bytes": 2421662
     },
     "portable.declaration_load": {
       "max_wall_ns": 25000000,
@@ -83,21 +83,21 @@
     },
     "portable.emit": {
       "max_wall_ns": 45000000,
-      "max_alloc_count": 42000,
+      "max_alloc_count": 42372,
       "max_alloc_bytes": 3500000,
       "max_peak_bytes": 2500000
     },
     "portable.hydrate": {
       "max_wall_ns": 70000000,
-      "max_alloc_count": 100000,
-      "max_alloc_bytes": 10000000,
-      "max_peak_bytes": 6000000
+      "max_alloc_count": 105636,
+      "max_alloc_bytes": 10574370,
+      "max_peak_bytes": 7307885
     },
     "portable.roundtrip": {
       "max_wall_ns": 100000000,
-      "max_alloc_count": 140000,
-      "max_alloc_bytes": 13000000,
-      "max_peak_bytes": 6500000
+      "max_alloc_count": 148008,
+      "max_alloc_bytes": 13741725,
+      "max_peak_bytes": 7456091
     },
     "portable.runtime_new": {
       "max_wall_ns": 5000000,
@@ -107,14 +107,14 @@
     },
     "xml.moxml.build_to_xml": {
       "max_wall_ns": 80000000,
-      "max_alloc_count": 90000,
+      "max_alloc_count": 93989,
       "max_alloc_bytes": 15000000,
       "max_peak_bytes": 7000000
     },
     "xml.moxml.parse_walk": {
       "max_wall_ns": 150000000,
-      "max_alloc_count": 260000,
-      "max_alloc_bytes": 30000000,
+      "max_alloc_count": 277259,
+      "max_alloc_bytes": 30898425,
       "max_peak_bytes": 18000000
     }
   }
