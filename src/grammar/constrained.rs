@@ -545,6 +545,7 @@ impl GrammarDeclaration {
                 .iter()
                 .map(|template| format!("{} {}", template.attribute, template.template))
                 .collect(),
+            bounds: Default::default(),
             position: None,
         }
     }
