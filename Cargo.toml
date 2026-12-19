@@ -1,6 +1,6 @@
 [package]
 name = "lutaml-rs"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 rust-version = "1.85"
 description = "Portable LML contracts and Rust generation interfaces"
@@ -81,9 +81,9 @@ sha2 = { version = "=0.10.8", optional = true }
 wasm-bindgen = { version = "=0.2.100", optional = true }
 serde-wasm-bindgen = { version = "=0.6.5", optional = true }
 unsafe-libyaml = { version = "=0.2.11", optional = true }
-moxml = { version = "=0.1.9", git = "https://github.com/lutaml/moxml-rs", rev = "64d7c8433da623aa1635e71c0d7ede3892e32f6b", optional = true }
+moxml = { version = "=0.1.10", optional = true }
 teptris = { version = "=0.3.35", optional = true, default-features = false }
 yeptris = { version = "=0.6.109", optional = true }
 leptris = { version = "=1.10.0", optional = true }
 parsanol = { version = "=1.8.14", optional = true, default-features = false }
-canon-rs = { git = "https://github.com/lutaml/canon", rev = "9ce6acb3320629716e58b86957ef8f92ead43a97", package = "canon-rs", optional = true }
+canon-rs = { version = "=0.1.0", optional = true }

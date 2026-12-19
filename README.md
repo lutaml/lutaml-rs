@@ -2,9 +2,7 @@
 
 ## XML dependency
 
-The `xml` feature uses moxml-rs at revision
-[`64d7c84`](https://github.com/lutaml/moxml-rs/commit/64d7c8433da623aa1635e71c0d7ede3892e32f6b).
-The native crate and the MML WebAssembly example lock the same revision.
+The `xml` feature uses the published `moxml` crate `=0.1.10`.
 
 ## JSON profile
 
@@ -20,8 +18,7 @@ in lutaml/lutaml-model.
 
 ## Canonical equivalence
 
-The optional `canon` feature consumes `canon-rs` (revision
-[`9ce6acb`](https://github.com/lutaml/canon/commit/9ce6acb3320629716e58b86957ef8f92ead43a97))
+The optional `canon` feature consumes the published `canon-rs` crate `=0.1.0`
 as the Rust-native port of the Ruby `canon` contract: XML inclusive C14N 1.1,
 JSON RFC 8785 JCS, deterministic key-sorted YAML, SHA-256 digests, and
 structured comparison. It is off by default; the default build's dependency

@@ -70,9 +70,10 @@ checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 [[package]]
 name = "canon-rs"
 version = "0.1.0"
-source = "git+https://github.com/lutaml/canon?rev=9ce6acb3320629716e58b86957ef8f92ead43a97#9ce6acb3320629716e58b86957ef8f92ead43a97"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e1c40299bab26c99bea38eb711d1e059ef8ffbb440b849687fca6ef0c303e9c"
 dependencies = [
- "moxml 0.1.9 (git+https://github.com/moxml/moxml-rs?rev=6d4f6c28f682289a49db0814fcb621affcaa9687)",
+ "moxml",
  "sha2 0.10.8",
  "yaml-rust2",
 ]
@@ -316,11 +317,11 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lutaml-rs"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "canon-rs",
  "leptris",
- "moxml 0.1.9 (git+https://github.com/lutaml/moxml-rs?rev=64d7c8433da623aa1635e71c0d7ede3892e32f6b)",
+ "moxml",
  "num-bigint",
  "num-rational",
  "num-traits",
@@ -345,25 +346,16 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "moxml"
-version = "0.1.9"
-source = "git+https://github.com/lutaml/moxml-rs?rev=64d7c8433da623aa1635e71c0d7ede3892e32f6b#64d7c8433da623aa1635e71c0d7ede3892e32f6b"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad356177addf71c7221326f314ae678f89d29b364df6e7d2b348aac432c60a1e"
 dependencies = [
  "js-sys",
  "quick-xml",
  "regex",
  "serde_json",
- "wasm-bindgen",
-]
-
-[[package]]
-name = "moxml"
-version = "0.1.9"
-source = "git+https://github.com/moxml/moxml-rs?rev=6d4f6c28f682289a49db0814fcb621affcaa9687#6d4f6c28f682289a49db0814fcb621affcaa9687"
-dependencies = [
- "quick-xml",
- "regex",
- "serde_json",
  "sha2 0.10.8",
+ "wasm-bindgen",
 ]
 
 [[package]]
