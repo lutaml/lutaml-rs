@@ -42,7 +42,8 @@ unchanged for existing callers).
   `nil` fields are present (`key => nil`); absent (`skip`) fields are
   omitted. Integers become exact Ruby Integers, Floats Ruby Floats (signed
   zero preserved), Decimal becomes `BigDecimal`, Rational becomes `Rational`,
-  Date/DateTime/Time builtins become Ruby `Date`/`DateTime`/`Time` values,
+  Date/DateTime/Time builtins become Ruby `Date`/`DateTime`/`Time` values
+  (`time_without_date`/`date_with_timezone` stay lexical Strings for round trips),
   Symbols Ruby Symbols, and other builtins (token, URI, duration, binary
   encodings) exact Strings. Input values accept `BigDecimal`, `Rational`,
   Date/DateTime/Time (including YAML Date/Time values parsed by Psych), and

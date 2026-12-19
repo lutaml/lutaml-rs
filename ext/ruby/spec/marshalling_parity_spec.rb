@@ -397,13 +397,12 @@ RSpec.describe 'Ruby host marshalling parity' do
       expect(hydrated[:when]).to eq(DateTime.iso8601('2024-01-02T03:04:05+08:00'))
       expect(hydrated[:time]).to be_a(Time)
       expect(hydrated[:time]).to eq(Time.utc(2024, 1, 2, 3, 4, 5))
-      expect(hydrated[:clock]).to be_a(Time)
-      expect(hydrated[:clock].strftime('%H:%M:%S')).to eq('03:04:05')
+      expect(hydrated[:clock]).to eq('03:04:05')
 
       emitted = native.emit_kv(
         handle,
         date: hydrated[:date], when: hydrated[:when],
-        time: hydrated[:time], clock: '03:04:05'
+        time: hydrated[:time], clock: hydrated[:clock]
       )
       expect(emitted).to eq(
         'date' => '2024-01-02',

@@ -655,21 +655,6 @@ fn ruby_datetime(ruby: &Ruby, text: &str) -> Result<Value, Error> {
     class.funcall("iso8601", (ruby.str_new(text),))
 }
 
-fn ruby_date_with_timezone(ruby: &Ruby, text: &str) -> Result<Value, Error> {
-    let normalized = if text.contains('T') || text.contains('t') {
-        text.to_owned()
-    } else if let Some(index) = text.rfind(['Z', 'z', '+', '-']) {
-        if index > 9 {
-            format!("{}T00:00:00{}", &text[..index], &text[index..])
-        } else {
-            format!("{text}T00:00:00")
-        }
-    } else {
-        format!("{text}T00:00:00")
-    };
-    ruby_datetime(ruby, &normalized)
-}
-
 fn ruby_time(ruby: &Ruby, text: &str) -> Result<Value, Error> {
     ruby.require("time")?;
     let time_class: Value = ruby.class_time().as_value();
@@ -698,9 +683,14 @@ pub(crate) fn scalar_text_to_ruby(
         BuiltinType::Decimal => ruby_bigdecimal(ruby, text),
         BuiltinType::Rational => ruby_rational(ruby, text),
         BuiltinType::Date => ruby_date(ruby, text),
-        BuiltinType::DateWithTimezone => ruby_date_with_timezone(ruby, text),
         BuiltinType::DateTime | BuiltinType::DateTimeWithTimezone => ruby_datetime(ruby, text),
-        BuiltinType::Time | BuiltinType::TimeWithoutDate => ruby_time(ruby, text),
+        BuiltinType::Time => ruby_time(ruby, text),
+        // Time-only and zone-qualified date spellings stay exact Strings so
+        // a hydrated Hash round-trips through emit_kv without a Time/DateTime
+        // object widening the lexical shape past its cast contract.
+        BuiltinType::DateWithTimezone | BuiltinType::TimeWithoutDate => {
+            Ok(ruby.str_new(text).as_value())
+        }
         _ => Ok(ruby.str_new(text).as_value()),
     }
 }
