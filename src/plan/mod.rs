@@ -554,7 +554,7 @@ impl KvValueMap {
         Ok(Self { from, to })
     }
 
-    pub fn from_action(&self, state: &str) -> Option<ValueMapAction> {
+    pub fn action_from(&self, state: &str) -> Option<ValueMapAction> {
         self.from.get(state).copied()
     }
 

@@ -27,6 +27,7 @@ num-rational = "=0.4.2"
 num-traits = "=0.2.19"
 
 [build-dependencies]
+regex = "=1.13.1"
 serde = { version = "=1.0.219", features = ["derive"] }
 serde_json = { version = "=1.0.140", features = ["arbitrary_precision"] }
 serde_yaml = "=0.9.34"

@@ -154,6 +154,7 @@ dependencies = [
  "num-bigint",
  "num-rational",
  "num-traits",
+ "regex",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",

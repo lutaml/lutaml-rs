@@ -616,7 +616,7 @@ fn hydrate_scalar_row(
     let collection = *collection;
     let map = row_value_map(row, plan_id)?;
     if value.is_null() {
-        if let Some(action) = map.as_ref().and_then(|m| m.from_action("nil")) {
+        if let Some(action) = map.as_ref().and_then(|m| m.action_from("nil")) {
             return apply_from_action(
                 scalar_type,
                 collection,
@@ -630,7 +630,7 @@ fn hydrate_scalar_row(
         return Ok(Some(FieldValue::Null));
     }
     if value_is_empty(value) {
-        if let Some(action) = map.as_ref().and_then(|m| m.from_action("empty")) {
+        if let Some(action) = map.as_ref().and_then(|m| m.action_from("empty")) {
             return apply_from_action(
                 scalar_type,
                 collection,
@@ -737,7 +737,7 @@ fn absent_set_value(
         return match row {
             KvRow::Scalar { scalar_type, .. } => {
                 if let Some(state) = default_state(default) {
-                    if let Some(action) = map.as_ref().and_then(|m| m.from_action(state)) {
+                    if let Some(action) = map.as_ref().and_then(|m| m.action_from(state)) {
                         return apply_from_action(
                             scalar_type,
                             collection,
@@ -772,7 +772,7 @@ fn absent_set_value(
     } = row
     {
         if *collection && row.empty_collection_default() {
-            if let Some(action) = map.as_ref().and_then(|m| m.from_action("empty")) {
+            if let Some(action) = map.as_ref().and_then(|m| m.action_from("empty")) {
                 return match action {
                     ValueMapAction::Nil => Ok(Some(FieldValue::Null)),
                     ValueMapAction::Omitted => Ok(None),
@@ -784,7 +784,7 @@ fn absent_set_value(
             }
             return Ok(Some(FieldValue::Value(HydratedValue::Array(Vec::new()))));
         }
-        if let Some(action) = map.as_ref().and_then(|m| m.from_action("omitted")) {
+        if let Some(action) = map.as_ref().and_then(|m| m.action_from("omitted")) {
             return match action {
                 ValueMapAction::Nil => Ok(Some(FieldValue::Null)),
                 ValueMapAction::Omitted => Ok(None),
