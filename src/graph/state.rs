@@ -10,6 +10,7 @@ use super::node::{
     DirtyAspect, DirtyState, Link, LinkEdge, MutationRecord, Node, ResidueToken, Slot, SlotValue,
 };
 use super::path::{GraphPath, Lens, LensKind, PathStep};
+use super::source::SourceSpan;
 use super::value::{graph_value_from_hydrated, GraphValue, InputValue};
 use crate::executor::cast_builtin;
 use crate::value::Value;
@@ -177,6 +178,26 @@ impl InstanceGraph {
 
     pub fn clear_dirty(&mut self) {
         self.dirty.clear();
+    }
+
+    /// Attach or clear the source span metadata of a node. Span metadata is
+    /// not a structural mutation and does not bump the revision or dirty sets.
+    pub fn set_source_span(
+        &mut self,
+        node: NodeId,
+        span: Option<SourceSpan>,
+    ) -> Result<(), GraphError> {
+        let owner = self
+            .nodes
+            .get_mut(&node)
+            .ok_or_else(|| unknown_node(node))?;
+        owner.source_span = span;
+        Ok(())
+    }
+
+    /// The source span metadata attached to a node, when present.
+    pub fn source_span(&self, node: NodeId) -> Option<SourceSpan> {
+        self.nodes.get(&node).and_then(|owner| owner.source_span)
     }
 
     pub fn require_node(&self, node: NodeId) -> Result<&Node, GraphError> {

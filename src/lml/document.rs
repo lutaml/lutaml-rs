@@ -10,10 +10,17 @@
 //! Source positions are carried on [`SourcePosition`] fields that are skipped
 //! by every transfer; they exist for diagnostics and tooling only.
 
+use crate::graph::SourceSpan;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// A source location attached to a positioned graph node.
+///
+/// `line` and `column` are one-based; `column` counts characters. `length`
+/// is the byte length of the anchored token when the parser knows it. The
+/// `offset`/`end_offset` and `end_line`/`end_column` fields carry the byte
+/// range and full line/column range used by diagnostics and incremental
+/// editing.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourcePosition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -24,6 +31,52 @@ pub struct SourcePosition {
     pub column: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_offset: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_line: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_column: Option<usize>,
+}
+
+impl SourcePosition {
+    /// The half-open byte range of the anchored token.
+    pub fn byte_range(&self) -> Option<(usize, usize)> {
+        let start = self.offset?;
+        let end = self
+            .end_offset
+            .unwrap_or_else(|| start + self.length.unwrap_or(0));
+        Some((start, end))
+    }
+
+    /// The neutral graph [`SourceSpan`] for this position.
+    pub fn span(&self) -> Option<SourceSpan> {
+        let (start_offset, end_offset) = self.byte_range()?;
+        Some(SourceSpan::new(
+            start_offset,
+            end_offset,
+            self.line.unwrap_or(1),
+            self.column.unwrap_or(1),
+            self.end_line.or(self.line).unwrap_or(1),
+            self.end_column.or(self.column).unwrap_or(1),
+        ))
+    }
+
+    /// Build a position from a neutral [`SourceSpan`].
+    pub fn from_span(span: SourceSpan, file: Option<String>) -> Self {
+        Self {
+            file,
+            line: Some(span.start_line),
+            column: Some(span.start_column),
+            length: Some(span.end_offset.saturating_sub(span.start_offset)),
+            offset: Some(span.start_offset),
+            end_offset: Some(span.end_offset),
+            end_line: Some(span.end_line),
+            end_column: Some(span.end_column),
+        }
+    }
 }
 
 /// A typed literal value: scalar, list, or map/reference.
@@ -539,6 +592,12 @@ pub struct LmlAttribute {
     pub instances: Vec<LmlInstance>,
     #[serde(skip)]
     pub position: Option<SourcePosition>,
+    /// Span of the assigned value expression on instance assignments.
+    #[serde(skip)]
+    pub value_position: Option<SourcePosition>,
+    /// Span of the full instance assignment statement (`name = value`).
+    #[serde(skip)]
+    pub statement_position: Option<SourcePosition>,
 }
 
 impl LmlAttribute {

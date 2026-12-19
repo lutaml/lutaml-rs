@@ -9,6 +9,7 @@ pub mod document;
 pub mod error;
 pub mod executable;
 pub mod formatter;
+pub mod live;
 pub mod parse;
 #[cfg(all(feature = "grammar", not(test)))]
 pub mod parser;
@@ -31,7 +32,11 @@ pub use document::{
 };
 pub use error::{LmlError, LmlErrorKind, LmlResult};
 pub use executable::{ModelAttribute, ModelCodec, ModelFormat, ModelInstance, ModelValue};
-pub use formatter::{format_canonical, quote_always, quote_scalar, CanonicalFormatter};
+pub use formatter::{
+    format_canonical, quote_always, quote_scalar, render_assignment, render_literal_value,
+    CanonicalFormatter,
+};
+pub use live::{LiveDiagnostic, LiveInstanceInfo, LiveModel};
 pub use parse::parse_lml;
 pub use runtime::{
     compile_model, hydrate_instance, load_directory, CompiledAttribute, CompiledClass,

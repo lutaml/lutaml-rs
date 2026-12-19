@@ -1,5 +1,6 @@
 //! Errors for the native LML document graph, transfers, parser, and runtime.
 
+use crate::graph::SourceSpan;
 use std::fmt;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,6 +19,8 @@ pub struct LmlError {
     pub message: String,
     pub line: Option<usize>,
     pub column: Option<usize>,
+    /// Byte/line/column span when the parser knows the failure location.
+    pub span: Option<SourceSpan>,
 }
 
 impl LmlError {
@@ -27,6 +30,7 @@ impl LmlError {
             message: message.into(),
             line: None,
             column: None,
+            span: None,
         }
     }
 
@@ -57,6 +61,16 @@ impl LmlError {
     pub fn with_location(mut self, line: usize, column: usize) -> Self {
         self.line = Some(line);
         self.column = Some(column);
+        self
+    }
+
+    /// Attach a full byte/line/column span.
+    pub fn with_span(mut self, span: Option<SourceSpan>) -> Self {
+        if let Some(span) = span {
+            self.line = Some(span.start_line);
+            self.column = Some(span.start_column);
+            self.span = Some(span);
+        }
         self
     }
 }

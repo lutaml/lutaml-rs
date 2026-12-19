@@ -16,6 +16,7 @@ struct XmlNode {
     children: Vec<XmlNode>,
     text: String,
     force_text: bool,
+    position: Option<SourcePosition>,
 }
 
 impl XmlNode {
@@ -26,6 +27,7 @@ impl XmlNode {
             children: Vec::new(),
             text: String::new(),
             force_text: false,
+            position: None,
         }
     }
 
@@ -1004,6 +1006,36 @@ impl<'a> XmlParser<'a> {
         }
     }
 
+    fn position_at(&self, start: usize, end: usize) -> SourcePosition {
+        let mut start = start.min(self.src.len());
+        while start > 0 && !self.src.is_char_boundary(start) {
+            start -= 1;
+        }
+        let mut end = end.min(self.src.len());
+        while end > 0 && !self.src.is_char_boundary(end) {
+            end -= 1;
+        }
+        let line_column = |offset: usize| {
+            let before = &self.src[..offset];
+            (
+                before.matches('\n').count() + 1,
+                before.rsplit('\n').next().unwrap_or("").chars().count() + 1,
+            )
+        };
+        let (line, column) = line_column(start);
+        let (end_line, end_column) = line_column(end);
+        SourcePosition {
+            file: None,
+            line: Some(line),
+            column: Some(column),
+            length: Some(end.saturating_sub(start)),
+            offset: Some(start),
+            end_offset: Some(end),
+            end_line: Some(end_line),
+            end_column: Some(end_column),
+        }
+    }
+
     fn parse_document(&mut self) -> LmlResult<XmlNode> {
         self.skip_misc()?;
         if !self.rest().starts_with('<') {
@@ -1034,6 +1066,7 @@ impl<'a> XmlParser<'a> {
     }
 
     fn parse_element(&mut self) -> LmlResult<XmlNode> {
+        let start = self.pos;
         if self.bump_char() != Some('<') {
             return Err(LmlError::transfer("invalid XML transfer: expected '<'"));
         }
@@ -1043,6 +1076,7 @@ impl<'a> XmlParser<'a> {
             self.skip_whitespace();
             if self.rest().starts_with("/>") {
                 self.pos += 2;
+                node.position = Some(self.position_at(start, self.pos));
                 return Ok(node);
             }
             if self.rest().starts_with('>') {
@@ -1147,6 +1181,7 @@ impl<'a> XmlParser<'a> {
                 node.text.clear();
             }
         }
+        node.position = Some(self.position_at(start, self.pos));
         Ok(node)
     }
 }
@@ -1329,7 +1364,7 @@ fn document_from_element(root: &XmlNode) -> LmlDocument {
             .collect(),
         show_filter: root.child("show_filter").map(view_filter_from),
         hide_filter: root.child("hide_filter").map(view_filter_from),
-        position: None,
+        position: root.position.clone(),
     }
 }
 
@@ -1357,7 +1392,7 @@ fn namespace_from(node: &XmlNode) -> LmlNamespace {
         name: opt_text(node, "name"),
         uri: opt_text(node, "uri"),
         prefix: opt_text(node, "prefix"),
-        position: None,
+        position: node.position.clone(),
     }
 }
 
@@ -1419,7 +1454,7 @@ fn class_from(node: &XmlNode) -> LmlUmlClass {
             .collect(),
         xml_namespace: node.child("xml_namespace").map(namespace_from),
         parent_class: opt_text(node, "parent_class"),
-        position: None,
+        position: node.position.clone(),
     }
 }
 
@@ -1464,7 +1499,9 @@ fn attribute_from(node: &XmlNode) -> LmlAttribute {
             .into_iter()
             .map(instance_from)
             .collect(),
-        position: None,
+        position: node.position.clone(),
+        value_position: None,
+        statement_position: None,
     }
 }
 
@@ -1487,7 +1524,7 @@ fn instance_from(node: &XmlNode) -> LmlInstance {
             .map(attribute_from)
             .collect(),
         parent: opt_text(node, "parent"),
-        position: None,
+        position: node.position.clone(),
     }
 }
 
@@ -1522,7 +1559,7 @@ fn enum_from(node: &XmlNode) -> LmlEnum {
             .into_iter()
             .map(value_from)
             .collect(),
-        position: None,
+        position: node.position.clone(),
     }
 }
 
@@ -1530,7 +1567,7 @@ fn member_field_from(node: &XmlNode) -> LmlMemberField {
     LmlMemberField {
         name: opt_text(node, "name"),
         r#type: opt_text(node, "type"),
-        position: None,
+        position: node.position.clone(),
     }
 }
 
@@ -1540,7 +1577,7 @@ fn value_from(node: &XmlNode) -> LmlValue {
         id: opt_text(node, "id"),
         r#type: opt_text(node, "type"),
         definition: opt_text(node, "definition"),
-        position: None,
+        position: node.position.clone(),
     }
 }
 
@@ -1595,7 +1632,7 @@ fn data_type_from(node: &XmlNode) -> LmlDataType {
             .into_iter()
             .map(association_from)
             .collect(),
-        position: None,
+        position: node.position.clone(),
     }
 }
 
@@ -1622,7 +1659,7 @@ fn primitive_from(node: &XmlNode) -> LmlPrimitiveType {
             .into_iter()
             .map(association_from)
             .collect(),
-        position: None,
+        position: node.position.clone(),
     }
 }
 
@@ -1664,7 +1701,7 @@ fn package_from(node: &XmlNode) -> LmlPackage {
             .into_iter()
             .map(string_format_from)
             .collect(),
-        position: None,
+        position: node.position.clone(),
     }
 }
 
@@ -1679,7 +1716,7 @@ fn constraint_from(node: &XmlNode) -> LmlConstraint {
         r#type: opt_text(node, "type"),
         weight: opt_text(node, "weight"),
         status: opt_text(node, "status"),
-        position: None,
+        position: node.position.clone(),
     }
 }
 
@@ -1700,7 +1737,7 @@ fn operation_from(node: &XmlNode) -> LmlOperation {
             .into_iter()
             .map(parameter_from)
             .collect(),
-        position: None,
+        position: node.position.clone(),
     }
 }
 
@@ -1733,7 +1770,7 @@ fn association_from(node: &XmlNode) -> LmlAssociation {
             verb: opt_text(child, "verb"),
             direction: opt_text(child, "direction"),
         }),
-        position: None,
+        position: node.position.clone(),
     }
 }
 
@@ -1747,7 +1784,7 @@ fn diagram_from(node: &XmlNode) -> LmlDiagram {
         package_id: opt_text(node, "package_id"),
         package_name: opt_text(node, "package_name"),
         diagram_type: opt_text(node, "diagram_type"),
-        position: None,
+        position: node.position.clone(),
     }
 }
 
@@ -1777,7 +1814,7 @@ fn serialization_mapping_from(node: &XmlNode) -> LmlSerializationMapping {
                 value_map: value_map_from(rule),
             })
             .collect(),
-        position: None,
+        position: node.position.clone(),
     }
 }
 
@@ -1823,7 +1860,7 @@ fn instance_collection_from(node: &XmlNode) -> LmlInstanceCollection {
                 validations: list_text(collection, "validation"),
             })
             .collect(),
-        position: None,
+        position: node.position.clone(),
     }
 }
 
@@ -1857,7 +1894,7 @@ fn grammar_from(node: &XmlNode) -> LmlGrammarDeclaration {
         root: opt_text(node, "root"),
         rule: list_text(node, "rule"),
         put: list_text(node, "put"),
-        position: None,
+        position: node.position.clone(),
     }
 }
 

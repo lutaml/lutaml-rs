@@ -1318,6 +1318,24 @@ fn plain_literal_text(literal: Option<&LmlLiteral>) -> String {
     }
 }
 
+/// Render a literal exactly as the canonical formatter does (`None` renders
+/// as `null`). Used by incremental writers so spliced values match full
+/// re-emission byte-for-byte.
+pub fn render_literal_value(literal: Option<&LmlLiteral>) -> String {
+    render_data_value_opt(literal)
+}
+
+/// Render one instance assignment (`name = value`) as the canonical formatter
+/// writes it, without leading indentation.
+pub fn render_assignment(name: &str, literal: Option<&LmlLiteral>, extended: bool) -> String {
+    let marker = if extended { "+" } else { "" };
+    format!(
+        "{} {marker}= {}",
+        quote_scalar(name),
+        render_data_value_opt(literal)
+    )
+}
+
 fn render_data_value_opt(literal: Option<&LmlLiteral>) -> String {
     match literal {
         None => "null".into(),

@@ -60,6 +60,7 @@ fn node_to_json(node: &super::tree::Node) -> LmlResult<serde_json::Value> {
                 message: format!("invalid numeric value in YAML transfer: {error}"),
                 line: None,
                 column: None,
+                span: None,
             })?
         }
         Node::Array(items) => {

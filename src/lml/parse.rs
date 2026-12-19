@@ -26,9 +26,13 @@ pub fn parse_lml(input: &str) -> LmlResult<LmlDocument> {
     };
     let significant = input.trim_start();
     if significant.starts_with('\u{feff}') {
-        return Err(LmlError::parse(
-            "LML source must not start with a byte-order mark",
-        ));
+        let offset = input.len() - significant.len();
+        let span = parser
+            .location_with_length(offset, Some('\u{feff}'.len_utf8()))
+            .span();
+        return Err(
+            LmlError::parse("LML source must not start with a byte-order mark").with_span(span),
+        );
     }
     parser.parse_document_items(&mut document, false)?;
     Ok(document)
@@ -71,6 +75,7 @@ struct Body {
     from_table_artifact: Option<String>,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum ParsedMapping {
     Wire(Vec<LmlMapping>),
     Serialization(LmlSerializationMapping),
@@ -104,25 +109,55 @@ impl<'a> Parser<'a> {
         Some(ch)
     }
 
+    fn line_column_at(&self, offset: usize) -> (usize, usize) {
+        let mut offset = offset.min(self.src.len());
+        while offset > 0 && !self.src.is_char_boundary(offset) {
+            offset -= 1;
+        }
+        let prefix = &self.src[..offset];
+        let line = prefix.chars().filter(|c| *c == '\n').count() + 1;
+        let column = prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+        (line, column)
+    }
+
     fn location(&self, offset: usize) -> SourcePosition {
         self.location_with_length(offset, None)
     }
 
     fn location_with_length(&self, offset: usize, length: Option<usize>) -> SourcePosition {
-        let prefix = &self.src[..offset.min(self.src.len())];
-        let line = prefix.chars().filter(|c| *c == '\n').count() + 1;
-        let column = prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+        let offset = offset.min(self.src.len());
+        let (line, column) = self.line_column_at(offset);
+        let (end_offset, end_line, end_column) = match length {
+            Some(length) => {
+                let mut end = (offset + length).min(self.src.len());
+                while end > 0 && !self.src.is_char_boundary(end) {
+                    end -= 1;
+                }
+                let (end_line, end_column) = self.line_column_at(end);
+                (Some(end), Some(end_line), Some(end_column))
+            }
+            None => (Some(offset), Some(line), Some(column)),
+        };
         SourcePosition {
             file: None,
             line: Some(line),
             column: Some(column),
             length,
+            offset: Some(offset),
+            end_offset,
+            end_line,
+            end_column,
         }
     }
 
     fn error(&self, message: impl Into<String>) -> LmlError {
-        let position = self.location(self.pos);
-        let error = LmlError::parse(message);
+        let length = self.src[self.pos.min(self.src.len())..]
+            .chars()
+            .next()
+            .map(char::len_utf8);
+        let position = self.location_with_length(self.pos, length);
+        let span = position.span();
+        let error = LmlError::parse(message).with_span(span);
         match (position.line, position.column) {
             (Some(line), Some(column)) => error.with_location(line, column),
             _ => error,
@@ -1160,6 +1195,8 @@ impl<'a> Parser<'a> {
                 }
             }
         }
+        diagram.position =
+            Some(self.location_with_length(start, Some(self.pos.saturating_sub(start))));
         Ok(diagram)
     }
 
@@ -1248,12 +1285,17 @@ impl<'a> Parser<'a> {
                     if self.consume_char('}') {
                         break;
                     }
+                    let field_start = self.pos;
                     let field_name = self.read_scalar()?;
+                    let name_end = self.pos;
                     let field_type = self.read_scalar()?;
                     body.member_fields.push(LmlMemberField {
                         name: Some(field_name),
                         r#type: Some(field_type),
-                        position: None,
+                        position: Some(self.location_with_length(
+                            field_start,
+                            Some(name_end.saturating_sub(field_start)),
+                        )),
                     });
                 }
                 continue;
@@ -1735,7 +1777,7 @@ impl<'a> Parser<'a> {
             is_static: false,
             is_abstract: false,
             owned_parameter: parameters,
-            position: Some(self.location(start)),
+            position: Some(self.location_with_length(start, Some(self.pos.saturating_sub(start)))),
         })
     }
 
@@ -1846,6 +1888,8 @@ impl<'a> Parser<'a> {
                 }
             }
         }
+        constraint.position =
+            Some(self.location_with_length(start, Some(self.pos.saturating_sub(start))));
         Ok(constraint)
     }
 
@@ -1940,6 +1984,8 @@ impl<'a> Parser<'a> {
                 _ => {}
             }
         }
+        association.position =
+            Some(self.location_with_length(start, Some(self.pos.saturating_sub(start))));
         Ok(association)
     }
 
@@ -2033,6 +2079,8 @@ impl<'a> Parser<'a> {
                 }
             }
         }
+        grammar.position =
+            Some(self.location_with_length(start, Some(self.pos.saturating_sub(start))));
         Ok(grammar)
     }
 
@@ -2199,6 +2247,8 @@ impl<'a> Parser<'a> {
                 }
             }
         }
+        mapping.position =
+            Some(self.location_with_length(start, Some(self.pos.saturating_sub(start))));
         if !wire_entries.is_empty()
             && mapping.rules.is_empty()
             && mapping.element_name.is_none()
@@ -2371,7 +2421,11 @@ impl<'a> Parser<'a> {
     // ---- instances ----
 
     fn parse_instance_decl(&mut self, keyword_consumed: bool) -> LmlResult<LmlInstance> {
-        let start = self.pos;
+        let start = if keyword_consumed {
+            self.pos.saturating_sub("instance".len())
+        } else {
+            self.pos
+        };
         // If the caller did not consume the `instance` keyword, consume it
         // when it is present; typed instance headers have no keyword.
         if !keyword_consumed {
@@ -2423,7 +2477,7 @@ impl<'a> Parser<'a> {
             instance: nested.map(Box::new),
             template,
             parent,
-            position: Some(self.location(start)),
+            position: Some(self.location_with_length(start, Some(self.pos.saturating_sub(start)))),
         })
     }
 
@@ -2578,6 +2632,7 @@ impl<'a> Parser<'a> {
     fn parse_instance_assignment(&mut self) -> LmlResult<LmlAttribute> {
         let start = self.pos;
         let name = self.read_scalar()?;
+        let name_end = self.pos;
         self.skip_inline();
         let mut extended = None;
         if self.peek_char() == Some('+') {
@@ -2591,7 +2646,17 @@ impl<'a> Parser<'a> {
                 return Err(self.error("expected '=' in instance assignment"));
             }
         }
-        match self.parse_assignment_value()? {
+        self.skip_trivia()?;
+        let value_start = self.pos;
+        let parsed = self.parse_assignment_value()?;
+        let value_end = self.pos;
+        let position = Some(self.location_with_length(start, Some(name_end.saturating_sub(start))));
+        let value_position = Some(
+            self.location_with_length(value_start, Some(value_end.saturating_sub(value_start))),
+        );
+        let statement_position =
+            Some(self.location_with_length(start, Some(value_end.saturating_sub(start))));
+        match parsed {
             AssignmentValue::Literal(literal) => {
                 let (value, type_name) = if literal.is_null() {
                     (None, "Null".to_string())
@@ -2605,7 +2670,9 @@ impl<'a> Parser<'a> {
                     r#type: Some(type_name),
                     value,
                     extended,
-                    position: Some(self.location(start)),
+                    position,
+                    value_position,
+                    statement_position,
                     ..Default::default()
                 })
             }
@@ -2614,7 +2681,9 @@ impl<'a> Parser<'a> {
                 visibility: "public".into(),
                 instances,
                 extended,
-                position: Some(self.location(start)),
+                position,
+                value_position,
+                statement_position,
                 ..Default::default()
             }),
         }
@@ -2744,6 +2813,8 @@ impl<'a> Parser<'a> {
             }
             collection.instances.push(self.parse_instance_decl(false)?);
         }
+        collection.position =
+            Some(self.location_with_length(start, Some(self.pos.saturating_sub(start))));
         Ok(collection)
     }
 

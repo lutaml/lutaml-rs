@@ -1,6 +1,7 @@
 //! Node records, attribute slots, links, complement residue, and dirty state.
 
 use super::model::{AttributeKey, NodeId, QualifiedName};
+use super::source::SourceSpan;
 use super::value::GraphValue;
 use crate::value::Value;
 use serde::{Deserialize, Serialize};
@@ -147,6 +148,9 @@ pub struct Node {
     /// Ordered complement-residue tokens attached to this node.
     #[serde(default)]
     pub residue: Vec<ResidueToken>,
+    /// Source span this node was loaded from, when the loader supplies one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_span: Option<SourceSpan>,
 }
 
 impl Node {
@@ -165,7 +169,14 @@ impl Node {
             children: Vec::new(),
             links: Vec::new(),
             residue: Vec::new(),
+            source_span: None,
         }
+    }
+
+    /// Attach a source span to this node.
+    pub fn with_source_span(mut self, span: Option<SourceSpan>) -> Self {
+        self.source_span = span;
+        self
     }
 
     pub fn slot(&self, key: &AttributeKey) -> Option<&Slot> {
