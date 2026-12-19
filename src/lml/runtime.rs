@@ -14,10 +14,11 @@
 //! layer that this runtime view feeds; the document graph, transfers,
 //! canonical formatter and instance hydration are complete and stable.
 
+use super::bounds::LmlSecurityBounds;
 use super::document::*;
 use super::error::{LmlError, LmlResult};
 use super::formatter::format_canonical;
-use super::parse::parse_lml;
+use super::parse::{parse_lml, parse_lml_with_bounds};
 use super::transfer;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -146,10 +147,16 @@ impl LmlRuntime {
 
     /// Parse LML text into a runtime.
     pub fn from_lml(source: &str) -> LmlResult<Self> {
-        let document = parse_lml(source)?;
+        Self::from_lml_with_bounds(source, &LmlSecurityBounds::default())
+    }
+
+    /// Parse LML text into a runtime under explicit grammar security bounds.
+    pub fn from_lml_with_bounds(source: &str, bounds: &LmlSecurityBounds) -> LmlResult<Self> {
+        let document = parse_lml_with_bounds(source, bounds)?;
         let base = std::env::current_dir().unwrap_or_else(|_| Path::new(".").to_path_buf());
         let mut visited = BTreeSet::new();
-        let document = resolve_document_references(document, &base, &mut visited, false)?;
+        let document = resolve_document_references(document, &base, &mut visited, false, bounds)?;
+        bounds.validate_document(&document)?;
         Ok(Self::from_document(document))
     }
 
@@ -164,7 +171,13 @@ impl LmlRuntime {
             .map(Path::to_path_buf)
             .unwrap_or_else(|| Path::new(".").to_path_buf());
         let mut visited = BTreeSet::new();
-        let document = resolve_document_references(document, &base, &mut visited, true)?;
+        let document = resolve_document_references(
+            document,
+            &base,
+            &mut visited,
+            true,
+            &LmlSecurityBounds::default(),
+        )?;
         let mut runtime = Self::from_document(document);
         runtime.source_path = Some(path.to_string_lossy().into_owned());
         Ok(runtime)
@@ -191,14 +204,45 @@ impl LmlRuntime {
         Ok(Self::from_document(transfer::from_json(input)?))
     }
 
+    /// Load a runtime from JSON transfer text with explicit security bounds.
+    pub fn from_json_with_bounds(input: &str, bounds: &LmlSecurityBounds) -> LmlResult<Self> {
+        Ok(Self::from_document(transfer::from_json_with_bounds(
+            input, bounds,
+        )?))
+    }
+
     /// Load a runtime from YAML transfer text.
     pub fn from_yaml(input: &str) -> LmlResult<Self> {
         Ok(Self::from_document(transfer::from_yaml(input)?))
     }
 
+    /// Load a runtime from YAML transfer text with explicit security bounds.
+    pub fn from_yaml_with_bounds(input: &str, bounds: &LmlSecurityBounds) -> LmlResult<Self> {
+        Ok(Self::from_document(transfer::from_yaml_with_bounds(
+            input, bounds,
+        )?))
+    }
+
     /// Load a runtime from XML transfer text.
     pub fn from_xml(input: &str) -> LmlResult<Self> {
         Ok(Self::from_document(transfer::from_xml(input)?))
+    }
+
+    /// Load a runtime from XML transfer text with explicit security bounds.
+    pub fn from_xml_with_bounds(input: &str, bounds: &LmlSecurityBounds) -> LmlResult<Self> {
+        Ok(Self::from_document(transfer::from_xml_with_bounds(
+            input, bounds,
+        )?))
+    }
+
+    /// Wrap an existing document graph after validating it against explicit
+    /// security bounds before model compilation.
+    pub fn from_document_with_bounds(
+        document: LmlDocument,
+        bounds: &LmlSecurityBounds,
+    ) -> LmlResult<Self> {
+        bounds.validate_document(&document)?;
+        Ok(Self::from_document(document))
     }
 
     /// Wrap an existing document graph.
@@ -252,6 +296,19 @@ impl LmlRuntime {
             .grammars
             .iter()
             .find(|grammar| grammar.name.as_deref() == Some(name))
+    }
+
+    /// The effective security bounds declared by a named grammar, including
+    /// documented defaults for unspecified fields.
+    pub fn grammar_bounds(&self, name: &str) -> Option<&LmlSecurityBounds> {
+        self.grammar(name)
+            .map(LmlGrammarDeclaration::security_bounds)
+    }
+
+    /// Validate this runtime's document graph against explicit bounds before
+    /// further materialization.
+    pub fn validate_bounds(&self, bounds: &LmlSecurityBounds) -> LmlResult<()> {
+        bounds.validate_document(&self.document)
     }
 
     // ---- writeback ----
@@ -329,6 +386,69 @@ impl LmlRuntime {
             .map(hydrate_instance)
             .collect()
     }
+
+    /// Hydrate a named instance under the documented default security bounds.
+    pub fn try_hydrate(&self, name: &str) -> LmlResult<Option<HydratedInstance>> {
+        self.try_hydrate_with_bounds(name, &LmlSecurityBounds::default())
+    }
+
+    /// Hydrate a named instance, refusing when the recursive walker exceeds
+    /// `max_recursion_depth` (or the document does not satisfy `bounds`).
+    pub fn try_hydrate_with_bounds(
+        &self,
+        name: &str,
+        bounds: &LmlSecurityBounds,
+    ) -> LmlResult<Option<HydratedInstance>> {
+        for instance in self.all_instances() {
+            if instance.name.as_deref() == Some(name) {
+                return hydrate_instance_with_bounds(instance, bounds).map(Some);
+            }
+            if let Some(found) = find_nested_with_bounds(instance, name, bounds, 0)? {
+                return hydrate_instance_with_bounds(found, bounds).map(Some);
+            }
+        }
+        Ok(None)
+    }
+
+    /// Hydrate every top-level instance under explicit security bounds.
+    pub fn try_hydrate_all_with_bounds(
+        &self,
+        bounds: &LmlSecurityBounds,
+    ) -> LmlResult<Vec<HydratedInstance>> {
+        self.all_instances()
+            .into_iter()
+            .map(|instance| hydrate_instance_with_bounds(instance, bounds))
+            .collect()
+    }
+}
+
+fn find_nested_with_bounds<'a>(
+    instance: &'a LmlInstance,
+    name: &str,
+    bounds: &LmlSecurityBounds,
+    depth: usize,
+) -> LmlResult<Option<&'a LmlInstance>> {
+    let next = depth.saturating_add(1);
+    bounds.check_recursion_depth(next)?;
+    if let Some(nested) = &instance.instance {
+        if nested.name.as_deref() == Some(name) {
+            return Ok(Some(nested));
+        }
+        if let Some(found) = find_nested_with_bounds(nested, name, bounds, next)? {
+            return Ok(Some(found));
+        }
+    }
+    for attribute in &instance.attributes {
+        for nested in &attribute.instances {
+            if nested.name.as_deref() == Some(name) {
+                return Ok(Some(nested));
+            }
+            if let Some(found) = find_nested_with_bounds(nested, name, bounds, next)? {
+                return Ok(Some(found));
+            }
+        }
+    }
+    Ok(None)
 }
 
 fn find_nested<'a>(instance: &'a LmlInstance, name: &str) -> Option<&'a LmlInstance> {
@@ -351,6 +471,63 @@ fn find_nested<'a>(instance: &'a LmlInstance, name: &str) -> Option<&'a LmlInsta
         }
     }
     None
+}
+
+/// Hydrate an instance with a recursion-depth guard. Refuses with the
+/// `security/LML-S04` bound error before materializing past the limit.
+pub fn hydrate_instance_with_bounds(
+    instance: &LmlInstance,
+    bounds: &LmlSecurityBounds,
+) -> LmlResult<HydratedInstance> {
+    hydrate_instance_at_depth(instance, bounds, 0)
+}
+
+fn hydrate_instance_at_depth(
+    instance: &LmlInstance,
+    bounds: &LmlSecurityBounds,
+    depth: usize,
+) -> LmlResult<HydratedInstance> {
+    let next = depth.saturating_add(1);
+    bounds.check_recursion_depth(next)?;
+    let nested = instance
+        .instance
+        .as_ref()
+        .map(|nested| hydrate_instance_at_depth(nested, bounds, next))
+        .transpose()?
+        .map(Box::new);
+    let mut attributes = BTreeMap::new();
+    let mut definition = None;
+    for attribute in &instance.attributes {
+        let name = attribute.name_str().to_string();
+        if name.is_empty() {
+            if attribute.definition.is_some() {
+                definition = attribute.definition.clone();
+            }
+            continue;
+        }
+        let mut instances = Vec::with_capacity(attribute.instances.len());
+        for nested_instance in &attribute.instances {
+            instances.push(hydrate_instance_at_depth(nested_instance, bounds, next)?);
+        }
+        attributes.insert(
+            name,
+            HydratedAttribute {
+                value: attribute.value.clone(),
+                reference: attribute.reference().map(str::to_string),
+                type_name: attribute.r#type.clone(),
+                extended: attribute.extended == Some(true),
+                instances,
+            },
+        );
+    }
+    Ok(HydratedInstance {
+        name: instance.name.clone(),
+        type_name: instance.r#type.clone(),
+        isa: instance.isa.clone(),
+        attributes,
+        definition,
+        nested,
+    })
 }
 
 pub fn hydrate_instance(instance: &LmlInstance) -> HydratedInstance {
@@ -884,6 +1061,7 @@ fn resolve_document_references(
     base: &Path,
     visited: &mut BTreeSet<String>,
     strict: bool,
+    bounds: &LmlSecurityBounds,
 ) -> LmlResult<LmlDocument> {
     let references: Vec<String> = document
         .include_paths
@@ -915,12 +1093,14 @@ fn resolve_document_references(
                 )))
             }
         };
-        let parsed = parse_lml(&text)?;
+        bounds.check_input(&text)?;
+        let parsed = parse_lml_with_bounds(&text, bounds)?;
         let child_base = resolved
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| Path::new(".").to_path_buf());
-        let resolved_document = resolve_document_references(parsed, &child_base, visited, strict)?;
+        let resolved_document =
+            resolve_document_references(parsed, &child_base, visited, strict, bounds)?;
         merge_documents(&mut document, resolved_document);
     }
     Ok(document)
