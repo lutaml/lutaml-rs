@@ -498,6 +498,15 @@ impl LiveModel {
                         attribute: Some(key.attribute_id.clone()),
                         kind: SyncKind::Update,
                     }),
+                    LensKind::Children { node }
+                    | LensKind::Child { node, .. }
+                    | LensKind::Links { node }
+                    | LensKind::Link { node, .. }
+                    | LensKind::Residue { node } => Err(self.unsupported(
+                        "only attribute and collection-entry addresses are synced to LML source",
+                        self.error_span(Some(node), None),
+                        self.error_path(Some(node), None),
+                    )),
                 }
             }
             Address::Children { node }

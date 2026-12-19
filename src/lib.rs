@@ -5,6 +5,8 @@
 pub mod contracts;
 pub use contracts::*;
 
+pub mod edit;
+
 #[cfg(all(feature = "generator", feature = "toml"))]
 extern crate self as lutaml_rs;
 

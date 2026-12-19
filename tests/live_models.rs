@@ -635,3 +635,43 @@ fn xml_transfer_carries_source_spans() {
     assert!(instance_slice.ends_with("</lml:instance>"));
     assert!(instance_slice.contains("<lml:literal_value>\"Paris\"</lml:literal_value>"));
 }
+
+#[test]
+fn structural_path_edits_are_refused_without_drift_and_residue_survives() {
+    let source = "lml \"1.0\"\n\nclass Item {\n  attribute name, String\n}\n\ninstance Item \"one\" {\n  name = \"a\"\n  definition \"kept residue\"\n}\n";
+    let mut live = LiveModel::from_lml(source).unwrap();
+    let node = live.instances()[0].node;
+    let source_before = live.source().to_string();
+    let snapshot_before = live.graph().to_json().unwrap();
+    let residue_before = live.graph().residue_of(node).unwrap().to_vec();
+    assert!(!residue_before.is_empty());
+
+    for operation in [
+        Operation::Set {
+            address: Address::path("@children"),
+            value: InputValue::collection(vec![InputValue::node(node)]),
+        },
+        Operation::Set {
+            address: Address::path("@residue"),
+            value: InputValue::null(),
+        },
+    ] {
+        let error = live.apply(operation).unwrap_err();
+        assert!(
+            error.is_unsupported_shape(),
+            "expected unsupported shape, got {}",
+            error.code
+        );
+        assert_eq!(live.source(), source_before);
+        assert_eq!(live.graph().to_json().unwrap(), snapshot_before);
+        assert_eq!(
+            live.graph().residue_of(node).unwrap(),
+            residue_before.as_slice()
+        );
+    }
+    assert_eq!(live.source(), source_before);
+    assert_eq!(
+        live.graph().residue_of(node).unwrap(),
+        residue_before.as_slice()
+    );
+}

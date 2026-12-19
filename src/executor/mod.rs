@@ -7,6 +7,7 @@
 //! `NodeId` references, keeping both the object graph and its drop shallow.
 
 pub mod cast;
+mod delta;
 mod emit;
 mod hydrate;
 pub mod xml;

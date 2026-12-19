@@ -189,7 +189,12 @@ fn path_collection(graph: &InstanceGraph, path: &str) -> Result<bool, GraphError
         let spec = graph.attribute_spec(node, &selector)?;
         Ok(spec.collection && matches!(lens.kind, super::path::LensKind::Attribute { .. }))
     } else {
-        Ok(false)
+        Ok(matches!(
+            lens.kind,
+            super::path::LensKind::Children { .. }
+                | super::path::LensKind::Links { .. }
+                | super::path::LensKind::Residue { .. }
+        ))
     }
 }
 

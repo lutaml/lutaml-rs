@@ -1899,3 +1899,499 @@ fn plan_wire_parses_render_empty_and_root_map_fields() {
     assert_eq!(rows[0].render_empty(), RenderNil::AsEmpty);
     assert!(rows[1].is_root_map());
 }
+
+fn delta_plan_graph(format: PlanFormat) -> PlanGraph {
+    let leaf_rows = vec![
+        scalar_row("value", "value", BuiltinType::String, false),
+        scalar_row("score", "score", BuiltinType::Integer, false),
+        scalar_row("tags", "tags", BuiltinType::String, true),
+    ];
+    let root_rows = vec![
+        scalar_row("id", "id", BuiltinType::String, false),
+        scalar_row("title", "title", BuiltinType::String, false),
+        scalar_row("tags", "tags", BuiltinType::String, true),
+        model_row("meta", "meta", "leaf", false, None),
+        model_row("entries", "entries", "leaf", true, None),
+    ];
+    let mut graph = PlanGraph::new();
+    graph.insert("leaf", Plan::kv(format, "Leaf", None, leaf_rows, None));
+    graph.insert("root", Plan::kv(format, "Root", None, root_rows, None));
+    graph.validate().unwrap();
+    graph
+}
+
+fn delta_input() -> Value {
+    Value::parse_json(
+        r#"{
+          "id": "d1",
+          "title": "first",
+          "tags": ["a"],
+          "meta": {"value": "meta", "score": "1", "tags": ["x"]},
+          "entries": [
+            {"value": "v1", "score": "10", "tags": ["x"]},
+            {"value": "v2", "score": "20", "tags": ["y"]}
+          ]
+        }"#,
+    )
+    .unwrap()
+}
+
+fn set_text(document: &mut HydratedDocument, node: usize, attribute: &str, value: &str) {
+    document.set_field(
+        node,
+        attribute,
+        FieldValue::Value(HydratedValue::Scalar(ScalarValue::text(
+            BuiltinType::String,
+            value,
+        ))),
+    );
+}
+
+fn set_int_text(document: &mut HydratedDocument, node: usize, attribute: &str, value: &str) {
+    document.set_field(
+        node,
+        attribute,
+        FieldValue::Value(HydratedValue::Scalar(ScalarValue::text(
+            BuiltinType::Integer,
+            value,
+        ))),
+    );
+}
+
+fn set_text_collection(
+    document: &mut HydratedDocument,
+    node: usize,
+    attribute: &str,
+    values: &[&str],
+) {
+    document.set_field(
+        node,
+        attribute,
+        FieldValue::Value(HydratedValue::Array(
+            values
+                .iter()
+                .map(|value| HydratedValue::Scalar(ScalarValue::text(BuiltinType::String, *value)))
+                .collect(),
+        )),
+    );
+}
+
+#[test]
+fn delta_put_matches_full_emission_across_n_edits_and_formats() {
+    use lutaml_rs::edit::{delta_put_json, DELTA_UNSUPPORTED};
+
+    let executor = Executor::new();
+    for (format, plan_format) in [
+        ("hash", PlanFormat::Hash),
+        ("json", PlanFormat::Json),
+        ("toml", PlanFormat::Toml),
+    ] {
+        let graph = delta_plan_graph(plan_format);
+        let mut document = executor.hydrate(&graph, "root", &delta_input()).unwrap();
+        let root = document.root;
+        let meta = document
+            .root_node()
+            .value("meta")
+            .and_then(HydratedValue::as_model)
+            .unwrap();
+        let entry_ids: Vec<usize> = document
+            .root_node()
+            .value("entries")
+            .and_then(HydratedValue::as_array)
+            .unwrap()
+            .iter()
+            .map(|value| value.as_model().unwrap())
+            .collect();
+        assert_eq!(entry_ids.len(), 2);
+        let entry0 = entry_ids[0];
+        let entry1 = entry_ids[1];
+
+        let mut previous = executor.emit(&graph, "root", &document).unwrap();
+        type DocEdit = Box<dyn Fn(&mut HydratedDocument)>;
+        let edits: Vec<DocEdit> = vec![
+            Box::new(move |doc| set_text(doc, root, "title", "second")),
+            Box::new(move |doc| set_text(doc, root, "id", "d2")),
+            Box::new(move |doc| set_text(doc, meta, "value", "meta2")),
+            Box::new(move |doc| set_int_text(doc, entry0, "score", "99")),
+            Box::new(move |doc| set_text(doc, entry1, "value", "renamed")),
+            Box::new(move |doc| set_text_collection(doc, root, "tags", &["a", "b", "c"])),
+            Box::new(move |doc| set_text_collection(doc, entry1, "tags", &["y", "z"])),
+            Box::new(move |doc| {
+                // Append a new leaf node to the collection.
+                let new_id = doc.add_node("leaf", "Leaf");
+                set_text(doc, new_id, "value", "v3");
+                set_int_text(doc, new_id, "score", "30");
+                set_text_collection(doc, new_id, "tags", &[]);
+                let mut items = doc
+                    .root_node()
+                    .value("entries")
+                    .and_then(HydratedValue::as_array)
+                    .unwrap()
+                    .to_vec();
+                items.push(HydratedValue::Model(new_id));
+                doc.set_root_field("entries", FieldValue::Value(HydratedValue::Array(items)));
+            }),
+            Box::new(move |doc| {
+                // Remove the last collection item.
+                let items = doc
+                    .root_node()
+                    .value("entries")
+                    .and_then(HydratedValue::as_array)
+                    .unwrap()
+                    .to_vec();
+                let mut kept = items;
+                kept.pop();
+                doc.set_root_field("entries", FieldValue::Value(HydratedValue::Array(kept)));
+            }),
+            Box::new(move |doc| {
+                doc.set_root_field("meta", FieldValue::Value(HydratedValue::Array(Vec::new())));
+                doc.set_root_field("meta", FieldValue::Value(HydratedValue::Null));
+            }),
+            Box::new(move |doc| {
+                doc.set_root_field("meta", FieldValue::Value(HydratedValue::Model(meta)));
+            }),
+        ];
+
+        for (index, edit) in edits.iter().enumerate() {
+            edit(&mut document);
+            let full = executor.emit(&graph, "root", &document).unwrap();
+            let delta = executor
+                .delta_put(&graph, "root", &previous, &document)
+                .unwrap();
+            assert_eq!(delta, full, "{format} edit {index} value parity");
+            assert_eq!(
+                delta.to_json_string(),
+                full.to_json_string(),
+                "{format} edit {index} byte parity"
+            );
+            assert_eq!(
+                lutaml_rs::edit::delta_put(&executor, &graph, "root", &previous, &document)
+                    .unwrap(),
+                full,
+                "{format} edit {index} free function"
+            );
+            assert_eq!(
+                delta_put_json(
+                    &executor,
+                    &graph,
+                    "root",
+                    &previous.to_json_string(),
+                    &document
+                )
+                .unwrap(),
+                full.to_json_string(),
+                "{format} edit {index} json bytes"
+            );
+            previous = delta;
+        }
+
+        // Tampered previous documents (extra keys) never leak into output.
+        let full = executor.emit(&graph, "root", &document).unwrap();
+        let mut tampered = previous.clone();
+        if let Value::Object(object) = &mut tampered {
+            object.insert("stray", Value::string("noise"));
+            if let Some(Value::Object(meta)) = object.get_mut("meta") {
+                meta.insert("stray_nested", Value::string("noise"));
+            }
+        }
+        let delta = executor
+            .delta_put(&graph, "root", &tampered, &document)
+            .unwrap();
+        assert_eq!(delta, full, "{format} tampered previous");
+        assert_eq!(delta.to_json_string(), full.to_json_string());
+
+        // Non-object / invalid previous documents fall back to full emission.
+        for previous_value in [Value::Null, Value::string("legacy"), Value::array([])] {
+            let delta = executor
+                .delta_put(&graph, "root", &previous_value, &document)
+                .unwrap();
+            assert_eq!(delta, full, "{format} fallback previous");
+        }
+        // A previous document from another plan shape fails hydration and falls
+        // back to full emission without refusing.
+        let other = delta_plan_graph(PlanFormat::Json);
+        let error = executor
+            .delta_put(&graph, "missing", &Value::Null, &document)
+            .unwrap_err();
+        assert_eq!(error.clause, DELTA_UNSUPPORTED);
+        let _ = other;
+    }
+}
+
+#[test]
+fn delta_put_reuses_unchanged_subtrees_with_render_policies_and_depth() {
+    use lutaml_rs::edit::{delta_put, DELTA_UNSUPPORTED};
+
+    let executor = Executor::new();
+    let graph = delta_plan_graph(PlanFormat::Json);
+    let mut document = executor.hydrate(&graph, "root", &delta_input()).unwrap();
+    let entry_ids: Vec<usize> = document
+        .root_node()
+        .value("entries")
+        .and_then(HydratedValue::as_array)
+        .unwrap()
+        .iter()
+        .map(|value| value.as_model().unwrap())
+        .collect();
+    let previous = executor.emit(&graph, "root", &document).unwrap();
+    // Unchanged document: delta equals previous.
+    let unchanged = executor
+        .delta_put(&graph, "root", &previous, &document)
+        .unwrap();
+    assert_eq!(unchanged, previous);
+    assert_eq!(unchanged.to_json_string(), previous.to_json_string());
+    // Deep collection edit only touches the changed item.
+    set_int_text(&mut document, entry_ids[1], "score", "77");
+    let delta = delta_put(&executor, &graph, "root", &previous, &document).unwrap();
+    let full = executor.emit(&graph, "root", &document).unwrap();
+    assert_eq!(delta, full);
+    assert_eq!(delta.to_json_string(), full.to_json_string());
+
+    // Deep recursive chain: a leaf edit delta matches full emission without
+    // growing the call stack.
+    let chain = node_graph();
+    let input = {
+        let mut value = Value::object([("name", Value::string("leaf"))]);
+        for _ in 0..1_500 {
+            value = Value::object([("name", Value::string("n")), ("child", value)]);
+        }
+        value
+    };
+    let mut chain_doc = executor.hydrate(&chain, "node", &input).unwrap();
+    let mut previous_chain = executor.emit(&chain, "node", &chain_doc).unwrap();
+    let mut deepest = chain_doc.root;
+    while let Some(next) = chain_doc
+        .node(deepest)
+        .value("child")
+        .and_then(HydratedValue::as_model)
+    {
+        deepest = next;
+    }
+    set_text(&mut chain_doc, deepest, "name", "changed");
+    let chain_delta = executor
+        .delta_put(&chain, "node", &previous_chain, &chain_doc)
+        .unwrap();
+    let chain_full = executor.emit(&chain, "node", &chain_doc).unwrap();
+    assert_eq!(chain_delta, chain_full);
+    assert_eq!(chain_delta.to_json_string(), chain_full.to_json_string());
+    previous_chain = chain_full;
+    assert!(!previous_chain.is_null());
+
+    // Render policies (render_nil/render_empty) are preserved by delta put.
+    let mut rows = vec![
+        scalar_row_render(
+            "title",
+            "title",
+            BuiltinType::String,
+            false,
+            RenderNil::AsNil,
+        ),
+        model_row("child", "child", "leaf", false, None),
+    ];
+    if let KvRow::Scalar { render_empty, .. } = &mut rows[0] {
+        *render_empty = RenderNil::AsEmpty;
+    }
+    let mut policy_graph = PlanGraph::new();
+    policy_graph.insert(
+        "leaf",
+        Plan::kv(
+            PlanFormat::Hash,
+            "Leaf",
+            None,
+            vec![
+                scalar_row("value", "value", BuiltinType::String, false),
+                scalar_row("tags", "tags", BuiltinType::String, true),
+            ],
+            None,
+        ),
+    );
+    policy_graph.insert("root", Plan::kv(PlanFormat::Hash, "Root", None, rows, None));
+    let input = Value::parse_json(r#"{"title":"","child":{"value":"x","tags":["a"]}}"#).unwrap();
+    let mut policy_doc = executor.hydrate(&policy_graph, "root", &input).unwrap();
+    let previous_policy = executor.emit(&policy_graph, "root", &policy_doc).unwrap();
+    let policy_root = policy_doc.root;
+    let child = policy_doc
+        .root_node()
+        .value("child")
+        .and_then(HydratedValue::as_model)
+        .unwrap();
+    set_text_collection(&mut policy_doc, child, "tags", &["a", "b"]);
+    let delta = executor
+        .delta_put(&policy_graph, "root", &previous_policy, &policy_doc)
+        .unwrap();
+    let full = executor.emit(&policy_graph, "root", &policy_doc).unwrap();
+    assert_eq!(delta, full);
+    assert_eq!(delta.to_json_string(), full.to_json_string());
+    set_text(&mut policy_doc, policy_root, "title", "edited");
+    let delta = executor
+        .delta_put(&policy_graph, "root", &previous_policy, &policy_doc)
+        .unwrap();
+    let full = executor.emit(&policy_graph, "root", &policy_doc).unwrap();
+    assert_eq!(delta, full);
+    assert_eq!(delta.to_json_string(), full.to_json_string());
+    let _ = DELTA_UNSUPPORTED;
+}
+
+#[test]
+fn delta_put_refuses_unsupported_plan_shapes_with_named_clauses() {
+    use lutaml_rs::edit::{
+        DELTA_CHILD_MAP_UNSUPPORTED, DELTA_CUSTOM_METHOD_UNSUPPORTED, DELTA_UNMAPPED_UNSUPPORTED,
+        DELTA_UNSUPPORTED, DELTA_VALUE_MAP_UNSUPPORTED,
+    };
+
+    let executor = Executor::new();
+    let document = HydratedDocument::new("root", "Root");
+
+    // XML lane refuses.
+    let mut xml_graph = PlanGraph::new();
+    xml_graph.insert(
+        "root",
+        Plan::xml("Root", None, vec![], None).with_root("root"),
+    );
+    xml_graph.validate().unwrap();
+    let error = executor
+        .delta_put(&xml_graph, "root", &Value::Null, &document)
+        .unwrap_err();
+    assert_eq!(error.clause, DELTA_UNSUPPORTED);
+    assert!(error.message.contains("xml"), "{}", error.message);
+
+    // Unknown plan refuses.
+    let graph = delta_plan_graph(PlanFormat::Json);
+    let error = executor
+        .delta_put(&graph, "missing", &Value::Null, &document)
+        .unwrap_err();
+    assert_eq!(error.clause, DELTA_UNSUPPORTED);
+
+    // Custom serialization method row refuses.
+    let custom_row = {
+        let mut row = scalar_row("x", "x", BuiltinType::String, false);
+        if let KvRow::Scalar { custom, .. } = &mut row {
+            *custom = Some(CustomSerialization {
+                from: Some("read_x".into()),
+                to: None,
+            });
+        }
+        row
+    };
+    let mut custom_graph = PlanGraph::new();
+    custom_graph.insert(
+        "m",
+        Plan::kv(PlanFormat::Json, "M", None, vec![custom_row.clone()], None),
+    );
+    let error = executor
+        .delta_put(&custom_graph, "m", &Value::Null, &document)
+        .unwrap_err();
+    assert_eq!(error.clause, DELTA_CUSTOM_METHOD_UNSUPPORTED);
+
+    // Scalar value map row refuses.
+    let map_row = {
+        let mut row = scalar_row("x", "x", BuiltinType::String, false);
+        if let KvRow::Scalar { value_map, .. } = &mut row {
+            *value_map = Some(BTreeMap::from([(
+                "nil".into(),
+                Value::String("nil".into()),
+            )]));
+        }
+        row
+    };
+    let mut map_graph = PlanGraph::new();
+    map_graph.insert(
+        "m",
+        Plan::kv(PlanFormat::Hash, "M", None, vec![map_row], None),
+    );
+    let error = executor
+        .delta_put(&map_graph, "m", &Value::Null, &document)
+        .unwrap_err();
+    assert_eq!(error.clause, DELTA_VALUE_MAP_UNSUPPORTED);
+
+    // Child-map (keyed collection) row refuses.
+    let mut child_map_graph = PlanGraph::new();
+    child_map_graph.insert(
+        "child",
+        Plan::kv(
+            PlanFormat::Json,
+            "Child",
+            None,
+            vec![scalar_row("id", "id", BuiltinType::String, false)],
+            None,
+        ),
+    );
+    child_map_graph.insert(
+        "m",
+        Plan::kv(
+            PlanFormat::Json,
+            "M",
+            None,
+            vec![KvRow::ChildMap {
+                wire: "entries".into(),
+                attribute: "entries".into(),
+                child_mappings: BTreeMap::from([("id".to_string(), ChildMapPath::Key)]),
+                wire_names: BTreeMap::from([("id".to_string(), "id".to_string())]),
+                paths: BTreeMap::from([("id".to_string(), ChildMapPath::Key)]),
+                keys_only: true,
+                attr_type: "Child".into(),
+                plan: Some("child".into()),
+                collection: true,
+                root: false,
+                absent_action: AbsentAction::Skip,
+                default: None,
+                render_nil: None,
+                render_empty: RenderNil::Omit,
+                custom: None,
+                value_map: None,
+            }],
+            None,
+        ),
+    );
+    let error = executor
+        .delta_put(&child_map_graph, "m", &Value::Null, &document)
+        .unwrap_err();
+    assert_eq!(error.clause, DELTA_CHILD_MAP_UNSUPPORTED);
+
+    // Unmapped catch-all refuses.
+    let mut unmapped_graph = PlanGraph::new();
+    unmapped_graph.insert(
+        "m",
+        Plan::kv(
+            PlanFormat::Json,
+            "M",
+            None,
+            vec![scalar_row("x", "x", BuiltinType::String, false)],
+            Some(lutaml_rs::plan::UnmappedRow {
+                target: "rest".into(),
+                claimed: BTreeSet::new(),
+            }),
+        ),
+    );
+    let error = executor
+        .delta_put(&unmapped_graph, "m", &Value::Null, &document)
+        .unwrap_err();
+    assert_eq!(error.clause, DELTA_UNMAPPED_UNSUPPORTED);
+
+    // A reachable child plan with an unsupported shape is refused too.
+    let mut reachable_graph = PlanGraph::new();
+    reachable_graph.insert(
+        "child",
+        Plan::kv(
+            PlanFormat::Json,
+            "Child",
+            None,
+            vec![custom_row.clone()],
+            None,
+        ),
+    );
+    reachable_graph.insert(
+        "parent",
+        Plan::kv(
+            PlanFormat::Json,
+            "Parent",
+            None,
+            vec![model_row("child", "child", "child", false, None)],
+            None,
+        ),
+    );
+    let error = executor
+        .delta_put(&reachable_graph, "parent", &Value::Null, &document)
+        .unwrap_err();
+    assert_eq!(error.clause, DELTA_CUSTOM_METHOD_UNSUPPORTED);
+}

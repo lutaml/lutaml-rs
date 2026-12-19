@@ -7,7 +7,7 @@ use crate::plan::{ChildMapPath, ChildMapPlan, KvRow, Plan, PlanGraph, RenderNil}
 use crate::value::{ObjectMap, Value};
 use std::collections::BTreeSet;
 
-enum EmitItem {
+pub(super) enum EmitItem {
     Model(NodeId),
     Immediate(Value),
 }
@@ -132,12 +132,23 @@ pub(crate) fn emit_document(
     plan_id: &str,
     document: &HydratedDocument,
 ) -> Result<Value, ExecutionError> {
+    emit_document_node(executor, graph, plan_id, document, document.root)
+}
+
+/// Emit one hydrated model node (the document root or a nested child node)
+/// through its plan. Used by both full emission and incremental delta put.
+pub(super) fn emit_document_node(
+    executor: &Executor,
+    graph: &PlanGraph,
+    plan_id: &str,
+    document: &HydratedDocument,
+    root_id: NodeId,
+) -> Result<Value, ExecutionError> {
     let plan = graph
         .plan(plan_id)
         .ok_or_else(|| ExecutionError::UnknownPlan {
             plan_id: plan_id.to_owned(),
         })?;
-    let root_id = document.root;
     let mut active: BTreeSet<NodeId> = BTreeSet::new();
     active.insert(root_id);
     let mut stack: Vec<EmitFrame<'_, '_>> = vec![EmitFrame::new(plan, root_id, document)?];
@@ -238,25 +249,14 @@ fn advance_emit_frame(
                 ..
             } => {
                 let field = frame.document.node(frame.node_id).field(attribute);
-                match field.and_then(FieldValue::value) {
-                    None => {
-                        if let Some(value) = apply_render_nil(*render_nil, *collection) {
-                            frame.output.insert(wire.clone(), value);
-                        }
-                    }
-                    Some(HydratedValue::Null) => {
-                        if let Some(value) = apply_render_nil(*render_nil, *collection) {
-                            frame.output.insert(wire.clone(), value);
-                        }
-                    }
-                    Some(value) => {
-                        let emitted = convert_field_value(value, &plan_id)?;
-                        let is_empty = value_is_empty(&emitted);
-                        if let Some(emitted) = apply_render_empty(*render_empty, emitted, is_empty)
-                        {
-                            frame.output.insert(wire.clone(), emitted);
-                        }
-                    }
+                if let Some(emitted) = emit_scalar_value(
+                    field.and_then(FieldValue::value),
+                    *collection,
+                    *render_nil,
+                    *render_empty,
+                    &plan_id,
+                )? {
+                    frame.output.insert(wire.clone(), emitted);
                 }
             }
             KvRow::Model {
@@ -352,7 +352,25 @@ fn advance_emit_frame(
     }
 }
 
-fn build_model_items(
+/// Emit one scalar row cell (shared by full emission and delta put).
+pub(super) fn emit_scalar_value(
+    value: Option<&HydratedValue>,
+    collection: bool,
+    render_nil: RenderNil,
+    render_empty: RenderNil,
+    plan_id: &str,
+) -> Result<Option<Value>, ExecutionError> {
+    match value {
+        None | Some(HydratedValue::Null) => Ok(apply_render_nil(render_nil, collection)),
+        Some(value) => {
+            let emitted = convert_field_value(value, plan_id)?;
+            let is_empty = value_is_empty(&emitted);
+            Ok(apply_render_empty(render_empty, emitted, is_empty))
+        }
+    }
+}
+
+pub(super) fn build_model_items(
     value: &HydratedValue,
     collection: bool,
     plan_id: &str,
@@ -421,7 +439,10 @@ fn build_child_map_items(
     }
 }
 
-fn convert_field_value(value: &HydratedValue, plan_id: &str) -> Result<Value, ExecutionError> {
+pub(super) fn convert_field_value(
+    value: &HydratedValue,
+    plan_id: &str,
+) -> Result<Value, ExecutionError> {
     match value {
         HydratedValue::Null => Ok(Value::Null),
         HydratedValue::Scalar(scalar) => Ok(scalar_value(scalar)),
@@ -456,7 +477,7 @@ fn value_is_empty(value: &Value) -> bool {
 
 /// Apply a row's `render_empty` policy to a present value. Empty strings,
 /// arrays and objects are the KV empty shapes (Ruby `Utils.empty?`).
-fn apply_render_empty(policy: RenderNil, value: Value, is_empty: bool) -> Option<Value> {
+pub(super) fn apply_render_empty(policy: RenderNil, value: Value, is_empty: bool) -> Option<Value> {
     if !is_empty {
         return Some(value);
     }
@@ -467,7 +488,7 @@ fn apply_render_empty(policy: RenderNil, value: Value, is_empty: bool) -> Option
     }
 }
 
-fn apply_render_nil(policy: RenderNil, collection: bool) -> Option<Value> {
+pub(super) fn apply_render_nil(policy: RenderNil, collection: bool) -> Option<Value> {
     match policy {
         RenderNil::Omit => None,
         RenderNil::AsNil => Some(Value::Null),
