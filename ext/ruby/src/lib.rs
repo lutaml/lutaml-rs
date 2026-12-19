@@ -123,9 +123,9 @@ fn version() -> String {
 
 fn capabilities(ruby: &Ruby) -> Result<RArray, Error> {
     #[cfg(any(feature = "grammar", feature = "canon"))]
-    let mut names: Vec<&str> = vec!["kv_hydrate", "kv_emit"];
+    let mut names: Vec<&str> = vec!["kv_hydrate", "kv_emit", "graph", "registry"];
     #[cfg(not(any(feature = "grammar", feature = "canon")))]
-    let names: Vec<&str> = vec!["kv_hydrate", "kv_emit"];
+    let names: Vec<&str> = vec!["kv_hydrate", "kv_emit", "graph", "registry"];
     #[cfg(feature = "grammar")]
     names.extend(["lml_parse", "grammar_lens", "constrained_decoding"]);
     #[cfg(feature = "canon")]
@@ -137,6 +137,10 @@ fn capabilities(ruby: &Ruby) -> Result<RArray, Error> {
     Ok(array)
 }
 
+fn contract_version() -> u32 {
+    1
+}
+
 fn registry_detect_json(request: String) -> String {
     lutaml_rs::registry::wire::detect_json(&request)
 }
@@ -145,6 +149,7 @@ fn define_lutaml_native(ruby: &Ruby) -> Result<(), Error> {
     let native = errors::native_module(ruby)?;
     native.define_singleton_method("version", function!(version, 0))?;
     native.define_singleton_method("capabilities", function!(capabilities, 0))?;
+    native.define_singleton_method("contract_version", function!(contract_version, 0))?;
     native.define_singleton_method("registry_detect_json", function!(registry_detect_json, 1))?;
     native.const_set("VERSION", env!("CARGO_PKG_VERSION"))?;
 
