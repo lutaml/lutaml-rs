@@ -180,6 +180,54 @@ parsanol-rs#798. The captured text keeps its parser spelling, and the
 following source line terminator is carried separately so the writer can
 preserve layout without modeling comment syntax.
 
+
+### Grammar-declared security bounds
+
+A `grammar` declaration may declare parsing and traversal security bounds
+(lutaml/lutaml#1700). They are enforced before materialization in the native
+LML text parser, the sealed-artifact LML parser, grammar lenses, JSON/YAML/XML
+transfers, runtime hydration, and executable codecs:
+
+```lml
+grammar ini {
+  source "ini.parg"
+  root main
+  rule section -> Section
+  max_input_bytes 65536
+  max_tree_depth 64
+  max_collection_length 1000
+  max_recursion_depth 32
+  max_nodes 10000
+}
+```
+
+The nested form `bounds { max_tree_depth 64 ... }` is equivalent. Every bound
+has a documented conservative default, used when a grammar does not declare
+it (and when no grammar is involved); per-grammar overrides need no
+environment variables:
+
+| LML key | Default | Structured error code |
+|---|---|---|
+| `max_input_bytes` | 16 MiB | `security/LML-S01` |
+| `max_tree_depth` | 65,536 | `security/LML-S02` |
+| `max_collection_length` | 65,536 | `security/LML-S03` |
+| `max_recursion_depth` | 1,024 | `security/LML-S04` |
+| `max_nodes` | 1,000,000 | `security/LML-S05` |
+
+The defaults exceed the crate's documented 20,000-level heap-bounded XML
+traversal while bounding input size, tree shape, collection lengths, node
+counts, and stack-recursive walkers. Bounds are carried in the document graph
+(`LmlGrammarDeclaration::bounds`), the sealed artifact envelope (`bounds` or
+`security_bounds`), and the runtime/compiled model. Callers can override them
+with `parse_lml_with_bounds`, `from_*_with_bounds`, `GrammarLens::with_bounds`,
+`LmlParser::with_bounds`, `ModelCodec::with_bounds`, and
+`LmlRuntime::try_hydrate_with_bounds`; bindings expose the fields through
+`GrammarLens#bounds` / `Lutaml::Native.default_security_bounds` (Ruby), the
+compiled-model metadata `grammars`/`security_bounds` (Python), and
+`portable_security_bounds_json` / `portable_grammar_values_with_bounds`
+(WASM). A refusal is a structured error carrying the code above and the
+exceeded bound name.
+
 ## Performance ledger
 
 `bench/` contains the repeatable performance benchmark harness

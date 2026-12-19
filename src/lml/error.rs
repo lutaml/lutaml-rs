@@ -11,12 +11,16 @@ pub enum LmlErrorKind {
     Invalid,
     Validation,
     Cast,
+    /// A grammar-declared security bound was exceeded before materialization.
+    Security,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LmlError {
     pub kind: LmlErrorKind,
     pub message: String,
+    /// Structured diagnostic code (for example `security/LML-S01`).
+    pub code: Option<String>,
     pub line: Option<usize>,
     pub column: Option<usize>,
     /// Byte/line/column span when the parser knows the failure location.
@@ -28,6 +32,7 @@ impl LmlError {
         Self {
             kind,
             message: message.into(),
+            code: None,
             line: None,
             column: None,
             span: None,
@@ -58,6 +63,15 @@ impl LmlError {
         Self::new(LmlErrorKind::Cast, message)
     }
 
+    pub fn security(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::new(LmlErrorKind::Security, message).with_code(code)
+    }
+
+    pub fn with_code(mut self, code: impl Into<String>) -> Self {
+        self.code = Some(code.into());
+        self
+    }
+
     pub fn with_location(mut self, line: usize, column: usize) -> Self {
         self.line = Some(line);
         self.column = Some(column);
@@ -77,11 +91,15 @@ impl LmlError {
 
 impl fmt::Display for LmlError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let body = match &self.code {
+            Some(code) => format!("[{code}] {}", self.message),
+            None => self.message.clone(),
+        };
         match (self.line, self.column) {
             (Some(line), Some(column)) => {
-                write!(f, "{} at line {}, column {}", self.message, line, column)
+                write!(f, "{body} at line {line}, column {column}")
             }
-            _ => write!(f, "{}", self.message),
+            _ => write!(f, "{body}"),
         }
     }
 }

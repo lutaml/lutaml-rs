@@ -14,6 +14,8 @@ use crate::graph::SourceSpan;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::bounds::LmlSecurityBounds;
+
 /// A source location attached to a positioned graph node.
 ///
 /// `line` and `column` are one-based; `column` counts characters. `length`
@@ -703,11 +705,20 @@ pub struct LmlGrammarDeclaration {
     pub rule: Vec<String>,
     #[serde(default, skip_serializing_if = "skip::is_empty")]
     pub put: Vec<String>,
+    /// Declarative parsing and traversal security bounds; omitted from
+    /// transfers while equal to the documented conservative defaults.
+    #[serde(default, skip_serializing_if = "LmlSecurityBounds::is_default")]
+    pub bounds: LmlSecurityBounds,
     #[serde(skip)]
     pub position: Option<SourcePosition>,
 }
 
 impl LmlGrammarDeclaration {
+    /// The effective security bounds of this grammar declaration.
+    pub fn security_bounds(&self) -> &LmlSecurityBounds {
+        &self.bounds
+    }
+
     /// The declared bindings as `(grammar rule, class name)` pairs.
     pub fn rule_bindings(&self) -> Vec<(String, String)> {
         self.rule
@@ -1274,6 +1285,12 @@ impl LmlDocument {
     /// Alias for [`LmlDocument::to_lml`].
     pub fn to_canonical(&self) -> String {
         self.to_lml()
+    }
+
+    /// Validate this document against the given security bounds before
+    /// runtime compilation or materialization.
+    pub fn validate_bounds(&self, bounds: &LmlSecurityBounds) -> super::error::LmlResult<()> {
+        bounds.validate_document(self)
     }
 }
 

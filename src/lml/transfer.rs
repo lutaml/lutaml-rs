@@ -6,6 +6,7 @@
 //! including data-encoded `model_versions`, empty string/comment/list entries,
 //! and typed `literal_value` encoding.
 
+use super::bounds::LmlSecurityBounds;
 use super::document::*;
 use super::error::{LmlError, LmlErrorKind, LmlResult};
 use super::xml_transfer;
@@ -22,7 +23,19 @@ pub fn to_json(document: &LmlDocument) -> LmlResult<String> {
 }
 
 pub fn from_json(input: &str) -> LmlResult<LmlDocument> {
-    serde_json::from_str(input)
+    from_json_with_bounds(input, &LmlSecurityBounds::default())
+}
+
+/// Parse a JSON transfer document with explicit grammar security bounds
+/// enforced on the input bytes and parsed value tree before document
+/// materialization.
+pub fn from_json_with_bounds(input: &str, bounds: &LmlSecurityBounds) -> LmlResult<LmlDocument> {
+    bounds.check_input(input)?;
+    let value: serde_json::Value = serde_json::from_str(input)
+        .map_err(|error| LmlError::transfer(format!("invalid JSON transfer: {error}")))?;
+    bounds.check_json_tree(&value)?;
+    bounds.check_json_walker(&value)?;
+    serde_json::from_value(value)
         .map_err(|error| LmlError::transfer(format!("invalid JSON transfer: {error}")))
 }
 
@@ -33,15 +46,29 @@ pub fn to_yaml(document: &LmlDocument) -> LmlResult<String> {
 }
 
 pub fn from_yaml(input: &str) -> LmlResult<LmlDocument> {
+    from_yaml_with_bounds(input, &LmlSecurityBounds::default())
+}
+
+/// Parse a YAML transfer document with explicit grammar security bounds
+/// enforced while parsing events and on the parsed value tree before document
+/// materialization.
+pub fn from_yaml_with_bounds(input: &str, bounds: &LmlSecurityBounds) -> LmlResult<LmlDocument> {
+    bounds.check_input(input)?;
     // Use the raw libyaml event adapter so duplicate keys, aliases, anchors,
     // and tags are refused and arbitrary-size numbers stay lexical.
-    let node = super::yaml::parse(input.as_bytes()).map_err(|error| {
-        LmlError::transfer(format!(
-            "invalid YAML transfer: {}",
-            error.detail.as_deref().unwrap_or("parse error")
-        ))
-    })?;
+    let node = match super::yaml::parse_bounded(input.as_bytes(), bounds) {
+        Ok(node) => node,
+        Err(super::yaml::YamlError::Bounds(bound)) => return Err(LmlError::from(bound)),
+        Err(super::yaml::YamlError::Contract(error)) => {
+            return Err(LmlError::transfer(format!(
+                "invalid YAML transfer: {}",
+                error.detail.as_deref().unwrap_or("parse error")
+            )))
+        }
+    };
     let value = node_to_json(&node)?;
+    bounds.check_json_tree(&value)?;
+    bounds.check_json_walker(&value)?;
     serde_json::from_value(value)
         .map_err(|error| LmlError::transfer(format!("invalid YAML transfer: {error}")))
 }
@@ -58,6 +85,7 @@ fn node_to_json(node: &super::tree::Node) -> LmlResult<serde_json::Value> {
             serde_json::from_str::<Value>(&text).map_err(|error| LmlError {
                 kind: LmlErrorKind::Transfer,
                 message: format!("invalid numeric value in YAML transfer: {error}"),
+                code: None,
                 line: None,
                 column: None,
                 span: None,
@@ -92,4 +120,9 @@ pub fn to_xml_with_prefix(document: &LmlDocument, prefix: Option<&str>) -> LmlRe
 
 pub fn from_xml(input: &str) -> LmlResult<LmlDocument> {
     xml_transfer::from_xml(input)
+}
+
+/// Parse an XML transfer document with explicit grammar security bounds.
+pub fn from_xml_with_bounds(input: &str, bounds: &LmlSecurityBounds) -> LmlResult<LmlDocument> {
+    xml_transfer::from_xml_with_bounds(input, bounds)
 }
