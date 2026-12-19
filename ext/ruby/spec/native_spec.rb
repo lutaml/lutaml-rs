@@ -25,7 +25,8 @@ module NativeSpecFixtures
               plan: 'node@default', absent_action: 'set' },
             { kind: 'model', wire: 'children', attribute: 'children',
               plan: 'node@default', collection: true,
-              absent_action: 'set', empty_collection_default: true }
+              absent_action: 'set', empty_collection_default: true,
+              render_empty: 'as_empty' }
           ],
           unmapped: nil
         }
@@ -249,7 +250,7 @@ module NativeSpecFixtures
   end
 
   def grammar_fixture(name)
-    File.expand_path("../../../tests/fixtures/grammar/#{name}", __dir__)
+    File.expand_path("../fixtures/grammar/#{name}", __dir__)
   end
 end
 
@@ -771,7 +772,7 @@ RSpec.describe Lutaml::Native do
         golden = JSON.parse(
           File.read(
             File.expand_path(
-              '../../../tests/fixtures/grammar/constrained_states.json', __dir__
+              '../fixtures/grammar/constrained_states.json', __dir__
             )
           )
         )
@@ -816,7 +817,7 @@ RSpec.describe Lutaml::Native do
         golden = JSON.parse(
           File.read(
             File.expand_path(
-              '../../../tests/fixtures/grammar/constrained_states.json', __dir__
+              '../fixtures/grammar/constrained_states.json', __dir__
             )
           )
         )

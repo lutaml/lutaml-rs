@@ -8,7 +8,7 @@
 //! Ruby `VALUE` that would need a TypedData mark hook. `clear_plans` clears
 //! the cache, mirroring `GlobalContext.clear_caches` retiring stale plans.
 
-use std::collections::{hash_map::DefaultHasher, BTreeSet};
+use std::collections::{hash_map::DefaultHasher, BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -326,6 +326,385 @@ pub(crate) enum ProjectionError {
     UnsupportedShape(String),
 }
 
+/// Project an attribute-keyed neutral object into a wire document.
+pub(crate) fn project_attributes_to_wire(
+    graph: &PlanGraph,
+    root_plan_id: &str,
+    input: &Neutral,
+) -> Result<Neutral, ProjectionError> {
+    let object = object_map_from_ref(input)?;
+    run_projection(
+        graph,
+        ProjectAction::Object {
+            plan_id: root_plan_id.to_owned(),
+            object,
+        },
+    )
+}
+
+struct ChildMapRowRef<'a> {
+    child_mappings: &'a BTreeMap<String, ChildMapPath>,
+    wire_names: &'a BTreeMap<String, String>,
+    paths: &'a BTreeMap<String, ChildMapPath>,
+    keys_only: bool,
+    attr_type: &'a str,
+    plan: Option<&'a str>,
+    collection: bool,
+}
+
+enum ObjectStep<'a> {
+    Wire(&'a str),
+    Unmapped { claimed: &'a BTreeSet<String> },
+}
+
+enum ProjectAction<'a> {
+    CloneValue(&'a Neutral),
+    Object {
+        plan_id: String,
+        object: &'a ObjectMap,
+    },
+    ModelValue {
+        declared: &'a str,
+        polymorphic: Option<&'a PolymorphicMap>,
+        collection: bool,
+        value: &'a Neutral,
+    },
+    ModelChild {
+        declared: &'a str,
+        polymorphic: Option<&'a PolymorphicMap>,
+        value: &'a Neutral,
+    },
+    ChildMap {
+        row: ChildMapRowRef<'a>,
+        value: &'a Neutral,
+        owner: String,
+    },
+    BuildChildMap {
+        row: ChildMapRowRef<'a>,
+        flags: Vec<bool>,
+    },
+    FinishModel {
+        discriminator: Option<(String, Neutral)>,
+    },
+    BuildArray(usize),
+    BuildObject(Vec<ObjectStep<'a>>),
+}
+
+/// Iteratively project an attribute-keyed document into the wire shape.
+/// Explicit heap work/result stacks keep deep recursive models from
+/// consuming the call stack.
+fn run_projection<'a>(
+    graph: &'a PlanGraph,
+    root: ProjectAction<'a>,
+) -> Result<Neutral, ProjectionError> {
+    let mut actions = vec![root];
+    let mut results: Vec<Neutral> = Vec::new();
+    while let Some(action) = actions.pop() {
+        match action {
+            ProjectAction::CloneValue(value) => results.push(value.clone()),
+            ProjectAction::FinishModel { discriminator } => {
+                if let Some((key, value)) = discriminator {
+                    if let Some(Neutral::Object(map)) = results.last_mut() {
+                        if !map.contains_key(&key) {
+                            map.insert(key, value);
+                        }
+                    }
+                }
+            }
+            ProjectAction::BuildArray(len) => {
+                let start = results.len() - len;
+                let items = results.split_off(start);
+                results.push(Neutral::Array(items));
+            }
+            ProjectAction::BuildObject(steps) => {
+                let start = results.len() - steps.len();
+                let values = results.split_off(start);
+                let mut wire = ObjectMap::new();
+                for (step, value) in steps.into_iter().zip(values) {
+                    match step {
+                        ObjectStep::Wire(name) => {
+                            wire.insert(name, value);
+                        }
+                        ObjectStep::Unmapped { claimed } => {
+                            if let Neutral::Object(extra) = value {
+                                for (key, item) in extra.entries() {
+                                    if !claimed.contains(key) && !wire.contains_key(key) {
+                                        wire.insert(key.clone(), item.clone());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                results.push(Neutral::Object(wire));
+            }
+            ProjectAction::Object { plan_id, object } => {
+                let plan = graph.plan(&plan_id).ok_or_else(|| {
+                    ProjectionError::UnsupportedShape(format!("unknown plan {plan_id:?}"))
+                })?;
+                let rows = plan.kv_rows().ok_or_else(|| {
+                    ProjectionError::UnsupportedShape(format!(
+                        "plan {plan_id:?} has no key-value rows"
+                    ))
+                })?;
+                let mut steps: Vec<ObjectStep<'a>> = Vec::new();
+                let mut children: Vec<ProjectAction<'a>> = Vec::new();
+                for row in rows {
+                    match row {
+                        KvRow::Unmapped { .. } => {}
+                        KvRow::Scalar {
+                            wire, attribute, ..
+                        } => {
+                            if let Some(value) = object.get(attribute) {
+                                steps.push(ObjectStep::Wire(wire));
+                                children.push(ProjectAction::CloneValue(value));
+                            }
+                        }
+                        KvRow::Model {
+                            wire,
+                            attribute,
+                            plan: child_plan,
+                            polymorphic_map,
+                            collection,
+                            ..
+                        } => {
+                            if let Some(value) = object.get(attribute) {
+                                steps.push(ObjectStep::Wire(wire));
+                                children.push(ProjectAction::ModelValue {
+                                    declared: child_plan,
+                                    polymorphic: polymorphic_map.as_ref(),
+                                    collection: *collection,
+                                    value,
+                                });
+                            }
+                        }
+                        KvRow::ChildMap {
+                            wire,
+                            attribute,
+                            child_mappings,
+                            wire_names,
+                            paths,
+                            keys_only,
+                            attr_type,
+                            plan: row_plan,
+                            collection,
+                            ..
+                        } => {
+                            if let Some(value) = object.get(attribute) {
+                                steps.push(ObjectStep::Wire(wire));
+                                children.push(ProjectAction::ChildMap {
+                                    row: ChildMapRowRef {
+                                        child_mappings,
+                                        wire_names,
+                                        paths,
+                                        keys_only: *keys_only,
+                                        attr_type,
+                                        plan: row_plan.as_deref(),
+                                        collection: *collection,
+                                    },
+                                    value,
+                                    owner: plan_id.clone(),
+                                });
+                            }
+                        }
+                    }
+                }
+                if let Some(unmapped) = &plan.unmapped {
+                    if let Some(extra @ Neutral::Object(_)) = object.get(&unmapped.target) {
+                        steps.push(ObjectStep::Unmapped {
+                            claimed: &unmapped.claimed,
+                        });
+                        children.push(ProjectAction::CloneValue(extra));
+                    }
+                }
+                actions.push(ProjectAction::BuildObject(steps));
+                for child in children.into_iter().rev() {
+                    actions.push(child);
+                }
+            }
+            ProjectAction::ModelValue {
+                declared,
+                polymorphic,
+                collection,
+                value,
+            } => {
+                if value.is_null() {
+                    results.push(Neutral::Null);
+                } else if collection {
+                    if let Neutral::Array(items) = value {
+                        actions.push(ProjectAction::BuildArray(items.len()));
+                        for item in items.iter().rev() {
+                            actions.push(ProjectAction::ModelChild {
+                                declared,
+                                polymorphic,
+                                value: item,
+                            });
+                        }
+                    } else {
+                        actions.push(ProjectAction::ModelChild {
+                            declared,
+                            polymorphic,
+                            value,
+                        });
+                    }
+                } else {
+                    actions.push(ProjectAction::ModelChild {
+                        declared,
+                        polymorphic,
+                        value,
+                    });
+                }
+            }
+            ProjectAction::ModelChild {
+                declared,
+                polymorphic,
+                value,
+            } => {
+                if value.is_null() {
+                    results.push(Neutral::Null);
+                    continue;
+                }
+                let Some(object) = value.as_object() else {
+                    results.push(value.clone());
+                    continue;
+                };
+                let child_plan =
+                    resolve_model_plan_for_input(graph, declared, polymorphic, object)?;
+                let discriminator = polymorphic.and_then(|poly| {
+                    discriminator_value(graph, declared, poly, object)
+                        .map(|value| (poly.discriminator.clone(), value))
+                });
+                actions.push(ProjectAction::FinishModel { discriminator });
+                actions.push(ProjectAction::Object {
+                    plan_id: child_plan,
+                    object,
+                });
+            }
+            ProjectAction::ChildMap { row, value, owner } => {
+                if value.is_null() {
+                    results.push(Neutral::Null);
+                    continue;
+                }
+                if !row.collection {
+                    return Err(ProjectionError::UnsupportedShape(format!(
+                        "plan {owner:?}: singular child_map row"
+                    )));
+                }
+                let items = value.as_array().ok_or_else(|| {
+                    ProjectionError::InvalidInput(
+                        "child_map attribute value must be an Array of child attribute hashes"
+                            .into(),
+                    )
+                })?;
+                let child_plan_id = resolve_child_map_plan(graph, row.attr_type, row.plan, &owner)?;
+                let mut flags = Vec::with_capacity(items.len());
+                let mut children = Vec::new();
+                for item in items {
+                    if item.is_null() {
+                        flags.push(false);
+                        continue;
+                    }
+                    let Some(object) = item.as_object() else {
+                        return Err(ProjectionError::InvalidInput(
+                            "child_map entries must be child attribute hashes".into(),
+                        ));
+                    };
+                    flags.push(true);
+                    children.push(ProjectAction::Object {
+                        plan_id: child_plan_id.clone(),
+                        object,
+                    });
+                }
+                actions.push(ProjectAction::BuildChildMap { row, flags });
+                for child in children.into_iter().rev() {
+                    actions.push(child);
+                }
+            }
+            ProjectAction::BuildChildMap { row, flags } => {
+                let count = flags.iter().filter(|present| **present).count();
+                let start = results.len() - count;
+                let mut out = ObjectMap::new();
+                let mut result_index = start;
+                for present in flags {
+                    if !present {
+                        continue;
+                    }
+                    let projected = match &results[result_index] {
+                        Neutral::Object(map) => map,
+                        _ => {
+                            return Err(ProjectionError::UnsupportedShape(
+                                "child_map child did not project to an object".into(),
+                            ))
+                        }
+                    };
+                    result_index += 1;
+                    let mut key: Option<String> = None;
+                    let mut key_wire: Option<String> = None;
+                    let mut direct: Option<Neutral> = None;
+                    let mut path_map = ObjectMap::new();
+                    let mut mapped_wires = BTreeSet::new();
+                    for (attr_name, path) in row.child_mappings {
+                        let wire = row
+                            .wire_names
+                            .get(attr_name)
+                            .cloned()
+                            .unwrap_or_else(|| attr_name.clone());
+                        mapped_wires.insert(wire.clone());
+                        let effective_path = row.paths.get(attr_name).unwrap_or(path);
+                        let Some(attr_value) = projected.get(&wire) else {
+                            continue;
+                        };
+                        match effective_path {
+                            ChildMapPath::Key => {
+                                key = Some(value_to_key(attr_value));
+                                key_wire = Some(wire);
+                            }
+                            ChildMapPath::Value => {
+                                direct = Some(attr_value.clone());
+                            }
+                            ChildMapPath::Path(parts) => {
+                                if parts.is_empty() {
+                                    direct = Some(attr_value.clone());
+                                } else {
+                                    insert_nested_path(&mut path_map, parts, attr_value.clone());
+                                }
+                            }
+                        }
+                    }
+                    let child_value = if row.keys_only {
+                        let mut remaining = ObjectMap::new();
+                        for (wire_key, wire_value) in projected.entries() {
+                            if key_wire.as_deref() == Some(wire_key.as_str())
+                                || mapped_wires.contains(wire_key)
+                            {
+                                continue;
+                            }
+                            remaining.insert(wire_key.clone(), wire_value.clone());
+                        }
+                        if remaining.is_empty() {
+                            Neutral::Null
+                        } else {
+                            Neutral::Object(remaining)
+                        }
+                    } else if let Some(direct) = direct {
+                        direct
+                    } else if path_map.is_empty() {
+                        Neutral::Null
+                    } else {
+                        Neutral::Object(path_map)
+                    };
+                    out.insert(key.unwrap_or_default(), child_value);
+                }
+                results.truncate(start);
+                results.push(Neutral::Object(out));
+            }
+        }
+    }
+    results
+        .pop()
+        .ok_or_else(|| ProjectionError::UnsupportedShape("projection produced no value".into()))
+}
+
 fn value_to_key(value: &Neutral) -> String {
     match value {
         Neutral::String(text) => text.clone(),
@@ -359,127 +738,6 @@ fn object_map_from_ref(value: &Neutral) -> Result<&ObjectMap, ProjectionError> {
             "emit input must be an object keyed by attribute names".into(),
         )
     })
-}
-
-/// Project an attribute-keyed neutral object into a wire document.
-pub(crate) fn project_attributes_to_wire(
-    graph: &PlanGraph,
-    root_plan_id: &str,
-    input: &Neutral,
-) -> Result<Neutral, ProjectionError> {
-    let object = object_map_from_ref(input)?;
-    let wire = project_object_to_wire(graph, root_plan_id, object)?;
-    Ok(Neutral::Object(wire))
-}
-
-fn project_object_to_wire(
-    graph: &PlanGraph,
-    plan_id: &str,
-    object: &ObjectMap,
-) -> Result<ObjectMap, ProjectionError> {
-    let plan = graph
-        .plan(plan_id)
-        .ok_or_else(|| ProjectionError::UnsupportedShape(format!("unknown plan {plan_id:?}")))?;
-    let rows = plan.kv_rows().ok_or_else(|| {
-        ProjectionError::UnsupportedShape(format!("plan {plan_id:?} has no key-value rows"))
-    })?;
-    let mut wire = ObjectMap::new();
-    for row in rows {
-        match row {
-            KvRow::Unmapped { .. } => {}
-            KvRow::Scalar {
-                wire: wire_name,
-                attribute,
-                ..
-            } => {
-                if let Some(value) = object.get(attribute) {
-                    wire.insert(wire_name.clone(), value.clone());
-                }
-            }
-            KvRow::Model {
-                wire: wire_name,
-                attribute,
-                plan: child_plan,
-                polymorphic_map,
-                collection,
-                ..
-            } => {
-                if let Some(value) = object.get(attribute) {
-                    let projected = project_model_value(
-                        graph,
-                        child_plan,
-                        polymorphic_map.as_ref(),
-                        *collection,
-                        value,
-                    )?;
-                    wire.insert(wire_name.clone(), projected);
-                }
-            }
-            KvRow::ChildMap {
-                wire: wire_name,
-                attribute,
-                child_mappings,
-                wire_names,
-                paths,
-                keys_only,
-                attr_type,
-                plan: row_plan,
-                collection,
-                ..
-            } => {
-                if let Some(value) = object.get(attribute) {
-                    let projected = project_child_map_value(
-                        graph,
-                        *collection,
-                        child_mappings,
-                        wire_names,
-                        paths,
-                        *keys_only,
-                        attr_type,
-                        row_plan.as_deref(),
-                        value,
-                        plan_id,
-                    )?;
-                    wire.insert(wire_name.clone(), projected);
-                }
-            }
-        }
-    }
-    // The catch-all target (`unmapped` envelope slot or inline row) holds
-    // the extras collected during hydration; project them back at the root
-    // with mapped rows winning on collisions.
-    if let Some(unmapped) = plan.unmapped_row() {
-        if let Some(Neutral::Object(extra)) = object.get(&unmapped.target) {
-            for (key, value) in extra.entries() {
-                if !unmapped.claimed.contains(key) && !wire.contains_key(key) {
-                    wire.insert(key.clone(), value.clone());
-                }
-            }
-        }
-    }
-    Ok(wire)
-}
-
-fn project_model_value(
-    graph: &PlanGraph,
-    declared: &str,
-    polymorphic: Option<&PolymorphicMap>,
-    collection: bool,
-    value: &Neutral,
-) -> Result<Neutral, ProjectionError> {
-    if value.is_null() {
-        return Ok(Neutral::Null);
-    }
-    if collection {
-        if let Neutral::Array(items) = value {
-            let mut out = Vec::with_capacity(items.len());
-            for item in items {
-                out.push(project_model_child(graph, declared, polymorphic, item)?);
-            }
-            return Ok(Neutral::Array(out));
-        }
-    }
-    project_model_child(graph, declared, polymorphic, value)
 }
 
 fn find_wire_attribute(graph: &PlanGraph, plan_id: &str, wire: &str) -> Option<String> {
@@ -537,31 +795,6 @@ fn resolve_model_plan_for_input(
     )))
 }
 
-fn project_model_child(
-    graph: &PlanGraph,
-    declared: &str,
-    polymorphic: Option<&PolymorphicMap>,
-    value: &Neutral,
-) -> Result<Neutral, ProjectionError> {
-    if value.is_null() {
-        return Ok(Neutral::Null);
-    }
-    let Some(object) = value.as_object() else {
-        // Let the executor report its non-object model fallback.
-        return Ok(value.clone());
-    };
-    let child_plan = resolve_model_plan_for_input(graph, declared, polymorphic, object)?;
-    let mut projected = project_object_to_wire(graph, &child_plan, object)?;
-    if let Some(polymorphic) = polymorphic {
-        if !projected.contains_key(&polymorphic.discriminator) {
-            if let Some(value) = discriminator_value(graph, declared, polymorphic, object) {
-                projected.insert(polymorphic.discriminator.clone(), value);
-            }
-        }
-    }
-    Ok(Neutral::Object(projected))
-}
-
 fn resolve_child_map_plan(
     graph: &PlanGraph,
     attr_type: &str,
@@ -584,144 +817,100 @@ fn resolve_child_map_plan(
     )))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn project_child_map_value(
-    graph: &PlanGraph,
-    collection: bool,
-    child_mappings: &std::collections::BTreeMap<String, ChildMapPath>,
-    wire_names: &std::collections::BTreeMap<String, String>,
-    paths: &std::collections::BTreeMap<String, ChildMapPath>,
-    keys_only: bool,
-    attr_type: &str,
-    row_plan: Option<&str>,
-    value: &Neutral,
-    owner: &str,
-) -> Result<Neutral, ProjectionError> {
-    if value.is_null() {
-        return Ok(Neutral::Null);
-    }
-    if !collection {
-        return Err(ProjectionError::UnsupportedShape(format!(
-            "plan {owner:?}: singular child_map row"
-        )));
-    }
-    let items = value.as_array().ok_or_else(|| {
-        ProjectionError::InvalidInput(
-            "child_map attribute value must be an Array of child attribute hashes".into(),
-        )
-    })?;
-    let child_plan_id = resolve_child_map_plan(graph, attr_type, row_plan, owner)?;
-    let mut out = ObjectMap::new();
-    for item in items {
-        if item.is_null() {
-            continue;
-        }
-        let object = item.as_object().ok_or_else(|| {
-            ProjectionError::InvalidInput("child_map entries must be child attribute hashes".into())
-        })?;
-        let projected = project_object_to_wire(graph, &child_plan_id, object)?;
-        let mut key: Option<String> = None;
-        let mut key_wire: Option<String> = None;
-        let mut direct: Option<Neutral> = None;
-        let mut path_map = ObjectMap::new();
-        let mut mapped_wires = BTreeSet::new();
-        for (attr_name, path) in child_mappings {
-            let wire = wire_names
-                .get(attr_name)
-                .cloned()
-                .unwrap_or_else(|| attr_name.clone());
-            mapped_wires.insert(wire.clone());
-            let effective_path = paths.get(attr_name).unwrap_or(path);
-            let Some(attr_value) = projected.get(&wire) else {
-                continue;
-            };
-            match effective_path {
-                ChildMapPath::Key => {
-                    key = Some(value_to_key(attr_value));
-                    key_wire = Some(wire);
-                }
-                ChildMapPath::Value => {
-                    direct = Some(attr_value.clone());
-                }
-                ChildMapPath::Path(parts) => {
-                    if parts.is_empty() {
-                        direct = Some(attr_value.clone());
-                    } else {
-                        insert_nested_path(&mut path_map, parts, attr_value.clone());
-                    }
-                }
-            }
-        }
-        let child_value = if keys_only {
-            let mut remaining = ObjectMap::new();
-            for (wire_key, wire_value) in projected.entries() {
-                if key_wire.as_deref() == Some(wire_key.as_str()) || mapped_wires.contains(wire_key)
-                {
-                    continue;
-                }
-                remaining.insert(wire_key.clone(), wire_value.clone());
-            }
-            if remaining.is_empty() {
-                Neutral::Null
-            } else {
-                Neutral::Object(remaining)
-            }
-        } else if let Some(direct) = direct {
-            direct
-        } else if path_map.is_empty() {
-            Neutral::Null
-        } else {
-            Neutral::Object(path_map)
-        };
-        out.insert(key.unwrap_or_default(), child_value);
-    }
-    Ok(Neutral::Object(out))
-}
-
 // ---- Hydration ---------------------------------------------------------------
 
-fn model_to_ruby(ruby: &Ruby, document: &HydratedDocument, node: usize) -> Result<Value, Error> {
-    let hash = ruby.hash_new();
-    for (attribute, field) in &document.node(node).fields {
-        match field {
-            FieldValue::Absent => {}
-            FieldValue::Null => {
-                hash.aset(ruby.to_symbol(attribute), ruby.qnil().as_value())?;
-            }
-            FieldValue::Value(value) => {
-                let converted = hydrated_value_to_ruby(ruby, document, value)?;
-                hash.aset(ruby.to_symbol(attribute), converted)?;
-            }
-        }
-    }
-    Ok(hash.as_value())
+enum RubyAction<'a> {
+    Visit(&'a HydratedValue),
+    BuildModel(usize),
+    BuildArray(usize),
 }
 
-fn hydrated_value_to_ruby(
-    ruby: &Ruby,
-    document: &HydratedDocument,
-    value: &HydratedValue,
-) -> Result<Value, Error> {
-    match value {
-        HydratedValue::Null => Ok(ruby.qnil().as_value()),
-        HydratedValue::Scalar(ScalarValue::Boolean(flag)) => Ok(if *flag {
-            ruby.qtrue().as_value()
-        } else {
-            ruby.qfalse().as_value()
-        }),
-        HydratedValue::Scalar(ScalarValue::Text { builtin, value }) => {
-            crate::convert::scalar_text_to_ruby(ruby, builtin, value)
+fn push_model_actions<'a>(
+    document: &'a HydratedDocument,
+    node: usize,
+    actions: &mut Vec<RubyAction<'a>>,
+) {
+    actions.push(RubyAction::BuildModel(node));
+    for (_, field) in document.node(node).fields.iter().rev() {
+        if let FieldValue::Value(value) = field {
+            actions.push(RubyAction::Visit(value));
         }
-        HydratedValue::Array(items) => {
-            let array = ruby.ary_new_capa(items.len());
-            for item in items {
-                array.push(hydrated_value_to_ruby(ruby, document, item)?)?;
-            }
-            Ok(array.as_value())
-        }
-        HydratedValue::Raw(value) => neutral_to_ruby(ruby, value),
-        HydratedValue::Model(node) => model_to_ruby(ruby, document, *node),
     }
+}
+
+fn model_to_ruby(ruby: &Ruby, document: &HydratedDocument, node: usize) -> Result<Value, Error> {
+    // Results live in a Ruby-owned stack so GC.stress / GC.compact keep every
+    // intermediate Ruby object reachable and relocated safely.
+    let results = ruby.ary_new();
+    let mut actions: Vec<RubyAction<'_>> = Vec::new();
+    push_model_actions(document, node, &mut actions);
+    while let Some(action) = actions.pop() {
+        match action {
+            RubyAction::Visit(value) => match value {
+                HydratedValue::Null => results.push(ruby.qnil().as_value())?,
+                HydratedValue::Scalar(ScalarValue::Boolean(flag)) => {
+                    results.push(if *flag {
+                        ruby.qtrue().as_value()
+                    } else {
+                        ruby.qfalse().as_value()
+                    })?;
+                }
+                HydratedValue::Scalar(ScalarValue::Text { builtin, value }) => {
+                    let converted = crate::convert::scalar_text_to_ruby(ruby, builtin, value)?;
+                    results.push(converted)?;
+                }
+                HydratedValue::Array(items) => {
+                    actions.push(RubyAction::BuildArray(items.len()));
+                    for item in items.iter().rev() {
+                        actions.push(RubyAction::Visit(item));
+                    }
+                }
+                HydratedValue::Raw(value) => {
+                    let converted = neutral_to_ruby(ruby, value)?;
+                    results.push(converted)?;
+                }
+                HydratedValue::Model(child) => {
+                    push_model_actions(document, *child, &mut actions);
+                }
+            },
+            RubyAction::BuildArray(len) => {
+                let start = results.len() - len;
+                let array = ruby.ary_new_capa(len);
+                for index in start..results.len() {
+                    let item: Value = results.entry(index as isize)?;
+                    array.push(item)?;
+                }
+                results.resize(start)?;
+                results.push(array.as_value())?;
+            }
+            RubyAction::BuildModel(node) => {
+                let fields = &document.node(node).fields;
+                let value_count = fields
+                    .iter()
+                    .filter(|(_, field)| matches!(field, FieldValue::Value(_)))
+                    .count();
+                let start = results.len() - value_count;
+                let hash = ruby.hash_new();
+                let mut cursor = start;
+                for (attribute, field) in fields {
+                    match field {
+                        FieldValue::Absent => {}
+                        FieldValue::Null => {
+                            hash.aset(ruby.to_symbol(attribute), ruby.qnil().as_value())?;
+                        }
+                        FieldValue::Value(_) => {
+                            let item: Value = results.entry(cursor as isize)?;
+                            cursor += 1;
+                            hash.aset(ruby.to_symbol(attribute), item)?;
+                        }
+                    }
+                }
+                results.resize(start)?;
+                results.push(hash.as_value())?;
+            }
+        }
+    }
+    results.entry(0)
 }
 
 fn hydrate_document(
@@ -1010,6 +1199,24 @@ mod tests {
                 ),
             ])
         );
+    }
+
+    #[test]
+    fn projection_handles_deep_model_chains_iteratively() {
+        let graph = node_graph();
+        let depth = 5_000;
+        let mut input = Neutral::object([("name", Neutral::string("leaf"))]);
+        for _ in 0..depth {
+            input = Neutral::object([("name", Neutral::string("n")), ("child", input)]);
+        }
+        let wire = project_attributes_to_wire(&graph, "node@default", &input).unwrap();
+        let mut current = &wire;
+        let mut hops = 0;
+        while let Some(child) = current.as_object().and_then(|map| map.get("child")) {
+            hops += 1;
+            current = child;
+        }
+        assert_eq!(hops, depth);
     }
 
     #[test]

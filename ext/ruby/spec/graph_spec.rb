@@ -5,7 +5,7 @@ require 'lutaml_rs'
 
 RSpec.describe 'Lutaml::Native graph host bindings' do
   let(:fixture) do
-    path = File.expand_path('../../../tests/fixtures/graph/binding_sequence.json', __dir__)
+    path = File.expand_path('../fixtures/graph/binding_sequence.json', __dir__)
     JSON.parse(File.read(path))
   end
   let(:schema) { fixture.fetch('schema') }
