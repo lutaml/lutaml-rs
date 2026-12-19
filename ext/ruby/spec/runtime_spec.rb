@@ -46,7 +46,7 @@ end
 
 RSpec.describe LutamlRs do
   let(:fixture) do
-    path = File.expand_path('../../../tests/fixtures/ruby_portable_interop.json',
+    path = File.expand_path('../fixtures/ruby_portable_interop.json',
                             __dir__)
     JSON.parse(File.read(path))
   end

@@ -36,3 +36,17 @@ pub(crate) fn native_error(ruby: &Ruby, class: &str, message: impl Into<String>)
 pub(crate) fn unsupported_plan_shape(ruby: &Ruby, message: impl Into<String>) -> Error {
     native_error(ruby, "UnsupportedPlanShapeError", message)
 }
+
+/// The `JSON::GeneratorError` class when the `json` library is loaded.
+pub(crate) fn json_generator_error(ruby: &Ruby, message: impl Into<String>) -> Error {
+    let class = ruby
+        .class_object()
+        .const_get::<_, magnus::Value>("JSON")
+        .ok()
+        .and_then(magnus::RModule::from_value)
+        .and_then(|module| module.const_get::<_, ExceptionClass>("GeneratorError").ok());
+    match class {
+        Some(class) => Error::new(class, message.into()),
+        None => Error::new(ruby.exception_runtime_error(), message.into()),
+    }
+}
