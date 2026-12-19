@@ -20,7 +20,9 @@ use crate::{LmlCastError, LmlIoError, LmlParseError, LmlValidationError, LutamlE
 pub(crate) fn lml_error(error: &LmlError) -> PyErr {
     let message = error.to_string();
     match error.kind {
-        LmlErrorKind::Parse | LmlErrorKind::Transfer => LmlParseError::new_err(message),
+        LmlErrorKind::Parse | LmlErrorKind::Transfer | LmlErrorKind::Security => {
+            LmlParseError::new_err(message)
+        }
         LmlErrorKind::Validation => LmlValidationError::new_err(message),
         LmlErrorKind::Cast => LmlCastError::new_err(message),
         LmlErrorKind::Io => LmlIoError::new_err(message),
@@ -370,7 +372,27 @@ fn enum_json(name: &str, enumeration: &CompiledEnum, model: &CompiledModel) -> V
     })
 }
 
+fn bounds_json(bounds: &lutaml_rs::lml::LmlSecurityBounds) -> Value {
+    let mut map = Map::new();
+    for (key, value) in bounds.all_entries() {
+        map.insert(key.to_string(), Value::from(value as u64));
+    }
+    Value::Object(map)
+}
+
 fn build_metadata(model: &CompiledModel) -> Value {
+    let grammars: Vec<Value> = model
+        .grammars
+        .iter()
+        .map(|grammar| {
+            json!({
+                "name": option_string(&grammar.name),
+                "source": option_string(&grammar.source),
+                "root": option_string(&grammar.root),
+                "bounds": bounds_json(&grammar.bounds),
+            })
+        })
+        .collect();
     let namespaces: Map<String, Value> = model
         .namespaces
         .iter()
@@ -401,6 +423,8 @@ fn build_metadata(model: &CompiledModel) -> Value {
         "classes": classes,
         "data_types": data_types,
         "primitives": primitives,
+        "grammars": grammars,
+        "security_bounds": bounds_json(&lutaml_rs::lml::LmlSecurityBounds::default()),
     })
 }
 

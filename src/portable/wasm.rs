@@ -418,6 +418,24 @@ pub fn portable_diff_json(
     crate::canon::diff_json(format, first, second, profile).map_err(canon_error)
 }
 
+/// Grammar-declared security bound defaults as a JSON object.
+#[wasm_bindgen]
+pub fn portable_security_bounds_json() -> Result<String, JsValue> {
+    require_initialized().map_err(|e| js_error(*e))?;
+    let bounds = crate::lml::LmlSecurityBounds::default();
+    let mut map = serde_json::Map::new();
+    for (key, value) in bounds.all_entries() {
+        map.insert(key.to_string(), serde_json::json!(value));
+    }
+    serde_json::to_string(&serde_json::Value::Object(map)).map_err(|e| {
+        js_error(*error(
+            ErrorReason::InvalidDocument,
+            "/bounds",
+            e.to_string(),
+        ))
+    })
+}
+
 fn lml_error(error: crate::lml::LmlError) -> JsValue {
     js_error(*error_with_location(
         ErrorReason::InvalidDocument,
@@ -570,6 +588,42 @@ pub fn portable_grammar_values(
 ) -> Result<String, JsValue> {
     require_initialized().map_err(|e| js_error(*e))?;
     let lens = grammar_lens(artifact_json, format, entry)?;
+    let values = lens.values(input).map_err(|e| {
+        js_error(*error(
+            ErrorReason::InvalidDocument,
+            "/input",
+            e.to_string(),
+        ))
+    })?;
+    serde_json::to_string(&values).map_err(|e| {
+        js_error(*error(
+            ErrorReason::InvalidDocument,
+            "/output",
+            e.to_string(),
+        ))
+    })
+}
+
+/// Parse a grammar lens input with explicit bounds JSON overriding the
+/// grammar's effective bounds.
+#[cfg(feature = "grammar")]
+#[wasm_bindgen]
+pub fn portable_grammar_values_with_bounds(
+    artifact_json: &str,
+    format: &str,
+    entry: &str,
+    input: &str,
+    bounds_json: &str,
+) -> Result<String, JsValue> {
+    require_initialized().map_err(|e| js_error(*e))?;
+    let bounds: crate::lml::LmlSecurityBounds = serde_json::from_str(bounds_json).map_err(|e| {
+        js_error(*error(
+            ErrorReason::InvalidDocument,
+            "/bounds",
+            format!("invalid security bounds: {e}"),
+        ))
+    })?;
+    let lens = grammar_lens(artifact_json, format, entry)?.with_bounds(bounds);
     let values = lens.values(input).map_err(|e| {
         js_error(*error(
             ErrorReason::InvalidDocument,
