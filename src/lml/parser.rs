@@ -37,6 +37,8 @@ use serde_json::Value;
 
 use crate::grammar::artifact::{ArtifactCache, ArtifactError, GrammarArtifact};
 
+use super::bounds::{BoundError, LmlSecurityBounds};
+
 /// The entry point of the sealed LML grammar artifact.
 pub const LML_ENTRY: &str = "diagram";
 
@@ -180,6 +182,31 @@ pub const DIAGNOSTIC_CODES: &[(&str, &str, &str)] = &[
         "warning",
         "Use a supported language version or upgrade lutaml-lml.",
     ),
+    (
+        "security/LML-S01",
+        "error",
+        "Reduce the input size or raise max_input_bytes in the grammar declaration.",
+    ),
+    (
+        "security/LML-S02",
+        "error",
+        "Reduce nesting or raise max_tree_depth in the grammar declaration.",
+    ),
+    (
+        "security/LML-S03",
+        "error",
+        "Reduce the collection size or raise max_collection_length in the grammar declaration.",
+    ),
+    (
+        "security/LML-S04",
+        "error",
+        "Reduce recursion or raise max_recursion_depth in the grammar declaration.",
+    ),
+    (
+        "security/LML-S05",
+        "error",
+        "Reduce the document size or raise max_nodes in the grammar declaration.",
+    ),
 ];
 
 /// The catalog severity of a code.
@@ -214,6 +241,11 @@ impl Diagnostic {
             message: message.into(),
             remedy: remedy_for(code).map(str::to_string),
         }
+    }
+
+    /// Build a security-bound diagnostic from an exceeded grammar bound.
+    pub fn from_bound(bound: &BoundError, file: Option<impl Into<String>>) -> Self {
+        Self::build(bound.code(), bound.message()).with_file(file)
     }
 
     /// Attach the source file.
@@ -354,24 +386,42 @@ pub fn validate_block_comments(text: &str, file: Option<&str>) -> Result<(), Dia
 pub struct LmlParser {
     artifact: Arc<GrammarArtifact>,
     entry: String,
+    bounds: LmlSecurityBounds,
 }
 
 impl LmlParser {
     /// Build a parser over a verified artifact (entry defaults to the
     /// sealed LML artifact's `diagram` entry).
     pub fn from_artifact(artifact: impl Into<Arc<GrammarArtifact>>) -> Self {
+        let artifact = artifact.into();
+        let bounds = artifact.security_bounds();
         Self {
-            artifact: artifact.into(),
+            artifact,
             entry: LML_ENTRY.to_string(),
+            bounds,
         }
     }
 
     /// Build a parser over an artifact with a custom entry name.
     pub fn with_entry(artifact: impl Into<Arc<GrammarArtifact>>, entry: impl Into<String>) -> Self {
+        let artifact = artifact.into();
+        let bounds = artifact.security_bounds();
         Self {
-            artifact: artifact.into(),
+            artifact,
             entry: entry.into(),
+            bounds,
         }
+    }
+
+    /// The effective grammar security bounds enforced by this parser.
+    pub fn bounds(&self) -> &LmlSecurityBounds {
+        &self.bounds
+    }
+
+    /// Override the effective grammar security bounds.
+    pub fn with_bounds(mut self, bounds: LmlSecurityBounds) -> Self {
+        self.bounds = bounds;
+        self
     }
 
     /// Load the sealed LML artifact from a path (`.json`, `.pargc`, or
@@ -411,9 +461,21 @@ impl LmlParser {
         file: Option<impl Into<String>>,
     ) -> Result<Value, Diagnostic> {
         let file = file.map(Into::into);
+        if let Err(bound) = self.bounds.check_input(input) {
+            return Err(Diagnostic::from_bound(&bound, file));
+        }
         validate_block_comments(input, file.as_deref())?;
         match self.artifact.parse_shape(&self.entry, input) {
-            Ok(tree) => Ok(tree),
+            Ok(tree) => {
+                if let Err(bound) = self
+                    .bounds
+                    .check_json_tree(&tree)
+                    .and_then(|()| self.bounds.check_json_walker(&tree))
+                {
+                    return Err(Diagnostic::from_bound(&bound, file));
+                }
+                Ok(tree)
+            }
             Err(ArtifactError::Parsanol(parsanol::PargError::ParseWire {
                 line,
                 column,
@@ -434,6 +496,15 @@ impl LmlParser {
     /// Read and parse an LML file, attaching the path to diagnostics.
     pub fn parse_path(&self, path: impl AsRef<Path>) -> Result<Value, Diagnostic> {
         let path = path.as_ref();
+        if let Ok(metadata) = std::fs::metadata(path) {
+            let length = usize::try_from(metadata.len()).unwrap_or(usize::MAX);
+            if let Err(bound) = self.bounds.check_input_bytes(length) {
+                return Err(Diagnostic::from_bound(
+                    &bound,
+                    Some(path.display().to_string()),
+                ));
+            }
+        }
         let text = std::fs::read_to_string(path).map_err(|error| {
             Diagnostic::build(
                 "parse/LML-001",

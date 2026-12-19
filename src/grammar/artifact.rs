@@ -32,6 +32,8 @@ use parsanol::PargArtifact;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::lml::bounds::LmlSecurityBounds;
+
 /// Producer metadata excluded from the semantics hash, matching the
 /// parsanol compiler's `SEMANTICS_EXCLUDED` list exactly.
 pub const SEMANTICS_EXCLUDED: [&str; 7] = [
@@ -149,6 +151,7 @@ pub struct GrammarArtifact {
     checksum: Option<String>,
     packed: bool,
     path: Option<PathBuf>,
+    bounds: Option<LmlSecurityBounds>,
 }
 
 impl GrammarArtifact {
@@ -182,6 +185,7 @@ impl GrammarArtifact {
     pub fn from_json(text: &str) -> Result<Self, ArtifactError> {
         let artifact = PargArtifact::from_json(text)?;
         let (source_hash, semantics_hash) = Self::verify_identity(&artifact)?;
+        let bounds = bounds_from_envelope(artifact.envelope_value())?;
         Ok(Self {
             checksum: artifact.checksum().map(str::to_string),
             packed: false,
@@ -189,6 +193,7 @@ impl GrammarArtifact {
             artifact: Arc::new(artifact),
             source_hash,
             semantics_hash,
+            bounds,
         })
     }
 
@@ -196,6 +201,7 @@ impl GrammarArtifact {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, ArtifactError> {
         let artifact = PargArtifact::from_bytes(bytes)?;
         let (source_hash, semantics_hash) = Self::verify_identity(&artifact)?;
+        let bounds = bounds_from_envelope(artifact.envelope_value())?;
         Ok(Self {
             checksum: artifact.checksum().map(str::to_string),
             packed: true,
@@ -203,6 +209,7 @@ impl GrammarArtifact {
             artifact: Arc::new(artifact),
             source_hash,
             semantics_hash,
+            bounds,
         })
     }
 
@@ -366,6 +373,18 @@ impl GrammarArtifact {
         self.path.as_deref()
     }
 
+    /// Security bounds carried by the sealed artifact envelope, when the
+    /// envelope declares `bounds` (or `security_bounds`).
+    pub fn bounds(&self) -> Option<&LmlSecurityBounds> {
+        self.bounds.as_ref()
+    }
+
+    /// The effective security bounds of this artifact: the declared bounds
+    /// when present, otherwise the documented conservative defaults.
+    pub fn security_bounds(&self) -> LmlSecurityBounds {
+        self.bounds.clone().unwrap_or_default()
+    }
+
     /// The cache key `(source_hash, semantics_hash)` of this artifact.
     pub fn key(&self) -> ArtifactKey {
         ArtifactKey {
@@ -444,6 +463,18 @@ impl GrammarArtifact {
         self.artifact
             .render_string(entry, input, variant)
             .map_err(ArtifactError::from)
+    }
+}
+
+fn bounds_from_envelope(envelope: &Value) -> Result<Option<LmlSecurityBounds>, ArtifactError> {
+    let value = envelope
+        .get("bounds")
+        .or_else(|| envelope.get("security_bounds"));
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => serde_json::from_value::<LmlSecurityBounds>(value.clone())
+            .map(Some)
+            .map_err(|error| ArtifactError::InvalidEnvelope(format!("invalid bounds: {error}"))),
     }
 }
 

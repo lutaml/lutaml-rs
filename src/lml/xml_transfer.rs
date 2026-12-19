@@ -5,6 +5,7 @@
 //! prefix, the root `lml_version` attribute, repeated elements for collection
 //! entries, and JSON-encoded `literal_value` payloads.
 
+use super::bounds::{BoundKind, LmlSecurityBounds};
 use super::document::*;
 use super::error::{LmlError, LmlResult};
 use super::transfer::{TRANSFER_XML_NAMESPACE, TRANSFER_XML_PREFIX};
@@ -918,6 +919,13 @@ fn grammar_element(grammar: &LmlGrammarDeclaration) -> XmlNode {
         .extend(opt_text_element("root", &grammar.root));
     node.children.extend(list_elements("rule", &grammar.rule));
     node.children.extend(list_elements("put", &grammar.put));
+    if !grammar.bounds.is_default() {
+        let mut bounds = XmlNode::element("bounds");
+        for (key, value) in grammar.bounds.grammar_entries() {
+            bounds.children.push(XmlNode::text(key, value.to_string()));
+        }
+        node.children.push(bounds);
+    }
     node
 }
 
@@ -938,9 +946,18 @@ fn filter_element(name: &str, filter: &LmlViewFilter) -> XmlNode {
 // Deserialization
 // ---------------------------------------------------------------------------
 
-/// Parse a document from the LML XML transfer representation.
+/// Parse a document from the LML XML transfer representation under the
+/// documented default security bounds.
 pub fn from_xml(input: &str) -> LmlResult<LmlDocument> {
-    let mut parser = XmlParser::new(input);
+    from_xml_with_bounds(input, &LmlSecurityBounds::default())
+}
+
+/// Parse a document from the LML XML transfer representation with explicit
+/// grammar security bounds enforced while parsing (before the document graph
+/// is materialized).
+pub fn from_xml_with_bounds(input: &str, bounds: &LmlSecurityBounds) -> LmlResult<LmlDocument> {
+    bounds.check_input(input)?;
+    let mut parser = XmlParser::with_bounds(input, bounds.clone());
     let root = parser.parse_document()?;
     if root.name != "document" {
         return Err(LmlError::transfer(format!(
@@ -948,17 +965,28 @@ pub fn from_xml(input: &str) -> LmlResult<LmlDocument> {
             root.name
         )));
     }
-    Ok(document_from_element(&root))
+    let document = document_from_element(&root);
+    bounds.validate_document(&document)?;
+    Ok(document)
 }
 
 struct XmlParser<'a> {
     src: &'a str,
     pos: usize,
+    bounds: LmlSecurityBounds,
+    depth: usize,
+    nodes: usize,
 }
 
 impl<'a> XmlParser<'a> {
-    fn new(src: &'a str) -> Self {
-        Self { src, pos: 0 }
+    fn with_bounds(src: &'a str, bounds: LmlSecurityBounds) -> Self {
+        Self {
+            src,
+            pos: 0,
+            bounds,
+            depth: 0,
+            nodes: 0,
+        }
     }
 
     fn rest(&self) -> &'a str {
@@ -1034,6 +1062,19 @@ impl<'a> XmlParser<'a> {
     }
 
     fn parse_element(&mut self) -> LmlResult<XmlNode> {
+        let next_depth = self.depth.saturating_add(1);
+        self.bounds.check_tree_depth(next_depth)?;
+        self.bounds.check_recursion_depth(next_depth)?;
+        let next_nodes = self.nodes.saturating_add(1);
+        self.bounds.check_node_count(next_nodes)?;
+        self.depth = next_depth;
+        self.nodes = next_nodes;
+        let result = self.parse_element_inner();
+        self.depth = self.depth.saturating_sub(1);
+        result
+    }
+
+    fn parse_element_inner(&mut self) -> LmlResult<XmlNode> {
         if self.bump_char() != Some('<') {
             return Err(LmlError::transfer("invalid XML transfer: expected '<'"));
         }
@@ -1081,6 +1122,8 @@ impl<'a> XmlParser<'a> {
             if attr_name == "xmlns" || attr_name.starts_with("xmlns:") {
                 continue;
             }
+            self.bounds
+                .check_collection_length(node.attrs.len().saturating_add(1))?;
             node.attrs
                 .push((local_name(&attr_name), decode_entities(raw)?));
         }
@@ -1127,6 +1170,8 @@ impl<'a> XmlParser<'a> {
                 continue;
             }
             if self.rest().starts_with('<') {
+                self.bounds
+                    .check_collection_length(node.children.len().saturating_add(1))?;
                 node.children.push(self.parse_element()?);
                 continue;
             }
@@ -1851,12 +1896,30 @@ fn export_from(node: &XmlNode) -> LmlInstancesExport {
 }
 
 fn grammar_from(node: &XmlNode) -> LmlGrammarDeclaration {
+    let mut bounds = LmlSecurityBounds::default();
+    if let Some(container) = node.child("bounds") {
+        for kind in BoundKind::ALL {
+            if let Some(child) = container.child(kind.key()) {
+                if let Ok(value) = child.text.trim().parse::<usize>() {
+                    bounds.set(kind, value);
+                }
+            }
+        }
+    }
+    for kind in BoundKind::ALL {
+        if let Some(child) = node.child(kind.key()) {
+            if let Ok(value) = child.text.trim().parse::<usize>() {
+                bounds.set(kind, value);
+            }
+        }
+    }
     LmlGrammarDeclaration {
         name: opt_text(node, "name"),
         source: opt_text(node, "source"),
         root: opt_text(node, "root"),
         rule: list_text(node, "rule"),
         put: list_text(node, "put"),
+        bounds,
         position: None,
     }
 }

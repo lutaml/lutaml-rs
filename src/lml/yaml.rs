@@ -1,7 +1,8 @@
 //! Narrow, owning adapter over raw YAML events. Raw scalar text avoids the
 //! arbitrary-integer -> f64 fallback in serde_yaml's generic deserializer.
+use super::bounds::LmlSecurityBounds;
 use super::{failure, pointer, Node};
-use crate::contracts::{ContractResult, ErrorReason};
+use crate::contracts::{ContractError, ContractResult, ErrorReason};
 use std::collections::HashSet;
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;
@@ -10,11 +11,26 @@ use unsafe_libyaml as unsafe_yaml;
 /// Longest radix (0x/0o/0b) integer scalar parsed through BigInt.
 const RADIX_DIGIT_LIMIT: usize = 4096;
 
+/// Failure while parsing YAML events: either a neutral contract failure or an
+/// exceeded grammar security bound.
+pub(crate) enum YamlError {
+    Contract(Box<ContractError>),
+    Bounds(super::bounds::BoundError),
+}
+
+impl From<Box<ContractError>> for YamlError {
+    fn from(error: Box<ContractError>) -> Self {
+        YamlError::Contract(error)
+    }
+}
+
 struct Parser<'input> {
     // The parser stores pointers into itself and the input. Heap allocation keeps
     // its address stable; the lifetime prevents it outliving the borrowed bytes.
     storage: Box<MaybeUninit<unsafe_yaml::yaml_parser_t>>,
     input: PhantomData<&'input [u8]>,
+    bounds: LmlSecurityBounds,
+    nodes: usize,
 }
 struct Event(unsafe_yaml::yaml_event_t);
 impl Drop for Event {
@@ -32,7 +48,7 @@ impl Drop for Parser<'_> {
     }
 }
 impl<'input> Parser<'input> {
-    fn new(input: &'input [u8]) -> ContractResult<Self> {
+    fn new(input: &'input [u8], bounds: LmlSecurityBounds) -> ContractResult<Self> {
         let mut storage = Box::<unsafe_yaml::yaml_parser_t>::new_uninit();
         // SAFETY: the allocation has the exact parser size/alignment and remains
         // stable until Drop. The borrowed input lives for the parser lifetime.
@@ -57,6 +73,8 @@ impl<'input> Parser<'input> {
         Ok(Self {
             storage,
             input: PhantomData,
+            bounds,
+            nodes: 0,
         })
     }
     fn next(&mut self, at: &str) -> ContractResult<Event> {
@@ -80,7 +98,11 @@ impl<'input> Parser<'input> {
             Ok(Event(event.assume_init()))
         }
     }
-    fn node(&mut self, event: Event, at: &str, depth: usize) -> ContractResult<Node> {
+    fn node(&mut self, event: Event, at: &str, depth: usize) -> Result<Node, YamlError> {
+        self.nodes = self.nodes.saturating_add(1);
+        if let Err(bound) = self.bounds.check_node_count(self.nodes) {
+            return Err(YamlError::Bounds(bound));
+        }
         // SAFETY: union fields are read only for their corresponding event type.
         // Value slices are parser-owned and remain valid until Event is dropped;
         // all returned Node data is copied into owned Rust allocations.
@@ -90,7 +112,8 @@ impl<'input> Parser<'input> {
                     ErrorReason::InvalidDocument,
                     at,
                     "YAML aliases are not allowed",
-                )),
+                )
+                .into()),
                 unsafe_yaml::YAML_SCALAR_EVENT => {
                     let scalar = &event.0.data.scalar;
                     properties(scalar.anchor, scalar.tag, at)?;
@@ -98,13 +121,13 @@ impl<'input> Parser<'input> {
                     let value = std::str::from_utf8(bytes)
                         .map_err(|e| failure(ErrorReason::InvalidDocument, at, e.to_string()))?;
                     if scalar.style == unsafe_yaml::YAML_PLAIN_SCALAR_STYLE {
-                        plain(value, at)
+                        plain(value, at).map_err(YamlError::Contract)
                     } else {
                         Ok(Node::String(value.into()))
                     }
                 }
                 unsafe_yaml::YAML_SEQUENCE_START_EVENT => {
-                    super::tree::nesting(at, depth)?;
+                    self.check_container(depth + 1)?;
                     let sequence = &event.0.data.sequence_start;
                     properties(sequence.anchor, sequence.tag, at)?;
                     let mut nodes = Vec::new();
@@ -114,12 +137,15 @@ impl<'input> Parser<'input> {
                         if event.0.type_ == unsafe_yaml::YAML_SEQUENCE_END_EVENT {
                             break;
                         }
+                        self.bounds
+                            .check_collection_length(nodes.len().saturating_add(1))
+                            .map_err(YamlError::Bounds)?;
                         nodes.push(self.node(event, &child, depth + 1)?);
                     }
                     Ok(Node::Array(nodes))
                 }
                 unsafe_yaml::YAML_MAPPING_START_EVENT => {
-                    super::tree::nesting(at, depth)?;
+                    self.check_container(depth + 1)?;
                     let mapping = &event.0.data.mapping_start;
                     properties(mapping.anchor, mapping.tag, at)?;
                     let mut entries = Vec::new();
@@ -134,7 +160,8 @@ impl<'input> Parser<'input> {
                                 ErrorReason::InvalidDocument,
                                 at,
                                 "mapping keys must be strings",
-                            ));
+                            )
+                            .into());
                         };
                         let child = pointer(at, &key);
                         if !names.insert(key.clone()) {
@@ -142,35 +169,71 @@ impl<'input> Parser<'input> {
                                 ErrorReason::InvalidDocument,
                                 &child,
                                 "duplicate YAML mapping key",
-                            ));
+                            )
+                            .into());
                         }
+                        self.bounds
+                            .check_collection_length(entries.len().saturating_add(1))
+                            .map_err(YamlError::Bounds)?;
                         let value = self.next(&child)?;
                         entries.push((key, self.node(value, &child, depth + 1)?));
                     }
                     Ok(Node::Object(entries))
                 }
-                _ => Err(failure(
-                    ErrorReason::InvalidDocument,
-                    at,
-                    "expected YAML data node",
-                )),
+                _ => {
+                    Err(failure(ErrorReason::InvalidDocument, at, "expected YAML data node").into())
+                }
             }
         }
     }
+
+    fn check_container(&self, depth: usize) -> Result<(), YamlError> {
+        self.bounds
+            .check_tree_depth(depth)
+            .map_err(YamlError::Bounds)?;
+        self.bounds
+            .check_recursion_depth(depth)
+            .map_err(YamlError::Bounds)?;
+        Ok(())
+    }
 }
-fn properties(anchor: *mut u8, tag: *mut u8, at: &str) -> ContractResult<()> {
+
+fn properties(anchor: *mut u8, tag: *mut u8, at: &str) -> Result<(), YamlError> {
     if !anchor.is_null() || !tag.is_null() {
         return Err(failure(
             ErrorReason::InvalidDocument,
             at,
             "YAML anchors and tags are not allowed",
-        ));
+        )
+        .into());
     }
     Ok(())
 }
 
 pub fn parse(bytes: &[u8]) -> ContractResult<Node> {
-    let mut parser = Parser::new(bytes)?;
+    let bounds = LmlSecurityBounds {
+        max_input_bytes: usize::MAX,
+        max_tree_depth: super::tree::MAX_DEPTH,
+        max_collection_length: usize::MAX,
+        max_recursion_depth: super::tree::MAX_DEPTH,
+        max_nodes: usize::MAX,
+    };
+    match parse_bounded(bytes, &bounds) {
+        Ok(node) => Ok(node),
+        Err(YamlError::Contract(error)) => Err(error),
+        Err(YamlError::Bounds(bound)) => {
+            Err(failure(ErrorReason::InvalidDocument, "", bound.message()))
+        }
+    }
+}
+
+/// Parse YAML events under the given grammar security bounds. Bounds are
+/// enforced before a node tree is returned to callers.
+pub(crate) fn parse_bounded(bytes: &[u8], bounds: &LmlSecurityBounds) -> Result<Node, YamlError> {
+    bounds
+        .check_input_bytes(bytes.len())
+        .map_err(YamlError::Bounds)?;
+    let mut parser = Parser::new(bytes, bounds.clone())?;
     if parser.next("")?.0.type_ != unsafe_yaml::YAML_STREAM_START_EVENT
         || parser.next("")?.0.type_ != unsafe_yaml::YAML_DOCUMENT_START_EVENT
     {
@@ -178,7 +241,8 @@ pub fn parse(bytes: &[u8]) -> ContractResult<Node> {
             ErrorReason::InvalidDocument,
             "",
             "expected one YAML document",
-        ));
+        )
+        .into());
     }
     let first = parser.next("")?;
     let node = parser.node(first, "", 0)?;
@@ -189,7 +253,8 @@ pub fn parse(bytes: &[u8]) -> ContractResult<Node> {
             ErrorReason::InvalidDocument,
             "",
             "multiple YAML documents are not allowed",
-        ));
+        )
+        .into());
     }
     Ok(node)
 }

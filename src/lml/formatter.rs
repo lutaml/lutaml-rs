@@ -331,6 +331,9 @@ impl<'a> CanonicalFormatter<'a> {
                     for entry in &grammar.put {
                         f.line(format!("put {entry}"));
                     }
+                    for (key, value) in grammar.bounds.grammar_entries() {
+                        f.line(format!("{key} {value}"));
+                    }
                 });
             });
         }

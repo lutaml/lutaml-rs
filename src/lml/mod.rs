@@ -5,6 +5,7 @@
 //! `Lutaml::Lml::Document` and its node classes), the JSON/YAML/XML transfers,
 //! the canonical LML formatter, the `.lml` text parser, and the pure-LML
 //! runtime.
+pub mod bounds;
 pub mod document;
 pub mod error;
 pub mod executable;
@@ -20,6 +21,12 @@ pub mod xml_transfer;
 mod yaml;
 
 use crate::contracts::*;
+pub use bounds::{
+    scan_xml_shape, BoundError, BoundKind, LmlSecurityBounds, XmlShape, CODE_MAX_COLLECTION_LENGTH,
+    CODE_MAX_INPUT_BYTES, CODE_MAX_NODES, CODE_MAX_RECURSION_DEPTH, CODE_MAX_TREE_DEPTH,
+    DEFAULT_MAX_COLLECTION_LENGTH, DEFAULT_MAX_INPUT_BYTES, DEFAULT_MAX_NODES,
+    DEFAULT_MAX_RECURSION_DEPTH, DEFAULT_MAX_TREE_DEPTH,
+};
 pub use document::{
     LmlAction, LmlAssociation, LmlAttribute, LmlCardinality, LmlCollection, LmlConstraint,
     LmlDataType, LmlDerivedField, LmlDiagram, LmlDocument, LmlEnum, LmlFidelity,
@@ -32,17 +39,18 @@ pub use document::{
 pub use error::{LmlError, LmlErrorKind, LmlResult};
 pub use executable::{ModelAttribute, ModelCodec, ModelFormat, ModelInstance, ModelValue};
 pub use formatter::{format_canonical, quote_always, quote_scalar, CanonicalFormatter};
-pub use parse::parse_lml;
+pub use parse::{parse_lml, parse_lml_with_bounds};
 pub use runtime::{
-    compile_model, hydrate_instance, load_directory, CompiledAttribute, CompiledClass,
-    CompiledDataType, CompiledEnum, CompiledModel, CompiledPrimitive, CompiledTypeRef,
-    HydratedAttribute, HydratedInstance, LmlRuntime,
+    compile_model, hydrate_instance, hydrate_instance_with_bounds, load_directory,
+    CompiledAttribute, CompiledClass, CompiledDataType, CompiledEnum, CompiledModel,
+    CompiledPrimitive, CompiledTypeRef, HydratedAttribute, HydratedInstance, LmlRuntime,
 };
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 pub use transfer::{
-    from_json, from_xml, from_yaml, to_json, to_xml, to_xml_with_prefix, to_yaml,
-    TRANSFER_XML_NAMESPACE, TRANSFER_XML_PREFIX,
+    from_json, from_json_with_bounds, from_xml, from_xml_with_bounds, from_yaml,
+    from_yaml_with_bounds, to_json, to_xml, to_xml_with_prefix, to_yaml, TRANSFER_XML_NAMESPACE,
+    TRANSFER_XML_PREFIX,
 };
 pub use tree::Node;
 
