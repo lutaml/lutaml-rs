@@ -63,8 +63,11 @@ fn execution_error(error: ExecutionError) -> Box<ContractError> {
                     Some(&plan),
                     (!attribute.is_empty()).then_some(attribute.as_str()),
                     "/output",
-                    format!(
-                        "the hand-written hook {hook} is not implemented; install it with implement_serialization"
+                    crate::capability::clause_detail(
+                        &crate::capability::MODEL_CUSTOM_METHOD,
+                        format!(
+                            "the hand-written hook {hook} is not implemented; install it with implement_serialization"
+                        ),
                     ),
                 );
                 err.rule = Some(hook);
@@ -91,7 +94,10 @@ fn execution_error(error: ExecutionError) -> Box<ContractError> {
                     Some(&plan),
                     attribute.as_deref(),
                     "/plan",
-                    "runtime value_map override is refused",
+                    crate::capability::clause_detail(
+                        &crate::capability::MODEL_VALUE_MAP,
+                        "runtime value_map override is refused",
+                    ),
                 );
                 err.attribute = attribute;
                 err
@@ -126,7 +132,10 @@ fn execution_error(error: ExecutionError) -> Box<ContractError> {
             Some(&plan_id),
             None,
             "/plan",
-            format!("format {format} is not executable here"),
+            crate::capability::clause_detail(
+                &crate::capability::FORMAT_UNSUPPORTED,
+                format!("format {format} is not executable here"),
+            ),
         ),
         ExecutionError::LaneUnavailable { format, lane } => failure(
             ErrorReason::UnsupportedFormat,
@@ -1148,6 +1157,7 @@ pub struct PortableRuntime {
     yaml_graph: PlanGraph,
     toml_graph: PlanGraph,
     xml_graph: PlanGraph,
+    hash_graph: PlanGraph,
 }
 
 impl PortableRuntime {
@@ -1160,6 +1170,7 @@ impl PortableRuntime {
         let yaml_graph = compile_plan_graph(declaration.bundle(), PlanFormat::Yaml)?;
         let toml_graph = compile_plan_graph(declaration.bundle(), PlanFormat::Toml)?;
         let xml_graph = compile_plan_graph(declaration.bundle(), PlanFormat::Xml)?;
+        let hash_graph = compile_plan_graph(declaration.bundle(), PlanFormat::Hash)?;
         Ok(Self {
             declaration,
             materialized,
@@ -1169,6 +1180,7 @@ impl PortableRuntime {
             yaml_graph,
             toml_graph,
             xml_graph,
+            hash_graph,
         })
     }
 
@@ -1203,7 +1215,7 @@ impl PortableRuntime {
             PlanFormat::Yaml => Some(&self.yaml_graph),
             PlanFormat::Toml => Some(&self.toml_graph),
             PlanFormat::Xml => Some(&self.xml_graph),
-            _ => None,
+            PlanFormat::Hash => Some(&self.hash_graph),
         }
     }
 
@@ -1229,7 +1241,10 @@ impl PortableRuntime {
                 Some(model_id),
                 None,
                 "/plan",
-                format!("format {format} is not executable here"),
+                crate::capability::clause_detail(
+                    &crate::capability::FORMAT_UNSUPPORTED,
+                    format!("format {format} is not executable here"),
+                ),
             )
         })?;
         self.executor()
@@ -1262,7 +1277,10 @@ impl PortableRuntime {
                 Some(model_id),
                 None,
                 "/plan",
-                format!("format {format} is not executable here"),
+                crate::capability::clause_detail(
+                    &crate::capability::FORMAT_UNSUPPORTED,
+                    format!("format {format} is not executable here"),
+                ),
             )
         })?;
         self.executor()

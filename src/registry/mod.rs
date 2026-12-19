@@ -62,6 +62,15 @@ use crate::plan::PlanFormat;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// Resolve a format name against the capability matrix. Supported formats
+/// return their capability entry; refused and unknown formats return a
+/// structured [`crate::capability::NamedRefusal`] instead of a silent fallback.
+pub fn format_capability(
+    format: &str,
+) -> Result<&'static crate::capability::CapabilityEntry, crate::capability::NamedRefusal> {
+    crate::capability::require_format(format)
+}
+
 /// The built-in declarations: XML, JSON, YAML, TOML, INI, and LML.
 pub fn builtin_declarations() -> Vec<DocumentDeclaration> {
     vec![
@@ -571,7 +580,10 @@ impl Registry {
             FormatKind::Grammar => self.parse_grammar(declaration, content),
             FormatKind::Custom => Err(parse_error(
                 declaration,
-                "custom format has no built-in parser; register a grammar lens or parse externally",
+                crate::capability::clause_detail(
+                    &crate::capability::FORMAT_CUSTOM_ADAPTER,
+                    "custom format has no built-in parser; register a grammar lens or parse externally",
+                ),
             )),
         }
     }

@@ -1406,6 +1406,19 @@ pub enum Refusal {
     },
 }
 
+impl Refusal {
+    /// The stable named clause for this refusal, when one applies.
+    pub fn refusal_clause(&self) -> Option<&'static crate::capability::RefusalClause> {
+        match self {
+            Self::CustomMethod { .. } => Some(&crate::capability::MODEL_CUSTOM_METHOD),
+            Self::RuntimeValueMapOverride { .. } => Some(&crate::capability::MODEL_VALUE_MAP),
+            Self::CustomTypeWithoutBinding { .. }
+            | Self::UnsupportedShape { .. }
+            | Self::XmlRowNotSerializable { .. } => None,
+        }
+    }
+}
+
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -1466,6 +1479,16 @@ pub enum PlanError {
     SessionAborted {
         detail: String,
     },
+}
+
+impl PlanError {
+    /// The stable named clause carried by a refused plan error, if any.
+    pub fn refusal_clause(&self) -> Option<&'static crate::capability::RefusalClause> {
+        match self {
+            Self::Refused(refusal) => refusal.refusal_clause(),
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Display for PlanError {

@@ -1,0 +1,558 @@
+= Model and serialization format capability parity
+
+This document records the Rust engine's capability matrices for
+https://github.com/lutaml/lutaml-rs/issues/72[issue #72] (model architecture and
+validation parity) and
+https://github.com/lutaml/lutaml-rs/issues/73[issue #73] (serialization format
+coverage parity). The machine-readable source of truth is
+`crate::capability` (`src/capability.rs`); the tables below render the same
+entries. `docs/parity/inventory.yaml` remains the separate reviewed inventory
+and is intentionally not rewritten here.
+
+Every matrix row has one of three statuses:
+
+[cols="1,4",options="header"]
+|===
+|Status |Meaning
+
+|`supported`
+|Implemented with parity evidence (declaration, materialization, plan execution,
+codec or focused tests).
+
+|`partial`
+|A named subset is implemented and evidence is recorded; the remaining scope is
+stated in the row.
+
+|`refused`
+|Not implemented. The row carries a stable named refusal clause id; unsupported
+input refuses with that clause and never falls back silently.
+|===
+
+== Named refusal clauses
+
+Unsupported declarations and formats return a structured marker in the error
+`detail`:
+
+[source,text]
+----
+refused clause <clause-id>: <detail>
+----
+
+Rust callers can use the helpers in `lutaml_rs::capability`:
+
+* `capability::lookup(id_or_alias)` returns the matrix entry.
+* `capability::refusal_clause(id_or_alias)` returns the attached clause.
+* `capability::clause_detail(&clause, detail)` builds the structured detail.
+* `capability::parse_refusal_clause(detail)` recovers the clause id.
+* `ContractError::refusal_clause()` and `PlanError::refusal_clause()` recover
+  the clause id from errors.
+* `capability::require_format(name)` and `capability::plan_format(name)` return
+  a `NamedRefusal` for refused or unknown formats.
+* `registry::format_capability(name)` exposes the same lookup/refusal through
+  the document registry.
+
+The LML validator and portable importer use these clauses for refused model
+members, union type kinds, executable defaults and rules, bundle runtime
+declarations, and unsupported mapping formats. The plan executor and portable
+runtime use them for serialization hooks, runtime `value_map` overrides and
+unsupported formats; the registry uses the custom-adapter clause when a
+metadata-only custom declaration is parsed.
+
+== Model architecture and validation matrix
+
+[cols="2,1,2,3",options="header"]
+|===
+|Capability ID |Status |Refusal clause |Scope and evidence
+
+|`model.choices.v1`
+|`supported`
+|—
+|Explicit model choices v1 with `min`/`max`/`format`/`members`, nested groups and
+the `model.choices.v1` capability gate; codecs defer validation.
+Evidence: `src/lml/validate/mod.rs`, `src/portable/mod.rs`,
+`tests/model_choices.rs`, `tests/parity.rs`, `tests/capability_parity.rs`.
+
+|`model.enums`
+|`supported`
+|—
+|Attribute `values` metadata is type-checked, deduplicated and default-checked;
+named enum values are emitted.
+Evidence: `src/lml/validate/defaults.rs`, `src/generator/named_values.rs`,
+`tests/named_enums.rs`, `tests/generator.rs`, `tests/capability_parity.rs`.
+
+|`model.facets`
+|`supported`
+|—
+|Pattern, `white_space` (preserve/replace/collapse), length bounds, digit
+facets, ordered bounds and enumeration facets validate declarations and
+checked defaults.
+Evidence: `src/portable/mod.rs`, `src/lml/validate/defaults.rs`,
+`tests/portable.rs`, `tests/lml.rs`, `tests/capability_parity.rs`.
+
+|`model.constraints`
+|`supported`
+|—
+|Required attributes, declared collection min/max bounds, enum membership,
+choice bounds and plan-time required/type checks.
+Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/defaults.rs`,
+`src/plan/mod.rs`, `tests/lml.rs`, `tests/model_choices.rs`,
+`tests/capability_parity.rs`.
+
+|`model.defaults`
+|`supported`
+|—
+|Typed neutral defaults (including null and collection defaults) validate
+against type, enum and facets and apply through plan absent actions.
+Evidence: `src/lml/validate/defaults.rs`, `src/portable/mod.rs`,
+`src/generator/mod.rs`, `tests/lml.rs`, `tests/portable.rs`,
+`tests/plan_executor.rs`.
+
+|`model.collections`
+|`supported`
+|—
+|Bounded collections, `initialize_empty`, scalar/model collections, child maps
+and declarative sorting in generated plan rows.
+Evidence: `src/contracts.rs`, `src/lml/validate/defaults.rs`,
+`src/portable/plan.rs`, `tests/collection_sorting.rs`,
+`tests/serialization_lanes.rs`, `tests/capability_parity.rs`.
+
+|`model.collections.sorting`
+|`partial`
+|—
+|Sorting by a scalar string/token/integer member with asc/desc,
+`input_order` ties and `last` missing is supported; unmodelled Ruby collection
+APIs remain host-only.
+Evidence: `src/lml/validate/defaults.rs`, `tests/collection_sorting.rs`,
+`tests/parity.rs`.
+
+|`model.namespace`
+|`supported`
+|—
+|`inherit`/`unqualified`/`uri` namespace modes, effective rule namespaces and
+prefixed XML plan rows resolve as declared.
+Evidence: `src/portable/mod.rs`, `src/plan/xml.rs`,
+`src/lml/validate/mapping.rs`, `tests/portable.rs`,
+`tests/serialization_lanes.rs`, `tests/capability_parity.rs`.
+
+|`model.polymorphism`
+|`supported`
+|—
+|Declared and rule-level discriminator case maps, static class maps and
+trusted dynamic polymorphic bindings hydrate and emit through plan rows.
+Evidence: `src/lml/validate/graph.rs`, `src/portable/bindings.rs`,
+`src/plan/mod.rs`, `tests/portable.rs`, `tests/generator.rs`, `tests/parity.rs`,
+`tests/capability_parity.rs`.
+
+|`model.custom-initialize`
+|`supported`
+|—
+|The `custom_initialize: true` marker loads, checksums, materializes and emits
+the named construction stub; no initializer body executes or exports.
+Evidence: `src/lml/validate/mod.rs`, `src/portable/mod.rs`,
+`src/generator/mod.rs`, `tests/portable.rs`, `tests/generator.rs`,
+`tests/lml.rs`.
+
+|`model.bindings`
+|`supported`
+|—
+|`DefaultBindings` constants and `PolymorphicBindings` dynamic case tables are
+validated, matched by name and refused when malformed or unused.
+Evidence: `src/portable/bindings.rs`, `src/portable/mod.rs`,
+`tests/portable.rs`, `tests/capability_parity.rs`.
+
+|`model.registers`
+|`supported`
+|—
+|`Model@register` identifiers select declared models and mappings; same-name
+models in different registers receive deterministic generated names.
+Evidence: `src/contracts.rs`, `src/generator/mod.rs`, `src/portable/mod.rs`,
+`tests/register_resolution.rs`, `tests/capability_parity.rs`.
+
+|`model.type-substitution`
+|`supported`
+|—
+|Bundle-level `type_substitutions` rewrite model references and discriminator
+cases inside one register; cross-register or dangling substitutions refuse.
+Evidence: `src/lml/validate/graph.rs`, `src/lml/mod.rs`,
+`tests/register_resolution.rs`.
+
+|`model.sequence`
+|`partial`
+|—
+|XML sequence/choice compositor declarations validate and lower into ordered
+XML plan rows; full Ruby `Sequence` reconstruction and positional enforcement
+remain open.
+Evidence: `src/contracts.rs`, `src/lml/validate/mapping.rs`,
+`src/portable/plan.rs`, `tests/lml.rs`.
+
+|`model.ordered-content`
+|`supported`
+|—
+|The versioned `ordered_content` descriptor (`__lml_content`, version 1)
+validates, checksums and validates instance mixed-content tokens.
+Evidence: `src/lml/validate/mod.rs`, `src/lml/mod.rs`, `tests/lml.rs`,
+`tests/lml_pipeline.rs`.
+
+|`model.value-policy`
+|`partial`
+|—
+|Absent actions, explicit null vs absent, render policies and default
+provenance are represented; the complete Ruby `ValuePolicy` matrix (whole-value
+custom types, unions) is not.
+Evidence: `src/contracts.rs`, `src/plan/mod.rs`, `src/portable/plan.rs`,
+`tests/plan_executor.rs`, `tests/portable.rs`.
+
+|`model.serialization-hooks`
+|`supported`
+|—
+|Hook names travel without bodies; every declared directional hook slot
+refuses by key and name until the consumer installs it.
+Evidence: `src/contracts.rs`, `src/portable/bindings.rs`, `src/plan/mod.rs`,
+`tests/portable.rs`, `tests/lml.rs`.
+
+|`model.type-resolution`
+|`partial`
+|—
+|Builtin, model, named value and register IDs resolve and validate references;
+custom Ruby `TypeResolver`/`TypeContext` fallback chains are refused
+separately.
+Evidence: `src/lml/validate/graph.rs`, `src/portable/mod.rs`,
+`src/generator/mod.rs`.
+
+|`model.custom-collection`
+|`partial`
+|—
+|A named collection class travels as `collection.class` and requires a trusted
+binding; Ruby collection methods and unbound custom classes refuse.
+Evidence: `src/portable/mod.rs`, `src/portable/plan.rs`, `tests/parity.rs`.
+
+|`model.executable-default`
+|`refused`
+|`model.executable-default`
+|Proc/lambda/delegated defaults have no declarative form; supply constants
+through `DefaultBindings`.
+Evidence: `src/lml/validate/defaults.rs`, `src/lml/validate/mod.rs`.
+
+|`model.custom-method`
+|`refused`
+|`model.custom-method`
+|Executable `with:`/method/callback hooks refuse by name; only declared
+`custom` hook names are portable.
+Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`.
+
+|`model.value-transformer`
+|`refused`
+|`model.value-transformer`
+|`ValueTransformer` classes and executable transform rules refuse by name at
+declaration and rule level.
+Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`,
+`tests/parity.rs`.
+
+|`model.union`
+|`refused`
+|`model.union`
+|Union attributes and union type kind declarations refuse by name with no
+portable spelling.
+Evidence: `src/lml/validate/defaults.rs`, `tests/parity.rs`.
+
+|`model.consolidation`
+|`refused`
+|`model.consolidation`
+|Consolidation maps and pattern chunking require Ruby host grouping and
+dispatch.
+Evidence: `src/lml/validate/mod.rs`.
+
+|`model.organization`
+|`refused`
+|`model.organization`
+|Collection organization metadata requires Ruby host collection classes.
+Evidence: `src/lml/validate/mod.rs`.
+
+|`model.liquid`
+|`refused`
+|`model.liquid`
+|Liquid drops, mappings and indexed access are Ruby host features.
+Evidence: `src/lml/validate/mod.rs`.
+
+|`model.delegate`
+|`refused`
+|`model.delegate`
+|Delegated attribute mappings require Ruby host objects.
+Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`.
+
+|`model.derived-attribute`
+|`refused`
+|`model.derived-attribute`
+|Derived (method-backed) attributes require Ruby host readers.
+Evidence: `src/lml/validate/mod.rs`.
+
+|`model.when-attribute`
+|`refused`
+|`model.when-attribute`
+|`when_attribute` partition rules are not implemented; use a declared
+discriminator (polymorphism).
+Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`.
+
+|`model.value-map`
+|`refused`
+|`model.value-map`
+|`value_map` conversions have no portable declaration and runtime overrides
+refuse.
+Evidence: `src/lml/validate/mod.rs`, `src/plan/mod.rs`,
+`src/portable/plan.rs`.
+
+|`model.inheritance-merge`
+|`refused`
+|`model.inheritance-merge`
+|Ruby inheritance and mapping-merge policies are not portable.
+Evidence: `src/lml/validate/mod.rs`.
+
+|`model.evolution`
+|`refused`
+|`model.evolution`
+|Model evolution and versioning steps require Ruby host metadata.
+Evidence: `src/lml/validate/mod.rs`.
+
+|`model.validation-framework`
+|`refused`
+|`model.validation-framework`
+|The Ruby validation profile/rule/report/remediation framework is not
+implemented.
+Evidence: `src/lml/validate/mod.rs`.
+
+|`model.runtime-register`
+|`refused`
+|`model.runtime-register`
+|Runtime register mutation requires Ruby host type-registry objects.
+Evidence: `src/lml/validate/graph.rs`, `tests/register_resolution.rs`.
+
+|`model.namespace-binding`
+|`refused`
+|`model.namespace-binding`
+|Live namespace binding objects require Ruby host classes.
+Evidence: `src/lml/validate/graph.rs`, `tests/register_resolution.rs`.
+
+|`model.type-context`
+|`refused`
+|`model.type-context`
+|Custom type resolver/context fallbacks and live substitutions are Ruby host
+mechanisms.
+Evidence: `src/lml/validate/mod.rs`.
+
+|`model.imperative-element-order`
+|`refused`
+|`model.imperative-element-order`
+|Imperative `element_order` and ordered callbacks have no declarative
+equivalent; declarative `ordered_content` is supported instead.
+Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`.
+|===
+
+== Serialization format coverage matrix
+
+Supported formats: `xml`, `json`, `yaml`, `toml`, `hash`. LML declarations and
+the executable LML document graph are also supported.
+
+[cols="2,1,2,3",options="header"]
+|===
+|Capability ID |Status |Refusal clause |Scope and evidence
+
+|`format.xml`
+|`supported`
+|—
+|XML mapping declarations, XML plan rows on the host tree executor, the
+`leptris` lane behind its feature and moxml codegen behind `xml`. Ruby XML
+document/content options remain separately refused.
+Evidence: `src/plan/xml.rs`, `src/executor/xml.rs`,
+`src/lanes/leptris_lane.rs`, `src/xml/mod.rs`,
+`tests/serialization_lanes.rs`, `tests/xml_runtime.rs`,
+`tests/capability_parity.rs`.
+
+|`format.json`
+|`supported`
+|—
+|JSON mapping declarations, key-value plan rows, generated JSON codecs and the
+`yeptris` lane behind the `yaml` feature. Ruby generator options remain
+separately refused.
+Evidence: `src/plan/mod.rs`, `src/portable/plan.rs`,
+`src/lanes/yeptris_lane.rs`, `src/codecs/mod.rs`, `tests/json.rs`,
+`tests/portable.rs`, `tests/parity.rs`, `tests/capability_parity.rs`.
+
+|`format.yaml`
+|`supported`
+|—
+|YAML plan rows and the `yeptris` lane, raw YAML tree loading for LML and
+registry parsing; multi-document streams are separately refused.
+Evidence: `src/lanes/yeptris_lane.rs`, `src/lml/tree.rs`,
+`src/registry/mod.rs`, `src/portable/plan.rs`, `tests/lml.rs`,
+`tests/registry.rs`, `tests/portable.rs`.
+
+|`format.toml`
+|`supported`
+|—
+|TOML mapping rows, generated codecs and the `teptris` lane; TOML's no-null
+contract keeps null-valued shapes refused.
+Evidence: `src/lanes/toml_lane.rs`, `src/codecs/toml.rs`,
+`src/lml/executable/toml.rs`, `src/registry/mod.rs`, `tests/toml.rs`,
+`tests/portable.rs`.
+
+|`format.hash`
+|`supported`
+|—
+|The host key-value lane executes Hash plans and generated Hash readers/writers
+reuse the JSON mapping.
+Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`, `src/portable/plan.rs`,
+`src/portable/bindings.rs`, `tests/parity.rs`,
+`tests/serialization_lanes.rs`, `tests/capability_parity.rs`.
+
+|`format.key-value`
+|`supported`
+|—
+|Shared key aliases, render policies, child/root mappings and plan refusal
+gates serve JSON, YAML, TOML and Hash.
+Evidence: `src/contracts.rs`, `src/portable/plan.rs`, `src/lanes/mod.rs`,
+`tests/portable.rs`, `tests/plan_executor.rs`.
+
+|`format.lml`
+|`supported`
+|—
+|Neutral portable-exact JSON/YAML declarations, validation, canonical identity,
+the executable LML document graph/parser and registry parsing.
+Evidence: `src/lml/mod.rs`, `src/lml/validate/mod.rs`, `src/portable/mod.rs`,
+`src/registry/mod.rs`, `tests/lml.rs`, `tests/lml_pipeline.rs`,
+`tests/portable.rs`.
+
+|`format.jsonl`
+|`refused`
+|`format.jsonl`
+|No stream lane or plan format; generated JSON codecs expose a JSONL helper,
+but format selection refuses.
+Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`.
+
+|`format.yamls`
+|`refused`
+|`format.yamls`
+|Multi-document YAML streams are refused; single-document YAML is supported.
+Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`.
+
+|`format.jsonld`
+|`refused`
+|`format.jsonld`
+|Linked-data contexts, IDs, type terms and configured JSON adapter options are
+not implemented.
+Evidence: `src/plan/mod.rs`, `src/registry/mod.rs`.
+
+|`format.yamlld`
+|`refused`
+|`format.yamlld`
+|Linked-data YAML mappings and representation options are not implemented.
+Evidence: `src/plan/mod.rs`, `src/registry/mod.rs`.
+
+|`format.rdf`
+|`refused`
+|`format.rdf`
+|RDF graph statements, IRIs, literals, language/datatype tags, namespaces and
+member mappings are not implemented.
+Evidence: `src/plan/mod.rs`, `src/registry/mod.rs`.
+
+|`format.turtle`
+|`refused`
+|`format.turtle`
+|RDF/Turtle graph parsing, emission, register selection and adapter options are
+not implemented.
+Evidence: `src/plan/mod.rs`, `src/registry/mod.rs`.
+
+|`format.vformat`
+|`refused`
+|`format.vformat`
+|The structured-property VFormat codec and mappings are not implemented.
+Evidence: `src/plan/mod.rs`, `src/registry/mod.rs`.
+
+|`format.custom-adapter`
+|`refused`
+|`format.custom-adapter`
+|Registry declarations remain detection/selection metadata only; arbitrary
+adapter registration is refused.
+Evidence: `src/registry/mod.rs`.
+
+|`format.serialization-profile`
+|`refused`
+|`format.serialization-profile`
+|Ruby #176 mapping/serialization profiles are not represented in compiled
+plans.
+Evidence: `src/plan/mod.rs`, `src/registry/mod.rs`.
+
+|`format.json.generator-options`
+|`refused`
+|`format.json.generator-options`
+|`pretty`, `allow_duplicate_key`, `allow_nan`, `array_nl`, `as_json`,
+`ascii_only` and `buffer_initial_length` options are refused.
+Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`.
+
+|`format.xml.document-options`
+|`refused`
+|`format.xml.document-options`
+|XML declaration, encoding, doctype, indentation and root/no-root option sets
+are refused.
+Evidence: `src/plan/mod.rs`, `src/plan/xml.rs`.
+
+|`format.engine-selection`
+|`refused`
+|`format.engine-selection`
+|Lane selection is compile-time through Cargo features and is never
+environment- or config-driven.
+Evidence: `src/lanes/mod.rs`.
+
+|`format.vcard`
+|`refused`
+|`format.vcard`
+|The vCard format namespace and mappings are not implemented.
+Evidence: `src/plan/mod.rs`, `src/registry/mod.rs`.
+
+|`format.vobject`
+|`refused`
+|`format.vobject`
+|The vObject format namespace and mappings are not implemented.
+Evidence: `src/plan/mod.rs`, `src/registry/mod.rs`.
+|===
+
+== Execution feature matrix
+
+[cols="2,1,3",options="header"]
+|===
+|Capability ID |Status |Scope and evidence
+
+|`execution.plan-wire`
+|`supported`
+|Versioned plan graphs compile atomically and hydrate/emit through the explicit
+frame-stack executor with refusal gates. Evidence: `src/plan/mod.rs`,
+`src/executor/mod.rs`, `tests/plan_executor.rs`.
+
+|`execution.lanes`
+|`supported`
+|Each format resolves to one explicit lane family
+(leptris/yeptris/teptris/host), probed by compiled capabilities and never
+environment-driven. Evidence: `src/lanes/mod.rs`, `tests/serialization_lanes.rs`.
+
+|`execution.generated-codecs`
+|`supported`
+|Model, JSON and XML emitters generate deterministic Rust types, codecs and
+validation hooks from the same bundle identity. Evidence:
+`src/generator/mod.rs`, `src/codecs/mod.rs`, `src/xml/mod.rs`,
+`tests/generator.rs`, `tests/json.rs`, `tests/xml_runtime.rs`.
+|===
+
+== Tests
+
+`tests/capability_parity.rs` exercises the matrices and assertions above:
+
+* Matrix invariants, alias lookup and clause round-tripping.
+* Supported model/validation fixtures: explicit choices v1, enums, facets
+  (pattern/white_space), constraints/cardinality, defaults, collections,
+  namespaces, polymorphism, `custom_initialize` and trusted bindings.
+* Refusal-clause coverage for Liquid, unions, consolidations, organizations,
+  executable constructs, delegates, derived attributes, `when_attribute`,
+  `value_map`, runtime registers/namespace bindings and unsupported rule keys.
+* Round trips for XML/JSON/YAML/TOML/Hash and named-clause refusal for JSONL,
+  YAMLS, JSON-LD, YAML-LD, RDF, Turtle, VFormat, custom adapters,
+  serialization profiles and missing options, including the registry wrapper
+  and the custom-adapter clause.

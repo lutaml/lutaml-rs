@@ -1,0 +1,876 @@
+//! Issue #72/#73 capability matrices, named refusal clauses, supported model
+//! and format parity fixtures, and explicit refusal (never silent fallback)
+//! coverage for unsupported Ruby features and formats.
+#![cfg(feature = "generator")]
+
+use lutaml_rs::capability::{
+    all_capabilities, clause_detail, execution_capabilities, format_capabilities, lookup,
+    model_capabilities, parse_refusal_clause, plan_format as capability_plan_format,
+    refusal_clause, refuse, require_format, supported_formats, CapabilityStatus,
+};
+use lutaml_rs::contracts::{
+    BuiltinType, Collection, ErrorReason, InputFormat, NeutralValue, TypeBinding, TypeBindings,
+};
+use lutaml_rs::executor::{Executor, HydratedValue, XmlDocument};
+use lutaml_rs::plan::{
+    Plan, PlanFormat, PlanGraph, ScalarType, XmlNamespaceForm, XmlRow, XmlRowKind,
+};
+use lutaml_rs::portable::{
+    DefaultBindings, MaterializeOptions, PolymorphicBindings, PortableDeclaration, WhiteSpace,
+};
+use lutaml_rs::registry::{
+    format_capability as registry_format_capability, DocumentDeclaration, DocumentQuery,
+    FormatKind, RegistryBuilder, RegistryError,
+};
+use lutaml_rs::value::Value;
+use serde_json::{json, Value as Json};
+use std::collections::BTreeSet;
+
+fn binding(ids: &[&str]) -> MaterializeOptions {
+    let mut type_bindings = TypeBindings::new();
+    for id in ids {
+        type_bindings.insert(
+            (*id).to_owned(),
+            TypeBinding {
+                rust_type: "String".into(),
+                codec: None,
+            },
+        );
+    }
+    MaterializeOptions { type_bindings }
+}
+
+fn base_bundle() -> Json {
+    json!({
+        "lml_bundle": 1,
+        "roots": ["Example::Node@default"],
+        "models": {
+            "Example::Node@default": {
+                "lml": 2,
+                "model": "Example::Node",
+                "register": "default",
+                "attributes": [
+                    {
+                        "name": "value",
+                        "type": {"kind": "builtin", "name": "string"}
+                    }
+                ],
+                "mappings": {
+                    "json": {
+                        "rules": [{"key": ["value"], "to": "value"}]
+                    }
+                }
+            }
+        },
+        "value_types": {},
+        "capabilities": ["json"]
+    })
+}
+
+fn load_error(bundle: &Json) -> Box<lutaml_rs::contracts::ContractError> {
+    PortableDeclaration::load_json(&serde_json::to_string(bundle).unwrap()).unwrap_err()
+}
+
+#[test]
+fn capability_matrices_are_complete_and_lookup_by_alias_and_clause() {
+    let all = all_capabilities();
+    let mut ids = BTreeSet::new();
+    for entry in &all {
+        assert!(ids.insert(entry.id), "duplicate capability id {}", entry.id);
+        assert!(!entry.title.is_empty(), "{}", entry.id);
+        assert!(!entry.scope.is_empty(), "{}", entry.id);
+        assert!(!entry.evidence.is_empty(), "{}", entry.id);
+        assert_eq!(
+            entry.status == CapabilityStatus::Refused,
+            entry.clause.is_some(),
+            "{} refusal clause invariant",
+            entry.id
+        );
+        if let Some(clause) = entry.clause {
+            let detail = clause_detail(clause, "probe");
+            assert!(detail.starts_with("refused clause "));
+            assert_eq!(parse_refusal_clause(&detail), Some(clause.id));
+            assert!(lookup(clause.id).is_some(), "clause lookup {}", clause.id);
+            assert_eq!(
+                lutaml_rs::capability::clause_by_id(clause.id).map(|c| c.id),
+                Some(clause.id)
+            );
+        }
+    }
+    assert!(model_capabilities().len() >= 25);
+    assert!(format_capabilities().len() >= 15);
+    assert!(execution_capabilities().len() >= 3);
+
+    assert_eq!(
+        supported_formats(),
+        &["xml", "json", "yaml", "toml", "hash"]
+    );
+    for name in [
+        "xml",
+        "json",
+        "yaml",
+        "yml",
+        "toml",
+        "hash",
+        "key_value",
+        "lml",
+    ] {
+        let entry = lookup(name).unwrap_or_else(|| panic!("lookup failed for {name}"));
+        assert_eq!(entry.status, CapabilityStatus::Supported, "{name}");
+    }
+    for (query, expected) in [
+        ("choice", "model.choices.v1"),
+        ("restriction.pattern", "model.facets"),
+        ("xml.namespaces", "model.namespace"),
+        ("liquid", "model.liquid"),
+        ("union", "model.union"),
+        ("consolidation", "model.consolidation"),
+        ("organization", "model.organization"),
+        ("value_transformer", "model.value-transformer"),
+        ("when_attribute", "model.when-attribute"),
+        ("delegate", "model.delegate"),
+        ("derived", "model.derived-attribute"),
+        ("register.runtime", "model.runtime-register"),
+        ("namespace.ruby-binding", "model.namespace-binding"),
+        ("jsonl", "format.jsonl"),
+        ("JSON Lines", "format.jsonl"),
+        ("JSON-LD", "format.jsonld"),
+        ("YAML-LD", "format.yamlld"),
+        ("rdf", "format.rdf"),
+        ("turtle", "format.turtle"),
+        ("vformat", "format.vformat"),
+        ("custom_adapters", "format.custom-adapter"),
+        ("serialization_profiles", "format.serialization-profile"),
+        ("adapters.engine-selection", "format.engine-selection"),
+    ] {
+        let entry = lookup(query).unwrap_or_else(|| panic!("lookup failed for {query}"));
+        assert_eq!(entry.id, expected, "{query}");
+    }
+    assert_eq!(refusal_clause("union").unwrap().id, "model.union");
+    assert_eq!(refusal_clause("jsonl").unwrap().id, "format.jsonl");
+    assert!(refusal_clause("model.enums").is_none());
+    let structured = refuse("model.consolidation", "probe detail").unwrap();
+    assert!(structured
+        .line()
+        .contains("refused clause model.consolidation:"));
+    assert!(refuse("model.enums", "probe").is_none());
+}
+
+#[test]
+fn supported_model_and_validation_fixtures_materialize_with_parity_evidence() {
+    // Explicit model choices v1 (Ruby source-produced fixture).
+    let choices_fixture: Json =
+        serde_json::from_str(include_str!("fixtures/model_choices.json")).unwrap();
+    let declaration =
+        PortableDeclaration::load_json(&choices_fixture["bundle"].to_string()).unwrap();
+    let materialized = declaration.materialize().unwrap();
+    let plain = materialized
+        .model("LmlModelChoicesFixtures::Plain@default")
+        .unwrap();
+    let choices = plain.choices.as_ref().unwrap();
+    assert_eq!(choices.version, 1);
+    assert_eq!(choices.validation, "explicit");
+    assert_eq!(choices.groups[0].min, 1);
+    assert_eq!(choices.groups[0].max, Some(1));
+    assert_eq!(choices.groups[0].format.as_deref(), Some("xml"));
+    assert_eq!(choices.groups[0].members.len(), 2);
+    assert_eq!(
+        lookup("model.choices.v1").unwrap().status,
+        CapabilityStatus::Supported
+    );
+
+    // Enums, facets/pattern/white_space, constraints/cardinality and defaults.
+    let bundle = json!({
+        "lml_bundle": 1,
+        "roots": ["Parity::Doc@default"],
+        "models": {
+            "Parity::Doc@default": {
+                "lml": 2,
+                "model": "Parity::Doc",
+                "register": "default",
+                "attributes": [
+                    {
+                        "name": "kind",
+                        "type": {"kind": "builtin", "name": "string"},
+                        "values": ["a", "b"],
+                        "default": {"present": true, "value": "a"}
+                    },
+                    {
+                        "name": "slug",
+                        "type": {"kind": "value", "id": "Parity::Slug@default"},
+                        "default": {"present": true, "value": "abc"}
+                    },
+                    {
+                        "name": "tags",
+                        "type": {"kind": "builtin", "name": "string"},
+                        "collection": {"min": 1, "max": 2},
+                        "default": {"present": true, "value": ["x"]}
+                    }
+                ],
+                "mappings": {}
+            }
+        },
+        "value_types": {
+            "Parity::Slug@default": {
+                "base": "string",
+                "facets": {
+                    "pattern": "[a-z]+",
+                    "white_space": "preserve",
+                    "min_length": 1,
+                    "max_length": 3
+                }
+            }
+        },
+        "capabilities": []
+    });
+    let options = binding(&["Parity::Slug@default"]);
+    let declaration = PortableDeclaration::load_json(&bundle.to_string()).unwrap();
+    let materialized = declaration.materialize_with(&options).unwrap();
+    let doc = materialized.model("Parity::Doc@default").unwrap();
+    let kind = doc.attribute("kind").unwrap();
+    assert_eq!(
+        kind.enumeration,
+        Some(vec![
+            NeutralValue::String("a".into()),
+            NeutralValue::String("b".into())
+        ])
+    );
+    assert_eq!(kind.default_value, Some(Value::String("a".into())));
+    let slug = doc.attribute("slug").unwrap();
+    let facets = slug.facets.as_ref().unwrap();
+    assert_eq!(facets.pattern.as_deref(), Some("[a-z]+"));
+    assert_eq!(facets.white_space, Some(WhiteSpace::Preserve));
+    assert_eq!(facets.min_length, Some(1));
+    assert_eq!(facets.max_length, Some(3));
+    assert!(matches!(
+        &doc.attribute("tags").unwrap().collection,
+        Collection::Bounded {
+            min: 1,
+            max: Some(2),
+            ..
+        }
+    ));
+    assert_eq!(
+        doc.attribute("tags").unwrap().default_value,
+        Some(Value::array([Value::String("x".into())]))
+    );
+    assert_eq!(
+        lookup("model.enums").unwrap().status,
+        CapabilityStatus::Supported
+    );
+    assert_eq!(
+        lookup("model.facets").unwrap().status,
+        CapabilityStatus::Supported
+    );
+    assert_eq!(
+        lookup("model.constraints").unwrap().status,
+        CapabilityStatus::Supported
+    );
+    assert_eq!(
+        lookup("model.defaults").unwrap().status,
+        CapabilityStatus::Supported
+    );
+    assert_eq!(
+        lookup("model.collections").unwrap().status,
+        CapabilityStatus::Supported
+    );
+
+    // Facet violation on a declared default refuses at materialization.
+    let mut bad_slug = bundle.clone();
+    bad_slug["models"]["Parity::Doc@default"]["attributes"][1]["default"]["value"] = json!("ABC");
+    let error = PortableDeclaration::load_json(&bad_slug.to_string())
+        .unwrap()
+        .materialize_with(&options)
+        .unwrap_err();
+    assert_eq!(error.reason, ErrorReason::NonSerializableDefault);
+    assert!(error.detail.unwrap().contains("pattern"));
+
+    // Collection cardinality violation on a default refuses at load time.
+    let mut bad_cardinality = bundle.clone();
+    bad_cardinality["models"]["Parity::Doc@default"]["attributes"][2]["default"]["value"] =
+        json!(["x", "y", "z"]);
+    let error = load_error(&bad_cardinality);
+    assert_eq!(error.reason, ErrorReason::NonSerializableDefault);
+
+    // custom_initialize marker.
+    let declaration = PortableDeclaration::load_json(include_str!(
+        "fixtures/portable/custom_initialize_bundle.json"
+    ))
+    .unwrap();
+    let materialized = declaration.materialize().unwrap();
+    assert!(
+        materialized
+            .model("LmlConstructionFixtures::Money@default")
+            .unwrap()
+            .custom_initialize
+    );
+    assert!(
+        !materialized
+            .model("LmlConstructionFixtures::Plain@default")
+            .unwrap()
+            .custom_initialize
+    );
+    assert_eq!(
+        lookup("model.custom-initialize").unwrap().status,
+        CapabilityStatus::Supported
+    );
+
+    // Effective XML namespaces.
+    let options = binding(&[
+        "Lutaml::Xml::W3c::XmlIdType@default",
+        "LmlEffectiveNamespaceFixtures::OtherNsType@default",
+    ]);
+    let declaration = PortableDeclaration::load_json(include_str!(
+        "fixtures/portable/effective_namespace_bundle.json"
+    ))
+    .unwrap();
+    let materialized = declaration.materialize_with(&options).unwrap();
+    let host = materialized
+        .model("LmlEffectiveNamespaceFixtures::Host@default")
+        .unwrap();
+    let forced = host
+        .effective_xml_namespaces()
+        .into_iter()
+        .find(|(name, _, _)| name == "forced")
+        .unwrap();
+    assert_eq!(forced.2.uri.as_deref(), Some("urn:lml:host"));
+    assert_eq!(
+        lookup("model.namespace").unwrap().status,
+        CapabilityStatus::Supported
+    );
+
+    // Polymorphism with a static discriminator case table.
+    let declaration = PortableDeclaration::load_json(include_str!(
+        "fixtures/portable/polymorphic_static_bundle.json"
+    ))
+    .unwrap();
+    let materialized = declaration.materialize().unwrap();
+    let holder = materialized
+        .model("LmlSerializationHookFixtures::StaticHolder@default")
+        .unwrap();
+    assert!(holder.discriminators.iter().any(|(format, key, disc)| {
+        format == "json"
+            && key == "shape"
+            && disc.attribute == "__kind"
+            && disc.cases.contains_key("circle")
+    }));
+    assert_eq!(
+        lookup("model.polymorphism").unwrap().status,
+        CapabilityStatus::Supported
+    );
+
+    // Trusted binding tables: default constants parse; dynamic polymorphic
+    // bindings fill the finite case table.
+    let defaults = DefaultBindings::from_json(include_str!(
+        "fixtures/portable/default_bindings_table.json"
+    ))
+    .unwrap();
+    assert!(defaults.key("LmlDefaultBindingFixtures::Subject@default", "lang"));
+    let dynamic_table = json!({
+        "LmlSerializationHookFixtures::DynamicHolder@default": {
+            "json": {"shape": {
+                "circle": "LmlSerializationHookFixtures::Circle",
+                "square": "LmlSerializationHookFixtures::Square"
+            }},
+            "yaml": {"shape": {
+                "circle": "LmlSerializationHookFixtures::Circle",
+                "square": "LmlSerializationHookFixtures::Square"
+            }},
+            "toml": {"shape": {
+                "circle": "LmlSerializationHookFixtures::Circle",
+                "square": "LmlSerializationHookFixtures::Square"
+            }}
+        }
+    });
+    let bindings = PolymorphicBindings::from_json(&dynamic_table.to_string()).unwrap();
+    let bound = PortableDeclaration::load_with_bindings(
+        include_str!("fixtures/portable/polymorphic_dynamic_unbound.json").as_bytes(),
+        InputFormat::Json,
+        &DefaultBindings::new(),
+        &bindings,
+    )
+    .unwrap();
+    let rule = &bound.bundle().models["LmlSerializationHookFixtures::DynamicHolder@default"]
+        .mappings
+        .json
+        .as_ref()
+        .unwrap()
+        .rules[0];
+    let discriminator = rule.discriminator.as_ref().unwrap();
+    assert!(discriminator.cases.contains_key("circle"));
+    assert!(discriminator.cases.contains_key("square"));
+    assert_eq!(
+        lookup("model.bindings").unwrap().status,
+        CapabilityStatus::Supported
+    );
+}
+
+#[test]
+fn unsupported_model_features_refuse_with_stable_named_clauses() {
+    // Model-level members.
+    let model_cases = [
+        (
+            "liquid",
+            json!({"liquid": {"class": "Drop"}}),
+            ErrorReason::UnsupportedMapping,
+            "model.liquid",
+        ),
+        (
+            "consolidation_map",
+            json!({}),
+            ErrorReason::UnsupportedMapping,
+            "model.consolidation",
+        ),
+        (
+            "organization",
+            json!({"name": "groups"}),
+            ErrorReason::UnsupportedMapping,
+            "model.organization",
+        ),
+        (
+            "union",
+            json!([{"kind": "builtin", "name": "string"}]),
+            ErrorReason::UnsupportedType,
+            "model.union",
+        ),
+        (
+            "value_transformer",
+            json!("Upcase"),
+            ErrorReason::UnsupportedMapping,
+            "model.value-transformer",
+        ),
+        (
+            "delegate",
+            json!("nested"),
+            ErrorReason::UnsupportedMapping,
+            "model.delegate",
+        ),
+        (
+            "derived_attributes",
+            json!(["full_name"]),
+            ErrorReason::UnsupportedMapping,
+            "model.derived-attribute",
+        ),
+        (
+            "when_attribute",
+            json!({"type": "guidance"}),
+            ErrorReason::UnsupportedMapping,
+            "model.when-attribute",
+        ),
+        (
+            "value_map",
+            json!({}),
+            ErrorReason::UnsupportedMapping,
+            "model.value-map",
+        ),
+        (
+            "evolution",
+            json!(["v2"]),
+            ErrorReason::UnsupportedMapping,
+            "model.evolution",
+        ),
+        (
+            "validation_framework",
+            json!({"profiles": []}),
+            ErrorReason::UnsupportedMapping,
+            "model.validation-framework",
+        ),
+        (
+            "contexts",
+            json!(["custom"]),
+            ErrorReason::UnsupportedMapping,
+            "model.type-context",
+        ),
+    ];
+    for (key, value, reason, clause) in model_cases {
+        let mut bundle = base_bundle();
+        bundle["models"]["Example::Node@default"][key] = value;
+        let error = load_error(&bundle);
+        assert_eq!(error.reason, reason, "{key}: {error:?}");
+        assert_eq!(
+            error.location,
+            format!("/models/Example::Node@default/{key}"),
+            "{key}"
+        );
+        assert_eq!(error.refusal_clause(), Some(clause), "{key}: {error:?}");
+        assert_eq!(
+            error.refusal_clause_entry().map(|entry| entry.id),
+            Some(clause),
+            "{key}"
+        );
+        assert!(error
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains(&format!("refused clause {clause}:")));
+    }
+
+    // Attribute-level members.
+    let attribute_cases = [
+        (
+            "transform",
+            json!({"export": "x"}),
+            ErrorReason::UnsupportedMapping,
+            "model.value-transformer",
+        ),
+        (
+            "union",
+            json!([{"kind": "builtin", "name": "string"}]),
+            ErrorReason::UnsupportedType,
+            "model.union",
+        ),
+        (
+            "delegate",
+            json!("nested"),
+            ErrorReason::UnsupportedMapping,
+            "model.delegate",
+        ),
+        (
+            "derived",
+            json!(true),
+            ErrorReason::UnsupportedMapping,
+            "model.derived-attribute",
+        ),
+        (
+            "value_map",
+            json!({"nil": "omit"}),
+            ErrorReason::UnsupportedMapping,
+            "model.value-map",
+        ),
+        (
+            "liquid",
+            json!({"class": "Drop"}),
+            ErrorReason::UnsupportedMapping,
+            "model.liquid",
+        ),
+    ];
+    for (key, value, reason, clause) in attribute_cases {
+        let mut bundle = base_bundle();
+        bundle["models"]["Example::Node@default"]["attributes"][0][key] = value;
+        let error = load_error(&bundle);
+        assert_eq!(error.reason, reason, "{key}: {error:?}");
+        assert_eq!(
+            error.location,
+            format!("/models/Example::Node@default/attributes/0/{key}"),
+            "{key}"
+        );
+        assert_eq!(error.refusal_clause(), Some(clause), "{key}: {error:?}");
+    }
+
+    // Union type kind keeps the existing unknown_type vocabulary and carries
+    // the named clause.
+    let mut bundle = base_bundle();
+    bundle["models"]["Example::Node@default"]["attributes"][0]["type"] =
+        json!({"kind": "union", "members": []});
+    let error = load_error(&bundle);
+    assert_eq!(error.reason, ErrorReason::UnknownType);
+    assert_eq!(
+        error.location,
+        "/models/Example::Node@default/attributes/0/type/kind"
+    );
+    assert_eq!(error.refusal_clause(), Some("model.union"));
+
+    // Executable default (Proc/lambda) clause.
+    let mut bundle = base_bundle();
+    bundle["models"]["Example::Node@default"]["attributes"][0]["default"] =
+        json!({"proc": "->(v) { v }"});
+    let error = load_error(&bundle);
+    assert_eq!(error.reason, ErrorReason::LambdaDefault);
+    assert_eq!(
+        error.location,
+        "/models/Example::Node@default/attributes/0/default"
+    );
+    assert_eq!(error.refusal_clause(), Some("model.executable-default"));
+
+    // Mapping rule members.
+    let rule_cases = [
+        (
+            "transform",
+            json!({"import": "strip"}),
+            "model.value-transformer",
+        ),
+        ("with", json!({"from": "x"}), "model.custom-method"),
+        ("custom_methods", json!({"to": "x"}), "model.custom-method"),
+        ("delegate", json!("nested"), "model.delegate"),
+        ("when_attribute", json!("type"), "model.when-attribute"),
+        ("callback", json!("cb"), "model.custom-method"),
+    ];
+    for (key, value, clause) in rule_cases {
+        let mut bundle = base_bundle();
+        bundle["models"]["Example::Node@default"]["mappings"]["json"]["rules"][0][key] = value;
+        let error = load_error(&bundle);
+        assert_eq!(error.reason, ErrorReason::UnsupportedMapping, "{key}");
+        assert_eq!(
+            error.location,
+            format!("/models/Example::Node@default/mappings/json/rules/0/{key}"),
+            "{key}"
+        );
+        assert_eq!(error.refusal_clause(), Some(clause), "{key}: {error:?}");
+    }
+
+    // Bundle-level Ruby runtime declarations.
+    for (key, clause) in [
+        ("runtime_register", "model.runtime-register"),
+        ("namespace_binding", "model.namespace-binding"),
+    ] {
+        let mut bundle = base_bundle();
+        bundle[key] = json!({});
+        let error = load_error(&bundle);
+        assert_eq!(error.reason, ErrorReason::UnsupportedMapping, "{key}");
+        assert_eq!(error.location, format!("/{key}"));
+        assert_eq!(error.refusal_clause(), Some(clause));
+    }
+}
+
+#[test]
+fn supported_formats_round_trip_through_the_plan_executor() {
+    for (name, format) in [
+        ("xml", PlanFormat::Xml),
+        ("json", PlanFormat::Json),
+        ("yaml", PlanFormat::Yaml),
+        ("yml", PlanFormat::Yaml),
+        ("toml", PlanFormat::Toml),
+        ("hash", PlanFormat::Hash),
+    ] {
+        let entry = require_format(name).unwrap();
+        assert_eq!(entry.status, CapabilityStatus::Supported, "{name}");
+        assert_eq!(capability_plan_format(name).unwrap(), format, "{name}");
+        assert!(refusal_clause(name).is_none(), "{name}");
+        assert!(
+            lutaml_rs::capability::format_refusal(name).is_none(),
+            "{name}"
+        );
+    }
+
+    let bundle = json!({
+        "lml_bundle": 1,
+        "roots": ["Demo::Item@default"],
+        "models": {
+            "Demo::Item@default": {
+                "lml": 2,
+                "model": "Demo::Item",
+                "register": "default",
+                "attributes": [
+                    {"name": "name", "type": {"kind": "builtin", "name": "string"}},
+                    {"name": "count", "type": {"kind": "builtin", "name": "integer"}}
+                ],
+                "mappings": {
+                    "json": {"rules": [
+                        {"key": ["name"], "to": "name"},
+                        {"key": ["count"], "to": "count"}
+                    ]},
+                    "yaml": {"rules": [
+                        {"key": ["name"], "to": "name"},
+                        {"key": ["count"], "to": "count"}
+                    ]},
+                    "toml": {"rules": [
+                        {"key": ["name"], "to": "name"},
+                        {"key": ["count"], "to": "count"}
+                    ]}
+                }
+            }
+        },
+        "value_types": {},
+        "capabilities": ["json", "toml", "yaml"]
+    });
+    let declaration = PortableDeclaration::load_json(&bundle.to_string()).unwrap();
+    let input = Value::parse_json(r#"{"name":"widget","count":3}"#).unwrap();
+    for format in [
+        PlanFormat::Json,
+        PlanFormat::Yaml,
+        PlanFormat::Toml,
+        PlanFormat::Hash,
+    ] {
+        let entry = lookup(format.as_str()).unwrap();
+        assert_eq!(entry.status, CapabilityStatus::Supported, "{format}");
+        let graph = declaration.plan_graph(format).unwrap();
+        let executor = Executor::new();
+        let hydrated = executor
+            .hydrate(&graph, "Demo::Item@default", &input)
+            .unwrap();
+        assert_eq!(
+            hydrated
+                .root_node()
+                .value("name")
+                .and_then(HydratedValue::as_text),
+            Some("widget"),
+            "{format}"
+        );
+        assert_eq!(
+            hydrated
+                .root_node()
+                .value("count")
+                .and_then(HydratedValue::as_text),
+            Some("3"),
+            "{format}"
+        );
+        let emitted = executor
+            .emit(&graph, "Demo::Item@default", &hydrated)
+            .unwrap();
+        assert_eq!(
+            emitted.get("name").and_then(Value::as_str),
+            Some("widget"),
+            "{format}"
+        );
+        assert_eq!(
+            emitted.get("count").and_then(Value::as_str),
+            Some("3"),
+            "{format}"
+        );
+    }
+
+    // The portable runtime exposes Hash alongside JSON/YAML/TOML/XML.
+    let runtime =
+        lutaml_rs::portable::PortableRuntime::new(declaration, MaterializeOptions::default())
+            .unwrap();
+    let hydrated = runtime
+        .hydrate(PlanFormat::Hash, "Demo::Item@default", &input)
+        .unwrap();
+    let emitted = runtime
+        .emit(PlanFormat::Hash, "Demo::Item@default", &hydrated)
+        .unwrap();
+    assert_eq!(emitted.get("name").and_then(Value::as_str), Some("widget"));
+    assert_eq!(emitted.get("count").and_then(Value::as_str), Some("3"));
+
+    // XML plan rows hydrate and emit over the host tree executor.
+    let uri = Some(XmlNamespaceForm::Exact {
+        uri: "urn:parity".into(),
+        prefix: None,
+    });
+    let rows = vec![
+        XmlRow {
+            kind: XmlRowKind::Attribute,
+            attribute: Some("id".into()),
+            spelling: vec!["id".into()],
+            value_type: Some(ScalarType::Builtin(BuiltinType::String)),
+            ..XmlRow::default()
+        },
+        XmlRow {
+            kind: XmlRowKind::Scalar,
+            attribute: Some("name".into()),
+            spelling: vec!["name".into()],
+            ns: uri.clone(),
+            value_type: Some(ScalarType::Builtin(BuiltinType::String)),
+            ..XmlRow::default()
+        },
+    ];
+    let mut graph = PlanGraph::new();
+    graph.insert(
+        "root@default",
+        Plan::xml("Root@default", Some("default".into()), rows, None).with_root("root"),
+    );
+    graph.validate().unwrap();
+    let xml_input = Value::parse_json(
+        r#"{"name":"root","namespace":"urn:parity","namespaces":{"":"urn:parity"},
+            "attributes":[{"name":"id","value":"7"}],
+            "content":[{"name":"name","namespace":"urn:parity","content":["widget"]}]}"#,
+    )
+    .unwrap();
+    let executor = Executor::new();
+    let hydrated = executor
+        .hydrate(&graph, "root@default", &xml_input)
+        .unwrap();
+    assert_eq!(
+        hydrated
+            .root_node()
+            .value("id")
+            .and_then(HydratedValue::as_text),
+        Some("7")
+    );
+    assert_eq!(
+        hydrated
+            .root_node()
+            .value("name")
+            .and_then(HydratedValue::as_text),
+        Some("widget")
+    );
+    let emitted = executor.emit(&graph, "root@default", &hydrated).unwrap();
+    let document = XmlDocument::from_value(&emitted).unwrap();
+    assert_eq!(document.root.name.local, "root");
+    let reparsed = executor.hydrate(&graph, "root@default", &emitted).unwrap();
+    assert_eq!(
+        reparsed
+            .root_node()
+            .value("name")
+            .and_then(HydratedValue::as_text),
+        Some("widget")
+    );
+}
+
+#[test]
+fn unsupported_formats_refuse_with_named_clauses_without_silent_fallback() {
+    let cases = [
+        ("jsonl", "format.jsonl"),
+        ("JSON Lines", "format.jsonl"),
+        ("yamls", "format.yamls"),
+        ("yaml_streams", "format.yamls"),
+        ("jsonld", "format.jsonld"),
+        ("JSON-LD", "format.jsonld"),
+        ("yamlld", "format.yamlld"),
+        ("YAML-LD", "format.yamlld"),
+        ("rdf", "format.rdf"),
+        ("turtle", "format.turtle"),
+        ("vformat", "format.vformat"),
+        ("custom-adapter", "format.custom-adapter"),
+        ("serialization-profile", "format.serialization-profile"),
+        ("json.generator-options", "format.json.generator-options"),
+        ("xml.document-options", "format.xml.document-options"),
+        ("adapters.engine-selection", "format.engine-selection"),
+        ("vcard", "format.vcard"),
+        ("vobject", "format.vobject"),
+    ];
+    for (name, clause_id) in cases {
+        let entry = lookup(name).unwrap_or_else(|| panic!("missing entry for {name}"));
+        assert_eq!(entry.status, CapabilityStatus::Refused, "{name}");
+        assert_eq!(entry.clause.unwrap().id, clause_id, "{name}");
+
+        let refusal = require_format(name).unwrap_err();
+        assert_eq!(refusal.clause_id(), clause_id, "{name}");
+        assert_eq!(refusal.feature, name);
+        assert_eq!(parse_refusal_clause(&refusal.line()), Some(clause_id));
+        assert!(refusal
+            .line()
+            .contains(&format!("refused clause {clause_id}:")));
+        let error = refusal.to_contract_error(ErrorReason::UnsupportedFormat);
+        assert_eq!(error.reason, ErrorReason::UnsupportedFormat);
+        assert_eq!(error.refusal_clause(), Some(clause_id));
+
+        let plan_refusal = capability_plan_format(name).unwrap_err();
+        assert_eq!(plan_refusal.clause_id(), clause_id, "{name}");
+        let registry_refusal = registry_format_capability(name).unwrap_err();
+        assert_eq!(registry_refusal.clause_id(), clause_id, "{name}");
+        assert_eq!(
+            lutaml_rs::capability::format_refusal(name).unwrap().id,
+            clause_id,
+            "{name}"
+        );
+    }
+
+    // Unknown format names also refuse with a stable named clause.
+    let unknown = require_format("parquet").unwrap_err();
+    assert_eq!(unknown.clause_id(), "format.unsupported");
+    assert_eq!(
+        capability_plan_format("parquet").unwrap_err().clause_id(),
+        "format.unsupported"
+    );
+    assert_eq!(
+        lutaml_rs::capability::format_refusal("parquet").unwrap().id,
+        "format.unsupported"
+    );
+
+    // A registry custom declaration remains detection-only; parsing refuses
+    // with the custom-adapter clause marker.
+    let custom = RegistryBuilder::new()
+        .register(DocumentDeclaration::new("custom", FormatKind::Custom).with_extensions(["cst"]))
+        .unwrap()
+        .build();
+    let error = custom
+        .parse(&DocumentQuery::from_path("x.cst").with_content(b"data".as_slice()))
+        .unwrap_err();
+    match error {
+        RegistryError::Parse { detail, .. } => {
+            assert_eq!(parse_refusal_clause(&detail), Some("format.custom-adapter"));
+        }
+        other => panic!("unexpected custom parse error: {other:?}"),
+    }
+}
