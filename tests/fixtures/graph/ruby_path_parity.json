@@ -1,0 +1,28 @@
+{
+  "cases": [
+    {"path": "address.city", "steps": ["attr:address", "attr:city"]},
+    {"path": "tags[0]", "steps": ["attr:tags", "index:0"]},
+    {"path": "tags.1", "steps": ["attr:tags", "index:1"]},
+    {"path": "a\\.b", "steps": ["attr:a.b"]},
+    {"path": "\\0", "steps": ["attr:0"]},
+    {"path": "items\\[0\\].name", "steps": ["attr:items[0]", "attr:name"]},
+    {"path": "\\@children", "steps": ["attr:@children"]},
+    {"path": "\\@links", "steps": ["attr:@links"]},
+    {"path": "\\@residue", "steps": ["attr:@residue"]},
+    {"path": "@children[0]", "steps": ["children", "index:0"]},
+    {"path": "@children.1.name", "steps": ["children", "index:1", "attr:name"]},
+    {"path": "@links.1.name", "steps": ["links", "index:1", "attr:name"]},
+    {"path": "@residue", "steps": ["residue"]}
+  ],
+  "invalid": [
+    "tags..name",
+    ".tags",
+    "tags.",
+    "tags[",
+    "tags[x]",
+    "tags[]",
+    "@unknown",
+    "@",
+    "@children[0]x"
+  ]
+}

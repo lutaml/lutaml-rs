@@ -616,3 +616,176 @@ fn lens_and_dirty_helpers_materialize_neutral_maps() {
         ))
     ));
 }
+
+#[test]
+fn structural_path_lenses_extend_compiled_lens_neutral_maps() {
+    let fixture = fixture();
+    let mut graph = InstanceGraph::from_schema_json(&schema_json(&fixture)).unwrap();
+    let root = graph.create_node("Person@default", None, None).unwrap();
+    let child = graph.create_node("Person@default", None, None).unwrap();
+    let target = graph.create_node("Person@default", None, None).unwrap();
+    graph.attach_child(root, child, None).unwrap();
+    graph
+        .link(root, target, Some(QualifiedName::unqualified("knows")))
+        .unwrap();
+    graph
+        .add_residue(root, ResidueToken::new("comment", Value::string("hello")))
+        .unwrap();
+
+    let view = graph.view(root).unwrap();
+    assert_eq!(view.children(&graph).unwrap(), &[child]);
+    assert_eq!(view.links(&graph).unwrap().len(), 1);
+    assert_eq!(view.residue(&graph).unwrap().len(), 1);
+
+    let children = view.compile_path_str(&graph, "@children").unwrap();
+    assert_eq!(children.kind_name(), "children");
+    assert_eq!(children.node_id(), Some(root));
+    assert_eq!(
+        children.to_neutral().get("kind").and_then(Value::as_str),
+        Some("children")
+    );
+    assert_eq!(
+        children.to_neutral().get("node").and_then(Value::as_number),
+        Some("1")
+    );
+    let child_lens = view.compile_path_str(&graph, "@children[0]").unwrap();
+    assert_eq!(child_lens.kind_name(), "child");
+    assert_eq!(child_lens.index(), Some(0));
+    assert_eq!(child_lens.node_id(), Some(root));
+    assert_eq!(
+        child_lens.to_neutral().get("kind").and_then(Value::as_str),
+        Some("child")
+    );
+    assert_eq!(
+        child_lens
+            .to_neutral()
+            .get("index")
+            .and_then(Value::as_number),
+        Some("0")
+    );
+    let links = view.compile_path_str(&graph, "@links").unwrap();
+    assert_eq!(links.kind_name(), "links");
+    assert_eq!(
+        links.to_neutral().get("kind").and_then(Value::as_str),
+        Some("links")
+    );
+    let link = view.compile_path_str(&graph, "@links[0]").unwrap();
+    assert_eq!(link.kind_name(), "link");
+    assert_eq!(link.index(), Some(0));
+    assert_eq!(
+        link.to_neutral().get("kind").and_then(Value::as_str),
+        Some("link")
+    );
+    let residue = view.compile_path_str(&graph, "@residue").unwrap();
+    assert_eq!(residue.kind_name(), "residue");
+    assert_eq!(residue.node_id(), Some(root));
+    assert_eq!(
+        residue.to_neutral().get("kind").and_then(Value::as_str),
+        Some("residue")
+    );
+
+    // Escaped structural names stay literal attribute paths.
+    let literal = GraphPath::parse("\\@children").unwrap();
+    assert_eq!(literal.steps(), &[PathStep::Attribute("@children".into())]);
+
+    // Shared protocol surface: compile the same paths through JSON before
+    // and after snapshot round trips.
+    let restored = InstanceGraph::from_json(&graph.to_json().unwrap()).unwrap();
+    assert_eq!(
+        restored
+            .compile_path(&GraphPath::parse("@children[0]").unwrap())
+            .unwrap()
+            .kind_name(),
+        "child"
+    );
+    assert_eq!(
+        restored
+            .compile_path(&GraphPath::parse("@links[0]").unwrap())
+            .unwrap()
+            .kind_name(),
+        "link"
+    );
+}
+
+#[test]
+fn ruby_path_parity_fixture_matches_parse_steps_and_invalid_paths() {
+    let fixture: Json =
+        serde_json::from_str(include_str!("fixtures/graph/ruby_path_parity.json")).unwrap();
+    for case in fixture["cases"].as_array().unwrap() {
+        let path = case["path"].as_str().unwrap();
+        let parsed = GraphPath::parse(path)
+            .unwrap_or_else(|error| panic!("fixture path {path:?} failed to parse: {error}"));
+        let steps: Vec<String> = parsed
+            .steps()
+            .iter()
+            .map(|step| match step {
+                PathStep::Attribute(name) => format!("attr:{name}"),
+                PathStep::Index(index) => format!("index:{index}"),
+                PathStep::Children => "children".into(),
+                PathStep::Links => "links".into(),
+                PathStep::Residue => "residue".into(),
+            })
+            .collect();
+        let expected: Vec<String> = case["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|step| step.as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(steps, expected, "path {path:?}");
+        assert_eq!(parsed.raw(), path);
+    }
+    for path in fixture["invalid"].as_array().unwrap() {
+        let path = path.as_str().unwrap();
+        let error = GraphPath::parse(path).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidPath, "invalid path {path:?}");
+        assert_eq!(error.path.as_deref(), Some(path));
+    }
+}
+
+#[test]
+fn editing_parity_fixture_replays_responses_and_snapshot() {
+    let fixture: Json =
+        serde_json::from_str(include_str!("fixtures/graph/editing_parity.json")).unwrap();
+    let mut graph = InstanceGraph::from_schema_json(&schema_json(&fixture)).unwrap();
+    let mut responses = Vec::new();
+    for request in fixture["requests"].as_array().unwrap() {
+        responses.push(graph.execute_json(&request.to_string()));
+    }
+    let expected = expected_strings(&fixture, "responses");
+    assert_eq!(responses.len(), expected.len());
+    for (index, (actual, expected)) in responses.iter().zip(&expected).enumerate() {
+        assert_eq!(actual, expected, "response {index} differs");
+    }
+    assert_eq!(
+        graph.to_json().unwrap(),
+        fixture["snapshot"].as_str().unwrap(),
+        "editing fixture snapshot differs"
+    );
+    // The typed request path yields byte-identical responses and snapshots.
+    let mut typed = InstanceGraph::from_schema_json(&schema_json(&fixture)).unwrap();
+    for (index, request) in fixture["requests"].as_array().unwrap().iter().enumerate() {
+        let parsed = GraphRequest::from_json(&request.to_string()).unwrap();
+        let response = typed.execute(&parsed).to_json().unwrap();
+        assert_eq!(response, expected[index], "typed response {index}");
+    }
+    assert_eq!(typed.to_json().unwrap(), graph.to_json().unwrap());
+    // Failure responses carry named clauses / deterministic codes.
+    let failed: Vec<(String, String)> = responses
+        .iter()
+        .filter_map(|raw| {
+            let response: GraphResponse = serde_json::from_str(raw).unwrap();
+            if response.ok {
+                None
+            } else {
+                let error = response.error.unwrap();
+                Some((error.code.as_str().to_owned(), error.message))
+            }
+        })
+        .collect();
+    assert_eq!(failed.len(), 3, "{failed:?}");
+    assert_eq!(failed[0].0, "invalid_operation");
+    assert!(failed[0].1.contains("edit.residue_move_unsupported"));
+    assert_eq!(failed[1].0, "index_out_of_bounds");
+    assert_eq!(failed[2].0, "invalid_path");
+}
