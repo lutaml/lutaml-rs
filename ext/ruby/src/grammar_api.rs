@@ -467,7 +467,9 @@ pub(crate) fn lens_render(
 fn constraint_error(ruby: &Ruby, error: &ConstraintError) -> Error {
     match error {
         ConstraintError::UnknownEntry { .. } => argument(ruby, error.to_string()),
-        ConstraintError::Oracle(_) => native_error(ruby, "ParseError", error.to_string()),
+        ConstraintError::Oracle(_) | ConstraintError::Bounds(_) => {
+            native_error(ruby, "ParseError", error.to_string())
+        }
         _ => native_error(ruby, "ArtifactError", error.to_string()),
     }
 }

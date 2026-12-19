@@ -44,6 +44,7 @@ use serde_json::Value;
 use super::artifact::{ArtifactCache, ArtifactError, GrammarArtifact};
 use super::lens::canonical_sha256;
 use crate::lml::document::LmlGrammarDeclaration;
+use crate::lml::{BoundError, LmlSecurityBounds};
 
 /// The descriptor format tag written into every serialized descriptor.
 pub const DESCRIPTOR_FORMAT: &str = "lutaml-constrained/v1";
@@ -124,6 +125,10 @@ pub struct GrammarDeclaration {
     /// order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub put_templates: Vec<PutTemplate>,
+    /// The declared parsing/traversal security bounds (omitted while equal
+    /// to the conservative defaults).
+    #[serde(default, skip_serializing_if = "LmlSecurityBounds::is_default")]
+    pub bounds: LmlSecurityBounds,
 }
 
 impl GrammarDeclaration {
@@ -147,6 +152,7 @@ impl GrammarDeclaration {
                     template,
                 })
                 .collect(),
+            bounds: declaration.bounds.clone(),
         }
     }
 }
@@ -231,6 +237,9 @@ pub enum ConstraintError {
     },
     /// Parsanol refused a grammar lookup or oracle construction.
     Oracle(parsanol::PargError),
+    /// An input or generated text exceeded the artifact's declared security
+    /// bounds.
+    Bounds(BoundError),
 }
 
 impl fmt::Display for ConstraintError {
@@ -266,6 +275,7 @@ impl fmt::Display for ConstraintError {
                 "grammar declaration root {declared:?} does not match the artifact entry or root rule {artifact_root:?}"
             ),
             ConstraintError::Oracle(error) => write!(f, "{error}"),
+            ConstraintError::Bounds(error) => write!(f, "{error}"),
         }
     }
 }
@@ -275,6 +285,7 @@ impl std::error::Error for ConstraintError {
         match self {
             ConstraintError::Artifact(error) => Some(error),
             ConstraintError::Oracle(error) => Some(error),
+            ConstraintError::Bounds(error) => Some(error),
             _ => None,
         }
     }
@@ -364,6 +375,9 @@ pub struct ConstraintDescriptor {
     /// The optional LML grammar-bindings declaration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub declaration: Option<GrammarDeclaration>,
+    /// The artifact's declared security bounds, when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bounds: Option<LmlSecurityBounds>,
     /// The canonical sha256 digest of this descriptor's payload.
     pub descriptor_sha256: String,
 }
@@ -424,6 +438,7 @@ impl ConstraintDescriptor {
             terminals,
             bindings,
             declaration,
+            bounds: artifact.bounds().cloned(),
             descriptor_sha256: String::new(),
         };
         descriptor.seal()
@@ -545,7 +560,7 @@ impl GrammarDeclaration {
                 .iter()
                 .map(|template| format!("{} {}", template.attribute, template.template))
                 .collect(),
-            bounds: Default::default(),
+            bounds: self.bounds.clone(),
             position: None,
         }
     }
@@ -750,6 +765,13 @@ impl ConstrainedDecoder {
             .is_ok()
     }
 
+    fn check_input(&self, text: &str) -> Result<(), ConstraintError> {
+        self.artifact
+            .security_bounds()
+            .check_input(text)
+            .map_err(ConstraintError::Bounds)
+    }
+
     fn vocab_tokens(vocabulary: &[String]) -> Vec<Token> {
         vocabulary
             .iter()
@@ -764,6 +786,7 @@ impl ConstrainedDecoder {
     /// The constrained state of `prefix`: completion, allowed next
     /// characters, and allowed next grammar terminals.
     pub fn state(&self, prefix: &str) -> Result<ConstrainedState, ConstraintError> {
+        self.check_input(prefix)?;
         let mut oracle = self.oracle(self.probe_tokens())?;
         let mask = oracle.mask_for(prefix);
         let allowed_id = |text: &str| -> bool {
@@ -834,6 +857,7 @@ impl ConstrainedDecoder {
         prefix: &str,
         vocabulary: &[String],
     ) -> Result<Vec<String>, ConstraintError> {
+        self.check_input(prefix)?;
         if vocabulary.is_empty() {
             return Ok(Vec::new());
         }
@@ -865,6 +889,7 @@ impl ConstrainedDecoder {
         vocabulary: &[String],
         cap: usize,
     ) -> Result<GeneratedDocument, ConstraintError> {
+        self.check_input(prefix)?;
         let mut text = prefix.to_string();
         let mut picked = Vec::new();
         if self.parse_complete(&text) {
@@ -882,6 +907,7 @@ impl ConstrainedDecoder {
             });
         }
         let mut oracle = self.oracle(Self::vocab_tokens(vocabulary))?;
+        let bounds = self.artifact.security_bounds();
         for _ in 0..cap {
             let mask = oracle.mask_for(&text);
             let next = vocabulary
@@ -892,6 +918,9 @@ impl ConstrainedDecoder {
             let Some(index) = next else {
                 break;
             };
+            bounds
+                .check_input_bytes(text.len() + vocabulary[index].len())
+                .map_err(ConstraintError::Bounds)?;
             text.push_str(&vocabulary[index]);
             picked.push(vocabulary[index].clone());
             if self.parse_complete(&text) {
