@@ -11,6 +11,21 @@ stable named refusal clauses for lutaml-rs issues #72 and #73. It is a separate
 rendering of `crate::capability` and does not rewrite or reconcile this
 inventory; reviewed inventory updates still follow the c3 contract below.
 
+Engine parity capability records:
+
+* `xml-kv.adoc` — executable XML and key-value lane rows, Ruby fixtures, and
+  named refusal clauses (#69, #70).
+* `lml-tooling.adoc` — include resolution, JSON/YAML schema generation, and
+  tooling capability probes (#74).
+* `editing.adoc` — structural path lenses, delta put, and complement residue
+  parity (#75).
+* `model-formats.adoc` — model/validation and format capability matrices with
+  stable named refusal clauses (#72, #73).
+
+Each record is a separate rendering of the engine's runtime capabilities and
+refusal catalogue; reviewed inventory updates still follow the c3 contract
+below.
+
 == Baselines and evidence
 
 The `baseline` object pins the inspected Ruby `origin/main`, Rust `origin/main`
