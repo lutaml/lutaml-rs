@@ -116,6 +116,26 @@ methods, not through dotted path syntax yet. Dirty-state materialization is
 exposed as neutral maps (`InstanceGraph::dirty_value`,
 `mutation_log_value`, and the host `dirty`/`mutation_log` methods).
 
+## Live models on the incremental tier with source offsets
+
+`lutaml_rs::lml::live` (issue #1702) loads `.lml` text into a `LiveModel`:
+every document instance becomes a node of the `graph` kernel with its
+declared model class and a `SourceSpan` (byte offsets plus one-based
+line/column range) on the node metadata. `LiveModel::apply` runs graph
+`set`/`insert`/`remove`/`move` operations and splices the smallest source
+range that expresses the edit, shifting the span tables and document
+positions incrementally. `LiveModel::put()` is the canonical full
+re-emission; on canonical sources the incrementally edited `source()` equals
+`put()` byte for byte. `LiveModel::validate()` and failed edits report
+diagnostics anchored to real spans for syntax (`parse/LML-*`), schema,
+type (`validation/LML-V04`), and validation (`validation/LML-V*`) errors, and
+unmodeled instance comments/definitions stay in graph residue slots.
+
+Gaps: JSON/YAML LML transfers and the XML codec tree are unpositioned;
+declaration edits, node creation/deletion, links, and node-valued attribute
+edits are refused as `live/unsupported_shape` rather than guessed; inserted
+lines assume canonical layout; the line index is rebuilt per edit.
+
 ## Grammar pipeline
 
 The optional `grammar` feature integrates parsanol 1.8.14 as the PARG

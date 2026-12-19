@@ -88,6 +88,7 @@ fn node_to_json(node: &super::tree::Node) -> LmlResult<serde_json::Value> {
                 code: None,
                 line: None,
                 column: None,
+                span: None,
             })?
         }
         Node::Array(items) => {

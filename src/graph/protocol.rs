@@ -174,6 +174,7 @@ pub enum GetResult {
 }
 
 /// The result of any successful operation.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum OpResult {
