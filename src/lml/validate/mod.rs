@@ -77,13 +77,15 @@ fn boolean(n: &Node, at: &str) -> ContractResult<()> {
 fn keys(n: &Node, allowed: &[&str], at: &str) -> ContractResult<()> {
     for (key, _) in object(n, at)? {
         if !allowed.contains(&key.as_str()) {
+            if let Some((clause, reason)) = crate::capability::model_member_refusal(key) {
+                return Err(failure(
+                    reason,
+                    &pointer(at, key),
+                    crate::capability::clause_detail(clause, format!("unsupported member {key}")),
+                ));
+            }
             let reason = match key.as_str() {
                 "custom_initialize" => ErrorReason::CustomInitialize,
-                "element_order" | "imperative_element_order" => ErrorReason::ImperativeElementOrder,
-                "proc" | "lambda" => ErrorReason::LambdaDefault,
-                "with" | "transform" | "custom_methods" | "delegate" | "method" | "callback" => {
-                    ErrorReason::UnsupportedMapping
-                }
                 _ => ErrorReason::InvalidDocument,
             };
             return Err(failure(
@@ -388,11 +390,17 @@ fn model(n: &Node, id: Option<&str>, at: &str) -> ContractResult<()> {
             "xml" => xml(mapping, &names, &hashes, &loc),
             // toml validates like json/yaml; the typed view refuses it by name.
             "json" | "yaml" | "toml" => key_mapping(mapping, &names, &loc),
-            _ => Err(failure(
-                ErrorReason::UnsupportedFormat,
-                &loc,
-                "unsupported mapping format",
-            )),
+            _ => {
+                let detail = crate::capability::refusal_clause(format)
+                    .map(|clause| {
+                        crate::capability::clause_detail(
+                            clause,
+                            format!("unsupported mapping format {format}"),
+                        )
+                    })
+                    .unwrap_or_else(|| "unsupported mapping format".to_owned());
+                Err(failure(ErrorReason::UnsupportedFormat, &loc, detail))
+            }
         };
         result.map_err(|mut e| {
             e.format = Some(format.clone());

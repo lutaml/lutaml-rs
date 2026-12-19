@@ -30,6 +30,11 @@ pub(super) fn type_ref(n: &Node, at: &str) -> ContractResult<()> {
             text(n, "id", at)?;
             Ok(())
         }
+        "union" => Err(failure(
+            ErrorReason::UnknownType,
+            &pointer(at, "kind"),
+            crate::capability::clause_detail(&crate::capability::MODEL_UNION, "unknown type kind"),
+        )),
         _ => Err(failure(
             ErrorReason::UnknownType,
             &pointer(at, "kind"),
@@ -101,7 +106,10 @@ pub(super) fn attribute(n: &Node, at: &str) -> ContractResult<()> {
         return Err(failure(
             ErrorReason::LambdaDefault,
             &loc,
-            "executable default",
+            crate::capability::clause_detail(
+                &crate::capability::MODEL_EXECUTABLE_DEFAULT,
+                "executable default",
+            ),
         ));
     }
     keys(default, &["present", "value"], &loc)?;
