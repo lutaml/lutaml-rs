@@ -56,9 +56,9 @@ pub fn family_for(format: PlanFormat) -> LaneFamily {
 }
 
 /// A capability probe for one format's lane. `available` reports whether the
-/// lane feature is compiled into this build; `supported_rows` and
-/// `refused_shapes` document the executable vocabulary (no environment
-/// variable participates in the decision).
+/// lane feature is compiled into this build; `supported_rows` document the
+/// executable vocabulary and `refused_shapes` list the stable named refusal
+/// clauses (no environment variable participates in the decision).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct LaneCapability {
     pub format: PlanFormat,
@@ -68,6 +68,18 @@ pub struct LaneCapability {
     pub kind: &'static str,
     pub supported_rows: Vec<&'static str>,
     pub refused_shapes: Vec<&'static str>,
+}
+
+impl LaneCapability {
+    /// Whether this lane advertises support for a compiled row kind.
+    pub fn supports_row(&self, row: &str) -> bool {
+        self.supported_rows.contains(&row)
+    }
+
+    /// Whether this lane refuses a named clause.
+    pub fn refuses(&self, clause: crate::plan::RefusalClause) -> bool {
+        self.refused_shapes.contains(&clause.as_str())
+    }
 }
 
 /// Probe every format's lane.
@@ -99,6 +111,7 @@ pub fn capability(format: PlanFormat) -> LaneCapability {
             vec![
                 "scalar",
                 "collection_native",
+                "spelling",
                 "nested",
                 "ordered_deferred",
                 "raw",
@@ -107,44 +120,62 @@ pub fn capability(format: PlanFormat) -> LaneCapability {
                 "attribute",
             ],
             vec![
-                "spelling",
-                "collection_cb",
-                "child_deferred",
-                "custom_method",
-                "polymorphic",
-                "wildcard_any",
-                "instance_dependent",
-                "ordered_without_element_order",
+                "xml.spelling_row",
+                "xml.collection_cb_row",
+                "xml.child_deferred_row",
+                "xml.custom_method_row",
+                "xml.polymorphic_row",
+                "xml.wildcard_any_row",
+                "xml.instance_dependent_spelling",
+                "xml.ordered_without_element_order",
+                "xml.ordered_deferred_without_element_order",
+                "xml.row_not_serializable",
+                "xml.attribute_row_kind",
+                "xml.attribute_row_misplaced",
+                "xml.unbound_custom_type",
+                "xml.unsupported_row",
             ],
         ),
         PlanFormat::Json | PlanFormat::Yaml => (
             "kv-plan",
             vec!["scalar", "model", "child_map", "unmapped"],
             vec![
-                "custom_method",
-                "unbound_custom_type",
-                "runtime_value_map_override",
+                "kv.custom_method",
+                "kv.unbound_custom_type",
+                "kv.runtime_value_map_override",
+                "kv.value_map_unsupported",
+                "kv.value_map_non_scalar",
+                "kv.child_map_singular",
+                "kv.child_map_missing_plan",
             ],
         ),
         PlanFormat::Toml => (
             "kv-plan",
             vec!["scalar", "model", "child_map", "unmapped"],
             vec![
-                "custom_method",
-                "unbound_custom_type",
-                "runtime_value_map_override",
-                "null_value",
-                "render_nil_as_nil",
-                "render_empty_as_nil",
+                "kv.custom_method",
+                "kv.unbound_custom_type",
+                "kv.runtime_value_map_override",
+                "kv.value_map_unsupported",
+                "kv.value_map_non_scalar",
+                "kv.child_map_singular",
+                "kv.child_map_missing_plan",
+                "kv.null_default",
+                "kv.render_nil_as_nil",
+                "kv.render_empty_as_nil",
             ],
         ),
         PlanFormat::Hash => (
             "kv-plan",
             vec!["scalar", "model", "child_map", "unmapped"],
             vec![
-                "custom_method",
-                "unbound_custom_type",
-                "runtime_value_map_override",
+                "kv.custom_method",
+                "kv.unbound_custom_type",
+                "kv.runtime_value_map_override",
+                "kv.value_map_unsupported",
+                "kv.value_map_non_scalar",
+                "kv.child_map_singular",
+                "kv.child_map_missing_plan",
             ],
         ),
     };
@@ -176,12 +207,14 @@ pub fn lane_refusals(plan: &Plan, _bindings: &TypeBindings) -> Vec<Refusal> {
                         refusals.push(Refusal::UnsupportedShape {
                             plan: plan.model.clone(),
                             detail: "toml has no null value (render_nil as_nil)".into(),
+                            clause: crate::plan::RefusalClause::KvRenderNilAsNil,
                         });
                     }
                     if row.render_empty() == crate::plan::RenderNil::AsNil {
                         refusals.push(Refusal::UnsupportedShape {
                             plan: plan.model.clone(),
                             detail: "toml has no null value (render_empty as_nil)".into(),
+                            clause: crate::plan::RefusalClause::KvRenderEmptyAsNil,
                         });
                     }
                     if let Some(Value::Null) = row.default_value() {
@@ -189,6 +222,7 @@ pub fn lane_refusals(plan: &Plan, _bindings: &TypeBindings) -> Vec<Refusal> {
                             refusals.push(Refusal::UnsupportedShape {
                                 plan: plan.model.clone(),
                                 detail: "toml has no null default value".into(),
+                                clause: crate::plan::RefusalClause::KvNullDefault,
                             });
                         }
                     }

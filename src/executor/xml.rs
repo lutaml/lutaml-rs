@@ -10,7 +10,7 @@
 use super::{
     ExecutionError, Executor, FieldValue, HydratedDocument, HydratedModel, HydratedValue, NodeId,
 };
-use crate::contracts::BuiltinType;
+use crate::contracts::{BuiltinType, ContentToken, TextSource};
 use crate::plan::{PlanGraph, Refusal, ScalarType, XmlNamespaceForm, XmlRow, XmlRowKind};
 use crate::value::{ObjectMap, Value};
 use std::collections::BTreeMap;
@@ -700,6 +700,7 @@ fn hydrate_element(
             return Err(ExecutionError::Refusal(Refusal::UnsupportedShape {
                 plan: plan_id.to_owned(),
                 detail: format!("xml attribute row kind {}", row.kind.wire_name()),
+                clause: crate::plan::RefusalClause::XmlAttributeRowKind,
             }));
         }
         let names = row.names();
@@ -750,10 +751,59 @@ fn hydrate_element(
         }
     }
 
-    for row in rows
-        .iter()
-        .filter(|row| !row.is_attribute() && !row.kind.is_content())
-    {
+    // Spelling rows: every spelling of one attribute feeds that attribute's
+    // value; matches follow spelling declaration order, each spelling's
+    // matches in document order (Ruby plan_hydrator spelling grouping).
+    let mut spelling_groups: Vec<(String, Vec<&XmlRow>)> = Vec::new();
+    for row in rows.iter().filter(|row| {
+        row.kind == XmlRowKind::Spelling && !row.is_attribute() && !row.kind.is_content()
+    }) {
+        let attribute = row.attribute.clone().unwrap_or_default();
+        if let Some((_, group)) = spelling_groups
+            .iter_mut()
+            .find(|(name, _)| name == &attribute)
+        {
+            group.push(row);
+        } else {
+            spelling_groups.push((attribute, vec![row]));
+        }
+    }
+    for (attribute, group) in spelling_groups {
+        let collection = group.iter().any(|row| row.collection);
+        let mut values: Vec<HydratedValue> = Vec::new();
+        for row in &group {
+            let cdata_rule = row.cdata == Some(true);
+            for spelling in row.names() {
+                let single = [spelling];
+                let matched: Vec<&XmlElement> = element
+                    .child_elements()
+                    .filter(|child| name_matches(&child.name, &single, row.ns.as_ref()))
+                    .collect();
+                for child in matched {
+                    match child.leaf_text(cdata_rule) {
+                        Some(text) => values.push(cast_text(executor, row, &text)?),
+                        None => values.push(HydratedValue::Null),
+                    }
+                }
+            }
+        }
+        if values.is_empty() {
+            if !has_field(&fields, &attribute) {
+                set_field(&mut fields, &attribute, FieldValue::Absent);
+            }
+        } else {
+            let value = if collection {
+                HydratedValue::Array(values)
+            } else {
+                values.into_iter().next().expect("one value")
+            };
+            set_field(&mut fields, &attribute, FieldValue::Value(value));
+        }
+    }
+
+    for row in rows.iter().filter(|row| {
+        !row.is_attribute() && !row.kind.is_content() && row.kind != XmlRowKind::Spelling
+    }) {
         let attribute = row.attribute.clone().unwrap_or_default();
         let names = row.names();
         let matches: Vec<&XmlElement> = element
@@ -788,6 +838,7 @@ fn hydrate_element(
                 return Err(ExecutionError::Refusal(Refusal::UnsupportedShape {
                     plan: plan_id.to_owned(),
                     detail: format!("attribute row {attribute} must bind an attribute"),
+                    clause: crate::plan::RefusalClause::XmlAttributeRowMisplaced,
                 }));
             }
             XmlRowKind::CollectionNative => {
@@ -879,8 +930,8 @@ fn hydrate_element(
                 };
                 set_field(&mut fields, &attribute, FieldValue::Value(value));
             }
+            XmlRowKind::Spelling => {}
             XmlRowKind::CollectionCb
-            | XmlRowKind::Spelling
             | XmlRowKind::ChildDeferred
             | XmlRowKind::CustomMethod
             | XmlRowKind::Polymorphic
@@ -891,12 +942,19 @@ fn hydrate_element(
                         "xml row kind {} is not executable natively",
                         row.kind.wire_name()
                     ),
+                    clause: crate::plan::RefusalClause::for_xml_row_kind(row.kind)
+                        .unwrap_or(crate::plan::RefusalClause::XmlUnsupportedRow),
                 }));
             }
             XmlRowKind::Content | XmlRowKind::ContentDeferred => unreachable!(),
         }
     }
 
+    let content_order = if plan.mixed_content == Some(true) {
+        mixed_content_order(element, rows)
+    } else {
+        Vec::new()
+    };
     let present_attributes = fields
         .iter()
         .filter(|(_, value)| !value.is_absent())
@@ -907,9 +965,69 @@ fn hydrate_element(
         model: plan.model.clone(),
         fields,
         present_attributes,
-        content_order: Vec::new(),
+        content_order,
     };
     Ok(node_id)
+}
+
+/// Record the document order of an element's direct content for mixed-content
+/// emission: child elements map to `(attribute, item index)` and direct text
+/// runs map to the content attribute's run index.
+fn mixed_content_order(element: &XmlElement, rows: &[XmlRow]) -> Vec<ContentToken> {
+    let mut assignments: Vec<Option<(String, u64)>> = vec![None; element.content.len()];
+    for row in rows.iter().filter(|row| {
+        !row.is_attribute() && !row.kind.is_content() && row.kind != XmlRowKind::Spelling
+    }) {
+        let attribute = row.attribute.clone().unwrap_or_default();
+        let names = row.names();
+        let matched: Vec<usize> = element
+            .content
+            .iter()
+            .enumerate()
+            .filter_map(|(index, node)| match node {
+                XmlNode::Element(child) if name_matches(&child.name, &names, row.ns.as_ref()) => {
+                    Some(index)
+                }
+                _ => None,
+            })
+            .collect();
+        for (item_index, content_index) in matched.into_iter().enumerate() {
+            if assignments[content_index].is_none() {
+                assignments[content_index] = Some((attribute.clone(), item_index as u64));
+            }
+        }
+    }
+    let content_attribute = rows
+        .iter()
+        .find(|row| row.kind == XmlRowKind::Content && !row.is_attribute())
+        .and_then(|row| row.attribute.clone());
+    let mut tokens = Vec::new();
+    let mut text_index = 0u64;
+    for (index, node) in element.content.iter().enumerate() {
+        match node {
+            XmlNode::Element(_) => {
+                if let Some(Some((attribute, item_index))) = assignments.get(index) {
+                    tokens.push(ContentToken::Element {
+                        attribute: attribute.clone(),
+                        index: *item_index,
+                    });
+                }
+            }
+            XmlNode::Text(_) => {
+                if let Some(attribute) = &content_attribute {
+                    tokens.push(ContentToken::Text {
+                        source: TextSource::Member {
+                            attribute: attribute.clone(),
+                            index: text_index,
+                        },
+                    });
+                    text_index += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    tokens
 }
 
 fn scalar_to_text(value: &HydratedValue) -> Option<String> {
@@ -1011,7 +1129,21 @@ fn emit_element(
             plan_id: node.plan_id.clone(),
             detail: "plan has no xml rows".into(),
         })?;
-    let name = wrapper.unwrap_or_else(|| XmlName::parse(&plan.root_element_name()));
+    let name = match wrapper {
+        Some(wrapper) => wrapper,
+        None => {
+            let mut parsed = XmlName::parse(&plan.root_element_name());
+            if let Some(namespace) = &plan.namespace {
+                parsed.namespace = Some(namespace.uri.clone());
+                if let Some(prefix) = &namespace.prefix {
+                    if !prefix.is_empty() {
+                        parsed.prefix = Some(prefix.clone());
+                    }
+                }
+            }
+            parsed
+        }
+    };
     let mut element = XmlElement::new(name);
     if let Some(decl) = namespace_decl_for(&element.name) {
         element.namespaces.push(decl);
@@ -1035,10 +1167,53 @@ fn emit_element(
     }
 
     let mut items: Vec<(Option<String>, XmlNode)> = Vec::new();
-    for row in rows
-        .iter()
-        .filter(|row| !row.is_attribute() && !row.kind.is_content())
-    {
+    let mut items_by_attribute: BTreeMap<String, Vec<XmlNode>> = BTreeMap::new();
+
+    // Spelling rows emit one element under the first declared spelling.
+    let mut emitted_spellings: std::collections::BTreeSet<String> =
+        std::collections::BTreeSet::new();
+    for row in rows.iter().filter(|row| {
+        row.kind == XmlRowKind::Spelling && !row.is_attribute() && !row.kind.is_content()
+    }) {
+        let attribute = row.attribute.clone().unwrap_or_default();
+        if !emitted_spellings.insert(attribute.clone()) {
+            continue;
+        }
+        let Some(value) = node.value(&attribute) else {
+            continue;
+        };
+        let key = row
+            .names()
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| attribute.clone());
+        for text in value_texts(value) {
+            let mut child = XmlElement::new(row_element_name(row));
+            if let Some(decl) = namespace_decl_for(&child.name) {
+                if !element.namespaces.iter().any(|existing| existing == &decl) {
+                    element.namespaces.push(decl);
+                }
+            }
+            if !text.is_empty() {
+                if row.cdata == Some(true) {
+                    child.content.push(XmlNode::CData(text));
+                } else {
+                    child.content.push(XmlNode::Text(text));
+                }
+            }
+            push_emitted_node(
+                &mut items,
+                &mut items_by_attribute,
+                key.clone(),
+                &attribute,
+                XmlNode::Element(child),
+            );
+        }
+    }
+
+    for row in rows.iter().filter(|row| {
+        !row.is_attribute() && !row.kind.is_content() && row.kind != XmlRowKind::Spelling
+    }) {
         let attribute = row.attribute.clone().unwrap_or_default();
         let key = row
             .names()
@@ -1054,12 +1229,24 @@ fn emit_element(
                 for text in texts {
                     let mut child = XmlElement::new(row_element_name(row));
                     if let Some(decl) = namespace_decl_for(&child.name) {
-                        child.namespaces.push(decl);
+                        if !element.namespaces.iter().any(|existing| existing == &decl) {
+                            element.namespaces.push(decl);
+                        }
                     }
                     if !text.is_empty() {
-                        child.content.push(XmlNode::Text(text));
+                        if row.cdata == Some(true) {
+                            child.content.push(XmlNode::CData(text));
+                        } else {
+                            child.content.push(XmlNode::Text(text));
+                        }
                     }
-                    items.push((Some(key.clone()), XmlNode::Element(child)));
+                    push_emitted_node(
+                        &mut items,
+                        &mut items_by_attribute,
+                        key.clone(),
+                        &attribute,
+                        XmlNode::Element(child),
+                    );
                 }
             }
             XmlRowKind::Nested | XmlRowKind::OrderedDeferred => {
@@ -1097,19 +1284,37 @@ fn emit_element(
                         active,
                     )?;
                     active.remove(&child_id);
-                    items.push((Some(key.clone()), XmlNode::Element(child)));
+                    push_emitted_node(
+                        &mut items,
+                        &mut items_by_attribute,
+                        key.clone(),
+                        &attribute,
+                        XmlNode::Element(child),
+                    );
                 }
             }
             XmlRowKind::Raw => match value {
                 HydratedValue::Raw(raw) => {
                     let doc = XmlDocument::from_value(raw)?;
-                    items.push((Some(key.clone()), XmlNode::Element(doc.root)));
+                    push_emitted_node(
+                        &mut items,
+                        &mut items_by_attribute,
+                        key.clone(),
+                        &attribute,
+                        XmlNode::Element(doc.root),
+                    );
                 }
                 HydratedValue::Array(items_raw) => {
                     for raw in items_raw {
                         if let HydratedValue::Raw(raw) = raw {
                             let doc = XmlDocument::from_value(raw)?;
-                            items.push((Some(key.clone()), XmlNode::Element(doc.root)));
+                            push_emitted_node(
+                                &mut items,
+                                &mut items_by_attribute,
+                                key.clone(),
+                                &attribute,
+                                XmlNode::Element(doc.root),
+                            );
                         }
                     }
                 }
@@ -1119,10 +1324,11 @@ fn emit_element(
                 return Err(ExecutionError::Refusal(Refusal::UnsupportedShape {
                     plan: node.plan_id.clone(),
                     detail: format!("attribute row {attribute} must bind an attribute"),
+                    clause: crate::plan::RefusalClause::XmlAttributeRowMisplaced,
                 }));
             }
+            XmlRowKind::Spelling => {}
             XmlRowKind::CollectionCb
-            | XmlRowKind::Spelling
             | XmlRowKind::ChildDeferred
             | XmlRowKind::CustomMethod
             | XmlRowKind::Polymorphic
@@ -1133,6 +1339,8 @@ fn emit_element(
                         "xml row kind {} is not executable natively",
                         row.kind.wire_name()
                     ),
+                    clause: crate::plan::RefusalClause::for_xml_row_kind(row.kind)
+                        .unwrap_or(crate::plan::RefusalClause::XmlUnsupportedRow),
                 }));
             }
             XmlRowKind::Content | XmlRowKind::ContentDeferred => unreachable!(),
@@ -1153,28 +1361,69 @@ fn emit_element(
         let Some(value) = node.value(&attribute) else {
             continue;
         };
+        let mut texts: Vec<String> = Vec::new();
         match row.kind {
             XmlRowKind::Content => {
                 if let HydratedValue::Array(items_value) = value {
                     for item in items_value {
                         if let Some(text) = scalar_to_text(item) {
-                            items.push((Some(key.clone()), XmlNode::Text(text)));
+                            texts.push(text);
                         }
                     }
                 } else if let Some(text) = scalar_to_text(value) {
-                    items.push((Some(key.clone()), XmlNode::Text(text)));
+                    texts.push(text);
                 }
             }
             XmlRowKind::ContentDeferred => {
                 if let Some(text) = scalar_to_text(value) {
-                    items.push((Some(key.clone()), XmlNode::Text(text)));
+                    texts.push(text);
                 }
             }
             _ => unreachable!(),
         }
+        for text in texts {
+            let node = if row.cdata == Some(true) {
+                XmlNode::CData(text)
+            } else {
+                XmlNode::Text(text)
+            };
+            push_emitted_node(
+                &mut items,
+                &mut items_by_attribute,
+                key.clone(),
+                &attribute,
+                node,
+            );
+        }
     }
 
-    if let Some(order) = &plan.element_order {
+    let content_order = document.node(node_id).content_order.clone();
+    if !content_order.is_empty() {
+        let mut ordered = Vec::new();
+        for token in &content_order {
+            let lookup = match token {
+                ContentToken::Element { attribute, index } => {
+                    Some((attribute.as_str(), *index as usize))
+                }
+                ContentToken::Text {
+                    source: TextSource::Member { attribute, index },
+                }
+                | ContentToken::Cdata {
+                    source: TextSource::Member { attribute, index },
+                } => Some((attribute.as_str(), *index as usize)),
+                _ => None,
+            };
+            if let Some((attribute, index)) = lookup {
+                if let Some(node) = items_by_attribute
+                    .get(attribute)
+                    .and_then(|nodes| nodes.get(index))
+                {
+                    ordered.push((None, node.clone()));
+                }
+            }
+        }
+        items = ordered;
+    } else if let Some(order) = &plan.element_order {
         let mut ordered = Vec::with_capacity(items.len());
         let mut remaining: Vec<Option<(Option<String>, XmlNode)>> =
             items.into_iter().map(Some).collect();
@@ -1198,6 +1447,20 @@ fn emit_element(
         element.content.push(node);
     }
     Ok(element)
+}
+
+fn push_emitted_node(
+    items: &mut Vec<(Option<String>, XmlNode)>,
+    items_by_attribute: &mut BTreeMap<String, Vec<XmlNode>>,
+    key: String,
+    attribute: &str,
+    node: XmlNode,
+) {
+    items_by_attribute
+        .entry(attribute.to_owned())
+        .or_default()
+        .push(node.clone());
+    items.push((Some(key), node));
 }
 
 /// Convenience: parse an XML document value (neutral representation).

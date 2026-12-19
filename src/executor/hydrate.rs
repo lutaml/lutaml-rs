@@ -1,9 +1,12 @@
 //! Explicit heap-frame-stack hydration for the key-value lane.
 
-use super::{ExecutionError, Executor, FieldValue, HydratedDocument, HydratedModel, HydratedValue};
+use super::{
+    ExecutionError, Executor, FieldValue, HydratedDocument, HydratedModel, HydratedValue,
+    ScalarValue,
+};
 use crate::plan::{
-    AbsentAction, ChildMapPath, ChildMapPlan, KvRow, Plan, PlanGraph, PlanId, PolymorphicMap,
-    ScalarType,
+    AbsentAction, ChildMapPath, ChildMapPlan, KvRow, KvValueMap, Plan, PlanGraph, PlanId,
+    PolymorphicMap, Refusal, RefusalClause, ScalarType, ValueMapAction,
 };
 use crate::value::{ObjectMap, Value};
 use std::collections::BTreeSet;
@@ -264,20 +267,14 @@ fn advance_frame<'p, 'a>(
             document
         };
         match row {
-            KvRow::Scalar {
-                scalar_type,
-                collection,
-                ..
-            } => {
-                let field = hydrate_scalar_field(
-                    executor,
-                    &frame.plan_id,
-                    scalar_type,
-                    *collection,
-                    document.value(),
-                )?;
-                frame.set_field(attribute.clone(), field);
-                frame.present_attributes.insert(attribute);
+            KvRow::Scalar { collection, .. } => {
+                if let Some(field) =
+                    hydrate_scalar_row(executor, &frame.plan_id, row, document.value())?
+                {
+                    frame.set_field(attribute.clone(), field);
+                    frame.present_attributes.insert(attribute);
+                }
+                let _ = collection;
             }
             KvRow::Model {
                 plan: child_plan_id,
@@ -534,6 +531,120 @@ fn hydrate_scalar_field(
     }
 }
 
+fn value_is_empty(value: &Value) -> bool {
+    match value {
+        Value::String(text) => text.is_empty(),
+        Value::Array(items) => items.is_empty(),
+        Value::Object(map) => map.is_empty(),
+        _ => false,
+    }
+}
+
+fn empty_scalar_field(scalar_type: &ScalarType, collection: bool) -> FieldValue {
+    if collection {
+        FieldValue::Value(HydratedValue::Array(Vec::new()))
+    } else {
+        let builtin = match scalar_type {
+            ScalarType::Builtin(builtin) => builtin.clone(),
+            ScalarType::Custom(_) => crate::contracts::BuiltinType::String,
+        };
+        let builtin = if matches!(builtin, crate::contracts::BuiltinType::String) {
+            builtin
+        } else {
+            crate::contracts::BuiltinType::String
+        };
+        FieldValue::Value(HydratedValue::Scalar(ScalarValue::text(builtin, "")))
+    }
+}
+
+fn apply_from_action(
+    scalar_type: &ScalarType,
+    collection: bool,
+    action: ValueMapAction,
+    was_empty_state: bool,
+    value: &Value,
+    executor: &Executor,
+    plan_id: &str,
+) -> Result<Option<FieldValue>, ExecutionError> {
+    Ok(match action {
+        ValueMapAction::Nil => Some(FieldValue::Null),
+        ValueMapAction::Omitted => None,
+        ValueMapAction::Empty => {
+            if was_empty_state {
+                return hydrate_scalar_field(executor, plan_id, scalar_type, collection, value)
+                    .map(Some);
+            }
+            Some(empty_scalar_field(scalar_type, collection))
+        }
+        ValueMapAction::Bool(flag) => Some(FieldValue::Value(HydratedValue::Scalar(
+            ScalarValue::Boolean(flag),
+        ))),
+    })
+}
+
+fn row_value_map(row: &KvRow, plan_id: &str) -> Result<Option<KvValueMap>, ExecutionError> {
+    row.parsed_value_map().map_err(|clause: RefusalClause| {
+        ExecutionError::Refusal(Refusal::UnsupportedShape {
+            plan: plan_id.to_owned(),
+            detail: "unsupported value_map entry".into(),
+            clause,
+        })
+    })
+}
+
+fn hydrate_scalar_row(
+    executor: &Executor,
+    plan_id: &str,
+    row: &KvRow,
+    value: &Value,
+) -> Result<Option<FieldValue>, ExecutionError> {
+    let KvRow::Scalar {
+        scalar_type,
+        collection,
+        ..
+    } = row
+    else {
+        return hydrate_scalar_field(
+            executor,
+            plan_id,
+            &ScalarType::Builtin(crate::contracts::BuiltinType::String),
+            row.collection(),
+            value,
+        )
+        .map(Some);
+    };
+    let collection = *collection;
+    let map = row_value_map(row, plan_id)?;
+    if value.is_null() {
+        if let Some(action) = map.as_ref().and_then(|m| m.from_action("nil")) {
+            return apply_from_action(
+                scalar_type,
+                collection,
+                action,
+                false,
+                value,
+                executor,
+                plan_id,
+            );
+        }
+        return Ok(Some(FieldValue::Null));
+    }
+    if value_is_empty(value) {
+        if let Some(action) = map.as_ref().and_then(|m| m.from_action("empty")) {
+            return apply_from_action(
+                scalar_type,
+                collection,
+                action,
+                true,
+                value,
+                executor,
+                plan_id,
+            );
+        }
+    }
+    hydrate_scalar_field(executor, plan_id, scalar_type, collection, value).map(Some)
+}
+
 fn finalize_frame(
     executor: &Executor,
     frame: &mut Frame<'_, '_>,
@@ -555,7 +666,14 @@ fn finalize_frame(
                     continue;
                 }
                 let field = absent_set_value(executor, &frame.plan_id, row)?;
-                frame.set_field(attribute, field);
+                match field {
+                    Some(field) => frame.set_field(attribute, field),
+                    None => {
+                        if frame.field(&attribute).is_none() {
+                            frame.set_field(attribute, FieldValue::Absent);
+                        }
+                    }
+                }
             }
             AbsentAction::Skip => {
                 if frame.field(&attribute).is_none() {
@@ -612,16 +730,30 @@ fn absent_set_value(
     executor: &Executor,
     plan_id: &str,
     row: &KvRow,
-) -> Result<FieldValue, ExecutionError> {
+) -> Result<Option<FieldValue>, ExecutionError> {
     let collection = row.collection();
+    let map = row_value_map(row, plan_id)?;
     if let Some(default) = row.default_value() {
         return match row {
             KvRow::Scalar { scalar_type, .. } => {
-                hydrate_scalar_field(executor, plan_id, scalar_type, collection, default)
+                if let Some(state) = default_state(default) {
+                    if let Some(action) = map.as_ref().and_then(|m| m.from_action(state)) {
+                        return apply_from_action(
+                            scalar_type,
+                            collection,
+                            action,
+                            state == "empty",
+                            default,
+                            executor,
+                            plan_id,
+                        );
+                    }
+                }
+                hydrate_scalar_field(executor, plan_id, scalar_type, collection, default).map(Some)
             }
             KvRow::Model { .. } | KvRow::ChildMap { .. } => {
                 if default.is_null() {
-                    Ok(FieldValue::Null)
+                    Ok(Some(FieldValue::Null))
                 } else {
                     Err(ExecutionError::Fallback {
                         plan_id: plan_id.to_owned(),
@@ -630,11 +762,51 @@ fn absent_set_value(
                     })
                 }
             }
-            KvRow::Unmapped { .. } => Ok(FieldValue::Absent),
+            KvRow::Unmapped { .. } => Ok(Some(FieldValue::Absent)),
         };
     }
-    if collection && row.empty_collection_default() {
-        return Ok(FieldValue::Value(HydratedValue::Array(Vec::new())));
+    if let KvRow::Scalar {
+        scalar_type,
+        collection,
+        ..
+    } = row
+    {
+        if *collection && row.empty_collection_default() {
+            if let Some(action) = map.as_ref().and_then(|m| m.from_action("empty")) {
+                return match action {
+                    ValueMapAction::Nil => Ok(Some(FieldValue::Null)),
+                    ValueMapAction::Omitted => Ok(None),
+                    ValueMapAction::Empty => Ok(Some(empty_scalar_field(scalar_type, true))),
+                    ValueMapAction::Bool(flag) => Ok(Some(FieldValue::Value(
+                        HydratedValue::Scalar(ScalarValue::Boolean(flag)),
+                    ))),
+                };
+            }
+            return Ok(Some(FieldValue::Value(HydratedValue::Array(Vec::new()))));
+        }
+        if let Some(action) = map.as_ref().and_then(|m| m.from_action("omitted")) {
+            return match action {
+                ValueMapAction::Nil => Ok(Some(FieldValue::Null)),
+                ValueMapAction::Omitted => Ok(None),
+                ValueMapAction::Empty => Ok(Some(empty_scalar_field(scalar_type, *collection))),
+                ValueMapAction::Bool(flag) => Ok(Some(FieldValue::Value(HydratedValue::Scalar(
+                    ScalarValue::Boolean(flag),
+                )))),
+            };
+        }
     }
-    Ok(FieldValue::Null)
+    if collection && row.empty_collection_default() {
+        return Ok(Some(FieldValue::Value(HydratedValue::Array(Vec::new()))));
+    }
+    Ok(Some(FieldValue::Null))
+}
+
+fn default_state(value: &Value) -> Option<&'static str> {
+    if value.is_null() {
+        Some("nil")
+    } else if value_is_empty(value) {
+        Some("empty")
+    } else {
+        None
+    }
 }
