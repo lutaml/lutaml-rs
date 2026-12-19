@@ -999,8 +999,8 @@ fn refusal_gates_signal_unsupported_shapes() {
         Err(PlanError::Refused(Refusal::CustomMethod { .. }))
     ));
 
-    // A compiled value_map entry is refused; a runtime override request is
-    // refused by the executor.
+    // A compiled static value_map is supported on scalar rows; a runtime
+    // override request is refused by the named clause.
     let map_rows = vec![{
         let mut row = scalar_row("x", "x", BuiltinType::String, false);
         if let KvRow::Scalar { value_map, .. } = &mut row {
@@ -1013,10 +1013,7 @@ fn refusal_gates_signal_unsupported_shapes() {
     }];
     let mut map_graph = PlanGraph::new();
     map_graph.insert("v", Plan::kv(PlanFormat::Hash, "V", None, map_rows, None));
-    assert!(matches!(
-        map_graph.gate(&empty_bindings),
-        Err(PlanError::Refused(Refusal::RuntimeValueMapOverride { .. }))
-    ));
+    assert!(map_graph.gate(&empty_bindings).is_ok());
 
     let graph = node_graph();
     let input = Value::object([("name", Value::string("root"))]);
@@ -1348,6 +1345,15 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
             ..
         }
     )));
+    assert!(serialization.iter().any(|refusal| {
+        matches!(
+            refusal,
+            Refusal::XmlRowNotSerializable {
+                row_kind: XmlRowKind::Spelling,
+                ..
+            }
+        ) && refusal.clause() == lutaml_rs::plan::RefusalClause::XmlSpellingRow
+    }));
     assert!(serialization.iter().any(|refusal| matches!(
         refusal,
         Refusal::XmlRowNotSerializable {
@@ -1355,22 +1361,52 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
             ..
         }
     )));
-    assert!(serialization.iter().any(|refusal| matches!(
-        refusal,
-        Refusal::UnsupportedShape { detail, .. } if detail.contains("element_order")
-    )));
+    assert!(serialization.iter().any(|refusal| {
+        matches!(
+            refusal,
+            Refusal::UnsupportedShape { detail, .. } if detail.contains("element_order")
+        ) && refusal.clause()
+            == lutaml_rs::plan::RefusalClause::XmlOrderedDeferredWithoutElementOrder
+    }));
     let hydration = bad.xml_hydration_refusals(&TypeBindings::new());
-    assert!(hydration.iter().any(|refusal| matches!(
-        refusal,
-        Refusal::UnsupportedShape { detail, .. } if detail.contains("wildcard_any")
-    )));
-    assert!(hydration
+    let wildcard_refusal = hydration
         .iter()
-        .any(|refusal| matches!(refusal, Refusal::CustomMethod { .. })));
-    assert!(hydration.iter().any(|refusal| matches!(
-        refusal,
-        Refusal::UnsupportedShape { detail, .. } if detail.contains("ordered_deferred")
-    )));
+        .find(|refusal| {
+            matches!(
+                refusal,
+                Refusal::UnsupportedShape { detail, .. } if detail.contains("wildcard_any")
+            )
+        })
+        .expect("wildcard refusal");
+    assert_eq!(
+        wildcard_refusal.clause(),
+        lutaml_rs::plan::RefusalClause::XmlWildcardAnyRow
+    );
+    let custom_refusal = hydration
+        .iter()
+        .find(|refusal| matches!(refusal, Refusal::CustomMethod { .. }))
+        .expect("custom method refusal");
+    assert_eq!(
+        custom_refusal.clause(),
+        lutaml_rs::plan::RefusalClause::XmlCustomMethodRow
+    );
+    let ordered_refusal = hydration
+        .iter()
+        .find(|refusal| {
+            matches!(
+                refusal,
+                Refusal::UnsupportedShape { detail, .. } if detail.contains("ordered_deferred")
+            )
+        })
+        .expect("ordered_deferred refusal");
+    assert_eq!(
+        ordered_refusal.clause(),
+        lutaml_rs::plan::RefusalClause::XmlOrderedDeferredWithoutElementOrder
+    );
+    // Spelling rows hydrate natively; they are not a hydration refusal.
+    assert!(!hydration
+        .iter()
+        .any(|refusal| refusal.clause() == lutaml_rs::plan::RefusalClause::XmlSpellingRow));
     assert!(lutaml_rs::plan::PER_NODE_ROW_KINDS.contains(&XmlRowKind::Nested));
     assert!(lutaml_rs::plan::BUCKET_ROW_KINDS.contains(&XmlRowKind::Polymorphic));
     assert!(!lutaml_rs::plan::PLACEHOLDER_KINDS.contains(&XmlRowKind::ContentDeferred));

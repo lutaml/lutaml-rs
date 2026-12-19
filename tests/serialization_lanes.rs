@@ -138,7 +138,9 @@ fn lane_capability_probes_report_family_availability_and_vocabulary() {
     let xml = capability(PlanFormat::Xml);
     assert!(xml.supported_rows.contains(&"attribute"));
     assert!(xml.supported_rows.contains(&"nested"));
-    assert!(xml.refused_shapes.contains(&"wildcard_any"));
+    assert!(xml.supported_rows.contains(&"spelling"));
+    assert!(xml.refused_shapes.contains(&"xml.wildcard_any_row"));
+    assert!(xml.refuses(lutaml_rs::plan::RefusalClause::XmlWildcardAnyRow));
 }
 
 #[test]

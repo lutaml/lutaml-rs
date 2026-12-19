@@ -1,0 +1,1170 @@
+{
+  "generator": "tests/fixtures/xml_kv_parity/generate.rb",
+  "ruby_commit": "324bc55cd6318ab028050d5eb370f735f7051ce1",
+  "xml": [
+    {
+      "name": "xml_attributes_collections",
+      "plan_id": "ParityAttrs@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityAttrs@default": {
+            "plan_version": 1,
+            "format": "xml",
+            "model": "ParityAttrs",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "attribute",
+                "attribute": "id",
+                "spelling": [
+                  "id"
+                ],
+                "type": "string"
+              },
+              {
+                "kind": "scalar",
+                "attribute": "name",
+                "spelling": [
+                  "name"
+                ],
+                "type": "string"
+              },
+              {
+                "kind": "collection_native",
+                "attribute": "tags",
+                "spelling": [
+                  "tag"
+                ],
+                "type": "string",
+                "collection": true
+              }
+            ],
+            "root": "root"
+          }
+        }
+      },
+      "input_xml": "<root id=\"7\"><name>Widget</name><tag>a</tag><tag>b</tag></root>",
+      "expected_xml": "<root id=\"7\">\n  <name>Widget</name>\n  <tag>a</tag>\n  <tag>b</tag>\n</root>"
+    },
+    {
+      "name": "xml_prefixed_namespaces",
+      "plan_id": "ParityPrefixed@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityPrefixed@default": {
+            "plan_version": 1,
+            "format": "xml",
+            "model": "ParityPrefixed",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "attribute",
+                "attribute": "id",
+                "spelling": [
+                  "id"
+                ],
+                "type": "string",
+                "ns": {
+                  "mode": "exact",
+                  "uri": "urn:root",
+                  "prefix": "r"
+                }
+              },
+              {
+                "kind": "scalar",
+                "attribute": "name",
+                "spelling": [
+                  "name"
+                ],
+                "type": "string"
+              },
+              {
+                "kind": "nested",
+                "attribute": "child",
+                "spelling": [
+                  "child"
+                ],
+                "plan": "ParityChild@default",
+                "ns": {
+                  "mode": "exact",
+                  "uri": "urn:child",
+                  "prefix": "c"
+                }
+              }
+            ],
+            "root": "root",
+            "namespace": {
+              "uri": "urn:root",
+              "prefix": "r"
+            }
+          },
+          "ParityChild@default": {
+            "plan_version": 1,
+            "format": "xml",
+            "model": "ParityChild",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "attribute": "label",
+                "spelling": [
+                  "label"
+                ],
+                "type": "string",
+                "ns": {
+                  "mode": "exact",
+                  "uri": "urn:child",
+                  "prefix": "c"
+                }
+              }
+            ],
+            "root": "child",
+            "namespace": {
+              "uri": "urn:child",
+              "prefix": "c"
+            }
+          }
+        }
+      },
+      "input_xml": "<r:root xmlns:r=\"urn:root\" xmlns:c=\"urn:child\" r:id=\"7\"><r:name>Widget</r:name><c:child><c:label>inner</c:label></c:child></r:root>",
+      "expected_xml": "<r:root xmlns:c=\"urn:child\" xmlns:r=\"urn:root\" r:id=\"7\">\n  <name>Widget</name>\n  <c:child>\n    <c:label>inner</c:label>\n  </c:child>\n</r:root>"
+    },
+    {
+      "name": "xml_default_namespace",
+      "plan_id": "ParityDefault@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityDefault@default": {
+            "plan_version": 1,
+            "format": "xml",
+            "model": "ParityDefault",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "attribute": "name",
+                "spelling": [
+                  "name"
+                ],
+                "type": "string",
+                "ns": {
+                  "mode": "exact",
+                  "uri": "urn:def"
+                }
+              }
+            ],
+            "root": "doc",
+            "namespace": {
+              "uri": "urn:def"
+            }
+          }
+        }
+      },
+      "input_xml": "<doc xmlns=\"urn:def\"><name>Widget</name></doc>",
+      "expected_xml": "<doc xmlns=\"urn:def\">\n  <name>Widget</name>\n</doc>"
+    },
+    {
+      "name": "xml_unqualified_namespace_form",
+      "plan_id": "ParityUnqualified@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityUnqualified@default": {
+            "plan_version": 1,
+            "format": "xml",
+            "model": "ParityUnqualified",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "attribute": "name",
+                "spelling": [
+                  "name"
+                ],
+                "type": "string"
+              },
+              {
+                "kind": "scalar",
+                "attribute": "code",
+                "spelling": [
+                  "code"
+                ],
+                "type": "string"
+              }
+            ],
+            "root": "root",
+            "namespace": {
+              "uri": "urn:root",
+              "prefix": "r"
+            }
+          }
+        }
+      },
+      "input_xml": "<r:root xmlns:r=\"urn:root\"><name>Widget</name><r:code>C</r:code></r:root>",
+      "expected_xml": "<r:root xmlns:r=\"urn:root\">\n  <name>Widget</name>\n  <code>C</code>\n</r:root>"
+    },
+    {
+      "name": "xml_spelling_rows",
+      "plan_id": "ParitySpell@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParitySpell@default": {
+            "plan_version": 1,
+            "format": "xml",
+            "model": "ParitySpell",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "spelling",
+                "attribute": "name",
+                "spelling": [
+                  "name",
+                  "alias"
+                ],
+                "type": "string"
+              },
+              {
+                "kind": "spelling",
+                "attribute": "items",
+                "spelling": [
+                  "item"
+                ],
+                "type": "string",
+                "collection": true
+              },
+              {
+                "kind": "spelling",
+                "attribute": "items",
+                "spelling": [
+                  "entry"
+                ],
+                "type": "string",
+                "collection": true
+              }
+            ],
+            "root": "s"
+          }
+        }
+      },
+      "input_xml": "<s><alias>n</alias><entry>e1</entry><item>i1</item><entry>e2</entry></s>",
+      "expected_xml": "<s>\n  <name>n</name>\n  <item>i1</item>\n  <item>e1</item>\n  <item>e2</item>\n</s>"
+    },
+    {
+      "name": "xml_mixed_ordered_content",
+      "plan_id": "ParityMixed@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityMixed@default": {
+            "plan_version": 1,
+            "format": "xml",
+            "model": "ParityMixed",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "attribute": "a",
+                "spelling": [
+                  "a"
+                ],
+                "type": "string"
+              },
+              {
+                "kind": "scalar",
+                "attribute": "b",
+                "spelling": [
+                  "b"
+                ],
+                "type": "string"
+              },
+              {
+                "kind": "content",
+                "attribute": "parts",
+                "type": "string",
+                "collection": true
+              }
+            ],
+            "root": "m2",
+            "mixed_content": true,
+            "ordered": true,
+            "element_order": [
+              "a",
+              "b"
+            ]
+          }
+        }
+      },
+      "input_xml": "<m2>t1<a>A</a>t2<b>B</b>t3</m2>",
+      "expected_xml": "<m2>t1<a>A</a>t2<b>B</b>t3</m2>"
+    },
+    {
+      "name": "xml_cdata_rule",
+      "plan_id": "ParityCdata@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityCdata@default": {
+            "plan_version": 1,
+            "format": "xml",
+            "model": "ParityCdata",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "attribute": "label",
+                "spelling": [
+                  "label"
+                ],
+                "type": "string",
+                "cdata": true
+              }
+            ],
+            "root": "labeled"
+          }
+        }
+      },
+      "input_xml": "<labeled><label><![CDATA[<x & y>]]></label></labeled>",
+      "expected_xml": "<labeled>\n  <label><![CDATA[<x & y>]]></label>\n</labeled>"
+    },
+    {
+      "name": "xml_nested_collections",
+      "plan_id": "ParityNested@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityNested@default": {
+            "plan_version": 1,
+            "format": "xml",
+            "model": "ParityNested",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "attribute": "name",
+                "spelling": [
+                  "name"
+                ],
+                "type": "string"
+              },
+              {
+                "kind": "nested",
+                "attribute": "child",
+                "spelling": [
+                  "child"
+                ],
+                "plan": "ParityChild@default",
+                "ns": {
+                  "mode": "exact",
+                  "uri": "urn:child",
+                  "prefix": "c"
+                }
+              },
+              {
+                "kind": "nested",
+                "attribute": "kids",
+                "spelling": [
+                  "kid"
+                ],
+                "plan": "ParityKid@default",
+                "collection": true
+              }
+            ],
+            "root": "parent"
+          },
+          "ParityChild@default": {
+            "plan_version": 1,
+            "format": "xml",
+            "model": "ParityChild",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "attribute": "label",
+                "spelling": [
+                  "label"
+                ],
+                "type": "string",
+                "ns": {
+                  "mode": "exact",
+                  "uri": "urn:child",
+                  "prefix": "c"
+                }
+              }
+            ],
+            "root": "child",
+            "namespace": {
+              "uri": "urn:child",
+              "prefix": "c"
+            }
+          },
+          "ParityKid@default": {
+            "plan_version": 1,
+            "format": "xml",
+            "model": "ParityKid",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "attribute": "label",
+                "spelling": [
+                  "label"
+                ],
+                "type": "string"
+              }
+            ],
+            "root": "kid"
+          }
+        }
+      },
+      "input_xml": "<parent xmlns:c=\"urn:child\"><name>P</name><c:child><c:label>a</c:label></c:child><kid><label>b</label></kid><kid><label>c</label></kid></parent>",
+      "expected_xml": "<parent xmlns:c=\"urn:child\">\n  <name>P</name>\n  <c:child>\n    <c:label>a</c:label>\n  </c:child>\n  <kid>\n    <label>b</label>\n  </kid>\n  <kid>\n    <label>c</label>\n  </kid>\n</parent>"
+    },
+    {
+      "name": "xml_raw_element_and_comment_pi",
+      "plan_id": "ParityRaw@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityRaw@default": {
+            "plan_version": 1,
+            "format": "xml",
+            "model": "ParityRaw",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "attribute": "name",
+                "spelling": [
+                  "name"
+                ],
+                "type": "string"
+              },
+              {
+                "kind": "raw",
+                "attribute": "body",
+                "spelling": [
+                  "body"
+                ]
+              }
+            ],
+            "root": "r"
+          }
+        }
+      },
+      "input_xml": "<r><name>n</name><body><!-- c --><inner a=\"1\">x</inner><?pi d?></body></r>",
+      "expected_xml": "<r>\n  <name>n</name>\n  <body>\n    <!-- c -->\n    <inner a=\"1\">x</inner>\n    <?pi d?>\n  </body>\n</r>",
+      "input_neutral": {
+        "name": "r",
+        "content": [
+          {
+            "name": "name",
+            "content": [
+              "n"
+            ]
+          },
+          {
+            "name": "body",
+            "content": [
+              {
+                "comment": " c "
+              },
+              {
+                "name": "inner",
+                "attributes": [
+                  {
+                    "name": "a",
+                    "value": "1"
+                  }
+                ],
+                "content": [
+                  "x"
+                ]
+              },
+              {
+                "target": "pi",
+                "data": "d"
+              }
+            ]
+          }
+        ]
+      },
+      "preserve_comment_pi": true
+    }
+  ],
+  "kv": [
+    {
+      "name": "kv_scalars_models_collections",
+      "plan_id": "ParityKvRecord@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityKvRecord@default": {
+            "plan_version": 1,
+            "format": "json",
+            "model": "ParityKvRecord",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "wire": "name",
+                "attribute": "name",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              },
+              {
+                "kind": "scalar",
+                "wire": "active",
+                "attribute": "active",
+                "type": "boolean",
+                "collection": false,
+                "absent_action": "set"
+              },
+              {
+                "kind": "scalar",
+                "wire": "tags",
+                "attribute": "tags",
+                "type": "string",
+                "collection": true,
+                "absent_action": "set"
+              },
+              {
+                "kind": "model",
+                "wire": "child",
+                "attribute": "child",
+                "plan": "ParityKvChild@default",
+                "collection": false,
+                "absent_action": "set"
+              },
+              {
+                "kind": "model",
+                "wire": "kids",
+                "attribute": "kids",
+                "plan": "ParityKvChild@default",
+                "collection": true,
+                "absent_action": "set"
+              }
+            ]
+          },
+          "ParityKvChild@default": {
+            "plan_version": 1,
+            "format": "json",
+            "model": "ParityKvChild",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "wire": "id",
+                "attribute": "id",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              },
+              {
+                "kind": "scalar",
+                "wire": "label",
+                "attribute": "label",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              }
+            ]
+          }
+        }
+      },
+      "input": "{\"name\":\"Ada\",\"active\":true,\"tags\":[\"x\",\"y\"],\"child\":{\"id\":\"c1\",\"label\":\"L\"},\"kids\":[{\"id\":\"k1\",\"label\":\"A\"},{\"id\":\"k2\",\"label\":\"B\"}]}",
+      "expected_json": "{\"name\":\"Ada\",\"active\":true,\"tags\":[\"x\",\"y\"],\"child\":{\"id\":\"c1\",\"label\":\"L\"},\"kids\":[{\"id\":\"k1\",\"label\":\"A\"},{\"id\":\"k2\",\"label\":\"B\"}]}",
+      "expected_yaml": "---\nname: Ada\nactive: true\ntags:\n- x\n- \"y\"\nchild:\n  id: c1\n  label: L\nkids:\n- id: k1\n  label: A\n- id: k2\n  label: B\n",
+      "expected_toml": "name = 'Ada'\nactive = 'true'\ntags = ['x', 'y']\n[child]\nid = 'c1'\nlabel = 'L'\n[[kids]]\nid = 'k1'\nlabel = 'A'\n[[kids]]\nid = 'k2'\nlabel = 'B'\n",
+      "expected_hash": "{\"name\":\"Ada\",\"active\":true,\"tags\":[\"x\",\"y\"],\"child\":{\"id\":\"c1\",\"label\":\"L\"},\"kids\":[{\"id\":\"k1\",\"label\":\"A\"},{\"id\":\"k2\",\"label\":\"B\"}]}"
+    },
+    {
+      "name": "kv_child_map",
+      "plan_id": "ParityKvKeyed@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityKvKeyed@default": {
+            "plan_version": 1,
+            "format": "json",
+            "model": "ParityKvKeyed",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "child_map",
+                "wire": "entries",
+                "attribute": "entries",
+                "child_mappings": {
+                  "id": "key",
+                  "label": [
+                    "label"
+                  ]
+                },
+                "wire_names": {
+                  "id": "id",
+                  "label": "label"
+                },
+                "paths": {
+                  "id": "key",
+                  "label": [
+                    "label"
+                  ]
+                },
+                "keys_only": false,
+                "attr_type": "ParityKvChild",
+                "plan": "ParityKvChild@default",
+                "collection": true,
+                "root": false,
+                "absent_action": "skip"
+              }
+            ]
+          },
+          "ParityKvChild@default": {
+            "plan_version": 1,
+            "format": "json",
+            "model": "ParityKvChild",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "wire": "id",
+                "attribute": "id",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              },
+              {
+                "kind": "scalar",
+                "wire": "label",
+                "attribute": "label",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              }
+            ]
+          }
+        }
+      },
+      "input": "{\"entries\":{\"a\":{\"label\":\"x\"},\"b\":{\"label\":\"y\"}}}",
+      "expected_json": "{\"entries\":{\"a\":{\"label\":\"x\"},\"b\":{\"label\":\"y\"}}}",
+      "expected_yaml": "---\nentries:\n  a:\n    label: x\n  b:\n    label: \"y\"\n",
+      "expected_toml": "[entries]\n[entries.a]\nlabel = 'x'\n[entries.b]\nlabel = 'y'\n",
+      "expected_hash": "{\"entries\":{\"a\":{\"label\":\"x\"},\"b\":{\"label\":\"y\"}}}"
+    },
+    {
+      "name": "kv_root_map",
+      "plan_id": "ParityKvRootMap@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityKvRootMap@default": {
+            "plan_version": 1,
+            "format": "json",
+            "model": "ParityKvRootMap",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "child_map",
+                "wire": "entries",
+                "attribute": "entries",
+                "child_mappings": {
+                  "id": "key",
+                  "label": [
+                    "label"
+                  ]
+                },
+                "wire_names": {
+                  "id": "id",
+                  "label": "label"
+                },
+                "paths": {
+                  "id": "key",
+                  "label": [
+                    "label"
+                  ]
+                },
+                "keys_only": false,
+                "attr_type": "ParityKvChild",
+                "plan": "ParityKvChild@default",
+                "collection": true,
+                "root": true,
+                "absent_action": "skip"
+              }
+            ]
+          },
+          "ParityKvChild@default": {
+            "plan_version": 1,
+            "format": "json",
+            "model": "ParityKvChild",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "wire": "id",
+                "attribute": "id",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              },
+              {
+                "kind": "scalar",
+                "wire": "label",
+                "attribute": "label",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              }
+            ]
+          }
+        }
+      },
+      "input": "{\"a\":{\"label\":\"x\"},\"b\":{\"label\":\"y\"}}",
+      "expected_json": "{\"a\":{\"label\":\"x\"},\"b\":{\"label\":\"y\"}}",
+      "expected_yaml": "---\na:\n  label: x\nb:\n  label: \"y\"\n",
+      "expected_toml": "[a]\nlabel = 'x'\n[b]\nlabel = 'y'\n",
+      "expected_hash": "{\"a\":{\"label\":\"x\"},\"b\":{\"label\":\"y\"}}"
+    },
+    {
+      "name": "kv_unmapped",
+      "plan_id": "ParityKvUnmapped@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityKvUnmapped@default": {
+            "plan_version": 1,
+            "format": "json",
+            "model": "ParityKvUnmapped",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "wire": "name",
+                "attribute": "name",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              }
+            ],
+            "unmapped": {
+              "target": "extra",
+              "claimed": [
+                "name"
+              ]
+            }
+          }
+        }
+      },
+      "input": "{\"name\":\"n\",\"other\":\"o\",\"nested\":{\"x\":\"y\"}}",
+      "expected_json": "{\"name\":\"n\",\"other\":\"o\",\"nested\":{\"x\":\"y\"}}",
+      "expected_yaml": "---\nname: \"n\"\nother: o\nnested:\n  x: \"y\"\n",
+      "expected_toml": "name = 'n'\nother = 'o'\n[nested]\nx = 'y'\n",
+      "expected_hash": "{\"name\":\"n\",\"other\":\"o\",\"nested\":{\"x\":\"y\"}}"
+    },
+    {
+      "name": "kv_aliases",
+      "plan_id": "ParityKvAlias@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityKvAlias@default": {
+            "plan_version": 1,
+            "format": "json",
+            "model": "ParityKvAlias",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "wire": "full_name",
+                "attribute": "name",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              },
+              {
+                "kind": "scalar",
+                "wire": "fullName",
+                "attribute": "name",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              }
+            ]
+          }
+        }
+      },
+      "input": "{\"fullName\":\"A\"}",
+      "expected_json": "{\"full_name\":\"A\",\"fullName\":\"A\"}",
+      "expected_yaml": "---\nfull_name: A\nfullName: A\n",
+      "expected_toml": "full_name = 'A'\nfullName = 'A'\n",
+      "expected_hash": "{\"full_name\":\"A\",\"fullName\":\"A\"}"
+    },
+    {
+      "name": "kv_aliases_absent",
+      "plan_id": "ParityKvAlias@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityKvAlias@default": {
+            "plan_version": 1,
+            "format": "json",
+            "model": "ParityKvAlias",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "wire": "full_name",
+                "attribute": "name",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              },
+              {
+                "kind": "scalar",
+                "wire": "fullName",
+                "attribute": "name",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              }
+            ]
+          }
+        }
+      },
+      "input": "{}",
+      "expected_json": "{}",
+      "expected_yaml": "--- {}\n",
+      "expected_toml": "",
+      "expected_hash": "{}"
+    },
+    {
+      "name": "kv_absent_defaults",
+      "plan_id": "ParityKvDefaults@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityKvDefaults@default": {
+            "plan_version": 1,
+            "format": "json",
+            "model": "ParityKvDefaults",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "wire": "name",
+                "attribute": "name",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set",
+                "default": "def"
+              },
+              {
+                "kind": "scalar",
+                "wire": "active",
+                "attribute": "active",
+                "type": "boolean",
+                "collection": false,
+                "absent_action": "set",
+                "default": true
+              },
+              {
+                "kind": "scalar",
+                "wire": "tags",
+                "attribute": "tags",
+                "type": "string",
+                "collection": true,
+                "absent_action": "set",
+                "empty_collection_default": true
+              }
+            ]
+          }
+        }
+      },
+      "input": "{}",
+      "expected_json": "{\"name\":\"def\",\"active\":true}",
+      "expected_yaml": "---\nname: def\nactive: true\n",
+      "expected_toml": "name = 'def'\nactive = 'true'\n",
+      "expected_hash": "{\"name\":\"def\",\"active\":true}"
+    },
+    {
+      "name": "kv_render_nil_render_empty",
+      "plan_id": "ParityKvRender@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityKvRender@default": {
+            "plan_version": 1,
+            "format": "json",
+            "model": "ParityKvRender",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "wire": "as_nil",
+                "attribute": "as_nil",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set",
+                "render_nil": "as_nil"
+              },
+              {
+                "kind": "scalar",
+                "wire": "as_empty",
+                "attribute": "as_empty",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set",
+                "render_nil": "as_empty"
+              },
+              {
+                "kind": "scalar",
+                "wire": "omitted",
+                "attribute": "omitted",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              },
+              {
+                "kind": "scalar",
+                "wire": "empty_keep",
+                "attribute": "empty_keep",
+                "type": "string",
+                "collection": true,
+                "absent_action": "set",
+                "render_empty": "as_empty"
+              },
+              {
+                "kind": "scalar",
+                "wire": "empty_nil",
+                "attribute": "empty_nil",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set",
+                "render_empty": "as_nil"
+              }
+            ]
+          }
+        }
+      },
+      "input": "{\"as_nil\":null,\"as_empty\":null,\"omitted\":null,\"empty_keep\":[],\"empty_nil\":\"\"}",
+      "expected_json": "{\"as_nil\":null,\"as_empty\":\"\",\"empty_keep\":[],\"empty_nil\":null}",
+      "expected_yaml": "---\nas_nil:\nas_empty: ''\nempty_keep: []\nempty_nil:\n",
+      "expected_toml": null,
+      "expected_hash": "{\"as_nil\":null,\"as_empty\":\"\",\"empty_keep\":[],\"empty_nil\":null}"
+    },
+    {
+      "name": "kv_value_map_absent",
+      "plan_id": "ParityKvValueMap@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityKvValueMap@default": {
+            "plan_version": 1,
+            "format": "json",
+            "model": "ParityKvValueMap",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "wire": "a",
+                "attribute": "a",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set",
+                "value_map": {
+                  "from": {
+                    "omitted": "empty",
+                    "nil": "empty",
+                    "empty": "nil"
+                  },
+                  "to": {
+                    "omitted": "omitted",
+                    "nil": "empty",
+                    "empty": "nil"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "input": "{}",
+      "expected_json": "{\"a\":null}",
+      "expected_yaml": "---\na:\n",
+      "expected_toml": null,
+      "expected_hash": "{\"a\":null}"
+    },
+    {
+      "name": "kv_value_map_nil",
+      "plan_id": "ParityKvValueMap@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityKvValueMap@default": {
+            "plan_version": 1,
+            "format": "json",
+            "model": "ParityKvValueMap",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "wire": "a",
+                "attribute": "a",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set",
+                "value_map": {
+                  "from": {
+                    "omitted": "empty",
+                    "nil": "empty",
+                    "empty": "nil"
+                  },
+                  "to": {
+                    "omitted": "omitted",
+                    "nil": "empty",
+                    "empty": "nil"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "input": "{\"a\":null}",
+      "expected_json": "{\"a\":null}",
+      "expected_yaml": "---\na:\n",
+      "expected_toml": null,
+      "expected_hash": "{\"a\":null}"
+    },
+    {
+      "name": "kv_polymorphic_map",
+      "plan_id": "ParityKvSheet@default",
+      "graph": {
+        "plan_version": 1,
+        "plans": {
+          "ParityKvSheet@default": {
+            "plan_version": 1,
+            "format": "json",
+            "model": "ParityKvSheet",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "model",
+                "wire": "shapes",
+                "attribute": "shapes",
+                "plan": "ParityKvShape@default",
+                "collection": true,
+                "absent_action": "set",
+                "polymorphic_map": {
+                  "discriminator": "kind",
+                  "cases": {
+                    "ParityKvCircle": "ParityKvCircle@default",
+                    "ParityKvSquare": "ParityKvSquare@default",
+                    "ParityKvShape": "ParityKvShape@default"
+                  },
+                  "fallthrough": "ParityKvShape@default"
+                }
+              }
+            ]
+          },
+          "ParityKvShape@default": {
+            "plan_version": 1,
+            "format": "json",
+            "model": "ParityKvShape",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "wire": "kind",
+                "attribute": "kind",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              },
+              {
+                "kind": "scalar",
+                "wire": "name",
+                "attribute": "name",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              }
+            ]
+          },
+          "ParityKvCircle@default": {
+            "plan_version": 1,
+            "format": "json",
+            "model": "ParityKvCircle",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "wire": "kind",
+                "attribute": "kind",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              },
+              {
+                "kind": "scalar",
+                "wire": "name",
+                "attribute": "name",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              },
+              {
+                "kind": "scalar",
+                "wire": "radius",
+                "attribute": "radius",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              }
+            ]
+          },
+          "ParityKvSquare@default": {
+            "plan_version": 1,
+            "format": "json",
+            "model": "ParityKvSquare",
+            "register": "default",
+            "rows": [
+              {
+                "kind": "scalar",
+                "wire": "kind",
+                "attribute": "kind",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              },
+              {
+                "kind": "scalar",
+                "wire": "name",
+                "attribute": "name",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              },
+              {
+                "kind": "scalar",
+                "wire": "side",
+                "attribute": "side",
+                "type": "string",
+                "collection": false,
+                "absent_action": "set"
+              }
+            ]
+          }
+        }
+      },
+      "input": "{\"shapes\":[{\"kind\":\"ParityKvCircle\",\"name\":\"c\",\"radius\":\"2\"},{\"kind\":\"ParityKvSquare\",\"name\":\"s\",\"side\":\"3\"},{\"kind\":\"ParityKvShape\",\"name\":\"bare\"}]}",
+      "expected_json": "{\"shapes\":[{\"kind\":\"ParityKvCircle\",\"name\":\"c\",\"radius\":\"2\"},{\"kind\":\"ParityKvSquare\",\"name\":\"s\",\"side\":\"3\"},{\"kind\":\"ParityKvShape\",\"name\":\"bare\"}]}",
+      "expected_yaml": "---\nshapes:\n- kind: ParityKvCircle\n  name: c\n  radius: '2'\n- kind: ParityKvSquare\n  name: s\n  side: '3'\n- kind: ParityKvShape\n  name: bare\n",
+      "expected_toml": "[[shapes]]\nkind = 'ParityKvCircle'\nname = 'c'\nradius = '2'\n[[shapes]]\nkind = 'ParityKvSquare'\nname = 's'\nside = '3'\n[[shapes]]\nkind = 'ParityKvShape'\nname = 'bare'\n",
+      "expected_hash": "{\"shapes\":[{\"kind\":\"ParityKvCircle\",\"name\":\"c\",\"radius\":\"2\"},{\"kind\":\"ParityKvSquare\",\"name\":\"s\",\"side\":\"3\"},{\"kind\":\"ParityKvShape\",\"name\":\"bare\"}]}"
+    }
+  ]
+}

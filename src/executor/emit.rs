@@ -3,7 +3,10 @@
 use super::{
     ExecutionError, Executor, FieldValue, HydratedDocument, HydratedValue, NodeId, ScalarValue,
 };
-use crate::plan::{ChildMapPath, ChildMapPlan, KvRow, Plan, PlanGraph, RenderNil};
+use crate::plan::{
+    ChildMapPath, ChildMapPlan, KvRow, KvValueMap, Plan, PlanGraph, Refusal, RenderNil,
+    ValueMapAction,
+};
 use crate::value::{ObjectMap, Value};
 use std::collections::BTreeSet;
 
@@ -226,6 +229,13 @@ fn advance_emit_frame(
         let row = &rows[index];
         frame.row_index += 1;
         let plan_id = frame.document.node(frame.node_id).plan_id.clone();
+        let value_map = row.parsed_value_map().map_err(|clause| {
+            ExecutionError::Refusal(Refusal::UnsupportedShape {
+                plan: plan_id.clone(),
+                detail: "unsupported value_map entry".into(),
+                clause,
+            })
+        })?;
 
         match row {
             KvRow::Unmapped { .. } => continue,
@@ -238,22 +248,59 @@ fn advance_emit_frame(
                 ..
             } => {
                 let field = frame.document.node(frame.node_id).field(attribute);
-                match field.and_then(FieldValue::value) {
-                    None => {
-                        if let Some(value) = apply_render_nil(*render_nil, *collection) {
+                let to_action = |state: &str| {
+                    value_map
+                        .as_ref()
+                        .and_then(|m: &KvValueMap| m.to_action(state))
+                };
+                match field {
+                    None | Some(FieldValue::Absent) => {
+                        if let Some(action) = to_action("omitted") {
+                            if let Some(value) = apply_value_map_to(action, *collection, None) {
+                                frame.output.insert(wire.clone(), value);
+                            }
+                        } else if let Some(value) = apply_render_nil(*render_nil, *collection) {
                             frame.output.insert(wire.clone(), value);
                         }
                     }
-                    Some(HydratedValue::Null) => {
-                        if let Some(value) = apply_render_nil(*render_nil, *collection) {
+                    Some(FieldValue::Null) => {
+                        if let Some(action) = to_action("nil") {
+                            if let Some(value) =
+                                apply_value_map_to(action, *collection, Some(Value::Null))
+                            {
+                                frame.output.insert(wire.clone(), value);
+                            }
+                        } else if let Some(value) = apply_render_nil(*render_nil, *collection) {
                             frame.output.insert(wire.clone(), value);
                         }
                     }
-                    Some(value) => {
+                    Some(FieldValue::Value(HydratedValue::Null)) => {
+                        if let Some(action) = to_action("nil") {
+                            if let Some(value) =
+                                apply_value_map_to(action, *collection, Some(Value::Null))
+                            {
+                                frame.output.insert(wire.clone(), value);
+                            }
+                        } else if let Some(value) = apply_render_nil(*render_nil, *collection) {
+                            frame.output.insert(wire.clone(), value);
+                        }
+                    }
+                    Some(FieldValue::Value(value)) => {
                         let emitted = convert_field_value(value, &plan_id)?;
                         let is_empty = value_is_empty(&emitted);
-                        if let Some(emitted) = apply_render_empty(*render_empty, emitted, is_empty)
-                        {
+                        if is_empty {
+                            if let Some(action) = to_action("empty") {
+                                if let Some(value) =
+                                    apply_value_map_to(action, *collection, Some(emitted))
+                                {
+                                    frame.output.insert(wire.clone(), value);
+                                }
+                            } else if let Some(emitted) =
+                                apply_render_empty(*render_empty, emitted, true)
+                            {
+                                frame.output.insert(wire.clone(), emitted);
+                            }
+                        } else {
                             frame.output.insert(wire.clone(), emitted);
                         }
                     }
@@ -476,6 +523,28 @@ fn apply_render_nil(policy: RenderNil, collection: bool) -> Option<Value> {
         } else {
             Value::String(String::new())
         }),
+    }
+}
+
+fn apply_value_map_to(
+    action: ValueMapAction,
+    collection: bool,
+    original: Option<Value>,
+) -> Option<Value> {
+    match action {
+        ValueMapAction::Omitted => None,
+        ValueMapAction::Nil => Some(Value::Null),
+        ValueMapAction::Empty => Some(match original {
+            Some(value) if value_is_empty(&value) => value,
+            _ => {
+                if collection {
+                    Value::Array(Vec::new())
+                } else {
+                    Value::String(String::new())
+                }
+            }
+        }),
+        ValueMapAction::Bool(flag) => Some(Value::Bool(flag)),
     }
 }
 

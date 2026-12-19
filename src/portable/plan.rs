@@ -57,6 +57,7 @@ fn execution_error(error: ExecutionError) -> Box<ContractError> {
                 plan,
                 attribute,
                 hook,
+                ..
             } => {
                 let mut err = failure(
                     ErrorReason::CustomSerialization,
@@ -74,6 +75,7 @@ fn execution_error(error: ExecutionError) -> Box<ContractError> {
                 plan,
                 attribute,
                 type_id,
+                ..
             } => {
                 let mut err = failure(
                     ErrorReason::MissingTypeBinding,
@@ -85,7 +87,9 @@ fn execution_error(error: ExecutionError) -> Box<ContractError> {
                 err.rule = Some(type_id);
                 err
             }
-            crate::plan::Refusal::RuntimeValueMapOverride { plan, attribute } => {
+            crate::plan::Refusal::RuntimeValueMapOverride {
+                plan, attribute, ..
+            } => {
                 let mut err = failure(
                     ErrorReason::UnsupportedMapping,
                     Some(&plan),
@@ -96,14 +100,14 @@ fn execution_error(error: ExecutionError) -> Box<ContractError> {
                 err.attribute = attribute;
                 err
             }
-            crate::plan::Refusal::UnsupportedShape { plan, detail } => failure(
+            crate::plan::Refusal::UnsupportedShape { plan, detail, .. } => failure(
                 ErrorReason::UnsupportedMapping,
                 Some(&plan),
                 None,
                 "/plan",
                 detail,
             ),
-            crate::plan::Refusal::XmlRowNotSerializable { plan, row_kind } => failure(
+            crate::plan::Refusal::XmlRowNotSerializable { plan, row_kind, .. } => failure(
                 ErrorReason::UnsupportedMapping,
                 Some(&plan),
                 None,
@@ -593,6 +597,12 @@ fn compile_xml_model(id: &str, model: &ModelDocument) -> ContractResult<Plan> {
         element_order,
     )
     .with_root(root);
+    if let Namespace::Uri { uri, prefix } = &mapping.namespace {
+        plan = plan.with_namespace(uri.clone(), prefix.clone());
+    }
+    if mapping.mixed_content == Some(true) {
+        plan = plan.with_mixed_content(true);
+    }
     plan.ordered = ordered.then_some(true);
     Ok(plan)
 }

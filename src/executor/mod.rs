@@ -368,6 +368,7 @@ impl Executor {
             return Err(ExecutionError::Refusal(Refusal::RuntimeValueMapOverride {
                 plan: plan_id.to_owned(),
                 attribute: None,
+                clause: crate::plan::RefusalClause::KvRuntimeValueMapOverride,
             }));
         }
         self.gate_reachable(graph, plan_id)?;
@@ -482,6 +483,7 @@ impl Executor {
                         plan: String::new(),
                         attribute: String::new(),
                         type_id: type_id.clone(),
+                        clause: crate::plan::RefusalClause::KvUnboundCustomType,
                     }));
                 }
                 let Some(caster) = self.custom_casts.get(type_id) else {
