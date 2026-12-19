@@ -32,6 +32,7 @@ from lutaml import (
     generate_models as generate_models,
     load as load,
     model_names as model_names,
+    registry_detect_json as registry_detect_json,
     to_neutral as to_neutral,
     validate_bundle as validate_bundle,
     validate_portable as validate_portable,

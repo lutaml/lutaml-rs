@@ -1,0 +1,239 @@
+= Declarative document registry
+
+The `lutaml_rs::registry` module implements the SOTA 2027 declarative document
+registry requested by
+https://github.com/lutaml/lutaml/issues/1701[lutaml/lutaml#1701]. A
+`Registry` binds declarative `DocumentDeclaration`s to file extensions, media
+types, content probes, and model roots, and dispatches parsing through the
+crate's existing parsers.
+
+Detection is pure: it reads no files and no environment variables. Parser and
+lane availability are compile-time facts of the enabled Cargo features; no
+environment variable switches parsers or lanes.
+
+== Declaration model
+
+A `DocumentDeclaration` has these fields (JSON wire names in parentheses):
+
+[cols="1,1,4",options="header"]
+|===
+| Field | Wire name | Meaning
+| `id` | `id` | Stable declaration identifier, also the explicit format hint.
+| `format` | `format` | `xml`, `json`, `yaml`, `toml`, `ini`, `lml`, `grammar`, or `custom`.
+| `extensions` | `extensions` | Extensions without a leading dot; normalized lowercase and sorted.
+| `media_types` | `media_types` | Media types; parameters stripped, lowercase, sorted.
+| `probes` | `probes` | Declarative content probes (see below).
+| `model_roots` | `model_roots` | Bound model roots (trimmed, sorted, deduplicated).
+| `priority` | `priority` | Within-tier precedence; higher wins, equal priority ties are ambiguous.
+|===
+
+`ContentProbe` is tagged by `kind`:
+
+* `{"kind":"magic","offset":0,"bytes":[...]}` — exact bytes at the offset.
+* `{"kind":"leading","prefix":"..."}` — after an optional UTF-8 BOM and
+  leading Unicode whitespace, the text starts with `prefix`.
+* `{"kind":"line_prefix","prefix":"..."}` — the first non-blank line (BOM
+  skipped, leading whitespace trimmed) starts with `prefix`.
+
+Invalid declarations (empty identifier, empty or slash-containing extensions,
+media types without `type/subtype`, empty probe bytes or prefixes, empty model
+roots) are refused with `RegistryError::InvalidDeclaration`. Duplicate
+identifiers are refused by `RegistryBuilder::register`; `replace` inserts or
+replaces by identifier.
+
+== Built-in declarations
+
+The built-in registry (`Registry::builtin()` / `Registry::default()`) holds:
+
+[cols="1,1,2,2,2",options="header"]
+|===
+| ID | Format | Extensions | Media types | Content probes
+
+| `xml`
+| `xml`
+| `xml`
+| `application/xml`, `text/xml`
+| magic `<?xml`; leading `<`
+
+| `json`
+| `json`
+| `json`
+| `application/json`
+| leading `{`
+
+| `yaml`
+| `yaml`
+| `yaml`, `yml`
+| `application/yaml`, `text/yaml`, `application/x-yaml`, `text/x-yaml`
+| magic `%YAML`; leading `---`
+
+| `toml`
+| `toml`
+| `toml`
+| `application/toml`
+| (extension/media type only)
+
+| `ini`
+| `ini`
+| `ini`
+| `text/ini`, `application/x-ini`
+| (extension/media type only)
+
+| `lml`
+| `lml`
+| `lml`, `lutaml`
+| `application/lml`, `text/lml`
+| leading `class `, `model `, `grammar `, `enum `, `mapping `, `package `
+|===
+
+TOML and INI deliberately carry no built-in content probe because their
+syntax overlaps generic key-value text and JSON-style bracketed lists; a
+custom declaration may add probes with an explicit `priority`. JSON content
+detection recognizes object documents (`{`); array documents are detected by
+extension or media type.
+
+== Precedence
+
+Detection considers evidence in this fixed order. The first tier with at least
+one matching declaration decides:
+
+. **Explicit declaration** — `query.format` names a declaration `id`. An
+  unknown explicit id is `Unknown { lookup: declaration }` and falls through
+  no further.
+. **Media type** — normalized (parameters stripped, lowercase) and matched
+  against `media_types`.
+. **Model root** — `query.model_root`, or the local name of the document's XML
+  root element when content is supplied, matched against `model_roots`.
+. **Extension** — `query.extension` (else the path's last extension),
+  normalized (lowercase, leading dot removed), matched against `extensions`.
+. **Content probe** — every declared probe matched against the raw bytes.
+
+Within a tier, the highest `priority` wins. If two or more distinct
+declarations tie at the highest priority, detection refuses with
+`RegistryError::Ambiguous { lookup, value, candidates }` where `candidates` is
+the sorted list of tied identifiers. If no tier matches, `RegistryError::Unknown`
+names the highest-precedence supplied evidence; an empty query returns
+`RegistryError::NoEvidence`.
+
+The selection record (`Detection`) contains `declaration`, `format`,
+`matched_by` (the tier), `matched_value` (normalized evidence, `null` for
+content), and `model_root` (the matched declared root, when the selected
+declaration binds it).
+
+== Rust API
+
+[source,rust]
+----
+use lutaml_rs::registry::{DocumentQuery, Registry};
+
+let registry = Registry::builtin();
+let detection = registry.detect(
+    &DocumentQuery::from_path("samples/sample.xml")
+        .with_content(b"<catalog/>".as_slice()),
+)?;
+assert_eq!(detection.declaration, "xml");
+
+let parsed = registry.parse(
+    &DocumentQuery::from_path("samples/sample.ini")
+        .with_content(b"[core]\nname = x\n".as_slice()),
+)?;
+let value = parsed.as_value().expect("non-XML body");
+----
+
+Key entry points:
+
+* `Registry::builtin()`, `Registry::empty()`, `Registry::builder()`,
+  `RegistryBuilder::{builtin, new, register, replace, register_grammar,
+  replace_grammar, unregister, build}`.
+* Lookups: `declaration`, `require_declaration`, `by_extension`,
+  `by_media_type`, `by_model_root`, `by_content`.
+* Selection: `select` returns `(&DocumentDeclaration, Detection)`; `detect`
+  returns `Detection`.
+* Parsing: `parse(&DocumentQuery)` detects and parses in one call;
+  `parse_bytes(id, bytes)` parses with a named declaration. XML returns the
+  namespace-aware `XmlElement`; other formats return the crate's ordered
+  neutral `Value`.
+* Integration: `FormatKind::plan_format()` maps `xml`, `json`, `yaml`, and
+  `toml` onto the existing `PlanFormat` used by the compiled plan executor and
+  the lane capability probes.
+
+== Parsers and feature availability
+
+[cols="1,3,1",options="header"]
+|===
+| Format | Existing parser used | Availability
+
+| `xml`
+| `xml::tree::parse`
+| always
+
+| `json`
+| `value::Value::parse_json`
+| always
+
+| `ini`
+| built-in INI reader matching the INI grammar-lens bound map shape
+  (`sections[].name`, `settings[].key/value`)
+| always
+
+| `yaml`
+| `lml::tree::parse` (raw YAML events, no aliases/anchors)
+| `generator`
+
+| `toml`
+| `toml_rt::parse` (teptris) when `toml` is enabled,
+  otherwise `lml::executable::toml::parse`
+| `toml` or `generator`
+
+| `lml`
+| `lml::parse_lml` serialized as the neutral value tree
+| `generator`
+
+| `grammar`
+| a `GrammarLens` bound with `RegistryBuilder::register_grammar`
+| `grammar`
+
+| `custom`
+| none (detection/selection only; parsing returns a structured `Parse` error)
+| always
+|===
+
+Unavailable parsers return `RegistryError::Parse { declaration, format,
+detail }` and name the required feature; they never consult environment
+variables. When a declaration selects a format whose parser is available, the
+prefix/encoding/parse refusal is reported in the same structured error.
+
+== Cross-runtime wire protocol and bindings
+
+`registry::wire` defines a JSON request/response protocol over detection:
+
+[source,json]
+----
+{"base":"builtin","declarations":[...],"query":{"path":"samples/sample.xml"}}
+----
+
+The response is `{"ok":true,"decision":{...}}` on success or
+`{"ok":false,"error":{"kind":"ambiguous",...}}` on failure. `base` is
+`"builtin"` (default) or `"empty"`; declarations use replace semantics;
+`content_bytes` is accepted instead of the UTF-8 `content` convenience field.
+
+Thin binding exposure:
+
+* Rust — `lutaml_rs::registry::wire::detect_json(request) -> String`.
+* Python — `lutaml.registry_detect_json(request) -> str`.
+* Ruby — `Lutaml::Native.registry_detect_json(request) -> String`.
+* WASM — `registry_detect_json(request: &str) -> String` exported under the
+  `wasm` feature (`src/registry/wasm.rs`).
+
+`tests/fixtures/registry/decisions.json` is replayed identically by Rust
+(`tests/registry_wire.rs`), Python
+(`ext/python/tests/test_registry.py`), Ruby
+(`ext/ruby/spec/registry_spec.rb`), and Node-WASM
+(`tests/wasm_registry/run.mjs`).
+
+Gaps: the bindings expose detection over the wire protocol; the Rust `parse`,
+lookup-by-extension/media-type/model-root/content, and custom grammar-lens
+registration APIs are Rust-only. Wire declarations cannot carry a grammar lens
+(they can declare `format: "grammar"` for detection, but parsing a grammar
+format requires the Rust builder). The built-in INI reader omits grammar-lens
+comment captures and models the documented `sections`/`settings` shape.

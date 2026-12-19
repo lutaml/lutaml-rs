@@ -7,6 +7,7 @@
 //! deliberately permissive about layout (whitespace and newlines are trivia)
 //! and attaches 1-based source positions to positioned nodes.
 
+use super::bounds::{BoundKind, LmlSecurityBounds};
 use super::document::*;
 use super::error::{LmlError, LmlResult};
 
@@ -17,20 +18,37 @@ type InstanceBodyParts = (
     Option<LmlInstance>,
 );
 
-/// Parse LML source text into the native document graph.
+/// Parse LML source text into the native document graph under the
+/// documented default security bounds.
 pub fn parse_lml(input: &str) -> LmlResult<LmlDocument> {
-    let mut parser = Parser::new(input);
+    parse_lml_with_bounds(input, &LmlSecurityBounds::default())
+}
+
+/// Parse LML source text with explicit grammar security bounds.
+///
+/// The input byte bound is enforced before lexing; recursive structure is
+/// bounded while parsing; the resulting document tree is validated against
+/// the remaining bounds before it is returned to callers (before runtime
+/// compilation or materialization).
+pub fn parse_lml_with_bounds(input: &str, bounds: &LmlSecurityBounds) -> LmlResult<LmlDocument> {
+    bounds.check_input(input)?;
+    let mut parser = Parser::new(input, bounds.clone());
     let mut document = LmlDocument {
         position: Some(parser.location(0)),
         ..Default::default()
     };
     let significant = input.trim_start();
     if significant.starts_with('\u{feff}') {
-        return Err(LmlError::parse(
-            "LML source must not start with a byte-order mark",
-        ));
+        let offset = input.len() - significant.len();
+        let span = parser
+            .location_with_length(offset, Some('\u{feff}'.len_utf8()))
+            .span();
+        return Err(
+            LmlError::parse("LML source must not start with a byte-order mark").with_span(span),
+        );
     }
     parser.parse_document_items(&mut document, false)?;
+    bounds.validate_document(&document)?;
     Ok(document)
 }
 
@@ -38,6 +56,8 @@ pub fn parse_lml(input: &str) -> LmlResult<LmlDocument> {
 struct Parser<'a> {
     src: &'a str,
     pos: usize,
+    depth: usize,
+    bounds: LmlSecurityBounds,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -71,6 +91,7 @@ struct Body {
     from_table_artifact: Option<String>,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum ParsedMapping {
     Wire(Vec<LmlMapping>),
     Serialization(LmlSerializationMapping),
@@ -82,8 +103,30 @@ enum AssignmentValue {
 }
 
 impl<'a> Parser<'a> {
-    fn new(src: &'a str) -> Self {
-        Self { src, pos: 0 }
+    fn new(src: &'a str, bounds: LmlSecurityBounds) -> Self {
+        Self {
+            src,
+            pos: 0,
+            depth: 0,
+            bounds,
+        }
+    }
+
+    fn enter_recursion(&mut self) -> LmlResult<()> {
+        let next = self.depth.saturating_add(1);
+        self.bounds.check_recursion_depth(next)?;
+        self.depth = next;
+        Ok(())
+    }
+
+    fn leave_recursion(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+    }
+
+    fn check_collection_len(&self, current_len: usize) -> LmlResult<()> {
+        let next = current_len.saturating_add(1);
+        self.bounds.check_collection_length(next)?;
+        Ok(())
     }
 
     fn rest(&self) -> &'a str {
@@ -104,25 +147,55 @@ impl<'a> Parser<'a> {
         Some(ch)
     }
 
+    fn line_column_at(&self, offset: usize) -> (usize, usize) {
+        let mut offset = offset.min(self.src.len());
+        while offset > 0 && !self.src.is_char_boundary(offset) {
+            offset -= 1;
+        }
+        let prefix = &self.src[..offset];
+        let line = prefix.chars().filter(|c| *c == '\n').count() + 1;
+        let column = prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+        (line, column)
+    }
+
     fn location(&self, offset: usize) -> SourcePosition {
         self.location_with_length(offset, None)
     }
 
     fn location_with_length(&self, offset: usize, length: Option<usize>) -> SourcePosition {
-        let prefix = &self.src[..offset.min(self.src.len())];
-        let line = prefix.chars().filter(|c| *c == '\n').count() + 1;
-        let column = prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+        let offset = offset.min(self.src.len());
+        let (line, column) = self.line_column_at(offset);
+        let (end_offset, end_line, end_column) = match length {
+            Some(length) => {
+                let mut end = (offset + length).min(self.src.len());
+                while end > 0 && !self.src.is_char_boundary(end) {
+                    end -= 1;
+                }
+                let (end_line, end_column) = self.line_column_at(end);
+                (Some(end), Some(end_line), Some(end_column))
+            }
+            None => (Some(offset), Some(line), Some(column)),
+        };
         SourcePosition {
             file: None,
             line: Some(line),
             column: Some(column),
             length,
+            offset: Some(offset),
+            end_offset,
+            end_line,
+            end_column,
         }
     }
 
     fn error(&self, message: impl Into<String>) -> LmlError {
-        let position = self.location(self.pos);
-        let error = LmlError::parse(message);
+        let length = self.src[self.pos.min(self.src.len())..]
+            .chars()
+            .next()
+            .map(char::len_utf8);
+        let position = self.location_with_length(self.pos, length);
+        let span = position.span();
+        let error = LmlError::parse(message).with_span(span);
         match (position.line, position.column) {
             (Some(line), Some(column)) => error.with_location(line, column),
             _ => error,
@@ -491,6 +564,17 @@ impl<'a> Parser<'a> {
     // ---- document level ----
 
     fn parse_document_items(
+        &mut self,
+        document: &mut LmlDocument,
+        stop_on_brace: bool,
+    ) -> LmlResult<()> {
+        self.enter_recursion()?;
+        let result = self.parse_document_items_inner(document, stop_on_brace);
+        self.leave_recursion();
+        result
+    }
+
+    fn parse_document_items_inner(
         &mut self,
         document: &mut LmlDocument,
         stop_on_brace: bool,
@@ -1052,6 +1136,13 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_package(&mut self, visibility: String) -> LmlResult<LmlPackage> {
+        self.enter_recursion()?;
+        let result = self.parse_package_inner(visibility);
+        self.leave_recursion();
+        result
+    }
+
+    fn parse_package_inner(&mut self, visibility: String) -> LmlResult<LmlPackage> {
         self.consume_keyword_now("package");
         self.skip_trivia()?;
         let name_start = self.pos;
@@ -1160,10 +1251,19 @@ impl<'a> Parser<'a> {
                 }
             }
         }
+        diagram.position =
+            Some(self.location_with_length(start, Some(self.pos.saturating_sub(start))));
         Ok(diagram)
     }
 
     fn parse_body(&mut self, kind: BodyKind) -> LmlResult<Body> {
+        self.enter_recursion()?;
+        let result = self.parse_body_inner(kind);
+        self.leave_recursion();
+        result
+    }
+
+    fn parse_body_inner(&mut self, kind: BodyKind) -> LmlResult<Body> {
         let mut body = Body::default();
         loop {
             self.skip_trivia()?;
@@ -1248,12 +1348,17 @@ impl<'a> Parser<'a> {
                     if self.consume_char('}') {
                         break;
                     }
+                    let field_start = self.pos;
                     let field_name = self.read_scalar()?;
+                    let name_end = self.pos;
                     let field_type = self.read_scalar()?;
                     body.member_fields.push(LmlMemberField {
                         name: Some(field_name),
                         r#type: Some(field_type),
-                        position: None,
+                        position: Some(self.location_with_length(
+                            field_start,
+                            Some(name_end.saturating_sub(field_start)),
+                        )),
                     });
                 }
                 continue;
@@ -1735,7 +1840,7 @@ impl<'a> Parser<'a> {
             is_static: false,
             is_abstract: false,
             owned_parameter: parameters,
-            position: Some(self.location(start)),
+            position: Some(self.location_with_length(start, Some(self.pos.saturating_sub(start)))),
         })
     }
 
@@ -1846,6 +1951,8 @@ impl<'a> Parser<'a> {
                 }
             }
         }
+        constraint.position =
+            Some(self.location_with_length(start, Some(self.pos.saturating_sub(start))));
         Ok(constraint)
     }
 
@@ -1940,6 +2047,8 @@ impl<'a> Parser<'a> {
                 _ => {}
             }
         }
+        association.position =
+            Some(self.location_with_length(start, Some(self.pos.saturating_sub(start))));
         Ok(association)
     }
 
@@ -2023,17 +2132,58 @@ impl<'a> Parser<'a> {
             } else if self.peek_keyword("put") {
                 self.consume_keyword_now("put");
                 grammar.put.push(self.read_line_rest());
+            } else if self.peek_keyword("bounds") {
+                self.consume_keyword_now("bounds");
+                self.expect_char('{')?;
+                loop {
+                    self.skip_trivia()?;
+                    if self.consume_char('}') {
+                        break;
+                    }
+                    if self.eof() {
+                        return Err(self.error("unterminated bounds block"));
+                    }
+                    let key = self.read_scalar()?;
+                    let value = self.read_scalar()?;
+                    if BoundKind::from_key(&key).is_none() {
+                        return Err(self.error(format!("unknown security bound {key:?}")));
+                    }
+                    self.set_grammar_bound(&mut grammar, &key, &value)?;
+                }
             } else {
                 let key = self.read_scalar()?;
                 let value = self.read_line_rest();
                 match key.as_str() {
                     "source" => grammar.source = Some(value.trim().to_string()),
                     "root" => grammar.root = Some(value.trim().to_string()),
+                    _ if BoundKind::from_key(&key).is_some() => {
+                        self.set_grammar_bound(&mut grammar, &key, value.trim())?;
+                    }
                     _ => {}
                 }
             }
         }
+        grammar.position =
+            Some(self.location_with_length(start, Some(self.pos.saturating_sub(start))));
         Ok(grammar)
+    }
+
+    fn set_grammar_bound(
+        &mut self,
+        grammar: &mut LmlGrammarDeclaration,
+        key: &str,
+        raw: &str,
+    ) -> LmlResult<()> {
+        let Some(kind) = BoundKind::from_key(key) else {
+            return Err(self.error(format!("unknown security bound {key:?}")));
+        };
+        let value = raw.trim().parse::<usize>().map_err(|_| {
+            self.error(format!(
+                "invalid value {raw:?} for {key}: expected a non-negative integer"
+            ))
+        })?;
+        grammar.bounds.set(kind, value);
+        Ok(())
     }
 
     fn parse_mapping_block(&mut self) -> LmlResult<ParsedMapping> {
@@ -2199,6 +2349,8 @@ impl<'a> Parser<'a> {
                 }
             }
         }
+        mapping.position =
+            Some(self.location_with_length(start, Some(self.pos.saturating_sub(start))));
         if !wire_entries.is_empty()
             && mapping.rules.is_empty()
             && mapping.element_name.is_none()
@@ -2371,7 +2523,18 @@ impl<'a> Parser<'a> {
     // ---- instances ----
 
     fn parse_instance_decl(&mut self, keyword_consumed: bool) -> LmlResult<LmlInstance> {
-        let start = self.pos;
+        self.enter_recursion()?;
+        let result = self.parse_instance_decl_inner(keyword_consumed);
+        self.leave_recursion();
+        result
+    }
+
+    fn parse_instance_decl_inner(&mut self, keyword_consumed: bool) -> LmlResult<LmlInstance> {
+        let start = if keyword_consumed {
+            self.pos.saturating_sub("instance".len())
+        } else {
+            self.pos
+        };
         // If the caller did not consume the `instance` keyword, consume it
         // when it is present; typed instance headers have no keyword.
         if !keyword_consumed {
@@ -2423,7 +2586,7 @@ impl<'a> Parser<'a> {
             instance: nested.map(Box::new),
             template,
             parent,
-            position: Some(self.location(start)),
+            position: Some(self.location_with_length(start, Some(self.pos.saturating_sub(start)))),
         })
     }
 
@@ -2578,6 +2741,7 @@ impl<'a> Parser<'a> {
     fn parse_instance_assignment(&mut self) -> LmlResult<LmlAttribute> {
         let start = self.pos;
         let name = self.read_scalar()?;
+        let name_end = self.pos;
         self.skip_inline();
         let mut extended = None;
         if self.peek_char() == Some('+') {
@@ -2591,7 +2755,17 @@ impl<'a> Parser<'a> {
                 return Err(self.error("expected '=' in instance assignment"));
             }
         }
-        match self.parse_assignment_value()? {
+        self.skip_trivia()?;
+        let value_start = self.pos;
+        let parsed = self.parse_assignment_value()?;
+        let value_end = self.pos;
+        let position = Some(self.location_with_length(start, Some(name_end.saturating_sub(start))));
+        let value_position = Some(
+            self.location_with_length(value_start, Some(value_end.saturating_sub(value_start))),
+        );
+        let statement_position =
+            Some(self.location_with_length(start, Some(value_end.saturating_sub(start))));
+        match parsed {
             AssignmentValue::Literal(literal) => {
                 let (value, type_name) = if literal.is_null() {
                     (None, "Null".to_string())
@@ -2605,7 +2779,9 @@ impl<'a> Parser<'a> {
                     r#type: Some(type_name),
                     value,
                     extended,
-                    position: Some(self.location(start)),
+                    position,
+                    value_position,
+                    statement_position,
                     ..Default::default()
                 })
             }
@@ -2614,7 +2790,9 @@ impl<'a> Parser<'a> {
                 visibility: "public".into(),
                 instances,
                 extended,
-                position: Some(self.location(start)),
+                position,
+                value_position,
+                statement_position,
                 ..Default::default()
             }),
         }
@@ -2744,6 +2922,8 @@ impl<'a> Parser<'a> {
             }
             collection.instances.push(self.parse_instance_decl(false)?);
         }
+        collection.position =
+            Some(self.location_with_length(start, Some(self.pos.saturating_sub(start))));
         Ok(collection)
     }
 
@@ -2783,6 +2963,13 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_import_attribute_block(&mut self) -> LmlResult<Vec<LmlAttribute>> {
+        self.enter_recursion()?;
+        let result = self.parse_import_attribute_block_inner();
+        self.leave_recursion();
+        result
+    }
+
+    fn parse_import_attribute_block_inner(&mut self) -> LmlResult<Vec<LmlAttribute>> {
         self.expect_char('{')?;
         let mut attributes = Vec::new();
         loop {
@@ -2906,6 +3093,13 @@ impl<'a> Parser<'a> {
     // ---- literal values ----
 
     fn parse_literal_value(&mut self) -> LmlResult<LmlLiteral> {
+        self.enter_recursion()?;
+        let result = self.parse_literal_value_inner();
+        self.leave_recursion();
+        result
+    }
+
+    fn parse_literal_value_inner(&mut self) -> LmlResult<LmlLiteral> {
         self.skip_trivia()?;
         if self.eof() {
             return Err(self.error("expected a value"));
@@ -2981,6 +3175,7 @@ impl<'a> Parser<'a> {
             if self.eof() {
                 return Err(self.error("unterminated list literal"));
             }
+            self.check_collection_len(items.len())?;
             items.push(self.parse_literal_value()?);
             self.skip_trivia()?;
             self.consume_char(',');
@@ -3010,6 +3205,7 @@ impl<'a> Parser<'a> {
             } else {
                 return Err(self.error("expected '=' in map literal"));
             }
+            self.check_collection_len(entries.len())?;
             let value = self.parse_literal_value()?;
             entries.push((key, value));
             self.skip_trivia()?;

@@ -116,6 +116,26 @@ methods, not through dotted path syntax yet. Dirty-state materialization is
 exposed as neutral maps (`InstanceGraph::dirty_value`,
 `mutation_log_value`, and the host `dirty`/`mutation_log` methods).
 
+## Live models on the incremental tier with source offsets
+
+`lutaml_rs::lml::live` (issue #1702) loads `.lml` text into a `LiveModel`:
+every document instance becomes a node of the `graph` kernel with its
+declared model class and a `SourceSpan` (byte offsets plus one-based
+line/column range) on the node metadata. `LiveModel::apply` runs graph
+`set`/`insert`/`remove`/`move` operations and splices the smallest source
+range that expresses the edit, shifting the span tables and document
+positions incrementally. `LiveModel::put()` is the canonical full
+re-emission; on canonical sources the incrementally edited `source()` equals
+`put()` byte for byte. `LiveModel::validate()` and failed edits report
+diagnostics anchored to real spans for syntax (`parse/LML-*`), schema,
+type (`validation/LML-V04`), and validation (`validation/LML-V*`) errors, and
+unmodeled instance comments/definitions stay in graph residue slots.
+
+Gaps: JSON/YAML LML transfers and the XML codec tree are unpositioned;
+declaration edits, node creation/deletion, links, and node-valued attribute
+edits are refused as `live/unsupported_shape` rather than guessed; inserted
+lines assume canonical layout; the line index is rebuilt per edit.
+
 ## Grammar pipeline
 
 The optional `grammar` feature integrates parsanol 1.8.14 as the PARG
@@ -171,6 +191,54 @@ parsanol-rs#798. The captured text keeps its parser spelling, and the
 following source line terminator is carried separately so the writer can
 preserve layout without modeling comment syntax.
 
+
+### Grammar-declared security bounds
+
+A `grammar` declaration may declare parsing and traversal security bounds
+(lutaml/lutaml#1700). They are enforced before materialization in the native
+LML text parser, the sealed-artifact LML parser, grammar lenses, JSON/YAML/XML
+transfers, runtime hydration, and executable codecs:
+
+```lml
+grammar ini {
+  source "ini.parg"
+  root main
+  rule section -> Section
+  max_input_bytes 65536
+  max_tree_depth 64
+  max_collection_length 1000
+  max_recursion_depth 32
+  max_nodes 10000
+}
+```
+
+The nested form `bounds { max_tree_depth 64 ... }` is equivalent. Every bound
+has a documented conservative default, used when a grammar does not declare
+it (and when no grammar is involved); per-grammar overrides need no
+environment variables:
+
+| LML key | Default | Structured error code |
+|---|---|---|
+| `max_input_bytes` | 16 MiB | `security/LML-S01` |
+| `max_tree_depth` | 65,536 | `security/LML-S02` |
+| `max_collection_length` | 65,536 | `security/LML-S03` |
+| `max_recursion_depth` | 1,024 | `security/LML-S04` |
+| `max_nodes` | 1,000,000 | `security/LML-S05` |
+
+The defaults exceed the crate's documented 20,000-level heap-bounded XML
+traversal while bounding input size, tree shape, collection lengths, node
+counts, and stack-recursive walkers. Bounds are carried in the document graph
+(`LmlGrammarDeclaration::bounds`), the sealed artifact envelope (`bounds` or
+`security_bounds`), and the runtime/compiled model. Callers can override them
+with `parse_lml_with_bounds`, `from_*_with_bounds`, `GrammarLens::with_bounds`,
+`LmlParser::with_bounds`, `ModelCodec::with_bounds`, and
+`LmlRuntime::try_hydrate_with_bounds`; bindings expose the fields through
+`GrammarLens#bounds` / `Lutaml::Native.default_security_bounds` (Ruby), the
+compiled-model metadata `grammars`/`security_bounds` (Python), and
+`portable_security_bounds_json` / `portable_grammar_values_with_bounds`
+(WASM). A refusal is a structured error carrying the code above and the
+exceeded bound name.
+
 ## Performance ledger
 
 `bench/` contains the repeatable performance benchmark harness
@@ -180,6 +248,33 @@ that fails on regressions. Run `python3 bench/scripts/compare_ledger.py` against
 a fresh `perf-ledger --format json --out FILE` run; see `bench/README.md` for
 the workloads, min-of-N methodology, budget thresholds and the owner-approved
 ledger refresh procedure (CI never rewrites the ledger).
+
+## Declarative document registry
+
+`lutaml_rs::registry` implements the SOTA 2027 declarative document registry
+(lutaml/lutaml#1701). `Registry` binds `DocumentDeclaration`s to extensions,
+media types, content probes, and model roots with deterministic precedence:
+explicit declaration, then media type, then model root, then extension, then
+content probe; within a tier higher `priority` wins and equal-priority ties
+are refused with a structured `RegistryError::Ambiguous`. Unknown matches
+return `RegistryError::Unknown` or `NoEvidence`.
+
+Built-in declarations cover XML, JSON, YAML, TOML, INI, and LML. `Registry::parse`
+dispatches through the existing parsers (XML element tree, exact JSON value
+parser, YAML tree parser, TOML reader, LML parser, built-in INI reader), and
+`FormatKind::plan_format()` maps XML/JSON/YAML/TOML to the existing
+`PlanFormat` for the executor and lane probes. Grammar-defined formats parse
+through a `GrammarLens` registered with `RegistryBuilder::register_grammar`
+when the `grammar` feature is compiled. No environment variable selects a
+parser or lane.
+
+`registry::wire::detect_json` defines the language-neutral JSON protocol,
+exposed as `lutaml.registry_detect_json` (Python),
+`Lutaml::Native.registry_detect_json` (Ruby), and `registry_detect_json`
+(WASM). `tests/fixtures/registry/decisions.json` is replayed identically by
+Rust, Python, Ruby, and Node-WASM tests. See `docs/registry.adoc` for the
+declaration model, precedence table, parser/feature matrix, wire protocol, and
+binding gaps.
 
 ## Serialization lanes
 

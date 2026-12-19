@@ -14,13 +14,16 @@ use lutaml_rs::grammar::constrained::{
 };
 use lutaml_rs::grammar::lens::LensError;
 use lutaml_rs::grammar::{ArtifactError, GrammarArtifact, GrammarLens as NativeLens};
+use lutaml_rs::lml::bounds::{BoundKind, LmlSecurityBounds};
 use lutaml_rs::lml::parser::{Diagnostic, LmlParser, LML_ENTRY};
 use magnus::{
-    function, method, prelude::*, typed_data::Obj, Error, Integer, Module, RHash, RModule, Ruby,
-    Value,
+    function, method, prelude::*, r_hash::ForEach, typed_data::Obj, Error, Integer, Module, RHash,
+    RModule, Ruby, Value,
 };
 
-use crate::convert::{json_to_ruby, ruby_string, ruby_string_map, ruby_to_json};
+use crate::convert::{
+    json_to_ruby, ruby_key_to_string, ruby_string, ruby_string_map, ruby_to_json,
+};
 use crate::errors::{argument, native_error};
 
 #[derive(Clone)]
@@ -79,8 +82,47 @@ fn lens_error(ruby: &Ruby, error: &LensError) -> Error {
     match error {
         LensError::Artifact(_) => native_error(ruby, "ArtifactError", error.to_string()),
         LensError::Write(_) | LensError::Canonical(_) => argument(ruby, error.to_string()),
-        LensError::Spec(_) => native_error(ruby, "ParseError", error.to_string()),
+        LensError::Spec(_) | LensError::Bounds(_) => {
+            native_error(ruby, "ParseError", error.to_string())
+        }
     }
+}
+
+fn bounds_to_ruby(ruby: &Ruby, bounds: &LmlSecurityBounds) -> Result<RHash, Error> {
+    let hash = ruby.hash_new();
+    for (key, value) in bounds.all_entries() {
+        let integer = ruby.integer_from_u64(value as u64);
+        hash.aset(ruby.to_symbol(key), integer)?;
+    }
+    Ok(hash)
+}
+
+fn ruby_bounds(ruby: &Ruby, value: Option<Value>) -> Result<Option<LmlSecurityBounds>, Error> {
+    let Some(value) = value.filter(|value| !value.is_nil()) else {
+        return Ok(None);
+    };
+    let Some(hash) = RHash::from_value(value) else {
+        return Err(argument(ruby, "bounds must be a Hash"));
+    };
+    let mut bounds = LmlSecurityBounds::default();
+    hash.foreach(|key: Value, item: Value| -> Result<ForEach, Error> {
+        let key = ruby_key_to_string(ruby, key)?;
+        let Some(kind) = BoundKind::from_key(&key) else {
+            return Err(argument(ruby, format!("unknown security bound {key:?}")));
+        };
+        let Some(integer) = Integer::from_value(item) else {
+            return Err(argument(
+                ruby,
+                format!("security bound {key:?} must be a non-negative Integer"),
+            ));
+        };
+        let value = integer
+            .to_u64()
+            .map_err(|_| argument(ruby, format!("security bound {key:?} must be non-negative")))?;
+        bounds.set(kind, usize::try_from(value).unwrap_or(usize::MAX));
+        Ok(ForEach::Continue)
+    })?;
+    Ok(Some(bounds))
 }
 
 fn optional_string(ruby: &Ruby, value: Option<&str>) -> Value {
@@ -225,6 +267,10 @@ impl GrammarLensHandle {
     pub(crate) fn writer_available(&self) -> bool {
         self.lens.writer_available()
     }
+
+    pub(crate) fn bounds(ruby: &Ruby, this: &Self) -> Result<RHash, Error> {
+        bounds_to_ruby(ruby, this.lens.bounds())
+    }
 }
 
 fn build_lens(
@@ -233,6 +279,7 @@ fn build_lens(
     entry_value: Value,
     templates: BTreeMap<String, String>,
     format: Option<String>,
+    bounds: Option<Value>,
 ) -> Result<Obj<GrammarLensHandle>, Error> {
     let path = ruby_string(ruby, path_value, "artifact path")?;
     let entry = ruby_string(ruby, entry_value, "entry")?;
@@ -248,12 +295,15 @@ fn build_lens(
         ));
     }
     let format = format.unwrap_or_else(|| artifact.grammar_name().unwrap_or("grammar").to_owned());
-    let lens = NativeLens::new(format, artifact, entry, templates);
+    let mut lens = NativeLens::new(format, artifact, entry, templates);
+    if let Some(bounds) = ruby_bounds(ruby, bounds)? {
+        lens = lens.with_bounds(bounds);
+    }
     Ok(ruby.obj_wrap(GrammarLensHandle { lens }))
 }
 
 fn load_lens_handle(ruby: &Ruby, args: &[Value]) -> Result<Obj<GrammarLensHandle>, Error> {
-    check_arity(ruby, args, 2, 4, "load_lens")?;
+    check_arity(ruby, args, 2, 5, "load_lens")?;
     let path_value = required_arg(ruby, args, 0, "artifact path")?;
     let entry_value = required_arg(ruby, args, 1, "entry")?;
     let templates = match optional_arg(args, 2) {
@@ -264,7 +314,8 @@ fn load_lens_handle(ruby: &Ruby, args: &[Value]) -> Result<Obj<GrammarLensHandle
         Some(value) => Some(ruby_string(ruby, value, "format")?),
         None => None,
     };
-    build_lens(ruby, path_value, entry_value, templates, format)
+    let bounds = optional_arg(args, 4);
+    build_lens(ruby, path_value, entry_value, templates, format, bounds)
 }
 
 pub(crate) fn verify_artifact(ruby: &Ruby, path_value: Value) -> Result<RHash, Error> {
@@ -306,7 +357,7 @@ pub(crate) fn load_lml_artifact(ruby: &Ruby, args: &[Value]) -> Result<RHash, Er
 }
 
 pub(crate) fn parse_lml(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
-    check_arity(ruby, args, 1, 3, "parse_lml")?;
+    check_arity(ruby, args, 1, 4, "parse_lml")?;
     let source = ruby_string(
         ruby,
         required_arg(ruby, args, 0, "LML source or path")?,
@@ -320,6 +371,7 @@ pub(crate) fn parse_lml(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
         Some(value) => Some(ruby_string(ruby, value, "entry")?),
         None => None,
     };
+    let explicit_bounds = ruby_bounds(ruby, optional_arg(args, 3))?;
     let (artifact_path, entry) = match explicit_path {
         Some(path) => {
             let entry = explicit_entry.unwrap_or_else(|| {
@@ -358,7 +410,10 @@ pub(crate) fn parse_lml(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
             ),
         ));
     }
-    let parser = LmlParser::with_entry(artifact, entry);
+    let mut parser = LmlParser::with_entry(artifact, entry);
+    if let Some(bounds) = explicit_bounds {
+        parser = parser.with_bounds(bounds);
+    }
     let is_path = Path::new(&source).is_file();
     let parsed = crate::run_pure(|| {
         if is_path {
@@ -381,7 +436,7 @@ pub(crate) fn lens_parse_and_bind(
     entry: Value,
     input: Value,
 ) -> Result<Value, Error> {
-    let lens = build_lens(ruby, artifact_path, entry, BTreeMap::new(), None)?;
+    let lens = build_lens(ruby, artifact_path, entry, BTreeMap::new(), None, None)?;
     GrammarLensHandle::parse_and_bind(ruby, &lens, input)
 }
 
@@ -394,7 +449,7 @@ pub(crate) fn lens_write(ruby: &Ruby, args: &[Value]) -> Result<String, Error> {
         Some(value) => ruby_string_map(ruby, value, "templates")?,
         None => BTreeMap::new(),
     };
-    let lens = build_lens(ruby, path, entry, templates, None)?;
+    let lens = build_lens(ruby, path, entry, templates, None, None)?;
     GrammarLensHandle::write(ruby, &lens, values)
 }
 
@@ -405,7 +460,7 @@ pub(crate) fn lens_render(
     input: Value,
     variant: Value,
 ) -> Result<String, Error> {
-    let lens = build_lens(ruby, artifact_path, entry, BTreeMap::new(), None)?;
+    let lens = build_lens(ruby, artifact_path, entry, BTreeMap::new(), None, None)?;
     GrammarLensHandle::render(ruby, &lens, input, variant)
 }
 
@@ -554,8 +609,16 @@ impl ConstrainedDecoderHandle {
     }
 }
 
+fn default_security_bounds(ruby: &Ruby) -> Result<RHash, Error> {
+    bounds_to_ruby(ruby, &LmlSecurityBounds::default())
+}
+
 pub(crate) fn init(ruby: &Ruby, native: RModule) -> Result<(), Error> {
     native.define_singleton_method("verify_artifact", function!(verify_artifact, 1))?;
+    native.define_singleton_method(
+        "default_security_bounds",
+        function!(default_security_bounds, 0),
+    )?;
     native.define_singleton_method("load_lml_artifact", function!(load_lml_artifact, -1))?;
     native.define_singleton_method("parse_lml", function!(parse_lml, -1))?;
     native.define_singleton_method("load_lens", function!(load_lens, -1))?;
@@ -617,5 +680,6 @@ pub(crate) fn init(ruby: &Ruby, native: RModule) -> Result<(), Error> {
         method!(ConstrainedDecoderHandle::semantics_hash, 0),
     )?;
     constrained.define_method("identity", method!(ConstrainedDecoderHandle::identity, 0))?;
+    class.define_method("bounds", method!(GrammarLensHandle::bounds, 0))?;
     Ok(())
 }

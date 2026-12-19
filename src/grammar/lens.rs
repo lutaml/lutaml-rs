@@ -35,6 +35,7 @@ use serde_json::{Map, Value};
 
 use super::artifact::{ArtifactCache, ArtifactError, GrammarArtifact};
 use super::trivia::{extract_trivia, TriviaSpan};
+use crate::lml::bounds::{BoundError, LmlSecurityBounds};
 
 /// Refusals of the reverse writer (`put`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,6 +107,8 @@ pub enum LensError {
     Canonical(CanonicalError),
     /// A grammar-spec hook (derive/render) failed.
     Spec(parsanol::PargError),
+    /// A grammar-declared security bound was exceeded before materialization.
+    Bounds(BoundError),
 }
 
 impl fmt::Display for LensError {
@@ -115,6 +118,7 @@ impl fmt::Display for LensError {
             LensError::Write(error) => write!(f, "{error}"),
             LensError::Canonical(error) => write!(f, "{error}"),
             LensError::Spec(error) => write!(f, "{error}"),
+            LensError::Bounds(error) => write!(f, "{}", error.message()),
         }
     }
 }
@@ -126,6 +130,7 @@ impl std::error::Error for LensError {
             LensError::Write(error) => Some(error),
             LensError::Canonical(error) => Some(error),
             LensError::Spec(error) => Some(error),
+            LensError::Bounds(error) => Some(error),
         }
     }
 }
@@ -160,6 +165,12 @@ impl From<parsanol::PargError> for LensError {
     }
 }
 
+impl From<BoundError> for LensError {
+    fn from(error: BoundError) -> Self {
+        LensError::Bounds(error)
+    }
+}
+
 impl LensError {
     /// Whether this is a missing-template refusal (either an unmapped
     /// attribute or a template referencing an absent field).
@@ -170,6 +181,20 @@ impl LensError {
                 PutError::MissingTemplate { .. } | PutError::MissingTemplateField { .. }
             )
         )
+    }
+
+    /// Whether this is an exceeded grammar security bound.
+    pub fn is_bounds_violation(&self) -> bool {
+        matches!(self, LensError::Bounds(_))
+    }
+
+    /// The structured security diagnostic code, when this is a bounds
+    /// refusal (`security/LML-S01` ... `security/LML-S05`).
+    pub fn bounds_code(&self) -> Option<&'static str> {
+        match self {
+            LensError::Bounds(bound) => Some(bound.code()),
+            _ => None,
+        }
     }
 
     /// Whether the error is a parse failure (`parse_shape` /
@@ -207,6 +232,7 @@ pub struct GrammarLens {
     entry: String,
     artifact: Arc<GrammarArtifact>,
     templates: BTreeMap<String, String>,
+    bounds: LmlSecurityBounds,
 }
 
 impl GrammarLens {
@@ -217,11 +243,14 @@ impl GrammarLens {
         entry: impl Into<String>,
         templates: BTreeMap<String, String>,
     ) -> Self {
+        let artifact = artifact.into();
+        let bounds = artifact.security_bounds();
         Self {
             format: format.into(),
             entry: entry.into(),
-            artifact: artifact.into(),
+            artifact,
             templates,
+            bounds,
         }
     }
 
@@ -290,11 +319,47 @@ impl GrammarLens {
         !self.templates.is_empty()
     }
 
-    /// **Get:** parse `input` and return the text-valued bound map.
+    /// The effective grammar security bounds enforced by this lens.
+    pub fn bounds(&self) -> &LmlSecurityBounds {
+        &self.bounds
+    }
+
+    /// Override the effective grammar security bounds (per-grammar overrides
+    /// declared in the LML `grammar` block).
+    pub fn with_bounds(mut self, bounds: LmlSecurityBounds) -> Self {
+        self.bounds = bounds;
+        self
+    }
+
+    fn check_shape_bounds(&self, shape: &Value) -> Result<(), LensError> {
+        self.bounds
+            .check_json_tree(shape)
+            .map_err(LensError::Bounds)
+    }
+
+    fn check_bound_bounds(&self, bound: &Value) -> Result<(), LensError> {
+        self.bounds
+            .check_json_tree(bound)
+            .map_err(LensError::Bounds)?;
+        self.bounds
+            .check_json_walker(bound)
+            .map_err(LensError::Bounds)
+    }
+
+    fn bounded_values(&self, input: &str) -> Result<Value, LensError> {
+        self.bounds.check_input(input).map_err(LensError::Bounds)?;
+        let shape = self.artifact.parse_shape(&self.entry, input)?;
+        self.check_shape_bounds(&shape)?;
+        let bound = self.artifact.apply_bindings(&self.entry, &shape)?;
+        self.check_bound_bounds(&bound)?;
+        Ok(bound)
+    }
+
+    /// **Get:** parse `input` and return the text-valued bound map. Input
+    /// bytes, the parse shape tree, and the bound value tree are checked
+    /// against the grammar's security bounds before materialization.
     pub fn values(&self, input: &str) -> Result<Value, LensError> {
-        self.artifact
-            .parse_and_bind(&self.entry, input)
-            .map_err(LensError::from)
+        self.bounded_values(input)
     }
 
     /// Alias for [`Self::values`].
@@ -304,9 +369,10 @@ impl GrammarLens {
 
     /// The parse tree the bindings consume for `input`.
     pub fn parse_shape(&self, input: &str) -> Result<Value, LensError> {
-        self.artifact
-            .parse_shape(&self.entry, input)
-            .map_err(LensError::from)
+        self.bounds.check_input(input).map_err(LensError::Bounds)?;
+        let shape = self.artifact.parse_shape(&self.entry, input)?;
+        self.check_shape_bounds(&shape)?;
+        Ok(shape)
     }
 
     /// **Put:** render a bound value map through the emission templates.
@@ -333,17 +399,15 @@ impl GrammarLens {
 
     /// Parse, bind, and evaluate a derive spec in one step.
     pub fn derive_string(&self, input: &str, name: &str) -> Result<String, LensError> {
-        self.artifact
-            .derive_string(&self.entry, input, name)
-            .map_err(LensError::from)
+        let bound = self.bounded_values(input)?;
+        self.artifact.derive(name, &bound).map_err(LensError::from)
     }
 
     /// Parse, bind, and render a named render variant (the
     /// `string_format` hook).
     pub fn render_string(&self, input: &str, variant: &str) -> Result<String, LensError> {
-        self.artifact
-            .render_string(&self.entry, input, variant)
-            .map_err(LensError::from)
+        let bound = self.bounded_values(input)?;
+        self.render_bound(variant, &bound)
     }
 
     /// Alias for [`Self::render_string`], the grammar-backed
@@ -363,8 +427,11 @@ impl GrammarLens {
     /// skip-comment span with its source range, kind, and model-node
     /// anchor.
     pub fn parse_with_trivia(&self, input: &str) -> Result<(Value, Vec<TriviaSpan>), LensError> {
+        self.bounds.check_input(input).map_err(LensError::Bounds)?;
         let shape = self.artifact.parse_shape(&self.entry, input)?;
+        self.check_shape_bounds(&shape)?;
         let bound = self.artifact.apply_bindings(&self.entry, &shape)?;
+        self.check_bound_bounds(&bound)?;
         let trivia = extract_trivia(&shape, self.artifact.bindings(&self.entry), input);
         Ok((bound, trivia))
     }

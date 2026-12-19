@@ -1148,7 +1148,7 @@ pub(crate) fn emit_model(
     let document = HydratedDocument {
         root,
         nodes: builder.nodes,
-        namespace_prefixes: std::collections::BTreeMap::new(),
+        namespace_prefixes: Default::default(),
     };
     let executor = Executor::new();
     crate::run_pure(|| executor.emit(&entry.graph, &entry.root_plan_id, &document))

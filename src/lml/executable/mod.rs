@@ -9,6 +9,7 @@
 pub(crate) mod toml;
 pub(crate) mod xml;
 
+use super::bounds::{scan_xml_shape, BoundError, LmlSecurityBounds};
 use super::document::{LmlLiteral, LmlMapping, LmlNamespace, LmlSerializationMapping};
 use super::error::{LmlError, LmlErrorKind, LmlResult};
 use super::runtime::{CompiledAttribute, CompiledModel, CompiledTypeRef, LmlRuntime};
@@ -569,6 +570,7 @@ pub struct ModelAttribute {
 pub struct ModelCodec {
     set: Arc<ExecutableSet>,
     class: String,
+    bounds: LmlSecurityBounds,
 }
 
 impl fmt::Debug for ModelCodec {
@@ -582,6 +584,17 @@ impl fmt::Debug for ModelCodec {
 impl ModelCodec {
     pub fn class_name(&self) -> &str {
         &self.class
+    }
+
+    /// The effective grammar security bounds enforced by this codec.
+    pub fn bounds(&self) -> &LmlSecurityBounds {
+        &self.bounds
+    }
+
+    /// Override the grammar security bounds for this codec.
+    pub fn with_bounds(mut self, bounds: LmlSecurityBounds) -> Self {
+        self.bounds = bounds;
+        self
     }
 
     pub fn attribute_names(&self) -> Vec<String> {
@@ -647,6 +660,8 @@ impl ModelCodec {
 
     /// Hydrate from a neutral JSON-shaped value using the JSON wire mapping.
     pub fn from_value(&self, value: &Value) -> LmlResult<ModelInstance> {
+        check_value_tree(&self.bounds, value)?;
+        check_value_walker(&self.bounds, value)?;
         let instance = self.set.hydrate_value(KvFormat::Json, &self.class, value)?;
         self.normalize_instance(instance)
     }
@@ -662,6 +677,7 @@ impl ModelCodec {
     }
 
     pub fn from_json(&self, input: &str) -> LmlResult<ModelInstance> {
+        self.bounds.check_input(input)?;
         let value = Value::parse_json(input).map_err(|error| {
             LmlError::new(
                 LmlErrorKind::Invalid,
@@ -676,9 +692,20 @@ impl ModelCodec {
     }
 
     pub fn from_yaml(&self, input: &str) -> LmlResult<ModelInstance> {
-        let node = crate::lml::yaml::parse(input.as_bytes())
-            .map_err(|error| LmlError::invalid(format!("invalid YAML input: {error}")))?;
+        self.bounds.check_input(input)?;
+        let node = match crate::lml::yaml::parse_bounded(input.as_bytes(), &self.bounds) {
+            Ok(node) => node,
+            Err(crate::lml::yaml::YamlError::Bounds(bound)) => return Err(bound.into()),
+            Err(crate::lml::yaml::YamlError::Contract(error)) => {
+                return Err(LmlError::invalid(format!(
+                    "invalid YAML input: {}",
+                    error.detail.as_deref().unwrap_or("parse error")
+                )))
+            }
+        };
         let value = node_to_value(&node)?;
+        check_value_tree(&self.bounds, &value)?;
+        check_value_walker(&self.bounds, &value)?;
         let instance = self
             .set
             .hydrate_value(KvFormat::Yaml, &self.class, &value)?;
@@ -693,8 +720,11 @@ impl ModelCodec {
     }
 
     pub fn from_toml(&self, input: &str) -> LmlResult<ModelInstance> {
+        self.bounds.check_input(input)?;
         let value = toml::parse(input)
             .map_err(|error| LmlError::invalid(format!("invalid TOML input: {error}")))?;
+        check_value_tree(&self.bounds, &value)?;
+        check_value_walker(&self.bounds, &value)?;
         let instance = self
             .set
             .hydrate_value(KvFormat::Toml, &self.class, &value)?;
@@ -708,6 +738,15 @@ impl ModelCodec {
     }
 
     pub fn from_xml(&self, input: &str) -> LmlResult<ModelInstance> {
+        self.bounds.check_input(input)?;
+        // Structural bounds are checked on the XML text before the heap-bounded
+        // executor materializes the document tree. The iterative executor does
+        // not consume call-stack frames, so `max_tree_depth` (not the recursive
+        // walker bound) governs its nesting.
+        let shape = scan_xml_shape(input);
+        self.bounds.check_tree_depth(shape.max_depth)?;
+        self.bounds.check_collection_length(shape.max_children)?;
+        self.bounds.check_node_count(shape.nodes)?;
         let document = XmlExecutor::new()
             .hydrate(&self.set.xml, &self.class, input)
             .map_err(|error| execution_error_at(error, Some(&self.class)))?;
@@ -815,6 +854,17 @@ impl LmlRuntime {
         codec_from_set(set, class_name)
     }
 
+    /// Return the executable codec for one named model class with explicit
+    /// grammar security bounds enforced on input parsing.
+    pub fn codec_with_bounds(
+        &self,
+        class_name: &str,
+        bounds: LmlSecurityBounds,
+    ) -> LmlResult<ModelCodec> {
+        self.codec(class_name)
+            .map(|codec| codec.with_bounds(bounds))
+    }
+
     /// Compile executable codecs for every model class in one pass.
     pub fn codecs(&self) -> LmlResult<BTreeMap<String, ModelCodec>> {
         let set = Arc::new(self.executable_set()?);
@@ -873,6 +923,7 @@ fn codec_from_set(set: Arc<ExecutableSet>, class_name: &str) -> LmlResult<ModelC
     Ok(ModelCodec {
         set,
         class: class_name.to_owned(),
+        bounds: LmlSecurityBounds::default(),
     })
 }
 
@@ -1502,6 +1553,7 @@ impl ExecutableSet {
             current.codec = Some(ModelCodec {
                 set: set.clone(),
                 class: current_class.clone(),
+                bounds: LmlSecurityBounds::default(),
             });
             let children = coerce_children(current, &schema, set)?;
             work.extend(children);
@@ -1670,7 +1722,7 @@ impl ExecutableSet {
                         .flat_map(|mapping| mapping.rules.iter())
                         .find(|rule| {
                             rule.kind.as_deref().unwrap_or("map") == "map"
-                                && rule.wire.as_deref() == Some(key.as_str())
+                                && rule.wire.as_deref() == Some(&key[..])
                         })
                         .and_then(|rule| rule.field.as_deref())
                         .and_then(|field| schema.attribute(field))
@@ -1693,6 +1745,7 @@ impl ExecutableSet {
             let codec = ModelCodec {
                 set: set.clone(),
                 class: child_class.to_owned(),
+                bounds: LmlSecurityBounds::default(),
             };
             let mut child = ModelInstance::from_map(child_class.to_owned(), fields);
             child.codec = Some(codec);
@@ -1883,6 +1936,7 @@ fn coerce_children<'a>(
         let child_codec = ModelCodec {
             set: set.clone(),
             class: child_class.clone(),
+            bounds: LmlSecurityBounds::default(),
         };
         if collection {
             if let ModelValue::List(items) = value {
@@ -2658,6 +2712,58 @@ fn value_to_yaml(value: &Value) -> serde_yaml::Value {
             Yaml::Mapping(mapping)
         }
     }
+}
+
+fn check_value_tree(bounds: &LmlSecurityBounds, value: &Value) -> Result<(), BoundError> {
+    let mut stack = vec![(value, 0usize)];
+    let mut nodes = 0usize;
+    while let Some((node, depth)) = stack.pop() {
+        nodes += 1;
+        bounds.check_node_count(nodes)?;
+        match node {
+            Value::Array(items) => {
+                let depth = depth + 1;
+                bounds.check_tree_depth(depth)?;
+                bounds.check_collection_length(items.len())?;
+                for item in items.iter().rev() {
+                    stack.push((item, depth));
+                }
+            }
+            Value::Object(map) => {
+                let depth = depth + 1;
+                bounds.check_tree_depth(depth)?;
+                for (_, item) in map.entries() {
+                    stack.push((item, depth));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn check_value_walker(bounds: &LmlSecurityBounds, value: &Value) -> Result<(), BoundError> {
+    let mut stack = vec![(value, 0usize)];
+    while let Some((node, depth)) = stack.pop() {
+        match node {
+            Value::Array(items) => {
+                let depth = depth + 1;
+                bounds.check_recursion_depth(depth)?;
+                for item in items {
+                    stack.push((item, depth));
+                }
+            }
+            Value::Object(map) => {
+                let depth = depth + 1;
+                bounds.check_recursion_depth(depth)?;
+                for (_, item) in map.entries() {
+                    stack.push((item, depth));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn execution_error_at(error: ExecutionError, context: Option<&str>) -> LmlError {

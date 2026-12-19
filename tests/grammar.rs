@@ -11,6 +11,7 @@ use lutaml_rs::grammar::lens::{
     canonical_json, canonical_sha256, GrammarLens, LensError, PutError,
 };
 use lutaml_rs::grammar::trivia::SourceRange;
+use lutaml_rs::lml::bounds::LmlSecurityBounds;
 use lutaml_rs::lml::parser::{
     severity_for, validate_block_comments, Diagnostic, LmlParser, DIAGNOSTIC_CODES, LML_ENTRY,
 };
@@ -769,9 +770,37 @@ fn lml_parser_maps_preprocessor_diagnostic_with_file() {
     assert_eq!(error.column, Some(3));
 }
 
+fn json_stats(value: &Value) -> (usize, usize, usize) {
+    // (max container depth, max array length, total nodes)
+    let mut stack = vec![(value, 0usize)];
+    let (mut depth, mut arrays, mut nodes) = (0usize, 0usize, 0usize);
+    while let Some((node, current)) = stack.pop() {
+        nodes += 1;
+        match node {
+            Value::Array(items) => {
+                let next = current + 1;
+                depth = depth.max(next);
+                arrays = arrays.max(items.len());
+                for item in items {
+                    stack.push((item, next));
+                }
+            }
+            Value::Object(map) => {
+                let next = current + 1;
+                depth = depth.max(next);
+                for item in map.values() {
+                    stack.push((item, next));
+                }
+            }
+            _ => {}
+        }
+    }
+    (depth, arrays, nodes)
+}
+
 #[test]
 fn diagnostic_catalog_matches_ruby_codes() {
-    assert_eq!(DIAGNOSTIC_CODES.len(), 22);
+    assert_eq!(DIAGNOSTIC_CODES.len(), 27);
     let codes: Vec<&str> = DIAGNOSTIC_CODES.iter().map(|(code, _, _)| *code).collect();
     for required in [
         "parse/LML-001",
@@ -783,6 +812,11 @@ fn diagnostic_catalog_matches_ruby_codes() {
         "hydration/LML-H01",
         "contract/LML-C01",
         "contract/LML-C06",
+        "security/LML-S01",
+        "security/LML-S02",
+        "security/LML-S03",
+        "security/LML-S04",
+        "security/LML-S05",
     ] {
         assert!(codes.contains(&required), "missing {required}");
     }
@@ -1294,4 +1328,182 @@ fn constrained_generation_parses_through_the_lens_and_materializes_the_model() {
         .expect("empty vocabulary is a no-op");
     assert!(!incomplete.complete);
     assert_eq!(incomplete.text, "");
+}
+
+// Grammar-declared security bounds (SOTA 2027, lutaml/lutaml#1700)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn grammar_lens_enforces_declared_security_bounds() {
+    let lens = ini_lens();
+    assert_eq!(lens.bounds(), &LmlSecurityBounds::default());
+    assert!(lens.values(INI_INPUT).is_ok());
+
+    // Oversized input is refused before parsing.
+    let input_bounds = LmlSecurityBounds {
+        max_input_bytes: 8,
+        ..Default::default()
+    };
+    let error = lens
+        .clone()
+        .with_bounds(input_bounds.clone())
+        .values(INI_INPUT)
+        .unwrap_err();
+    assert!(error.is_bounds_violation(), "{error:?}");
+    assert_eq!(error.bounds_code(), Some("security/LML-S01"));
+    assert!(error.to_string().contains("max_input_bytes"), "{error}");
+    assert!(lens
+        .clone()
+        .with_bounds(input_bounds)
+        .parse_shape(INI_INPUT)
+        .unwrap_err()
+        .is_bounds_violation());
+
+    // Over-deep parse shape trees are refused before bindings materialize
+    // the value map.
+    let shape = lens.parse_shape(INI_INPUT).unwrap();
+    let (depth, _, _) = json_stats(&shape);
+    assert!(depth > 1);
+    let tree_bounds = LmlSecurityBounds {
+        max_tree_depth: depth - 1,
+        ..Default::default()
+    };
+    let error = lens
+        .clone()
+        .with_bounds(tree_bounds)
+        .values(INI_INPUT)
+        .unwrap_err();
+    assert_eq!(error.bounds_code(), Some("security/LML-S02"));
+    assert!(error.to_string().contains("max_tree_depth"), "{error}");
+
+    // Oversized collections are refused with the collection code.
+    let collection_bounds = LmlSecurityBounds {
+        max_collection_length: 1,
+        ..Default::default()
+    };
+    let error = lens
+        .clone()
+        .with_bounds(collection_bounds)
+        .values(INI_INPUT)
+        .unwrap_err();
+    assert_eq!(error.bounds_code(), Some("security/LML-S03"));
+    assert!(
+        error.to_string().contains("max_collection_length"),
+        "{error}"
+    );
+
+    // Walker recursion depth over the bound value tree is refused.
+    let recursion_bounds = LmlSecurityBounds {
+        max_recursion_depth: 1,
+        ..Default::default()
+    };
+    let error = lens
+        .clone()
+        .with_bounds(recursion_bounds)
+        .values(INI_INPUT)
+        .unwrap_err();
+    assert_eq!(error.bounds_code(), Some("security/LML-S04"));
+    assert!(error.to_string().contains("max_recursion_depth"), "{error}");
+
+    // Node-count bounds also apply before materialization.
+    let node_bounds = LmlSecurityBounds {
+        max_nodes: 2,
+        ..Default::default()
+    };
+    let error = lens
+        .clone()
+        .with_bounds(node_bounds)
+        .values(INI_INPUT)
+        .unwrap_err();
+    assert_eq!(error.bounds_code(), Some("security/LML-S05"));
+
+    // Per-grammar overrides that fit the bound accept the same input.
+    let overridden = LmlSecurityBounds {
+        max_input_bytes: INI_INPUT.len(),
+        max_tree_depth: depth,
+        max_collection_length: 8,
+        max_recursion_depth: 8,
+        max_nodes: 1000,
+    };
+    assert_eq!(
+        lens.clone()
+            .with_bounds(overridden)
+            .values(INI_INPUT)
+            .unwrap(),
+        ini_values()
+    );
+
+    // Derived and rendered hooks take the same bounded path.
+    let derived = GrammarLens::from_source(
+        "ports",
+        "main",
+        include_str!("fixtures/grammar/ports.parg"),
+        BTreeMap::new(),
+    )
+    .unwrap()
+    .with_bounds(LmlSecurityBounds {
+        max_input_bytes: 2,
+        ..Default::default()
+    });
+    let error = derived.render_string("8080", "default").unwrap_err();
+    assert_eq!(error.bounds_code(), Some("security/LML-S01"));
+}
+
+#[test]
+fn sealed_artifact_bounds_flow_into_lenses_and_lml_parser() {
+    let artifact = GrammarArtifact::load_path(fixture("ini.parg")).expect("loads");
+    assert!(artifact.bounds().is_none());
+    let mut envelope = artifact.envelope().clone();
+    envelope["bounds"] = json!({"max_input_bytes": 8, "max_tree_depth": 4});
+    let bounded = GrammarArtifact::from_json(&resign(envelope)).expect("signed bounded artifact");
+    assert_eq!(bounded.bounds().unwrap().max_input_bytes, 8);
+    assert_eq!(bounded.bounds().unwrap().max_tree_depth, 4);
+    let lens = GrammarLens::new("ini", Arc::new(bounded), "main", BTreeMap::new());
+    assert_eq!(lens.bounds().max_input_bytes, 8);
+    assert_eq!(
+        lens.values(INI_INPUT).unwrap_err().bounds_code(),
+        Some("security/LML-S01")
+    );
+
+    let parser = LmlParser::from_path(fixture("lml.artifact.json")).expect("sealed artifact loads");
+    assert_eq!(parser.bounds(), &LmlSecurityBounds::default());
+    let input = "class A { attribute x, String }";
+    let input_bounds = LmlSecurityBounds {
+        max_input_bytes: 8,
+        ..Default::default()
+    };
+    let error = parser
+        .clone()
+        .with_bounds(input_bounds)
+        .parse_file(input, Some("x.lml"))
+        .unwrap_err();
+    assert_eq!(error.code, "security/LML-S01");
+    assert_eq!(error.severity, "error");
+    assert_eq!(error.file.as_deref(), Some("x.lml"));
+    assert!(error.remedy.is_some());
+    assert!(error.to_string().contains("max_input_bytes"), "{error}");
+
+    let shape = parser.parse(input).unwrap();
+    let (depth, _, _) = json_stats(&shape);
+    assert!(depth > 1);
+    let tree_bounds = LmlSecurityBounds {
+        max_tree_depth: depth - 1,
+        ..Default::default()
+    };
+    let error = parser
+        .clone()
+        .with_bounds(tree_bounds)
+        .parse(input)
+        .unwrap_err();
+    assert_eq!(error.code, "security/LML-S02");
+    let recursion_bounds = LmlSecurityBounds {
+        max_recursion_depth: 1,
+        ..Default::default()
+    };
+    let error = parser
+        .with_bounds(recursion_bounds)
+        .parse(input)
+        .unwrap_err();
+    assert_eq!(error.code, "security/LML-S04");
+    assert_eq!(severity_for("security/LML-S01"), Some("error"));
 }

@@ -17,6 +17,7 @@ from ._lutaml_native import (
     generate_json_codecs as generate_json_codecs,
     generate_models as generate_models,
     model_names as model_names,
+    registry_detect_json as registry_detect_json,
     to_neutral as to_neutral,
     validate_bundle as validate_bundle,
     validate_portable as validate_portable,
@@ -31,6 +32,7 @@ def canonical_equivalent(
 def canonical_diff(
     format: str, first: str, second: str, profile: Optional[str] = None
 ) -> str: ...
+def registry_detect_json(request: str) -> str: ...
 class LmlMetadata(Mapping[str, Any]):
     def __getattr__(self, name: str) -> Any: ...
     def to_dict(self) -> Dict[str, Any]: ...
