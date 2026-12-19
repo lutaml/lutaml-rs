@@ -1,0 +1,5 @@
+lml "1.0"
+models T {
+  include shared.lml
+  class Mine { }
+}

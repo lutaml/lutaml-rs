@@ -472,6 +472,97 @@ impl RenderNil {
     }
 }
 
+/// One static `value_map` action for a missing-value state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ValueMapAction {
+    Nil,
+    Empty,
+    Omitted,
+    Bool(bool),
+}
+
+/// The parsed static `value_map` of a key-value row: `from` maps source
+/// missing-value states (`nil`, `empty`, `omitted`) to model states, `to`
+/// maps model missing-value states to wire states. The wire may carry a flat
+/// map (read as `from`) or a nested `{ "from": {...}, "to": {...} }` object.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KvValueMap {
+    pub from: BTreeMap<String, ValueMapAction>,
+    pub to: BTreeMap<String, ValueMapAction>,
+}
+
+fn parse_value_map_entries(
+    entries: &BTreeMap<String, Value>,
+    boolean_attribute: bool,
+) -> Result<BTreeMap<String, ValueMapAction>, String> {
+    let mut parsed = BTreeMap::new();
+    for (key, value) in entries {
+        let state = match key.as_str() {
+            "nil" | "empty" | "omitted" => key.as_str(),
+            other => return Err(format!("unknown value_map state {other}")),
+        };
+        let action = match value {
+            Value::String(text) => match text.as_str() {
+                "nil" => ValueMapAction::Nil,
+                "empty" => ValueMapAction::Empty,
+                "omitted" => ValueMapAction::Omitted,
+                other => return Err(format!("unknown value_map action {other}")),
+            },
+            Value::Bool(flag) => {
+                if !boolean_attribute {
+                    return Err("boolean value_map actions require a boolean attribute".to_owned());
+                }
+                ValueMapAction::Bool(*flag)
+            }
+            _ => return Err("value_map actions must be symbolic strings or booleans".to_owned()),
+        };
+        parsed.insert(state.to_owned(), action);
+    }
+    Ok(parsed)
+}
+
+impl KvValueMap {
+    /// Parse a static row `value_map`. Boolean actions are valid only for a
+    /// boolean-typed scalar attribute.
+    pub fn parse(map: &BTreeMap<String, Value>, boolean_attribute: bool) -> Result<Self, String> {
+        let nested = map.keys().any(|key| key == "from" || key == "to");
+        if !nested {
+            let from = parse_value_map_entries(map, boolean_attribute)?;
+            return Ok(Self {
+                from,
+                to: BTreeMap::new(),
+            });
+        }
+        let mut from = BTreeMap::new();
+        let mut to = BTreeMap::new();
+        for (key, value) in map {
+            let target = match key.as_str() {
+                "from" => &mut from,
+                "to" => &mut to,
+                other => return Err(format!("unknown value_map key {other}")),
+            };
+            let Value::Object(entries) = value else {
+                return Err(format!("value_map {key} must be an object"));
+            };
+            let table: BTreeMap<String, Value> = entries
+                .entries()
+                .iter()
+                .map(|(state, action)| (state.clone(), action.clone()))
+                .collect();
+            *target = parse_value_map_entries(&table, boolean_attribute)?;
+        }
+        Ok(Self { from, to })
+    }
+
+    pub fn action_from(&self, state: &str) -> Option<ValueMapAction> {
+        self.from.get(state).copied()
+    }
+
+    pub fn to_action(&self, state: &str) -> Option<ValueMapAction> {
+        self.to.get(state).copied()
+    }
+}
+
 impl KvRow {
     pub fn kind_name(&self) -> &'static str {
         match self {
@@ -559,6 +650,28 @@ impl KvRow {
         }
     }
 
+    /// Parse this row's static `value_map`. Only scalar rows support one; an
+    /// empty map is treated as absent. Errors are clause-shaped:
+    /// `kv.value_map_non_scalar` for non-scalar rows and
+    /// `kv.value_map_unsupported` for malformed entries.
+    pub fn parsed_value_map(&self) -> Result<Option<KvValueMap>, RefusalClause> {
+        let Some(map) = self.value_map() else {
+            return Ok(None);
+        };
+        if map.is_empty() {
+            return Ok(None);
+        }
+        let boolean = match self {
+            Self::Scalar { scalar_type, .. } => {
+                matches!(scalar_type, ScalarType::Builtin(BuiltinType::Boolean))
+            }
+            _ => return Err(RefusalClause::KvValueMapNonScalar),
+        };
+        KvValueMap::parse(map, boolean)
+            .map(Some)
+            .map_err(|_| RefusalClause::KvValueMapUnsupported)
+    }
+
     pub fn child_map_plan(&self) -> Option<ChildMapPlan> {
         match self {
             Self::ChildMap {
@@ -631,6 +744,15 @@ pub enum PlanRows {
     Xml(Vec<XmlRow>),
 }
 
+/// Optional root element namespace metadata for an XML plan.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XmlRootNamespace {
+    #[serde(alias = "href")]
+    pub uri: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
+}
+
 /// One versioned plan envelope.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
@@ -643,6 +765,11 @@ pub struct Plan {
     /// XML root element name (when the plan carries one; the model id is
     /// the fallback).
     pub root: Option<String>,
+    /// XML root element namespace metadata.
+    pub namespace: Option<XmlRootNamespace>,
+    /// XML mixed-content flag: document order of child elements and text is
+    /// preserved through `HydratedModel::content_order`.
+    pub mixed_content: Option<bool>,
     /// XML ordered-content metadata (`element_order`).
     pub element_order: Option<Vec<String>>,
     pub ordered: Option<bool>,
@@ -664,6 +791,8 @@ impl Plan {
             rows: PlanRows::Kv(rows),
             unmapped,
             root: None,
+            namespace: None,
+            mixed_content: None,
             element_order: None,
             ordered: None,
         }
@@ -683,6 +812,8 @@ impl Plan {
             rows: PlanRows::Xml(rows),
             unmapped: None,
             root: None,
+            namespace: None,
+            mixed_content: None,
             element_order,
             ordered: None,
         }
@@ -691,6 +822,21 @@ impl Plan {
     /// Attach an explicit XML root element name.
     pub fn with_root(mut self, root: impl Into<String>) -> Self {
         self.root = Some(root.into());
+        self
+    }
+
+    /// Attach XML root element namespace metadata.
+    pub fn with_namespace(mut self, uri: impl Into<String>, prefix: Option<String>) -> Self {
+        self.namespace = Some(XmlRootNamespace {
+            uri: uri.into(),
+            prefix,
+        });
+        self
+    }
+
+    /// Mark the plan as mixed-content (document-order content tokens).
+    pub fn with_mixed_content(mut self, mixed: bool) -> Self {
+        self.mixed_content = Some(mixed);
         self
     }
 
@@ -791,14 +937,46 @@ impl Plan {
                         plan: self.model.clone(),
                         attribute: attribute.clone(),
                         hook: hook.clone(),
+                        clause: RefusalClause::KvCustomMethod,
                     });
                 }
             }
             if let Some(map) = row.value_map() {
                 if !map.is_empty() {
-                    refusals.push(Refusal::RuntimeValueMapOverride {
+                    match row.parsed_value_map() {
+                        Ok(_) => {}
+                        Err(clause) => refusals.push(Refusal::UnsupportedShape {
+                            plan: self.model.clone(),
+                            detail: match clause {
+                                RefusalClause::KvValueMapNonScalar => {
+                                    "value_map is only supported on scalar rows".into()
+                                }
+                                _ => "unsupported value_map entry".into(),
+                            },
+                            clause,
+                        }),
+                    }
+                }
+            }
+            if let KvRow::ChildMap {
+                collection,
+                plan,
+                attr_type,
+                ..
+            } = row
+            {
+                if !*collection {
+                    refusals.push(Refusal::UnsupportedShape {
                         plan: self.model.clone(),
-                        attribute: Some(attribute.clone()),
+                        detail: "singular child_map row".into(),
+                        clause: RefusalClause::KvChildMapSingular,
+                    });
+                }
+                if plan.is_none() && attr_type.trim().is_empty() {
+                    refusals.push(Refusal::UnsupportedShape {
+                        plan: self.model.clone(),
+                        detail: "child_map row carries no nested plan reference".into(),
+                        clause: RefusalClause::KvChildMapMissingPlan,
                     });
                 }
             }
@@ -812,6 +990,7 @@ impl Plan {
                         plan: self.model.clone(),
                         attribute: attribute.clone(),
                         type_id: type_id.clone(),
+                        clause: RefusalClause::KvUnboundCustomType,
                     });
                 }
             }
@@ -831,6 +1010,7 @@ impl Plan {
             refusals.push(Refusal::UnsupportedShape {
                 plan: self.model.clone(),
                 detail: "ordered model without element_order".into(),
+                clause: RefusalClause::XmlOrderedWithoutElementOrder,
             });
         }
         for row in rows {
@@ -843,18 +1023,22 @@ impl Plan {
                         .as_ref()
                         .and_then(|custom| custom.from.clone().or_else(|| custom.to.clone()))
                         .unwrap_or_else(|| "custom_method".into()),
+                    clause: RefusalClause::XmlCustomMethodRow,
                 });
             }
             if !row.kind.is_serializable() {
                 refusals.push(Refusal::XmlRowNotSerializable {
                     plan: self.model.clone(),
                     row_kind: row.kind,
+                    clause: RefusalClause::for_xml_row_kind(row.kind)
+                        .unwrap_or(RefusalClause::XmlRowNotSerializable),
                 });
             }
             if row.kind == XmlRowKind::OrderedDeferred && self.element_order.is_none() {
                 refusals.push(Refusal::UnsupportedShape {
                     plan: self.model.clone(),
                     detail: "ordered_deferred row without element_order".into(),
+                    clause: RefusalClause::XmlOrderedDeferredWithoutElementOrder,
                 });
             }
         }
@@ -871,6 +1055,7 @@ impl Plan {
             refusals.push(Refusal::UnsupportedShape {
                 plan: self.model.clone(),
                 detail: "ordered model without element_order".into(),
+                clause: RefusalClause::XmlOrderedWithoutElementOrder,
             });
         }
         for row in rows {
@@ -884,39 +1069,42 @@ impl Plan {
                         .as_ref()
                         .and_then(|custom| custom.from.clone().or_else(|| custom.to.clone()))
                         .unwrap_or_else(|| "custom_method".into()),
+                    clause: RefusalClause::XmlCustomMethodRow,
                 });
             }
             match row.kind {
                 XmlRowKind::WildcardAny => refusals.push(Refusal::UnsupportedShape {
                     plan: self.model.clone(),
                     detail: "wildcard_any row".into(),
+                    clause: RefusalClause::XmlWildcardAnyRow,
                 }),
-                XmlRowKind::Spelling => refusals.push(Refusal::UnsupportedShape {
-                    plan: self.model.clone(),
-                    detail: "spelling row (multiple-mapping spellings)".into(),
-                }),
-                XmlRowKind::Raw => {
+                XmlRowKind::CollectionCb if row.is_attribute() => {
                     refusals.push(Refusal::UnsupportedShape {
                         plan: self.model.clone(),
-                        detail: "raw capture row".into(),
-                    });
+                        detail: format!("xml attribute row kind {}", row.kind.wire_name()),
+                        clause: RefusalClause::XmlAttributeRowKind,
+                    })
                 }
                 XmlRowKind::CollectionCb => refusals.push(Refusal::UnsupportedShape {
                     plan: self.model.clone(),
                     detail: "callback row".into(),
+                    clause: RefusalClause::XmlCollectionCbRow,
                 }),
                 XmlRowKind::ChildDeferred => refusals.push(Refusal::UnsupportedShape {
                     plan: self.model.clone(),
                     detail: "child_deferred row".into(),
+                    clause: RefusalClause::XmlChildDeferredRow,
                 }),
                 XmlRowKind::Polymorphic => refusals.push(Refusal::UnsupportedShape {
                     plan: self.model.clone(),
                     detail: "polymorphic row".into(),
+                    clause: RefusalClause::XmlPolymorphicRow,
                 }),
                 XmlRowKind::OrderedDeferred if self.element_order.is_none() => {
                     refusals.push(Refusal::UnsupportedShape {
                         plan: self.model.clone(),
                         detail: "ordered_deferred row without element_order".into(),
+                        clause: RefusalClause::XmlOrderedDeferredWithoutElementOrder,
                     })
                 }
                 _ => {}
@@ -925,6 +1113,7 @@ impl Plan {
                 refusals.push(Refusal::UnsupportedShape {
                     plan: self.model.clone(),
                     detail: "instance-dependent namespaced spelling".into(),
+                    clause: RefusalClause::XmlInstanceDependentSpelling,
                 });
             }
             if let Some(ScalarType::Custom(type_id)) = &row.value_type {
@@ -933,6 +1122,7 @@ impl Plan {
                         plan: self.model.clone(),
                         attribute: attribute.clone(),
                         type_id: type_id.clone(),
+                        clause: RefusalClause::XmlUnboundCustomType,
                     });
                 }
             }
@@ -968,6 +1158,12 @@ impl Serialize for Plan {
         if self.root.is_some() {
             count += 1;
         }
+        if self.namespace.is_some() {
+            count += 1;
+        }
+        if self.mixed_content.is_some() {
+            count += 1;
+        }
         if self.element_order.is_some() {
             count += 1;
         }
@@ -983,6 +1179,12 @@ impl Serialize for Plan {
         map.serialize_entry("unmapped", &self.unmapped)?;
         if let Some(root) = &self.root {
             map.serialize_entry("root", root)?;
+        }
+        if let Some(namespace) = &self.namespace {
+            map.serialize_entry("namespace", namespace)?;
+        }
+        if let Some(mixed) = &self.mixed_content {
+            map.serialize_entry("mixed_content", mixed)?;
         }
         if let Some(order) = &self.element_order {
             map.serialize_entry("element_order", order)?;
@@ -1053,6 +1255,10 @@ struct RawPlan {
     #[serde(default)]
     root: Option<String>,
     #[serde(default)]
+    namespace: Option<XmlRootNamespace>,
+    #[serde(default)]
+    mixed_content: Option<bool>,
+    #[serde(default)]
     element_order: Option<Vec<String>>,
     #[serde(default)]
     ordered: Option<bool>,
@@ -1086,6 +1292,8 @@ impl<'de> Deserialize<'de> for Plan {
             rows,
             unmapped: raw.unmapped,
             root: raw.root,
+            namespace: raw.namespace,
+            mixed_content: raw.mixed_content,
             element_order: raw.element_order,
             ordered: raw.ordered,
         })
@@ -1326,6 +1534,7 @@ impl PlanGraph {
             return Err(PlanError::Refused(Refusal::RuntimeValueMapOverride {
                 plan,
                 attribute: None,
+                clause: RefusalClause::KvRuntimeValueMapOverride,
             }));
         }
         self.gate(type_bindings)
@@ -1377,6 +1586,145 @@ impl<'de> Deserialize<'de> for PlanGraph {
 
 // ---- Errors and refusals -----------------------------------------------------
 
+/// Stable, named refusal clause identifiers. Each unsupported XML or
+/// key-value shape refuses with one of these clauses so hosts, tests and
+/// capability probes share a single vocabulary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RefusalClause {
+    // XML shapes
+    XmlSpellingRow,
+    XmlCollectionCbRow,
+    XmlChildDeferredRow,
+    XmlCustomMethodRow,
+    XmlPolymorphicRow,
+    XmlWildcardAnyRow,
+    XmlInstanceDependentSpelling,
+    XmlOrderedWithoutElementOrder,
+    XmlOrderedDeferredWithoutElementOrder,
+    XmlRowNotSerializable,
+    XmlAttributeRowKind,
+    XmlAttributeRowMisplaced,
+    XmlUnboundCustomType,
+    XmlUnsupportedRow,
+    // Key-value shapes
+    KvCustomMethod,
+    KvRuntimeValueMapOverride,
+    KvUnboundCustomType,
+    KvValueMapUnsupported,
+    KvValueMapNonScalar,
+    KvChildMapSingular,
+    KvChildMapMissingPlan,
+    KvRenderNilAsNil,
+    KvRenderEmptyAsNil,
+    KvNullDefault,
+    KvUnsupportedShape,
+    // Generic fallback
+    UnsupportedShape,
+}
+
+impl RefusalClause {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::XmlSpellingRow => "xml.spelling_row",
+            Self::XmlCollectionCbRow => "xml.collection_cb_row",
+            Self::XmlChildDeferredRow => "xml.child_deferred_row",
+            Self::XmlCustomMethodRow => "xml.custom_method_row",
+            Self::XmlPolymorphicRow => "xml.polymorphic_row",
+            Self::XmlWildcardAnyRow => "xml.wildcard_any_row",
+            Self::XmlInstanceDependentSpelling => "xml.instance_dependent_spelling",
+            Self::XmlOrderedWithoutElementOrder => "xml.ordered_without_element_order",
+            Self::XmlOrderedDeferredWithoutElementOrder => {
+                "xml.ordered_deferred_without_element_order"
+            }
+            Self::XmlRowNotSerializable => "xml.row_not_serializable",
+            Self::XmlAttributeRowKind => "xml.attribute_row_kind",
+            Self::XmlAttributeRowMisplaced => "xml.attribute_row_misplaced",
+            Self::XmlUnboundCustomType => "xml.unbound_custom_type",
+            Self::XmlUnsupportedRow => "xml.unsupported_row",
+            Self::KvCustomMethod => "kv.custom_method",
+            Self::KvRuntimeValueMapOverride => "kv.runtime_value_map_override",
+            Self::KvUnboundCustomType => "kv.unbound_custom_type",
+            Self::KvValueMapUnsupported => "kv.value_map_unsupported",
+            Self::KvValueMapNonScalar => "kv.value_map_non_scalar",
+            Self::KvChildMapSingular => "kv.child_map_singular",
+            Self::KvChildMapMissingPlan => "kv.child_map_missing_plan",
+            Self::KvRenderNilAsNil => "kv.render_nil_as_nil",
+            Self::KvRenderEmptyAsNil => "kv.render_empty_as_nil",
+            Self::KvNullDefault => "kv.null_default",
+            Self::KvUnsupportedShape => "kv.unsupported_shape",
+            Self::UnsupportedShape => "plan.unsupported_shape",
+        }
+    }
+
+    /// Parse a clause identifier back to its enum variant.
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "xml.spelling_row" => Some(Self::XmlSpellingRow),
+            "xml.collection_cb_row" => Some(Self::XmlCollectionCbRow),
+            "xml.child_deferred_row" => Some(Self::XmlChildDeferredRow),
+            "xml.custom_method_row" => Some(Self::XmlCustomMethodRow),
+            "xml.polymorphic_row" => Some(Self::XmlPolymorphicRow),
+            "xml.wildcard_any_row" => Some(Self::XmlWildcardAnyRow),
+            "xml.instance_dependent_spelling" => Some(Self::XmlInstanceDependentSpelling),
+            "xml.ordered_without_element_order" => Some(Self::XmlOrderedWithoutElementOrder),
+            "xml.ordered_deferred_without_element_order" => {
+                Some(Self::XmlOrderedDeferredWithoutElementOrder)
+            }
+            "xml.row_not_serializable" => Some(Self::XmlRowNotSerializable),
+            "xml.attribute_row_kind" => Some(Self::XmlAttributeRowKind),
+            "xml.attribute_row_misplaced" => Some(Self::XmlAttributeRowMisplaced),
+            "xml.unbound_custom_type" => Some(Self::XmlUnboundCustomType),
+            "xml.unsupported_row" => Some(Self::XmlUnsupportedRow),
+            "kv.custom_method" => Some(Self::KvCustomMethod),
+            "kv.runtime_value_map_override" => Some(Self::KvRuntimeValueMapOverride),
+            "kv.unbound_custom_type" => Some(Self::KvUnboundCustomType),
+            "kv.value_map_unsupported" => Some(Self::KvValueMapUnsupported),
+            "kv.value_map_non_scalar" => Some(Self::KvValueMapNonScalar),
+            "kv.child_map_singular" => Some(Self::KvChildMapSingular),
+            "kv.child_map_missing_plan" => Some(Self::KvChildMapMissingPlan),
+            "kv.render_nil_as_nil" => Some(Self::KvRenderNilAsNil),
+            "kv.render_empty_as_nil" => Some(Self::KvRenderEmptyAsNil),
+            "kv.null_default" => Some(Self::KvNullDefault),
+            "kv.unsupported_shape" => Some(Self::KvUnsupportedShape),
+            "plan.unsupported_shape" => Some(Self::UnsupportedShape),
+            _ => None,
+        }
+    }
+
+    /// The named clause for an XML row kind that cannot execute natively.
+    pub fn for_xml_row_kind(kind: XmlRowKind) -> Option<Self> {
+        match kind {
+            XmlRowKind::Spelling => Some(Self::XmlSpellingRow),
+            XmlRowKind::CollectionCb => Some(Self::XmlCollectionCbRow),
+            XmlRowKind::ChildDeferred => Some(Self::XmlChildDeferredRow),
+            XmlRowKind::CustomMethod => Some(Self::XmlCustomMethodRow),
+            XmlRowKind::Polymorphic => Some(Self::XmlPolymorphicRow),
+            XmlRowKind::WildcardAny => Some(Self::XmlWildcardAnyRow),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for RefusalClause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl Serialize for RefusalClause {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for RefusalClause {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::named(&text)
+            .ok_or_else(|| serde::de::Error::custom(format!("unknown refusal clause: {text}")))
+    }
+}
+
 /// A refusal gate outcome: the host keeps the interpretive Ruby path for that
 /// model; the engine never guesses a cast or absent outcome.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1386,24 +1734,58 @@ pub enum Refusal {
         plan: String,
         attribute: String,
         hook: String,
+        clause: RefusalClause,
     },
     CustomTypeWithoutBinding {
         plan: String,
         attribute: String,
         type_id: String,
+        clause: RefusalClause,
     },
     RuntimeValueMapOverride {
         plan: String,
         attribute: Option<String>,
+        clause: RefusalClause,
     },
     UnsupportedShape {
         plan: String,
         detail: String,
+        clause: RefusalClause,
     },
     XmlRowNotSerializable {
         plan: String,
         row_kind: XmlRowKind,
+        clause: RefusalClause,
     },
+}
+
+impl Refusal {
+    /// The stable named clause for this refusal, when one applies.
+    pub fn refusal_clause(&self) -> Option<&'static crate::capability::RefusalClause> {
+        match self {
+            Self::CustomMethod { .. } => Some(&crate::capability::MODEL_CUSTOM_METHOD),
+            Self::RuntimeValueMapOverride { .. } => Some(&crate::capability::MODEL_VALUE_MAP),
+            Self::CustomTypeWithoutBinding { .. }
+            | Self::UnsupportedShape { .. }
+            | Self::XmlRowNotSerializable { .. } => None,
+        }
+    }
+
+    /// The stable named clause for this refusal.
+    pub fn clause(&self) -> RefusalClause {
+        match self {
+            Self::CustomMethod { clause, .. }
+            | Self::CustomTypeWithoutBinding { clause, .. }
+            | Self::RuntimeValueMapOverride { clause, .. }
+            | Self::UnsupportedShape { clause, .. }
+            | Self::XmlRowNotSerializable { clause, .. } => *clause,
+        }
+    }
+
+    /// The stable clause identifier string (for example `xml.spelling_row`).
+    pub fn clause_id(&self) -> &'static str {
+        self.clause().as_str()
+    }
 }
 
 impl fmt::Display for Refusal {
@@ -1413,6 +1795,7 @@ impl fmt::Display for Refusal {
                 plan,
                 attribute,
                 hook,
+                ..
             } => write!(
                 f,
                 "plan {plan} attribute {attribute}: custom method hook {hook} is refused"
@@ -1421,11 +1804,14 @@ impl fmt::Display for Refusal {
                 plan,
                 attribute,
                 type_id,
+                ..
             } => write!(
                 f,
                 "plan {plan} attribute {attribute}: custom value type {type_id} has no type binding"
             ),
-            Self::RuntimeValueMapOverride { plan, attribute } => {
+            Self::RuntimeValueMapOverride {
+                plan, attribute, ..
+            } => {
                 write!(
                     f,
                     "plan {plan}: runtime value_map override{} is refused",
@@ -1435,10 +1821,10 @@ impl fmt::Display for Refusal {
                         .unwrap_or_default()
                 )
             }
-            Self::UnsupportedShape { plan, detail } => {
+            Self::UnsupportedShape { plan, detail, .. } => {
                 write!(f, "plan {plan}: unsupported shape: {detail}")
             }
-            Self::XmlRowNotSerializable { plan, row_kind } => write!(
+            Self::XmlRowNotSerializable { plan, row_kind, .. } => write!(
                 f,
                 "plan {plan}: xml row kind {} is not serialize-shaped",
                 row_kind.wire_name()
@@ -1466,6 +1852,16 @@ pub enum PlanError {
     SessionAborted {
         detail: String,
     },
+}
+
+impl PlanError {
+    /// The stable named clause carried by a refused plan error, if any.
+    pub fn refusal_clause(&self) -> Option<&'static crate::capability::RefusalClause> {
+        match self {
+            Self::Refused(refusal) => refusal.refusal_clause(),
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Display for PlanError {

@@ -3,12 +3,24 @@ use super::*;
 use std::collections::BTreeMap;
 
 pub(super) fn bundle(n: &Node) -> ContractResult<Option<Node>> {
-    for key in ["runtime_register", "namespace_binding"] {
+    for (key, clause) in [
+        (
+            "runtime_register",
+            &crate::capability::MODEL_RUNTIME_REGISTER,
+        ),
+        (
+            "namespace_binding",
+            &crate::capability::MODEL_NAMESPACE_BINDING,
+        ),
+    ] {
         if n.get(key).is_some() {
             return Err(failure(
                 ErrorReason::UnsupportedMapping,
                 &pointer("", key),
-                "Ruby runtime registration and namespace objects cannot be compiled",
+                crate::capability::clause_detail(
+                    clause,
+                    "Ruby runtime registration and namespace objects cannot be compiled",
+                ),
             ));
         }
     }

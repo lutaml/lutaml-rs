@@ -37,11 +37,12 @@
 
 use super::error::{ErrorCode, GraphError};
 use super::model::{AttributeKey, AttributeSelector, NodeId, QualifiedName};
-use super::node::{Link, Node, ResidueToken, Slot, SlotValue};
+use super::node::{Link, LinkEdge, Node, ResidueToken, Slot, SlotValue};
 use super::path::{GraphPath, Lens, LensKind};
 use super::state::InstanceGraph;
 pub use super::state::GRAPH_WIRE_VERSION;
 use super::value::{GraphValue, InputValue};
+use crate::value::Value;
 use serde::{Deserialize, Serialize};
 
 /// A handle-based or path-addressed target for an operation.
@@ -228,6 +229,207 @@ impl GraphResponse {
     pub fn to_json(&self) -> Result<String, GraphError> {
         serde_json::to_string(self)
             .map_err(|error| GraphError::new(ErrorCode::InvalidWire, error.to_string()))
+    }
+}
+
+fn type_mismatch(owner: NodeId, detail: impl Into<String>) -> GraphError {
+    GraphError::new(ErrorCode::TypeMismatch, detail).with_node(owner)
+}
+
+fn node_from_neutral(owner: NodeId, value: &Value, label: &str) -> Result<NodeId, GraphError> {
+    match value {
+        Value::Number(text) => text.parse::<u64>().map(NodeId::new).map_err(|_| {
+            type_mismatch(
+                owner,
+                format!("{label} requires a node handle, got number {text:?}"),
+            )
+        }),
+        Value::Object(object) => {
+            if let Some(node) = object.get("node") {
+                return node_from_neutral(owner, node, label);
+            }
+            Err(type_mismatch(
+                owner,
+                format!("{label} requires a node handle object"),
+            ))
+        }
+        _ => Err(type_mismatch(
+            owner,
+            format!("{label} requires a node input"),
+        )),
+    }
+}
+
+fn node_from_input(owner: NodeId, input: InputValue, label: &str) -> Result<NodeId, GraphError> {
+    match input {
+        InputValue::Node(node) => Ok(node),
+        InputValue::Value(value) => node_from_neutral(owner, &value, label),
+        InputValue::Null => Err(type_mismatch(
+            owner,
+            format!("{label} requires a node input"),
+        )),
+        InputValue::Collection(_) => Err(type_mismatch(
+            owner,
+            format!("{label} requires a single node input"),
+        )),
+    }
+}
+
+fn children_from_input(owner: NodeId, input: InputValue) -> Result<Vec<NodeId>, GraphError> {
+    match input {
+        InputValue::Null => Ok(Vec::new()),
+        InputValue::Collection(items) => items
+            .into_iter()
+            .map(|item| node_from_input(owner, item, "children"))
+            .collect(),
+        InputValue::Value(Value::Array(items)) => items
+            .iter()
+            .map(|item| node_from_neutral(owner, item, "children"))
+            .collect(),
+        _ => Err(type_mismatch(
+            owner,
+            "children requires a collection of node inputs",
+        )),
+    }
+}
+
+fn qualified_name_from_neutral(owner: NodeId, value: &Value) -> Result<QualifiedName, GraphError> {
+    match value {
+        Value::String(local_name) => Ok(QualifiedName::unqualified(local_name.clone())),
+        Value::Object(object) => {
+            let local_name = object
+                .get("local_name")
+                .and_then(Value::as_str)
+                .ok_or_else(|| type_mismatch(owner, "qualified name requires local_name"))?;
+            let namespace_uri = match object.get("namespace_uri") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(uri)) => Some(uri.clone()),
+                Some(_) => {
+                    return Err(type_mismatch(
+                        owner,
+                        "qualified name namespace_uri must be a string",
+                    ))
+                }
+            };
+            Ok(QualifiedName {
+                namespace_uri,
+                local_name: local_name.to_owned(),
+            })
+        }
+        _ => Err(type_mismatch(
+            owner,
+            "qualified name requires a string or object",
+        )),
+    }
+}
+
+fn link_edge_from_neutral(owner: NodeId, value: &Value) -> Result<LinkEdge, GraphError> {
+    let object = value.as_object().ok_or_else(|| {
+        type_mismatch(
+            owner,
+            "link descriptor requires an object with a `to` node handle",
+        )
+    })?;
+    let to_value = object
+        .get("to")
+        .ok_or_else(|| type_mismatch(owner, "link descriptor requires `to`"))?;
+    let to = node_from_neutral(owner, to_value, "link.to")?;
+    let label = match object.get("label") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(qualified_name_from_neutral(owner, value)?),
+    };
+    Ok(LinkEdge::new(to, label))
+}
+
+fn link_edge_from_input(owner: NodeId, input: InputValue) -> Result<LinkEdge, GraphError> {
+    match input {
+        InputValue::Node(to) => Ok(LinkEdge::new(to, None)),
+        InputValue::Value(value) => link_edge_from_neutral(owner, &value),
+        InputValue::Null => Err(type_mismatch(
+            owner,
+            "link input requires a node or link descriptor",
+        )),
+        InputValue::Collection(_) => Err(type_mismatch(
+            owner,
+            "link input requires a single node or link descriptor",
+        )),
+    }
+}
+
+fn links_from_input(owner: NodeId, input: InputValue) -> Result<Vec<LinkEdge>, GraphError> {
+    match input {
+        InputValue::Null => Ok(Vec::new()),
+        InputValue::Collection(items) => items
+            .into_iter()
+            .map(|item| link_edge_from_input(owner, item))
+            .collect(),
+        InputValue::Value(Value::Array(items)) => items
+            .iter()
+            .map(|item| link_edge_from_neutral(owner, item))
+            .collect(),
+        _ => Err(type_mismatch(
+            owner,
+            "links requires a collection of node or link descriptor inputs",
+        )),
+    }
+}
+
+fn residue_token_from_neutral(owner: NodeId, value: &Value) -> Result<ResidueToken, GraphError> {
+    let object = value
+        .as_object()
+        .ok_or_else(|| type_mismatch(owner, "residue token requires an object with a `kind`"))?;
+    let kind = object
+        .get("kind")
+        .and_then(Value::as_str)
+        .ok_or_else(|| type_mismatch(owner, "residue token requires a string `kind`"))?;
+    let payload = object.get("payload").cloned().unwrap_or(Value::Null);
+    let mut token = ResidueToken::new(kind, payload);
+    if let Some(name) = object.get("name").filter(|value| !value.is_null()) {
+        token = token.with_name(qualified_name_from_neutral(owner, name)?);
+    }
+    if let Some(position) = object.get("position").filter(|value| !value.is_null()) {
+        let text = position.as_number().ok_or_else(|| {
+            type_mismatch(
+                owner,
+                "residue token position must be a non-negative integer",
+            )
+        })?;
+        let parsed = text.parse::<usize>().map_err(|_| {
+            type_mismatch(
+                owner,
+                "residue token position must be a non-negative integer",
+            )
+        })?;
+        token = token.with_position(parsed);
+    }
+    Ok(token)
+}
+
+fn residue_token_from_input(owner: NodeId, input: InputValue) -> Result<ResidueToken, GraphError> {
+    match input {
+        InputValue::Value(value) => residue_token_from_neutral(owner, &value),
+        _ => Err(type_mismatch(
+            owner,
+            "residue input requires a residue token descriptor object",
+        )),
+    }
+}
+
+fn residue_from_input(owner: NodeId, input: InputValue) -> Result<Vec<ResidueToken>, GraphError> {
+    match input {
+        InputValue::Null => Ok(Vec::new()),
+        InputValue::Collection(items) => items
+            .into_iter()
+            .map(|item| residue_token_from_input(owner, item))
+            .collect(),
+        InputValue::Value(Value::Array(items)) => items
+            .iter()
+            .map(|item| residue_token_from_neutral(owner, item))
+            .collect(),
+        _ => Err(type_mismatch(
+            owner,
+            "residue requires a collection of residue token descriptors",
+        )),
     }
 }
 
@@ -495,6 +697,42 @@ impl InstanceGraph {
                     } => Ok(GetResult::Value {
                         value: self.get_lens_entry(node, &key, &name, index)?,
                     }),
+                    LensKind::Children { node } => Ok(GetResult::NodeIds {
+                        nodes: self.children_of(node)?.to_vec(),
+                    }),
+                    LensKind::Child { node, index } => {
+                        let children = self.children_of(node)?;
+                        let child = children.get(index).copied().ok_or_else(|| {
+                            GraphError::new(
+                                ErrorCode::IndexOutOfBounds,
+                                format!(
+                                    "child index {index} is out of bounds for length {}",
+                                    children.len()
+                                ),
+                            )
+                            .with_node(node)
+                        })?;
+                        Ok(GetResult::Node {
+                            node: self.require_node(child)?.clone(),
+                        })
+                    }
+                    LensKind::Links { node } => Ok(GetResult::Links {
+                        links: self.links_of(node)?,
+                    }),
+                    LensKind::Link { node, index } => {
+                        let link =
+                            self.links_of(node)?.into_iter().nth(index).ok_or_else(|| {
+                                GraphError::new(
+                                    ErrorCode::IndexOutOfBounds,
+                                    format!("link index {index} is out of bounds"),
+                                )
+                                .with_node(node)
+                            })?;
+                        Ok(GetResult::Links { links: vec![link] })
+                    }
+                    LensKind::Residue { node } => Ok(GetResult::Residue {
+                        tokens: self.residue_of(node)?.to_vec(),
+                    }),
                 }
             }
         }
@@ -527,8 +765,33 @@ impl InstanceGraph {
                         self.set_entry(node, &Self::keyed_selector(&key), index, value)?;
                         Ok(())
                     }
+                    LensKind::Children { node } => {
+                        let children = children_from_input(node, value)?;
+                        self.set_children(node, children)?;
+                        Ok(())
+                    }
+                    LensKind::Child { node, index } => {
+                        let child = node_from_input(node, value, "child")?;
+                        self.set_child(node, index, child)?;
+                        Ok(())
+                    }
+                    LensKind::Links { node } => {
+                        let edges = links_from_input(node, value)?;
+                        self.set_links(node, edges)?;
+                        Ok(())
+                    }
+                    LensKind::Link { node, index } => {
+                        let edge = link_edge_from_input(node, value)?;
+                        self.set_link(node, index, edge)?;
+                        Ok(())
+                    }
+                    LensKind::Residue { node } => {
+                        let tokens = residue_from_input(node, value)?;
+                        self.set_residue(node, tokens)?;
+                        Ok(())
+                    }
                     LensKind::Node(_) => Err(invalid_operation(
-                        "set requires an attribute or collection entry address",
+                        "set requires an attribute, collection entry, or structural address",
                     )),
                 }
             }
@@ -567,8 +830,23 @@ impl InstanceGraph {
                         self.insert_collection(node, &Self::keyed_selector(&key), index, value)?;
                         Ok(())
                     }
+                    LensKind::Children { node } => {
+                        let child = node_from_input(node, value, "child")?;
+                        self.attach_child(node, child, index)?;
+                        Ok(())
+                    }
+                    LensKind::Links { node } => {
+                        let edge = link_edge_from_input(node, value)?;
+                        self.insert_link(node, index, edge)?;
+                        Ok(())
+                    }
+                    LensKind::Residue { node } => {
+                        let token = residue_token_from_input(node, value)?;
+                        self.insert_residue(node, index, token)?;
+                        Ok(())
+                    }
                     _ => Err(invalid_operation(
-                        "insert requires a collection attribute or children address",
+                        "insert requires a collection attribute, children, links, or residue address",
                     )),
                 }
             }
@@ -612,6 +890,20 @@ impl InstanceGraph {
                         self.remove_entry(node, &Self::keyed_selector(&key), index)?;
                         Ok(())
                     }
+                    LensKind::Children { node } => self.clear_children(node),
+                    LensKind::Child { node, index } => {
+                        self.remove_child(node, index)?;
+                        Ok(())
+                    }
+                    LensKind::Links { node } => self.clear_links(node),
+                    LensKind::Link { node, index } => {
+                        self.remove_link(node, index)?;
+                        Ok(())
+                    }
+                    LensKind::Residue { node } => {
+                        self.clear_residue(node)?;
+                        Ok(())
+                    }
                 }
             }
             Address::Links { .. } | Address::Residue { .. } => Err(invalid_operation(
@@ -642,13 +934,27 @@ impl InstanceGraph {
                         self.move_collection(node, &Self::keyed_selector(&key), from, to)?;
                         Ok(())
                     }
+                    LensKind::Children { node } => {
+                        self.move_child(node, from, to)?;
+                        Ok(())
+                    }
+                    LensKind::Links { node } => {
+                        self.move_link(node, from, to)?;
+                        Ok(())
+                    }
+                    LensKind::Residue { .. } => Err(invalid_operation(
+                        "edit.residue_move_unsupported: residue tokens cannot be moved; remove or re-insert them",
+                    )),
                     _ => Err(invalid_operation(
-                        "move requires a collection attribute or children address",
+                        "move requires a collection attribute, children, or links address",
                     )),
                 }
             }
+            Address::Residue { .. } => Err(invalid_operation(
+                "edit.residue_move_unsupported: residue tokens cannot be moved; remove or re-insert them",
+            )),
             _ => Err(invalid_operation(
-                "move requires a collection attribute or children address",
+                "move requires a collection attribute, children, or links address",
             )),
         }
     }
@@ -670,9 +976,17 @@ impl InstanceGraph {
                     LensKind::Attribute { node, key, .. } => {
                         self.clear_attribute(node, &Self::keyed_selector(&key))
                     }
-                    LensKind::Entry { .. } => Err(invalid_operation(
-                        "clear requires a node, attribute, children, links, or residue address",
-                    )),
+                    LensKind::Children { node } => self.clear_children(node),
+                    LensKind::Links { node } => self.clear_links(node),
+                    LensKind::Residue { node } => {
+                        self.clear_residue(node)?;
+                        Ok(())
+                    }
+                    LensKind::Entry { .. } | LensKind::Child { .. } | LensKind::Link { .. } => {
+                        Err(invalid_operation(
+                            "clear requires a node, attribute, children, links, or residue address",
+                        ))
+                    }
                 }
             }
             Address::Entry { .. } | Address::Child { .. } => Err(invalid_operation(

@@ -129,12 +129,13 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lutaml-rs"
-version = "0.1.1"
+version = "0.1.3"
 dependencies = [
  "moxml",
  "num-bigint",
  "num-rational",
  "num-traits",
+ "regex",
  "serde",
  "serde_json",
 ]
@@ -153,6 +154,7 @@ dependencies = [
  "num-bigint",
  "num-rational",
  "num-traits",
+ "regex",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",
@@ -164,13 +166,15 @@ dependencies = [
 
 [[package]]
 name = "moxml"
-version = "0.1.9"
-source = "git+https://github.com/lutaml/moxml-rs?rev=64d7c8433da623aa1635e71c0d7ede3892e32f6b#64d7c8433da623aa1635e71c0d7ede3892e32f6b"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad356177addf71c7221326f314ae678f89d29b364df6e7d2b348aac432c60a1e"
 dependencies = [
  "js-sys",
  "quick-xml",
  "regex",
  "serde_json",
+ "sha2",
  "wasm-bindgen",
 ]
 

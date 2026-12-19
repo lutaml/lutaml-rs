@@ -6,7 +6,7 @@ use lutaml_rs::{
 use std::{env, fs, path::PathBuf};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let fixture = "../../tests/fixtures/ruby_portable_interop.json";
+    let fixture = "fixtures/ruby_portable_interop.json";
     println!("cargo:rerun-if-changed={fixture}");
     let fixture: serde_json::Value = serde_json::from_slice(&fs::read(fixture)?)?;
     // Keep the validated snapshot so the checksum comes from the source bundle.
@@ -31,8 +31,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::write(
         out.join("wiring.rs"),
         format!(
-            "#[allow(dead_code)] #[path = \"models.rs\"] mod models;\n\
-             #[allow(dead_code)] #[path = \"json_codecs.rs\"] mod json_codecs;\n\
+            "#[allow(dead_code, clippy::all)] #[path = \"models.rs\"] mod models;\n\
+             #[allow(dead_code, clippy::all)] #[path = \"json_codecs.rs\"] mod json_codecs;\n\
              use models::{record} as Record;\n\
              use json_codecs::{{read_{record}_json as read_record, write_{record}_json as write_record}};\n\
              const BUNDLE_ID: &str = {bundle_id:?};\n\

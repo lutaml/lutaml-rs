@@ -15,11 +15,10 @@
 //!
 //! What this boundary deliberately does not do: the parsed result is the
 //! parsanol shape tree. Transforming that tree into the document graph
-//! (`Lutaml::Lml::Document`), the `include <path>` splice with cycle and
-//! flat-namespace collision diagnostics, and per-file SHA256 manifests
-//! are downstream, tree-level work built on the same sealed artifact
-//! (card 05); they require the artifact and the document-graph contract,
-//! and are not faked here.
+//! (`Lutaml::Lml::Document`) is done by the native parser and runtime; the
+//! `include <path>` / `require <path>` splice with cycle detection,
+//! flat-namespace collision diagnostics and the per-file SHA-256 manifest is
+//! implemented by [`crate::lml::include`] on the document graph.
 //!
 //! Upstream requirement: the sealed `lml.artifact.json` (or its packed
 //! `.pargc` carrier) is not embedded in this crate. Callers supply its

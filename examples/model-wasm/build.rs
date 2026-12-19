@@ -1,7 +1,11 @@
+#![allow(dead_code, unused_imports, unexpected_cfgs, clippy::all)]
 // Actual 08c/08e emitters compile the fixture; no mirrored Rust model is stored.
 #[allow(dead_code)]
 #[path = "../../src/codecs/mod.rs"]
 mod codecs;
+#[allow(dead_code)]
+#[path = "../../src/capability.rs"]
+mod capability;
 #[allow(dead_code)]
 #[path = "../../src/contracts.rs"]
 mod contracts;
@@ -12,6 +16,27 @@ mod generator;
 #[path = "../../src/lml/mod.rs"]
 mod lml;
 
+#[allow(dead_code)]
+#[path = "../../src/edit/mod.rs"]
+mod edit;
+#[allow(dead_code)]
+#[path = "../../src/executor/mod.rs"]
+mod executor;
+#[allow(dead_code)]
+#[path = "../../src/graph/mod.rs"]
+mod graph;
+#[allow(dead_code)]
+#[path = "../../src/lanes/mod.rs"]
+mod lanes;
+#[allow(dead_code)]
+#[path = "../../src/plan/mod.rs"]
+mod plan;
+#[allow(dead_code)]
+#[path = "../../src/value.rs"]
+mod value;
+#[allow(dead_code)]
+#[path = "../../src/xml/mod.rs"]
+mod xml;
 #[allow(dead_code)]
 #[path = "../../src/values/mod.rs"]
 mod values;

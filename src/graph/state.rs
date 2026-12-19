@@ -12,6 +12,7 @@ use super::node::{
 use super::path::{GraphPath, Lens, LensKind, PathStep};
 use super::source::SourceSpan;
 use super::value::{graph_value_from_hydrated, GraphValue, InputValue};
+use crate::edit::{DeltaError, DELTA_SCHEMA_CHANGED, DELTA_UNSUPPORTED};
 use crate::executor::cast_builtin;
 use crate::value::Value;
 use serde::{Deserialize, Serialize};
@@ -1160,6 +1161,60 @@ impl InstanceGraph {
         Ok(&self.require_node(node)?.children)
     }
 
+    /// Replace the ordered structural child list of `parent`. Every child
+    /// must exist and must not close a containment/link cycle through
+    /// `parent`.
+    pub fn set_children(
+        &mut self,
+        parent: NodeId,
+        children: Vec<NodeId>,
+    ) -> Result<(), GraphError> {
+        self.require_node(parent)?;
+        for child in &children {
+            self.require_node(*child)?;
+            self.check_attach_cycle(parent, *child, None)?;
+        }
+        let unchanged = self.require_node(parent)?.children == children;
+        if unchanged {
+            return Ok(());
+        }
+        if let Some(owner) = self.nodes.get_mut(&parent) {
+            owner.children = children;
+        }
+        self.dirty.mark_aspect(parent, DirtyAspect::Children);
+        self.record("set_children", Some(parent), None, None, None);
+        Ok(())
+    }
+
+    /// Replace one structural child by index.
+    pub fn set_child(
+        &mut self,
+        parent: NodeId,
+        index: usize,
+        child: NodeId,
+    ) -> Result<(), GraphError> {
+        self.require_node(parent)?;
+        self.require_node(child)?;
+        let len = self.require_node(parent)?.children.len();
+        if index >= len {
+            return Err(GraphError::new(
+                ErrorCode::IndexOutOfBounds,
+                format!("child index {index} out of bounds for length {len}"),
+            )
+            .with_node(parent));
+        }
+        self.check_attach_cycle(parent, child, None)?;
+        if self.require_node(parent)?.children[index] == child {
+            return Ok(());
+        }
+        if let Some(owner) = self.nodes.get_mut(&parent) {
+            owner.children[index] = child;
+        }
+        self.dirty.mark_aspect(parent, DirtyAspect::Children);
+        self.record("set_child", Some(parent), None, Some(index), None);
+        Ok(())
+    }
+
     // ---- Links --------------------------------------------------------------
 
     /// Add a directed link. Self links and links that would close a cycle
@@ -1235,6 +1290,146 @@ impl InstanceGraph {
         Ok(())
     }
 
+    fn check_link_edge(&self, from: NodeId, to: NodeId) -> Result<(), GraphError> {
+        self.require_node(from)?;
+        self.require_node(to)?;
+        if from == to || self.reaches(to, from) {
+            return Err(GraphError::new(
+                ErrorCode::CyclicReference,
+                format!("linking node {from} to node {to} would create a cycle"),
+            )
+            .with_node(from));
+        }
+        Ok(())
+    }
+
+    /// Replace the ordered outgoing link list of `from`.
+    pub fn set_links(&mut self, from: NodeId, edges: Vec<LinkEdge>) -> Result<(), GraphError> {
+        self.require_node(from)?;
+        for edge in &edges {
+            self.check_link_edge(from, edge.to)?;
+        }
+        if self.require_node(from)?.links == edges {
+            return Ok(());
+        }
+        if let Some(source) = self.nodes.get_mut(&from) {
+            source.links = edges;
+        }
+        self.dirty.mark_aspect(from, DirtyAspect::Links);
+        self.record("set_links", Some(from), None, None, None);
+        Ok(())
+    }
+
+    /// Replace one outgoing link edge by index.
+    pub fn set_link(
+        &mut self,
+        from: NodeId,
+        index: usize,
+        edge: LinkEdge,
+    ) -> Result<(), GraphError> {
+        self.require_node(from)?;
+        let len = self.require_node(from)?.links.len();
+        if index >= len {
+            return Err(GraphError::new(
+                ErrorCode::IndexOutOfBounds,
+                format!("link index {index} out of bounds for length {len}"),
+            )
+            .with_node(from));
+        }
+        self.check_link_edge(from, edge.to)?;
+        if self.require_node(from)?.links[index] == edge {
+            return Ok(());
+        }
+        if let Some(source) = self.nodes.get_mut(&from) {
+            source.links[index] = edge;
+        }
+        self.dirty.mark_aspect(from, DirtyAspect::Links);
+        self.record("set_link", Some(from), None, Some(index), None);
+        Ok(())
+    }
+
+    /// Insert an outgoing link edge at `index` (append when `None`).
+    pub fn insert_link(
+        &mut self,
+        from: NodeId,
+        index: Option<usize>,
+        edge: LinkEdge,
+    ) -> Result<usize, GraphError> {
+        self.require_node(from)?;
+        self.check_link_edge(from, edge.to)?;
+        let len = self.require_node(from)?.links.len();
+        let position = index.unwrap_or(len);
+        if position > len {
+            return Err(GraphError::new(
+                ErrorCode::IndexOutOfBounds,
+                format!("link index {position} out of bounds for length {len}"),
+            )
+            .with_node(from));
+        }
+        if let Some(source) = self.nodes.get_mut(&from) {
+            source.links.insert(position, edge);
+        }
+        self.dirty.mark_aspect(from, DirtyAspect::Links);
+        self.record("insert_link", Some(from), None, Some(position), None);
+        Ok(position)
+    }
+
+    /// Remove the outgoing link edge at `index`.
+    pub fn remove_link(&mut self, from: NodeId, index: usize) -> Result<LinkEdge, GraphError> {
+        let removed = {
+            let source = self
+                .nodes
+                .get_mut(&from)
+                .ok_or_else(|| unknown_node(from))?;
+            let len = source.links.len();
+            if index >= len {
+                return Err(GraphError::new(
+                    ErrorCode::IndexOutOfBounds,
+                    format!("link index {index} out of bounds for length {len}"),
+                )
+                .with_node(from));
+            }
+            source.links.remove(index)
+        };
+        self.dirty.mark_aspect(from, DirtyAspect::Links);
+        self.record("remove_link", Some(from), None, Some(index), None);
+        Ok(removed)
+    }
+
+    /// Move an outgoing link edge from `from_index` to the final `to_index`.
+    pub fn move_link(
+        &mut self,
+        from: NodeId,
+        from_index: usize,
+        to_index: usize,
+    ) -> Result<usize, GraphError> {
+        let len = self.require_node(from)?.links.len();
+        if from_index >= len {
+            return Err(GraphError::new(
+                ErrorCode::IndexOutOfBounds,
+                format!("link index {from_index} out of bounds for length {len}"),
+            )
+            .with_node(from));
+        }
+        if to_index >= len {
+            return Err(GraphError::new(
+                ErrorCode::IndexOutOfBounds,
+                format!("link index {to_index} out of bounds for length {len}"),
+            )
+            .with_node(from));
+        }
+        if from_index == to_index {
+            return Ok(to_index);
+        }
+        if let Some(source) = self.nodes.get_mut(&from) {
+            let edge = source.links.remove(from_index);
+            source.links.insert(to_index, edge);
+        }
+        self.dirty.mark_aspect(from, DirtyAspect::Links);
+        self.record("move_link", Some(from), None, Some(to_index), None);
+        Ok(to_index)
+    }
+
     pub fn links(&self) -> Vec<Link> {
         let mut links = Vec::new();
         for node in self.nodes.values() {
@@ -1293,6 +1488,49 @@ impl InstanceGraph {
         Ok(&self.require_node(node)?.residue)
     }
 
+    /// Replace every complement-residue token attached to `node`.
+    pub fn set_residue(
+        &mut self,
+        node: NodeId,
+        tokens: Vec<ResidueToken>,
+    ) -> Result<(), GraphError> {
+        let unchanged = self.require_node(node)?.residue == tokens;
+        if unchanged {
+            return Ok(());
+        }
+        if let Some(owner) = self.nodes.get_mut(&node) {
+            owner.residue = tokens;
+        }
+        self.dirty.mark_aspect(node, DirtyAspect::Residue);
+        self.record("set_residue", Some(node), None, None, None);
+        Ok(())
+    }
+
+    /// Insert a residue token at `index` (append when `None`), preserving
+    /// attachment order of the remaining tokens.
+    pub fn insert_residue(
+        &mut self,
+        node: NodeId,
+        index: Option<usize>,
+        token: ResidueToken,
+    ) -> Result<usize, GraphError> {
+        let len = self.require_node(node)?.residue.len();
+        let position = index.unwrap_or(len);
+        if position > len {
+            return Err(GraphError::new(
+                ErrorCode::IndexOutOfBounds,
+                format!("residue index {position} out of bounds for length {len}"),
+            )
+            .with_node(node));
+        }
+        if let Some(owner) = self.nodes.get_mut(&node) {
+            owner.residue.insert(position, token);
+        }
+        self.dirty.mark_aspect(node, DirtyAspect::Residue);
+        self.record("insert_residue", Some(node), None, Some(position), None);
+        Ok(position)
+    }
+
     pub fn clear_residue(&mut self, node: NodeId) -> Result<usize, GraphError> {
         let removed = {
             let owner = self
@@ -1331,106 +1569,212 @@ impl InstanceGraph {
             if cursor >= steps.len() {
                 return Ok(Lens::new(path.clone(), LensKind::Node(current)));
             }
-            let PathStep::Attribute(segment) = &steps[cursor] else {
-                return Err(GraphError::new(
-                    ErrorCode::InvalidPath,
-                    format!(
-                        "collection index must follow an attribute in path {:?}",
-                        path.raw()
-                    ),
-                )
-                .with_path(path.raw()));
-            };
-            let (key, name) = self.resolve_path_attribute(current, segment, path)?;
-            cursor += 1;
-            let index_step = if cursor < steps.len() {
-                match steps[cursor] {
-                    PathStep::Index(index) => Some(index),
-                    PathStep::Attribute(_) => None,
-                }
-            } else {
-                None
-            };
-            if let Some(index) = index_step {
-                let value = {
-                    let owner = self.require_node(current)?;
-                    let slot = owner
-                        .slot(&key)
-                        .or_else(|| owner.slot_by_name(&name))
-                        .ok_or_else(|| path_index_out_of_bounds(path, current, index, 0))?;
-                    let items = match &slot.value {
-                        SlotValue::Collection { items } => items,
-                        _ => {
-                            return Err(GraphError::new(
-                                ErrorCode::NotACollection,
-                                format!("attribute {} is not a collection", key),
-                            )
-                            .with_node(current)
-                            .with_attribute(key.to_string())
-                            .with_path(path.raw()))
-                        }
-                    };
-                    items.get(index).cloned().ok_or_else(|| {
-                        path_index_out_of_bounds(path, current, index, items.len())
-                    })?
-                };
-                cursor += 1;
-                if cursor == steps.len() {
-                    return Ok(Lens::new(
-                        path.clone(),
-                        LensKind::Entry {
-                            node: current,
-                            key,
-                            name,
-                            index,
-                        },
-                    ));
-                }
-                let GraphValue::Node(child) = value else {
+            match &steps[cursor] {
+                PathStep::Index(_) => {
                     return Err(GraphError::new(
                         ErrorCode::InvalidPath,
                         format!(
-                            "path {:?} traverses a non-node collection entry",
+                            "collection index must follow an attribute or structural selector in path {:?}",
                             path.raw()
                         ),
                     )
                     .with_path(path.raw()));
-                };
-                self.require_node(child)?;
-                current = child;
-                continue;
-            }
-            if cursor == steps.len() {
-                return Ok(Lens::new(
-                    path.clone(),
-                    LensKind::Attribute {
-                        node: current,
-                        key,
-                        name,
-                    },
-                ));
-            }
-            // Traverse a single-valued node attribute.
-            let child = {
-                let owner = self.require_node(current)?;
-                let slot = owner.slot(&key).or_else(|| owner.slot_by_name(&name));
-                match slot.map(|slot| &slot.value) {
-                    Some(SlotValue::Single {
-                        value: GraphValue::Node(child),
-                    }) => *child,
-                    _ => {
+                }
+                PathStep::Attribute(segment) => {
+                    let (key, name) = self.resolve_path_attribute(current, segment, path)?;
+                    cursor += 1;
+                    let index_step = if cursor < steps.len() {
+                        match steps[cursor] {
+                            PathStep::Index(index) => Some(index),
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    };
+                    if let Some(index) = index_step {
+                        let value = {
+                            let owner = self.require_node(current)?;
+                            let slot = owner
+                                .slot(&key)
+                                .or_else(|| owner.slot_by_name(&name))
+                                .ok_or_else(|| path_index_out_of_bounds(path, current, index, 0))?;
+                            let items = match &slot.value {
+                                SlotValue::Collection { items } => items,
+                                _ => {
+                                    return Err(GraphError::new(
+                                        ErrorCode::NotACollection,
+                                        format!("attribute {} is not a collection", key),
+                                    )
+                                    .with_node(current)
+                                    .with_attribute(key.to_string())
+                                    .with_path(path.raw()))
+                                }
+                            };
+                            items.get(index).cloned().ok_or_else(|| {
+                                path_index_out_of_bounds(path, current, index, items.len())
+                            })?
+                        };
+                        cursor += 1;
+                        if cursor == steps.len() {
+                            return Ok(Lens::new(
+                                path.clone(),
+                                LensKind::Entry {
+                                    node: current,
+                                    key,
+                                    name,
+                                    index,
+                                },
+                            ));
+                        }
+                        let GraphValue::Node(child) = value else {
+                            return Err(GraphError::new(
+                                ErrorCode::InvalidPath,
+                                format!(
+                                    "path {:?} traverses a non-node collection entry",
+                                    path.raw()
+                                ),
+                            )
+                            .with_path(path.raw()));
+                        };
+                        self.require_node(child)?;
+                        current = child;
+                        continue;
+                    }
+                    if cursor == steps.len() {
+                        return Ok(Lens::new(
+                            path.clone(),
+                            LensKind::Attribute {
+                                node: current,
+                                key,
+                                name,
+                            },
+                        ));
+                    }
+                    // Traverse a single-valued node attribute.
+                    let child = {
+                        let owner = self.require_node(current)?;
+                        let slot = owner.slot(&key).or_else(|| owner.slot_by_name(&name));
+                        match slot.map(|slot| &slot.value) {
+                            Some(SlotValue::Single {
+                                value: GraphValue::Node(child),
+                            }) => *child,
+                            _ => {
+                                return Err(GraphError::new(
+                                    ErrorCode::InvalidPath,
+                                    format!("path {:?} traverses a non-node attribute", path.raw()),
+                                )
+                                .with_node(current)
+                                .with_attribute(key.to_string())
+                                .with_path(path.raw()))
+                            }
+                        }
+                    };
+                    self.require_node(child)?;
+                    current = child;
+                }
+                PathStep::Children => {
+                    cursor += 1;
+                    let index_step = if cursor < steps.len() {
+                        match steps[cursor] {
+                            PathStep::Index(index) => Some(index),
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    };
+                    if let Some(index) = index_step {
+                        cursor += 1;
+                        let children = &self.require_node(current)?.children;
+                        let child = *children.get(index).ok_or_else(|| {
+                            path_index_out_of_bounds(path, current, index, children.len())
+                        })?;
+                        self.require_node(child)?;
+                        if cursor == steps.len() {
+                            return Ok(Lens::new(
+                                path.clone(),
+                                LensKind::Child {
+                                    node: current,
+                                    index,
+                                },
+                            ));
+                        }
+                        current = child;
+                        continue;
+                    }
+                    if cursor == steps.len() {
+                        return Ok(Lens::new(
+                            path.clone(),
+                            LensKind::Children { node: current },
+                        ));
+                    }
+                    return Err(GraphError::new(
+                        ErrorCode::InvalidPath,
+                        format!(
+                            "path {:?} requires an index after @children to traverse",
+                            path.raw()
+                        ),
+                    )
+                    .with_node(current)
+                    .with_path(path.raw()));
+                }
+                PathStep::Links => {
+                    cursor += 1;
+                    let index_step = if cursor < steps.len() {
+                        match steps[cursor] {
+                            PathStep::Index(index) => Some(index),
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    };
+                    if let Some(index) = index_step {
+                        cursor += 1;
+                        let links = &self.require_node(current)?.links;
+                        let target = links
+                            .get(index)
+                            .ok_or_else(|| {
+                                path_index_out_of_bounds(path, current, index, links.len())
+                            })?
+                            .to;
+                        self.require_node(target)?;
+                        if cursor == steps.len() {
+                            return Ok(Lens::new(
+                                path.clone(),
+                                LensKind::Link {
+                                    node: current,
+                                    index,
+                                },
+                            ));
+                        }
+                        current = target;
+                        continue;
+                    }
+                    if cursor == steps.len() {
+                        return Ok(Lens::new(path.clone(), LensKind::Links { node: current }));
+                    }
+                    return Err(GraphError::new(
+                        ErrorCode::InvalidPath,
+                        format!(
+                            "path {:?} requires an index after @links to traverse",
+                            path.raw()
+                        ),
+                    )
+                    .with_node(current)
+                    .with_path(path.raw()));
+                }
+                PathStep::Residue => {
+                    cursor += 1;
+                    if cursor != steps.len() {
                         return Err(GraphError::new(
                             ErrorCode::InvalidPath,
-                            format!("path {:?} traverses a non-node attribute", path.raw()),
+                            format!("path {:?} cannot traverse through @residue", path.raw()),
                         )
                         .with_node(current)
-                        .with_attribute(key.to_string())
-                        .with_path(path.raw()))
+                        .with_path(path.raw()));
                     }
+                    return Ok(Lens::new(path.clone(), LensKind::Residue { node: current }));
                 }
-            };
-            self.require_node(child)?;
-            current = child;
+            }
         }
     }
 
@@ -1504,6 +1848,66 @@ impl InstanceGraph {
     }
 
     // ---- Snapshot / restore -------------------------------------------------
+
+    /// Emit a delta snapshot against `previous`: value- and byte-identical to
+    /// [`InstanceGraph::snapshot`] (and its JSON form), while reusing
+    /// unchanged node records from the previous snapshot. Nodes marked in the
+    /// graph dirty set (or whose stored state changed, such as source spans
+    /// updated without a revision bump) are refreshed from the current arena.
+    ///
+    /// A changed schema or an unsupported previous wire version refuses with a
+    /// named [`DeltaError`] clause instead of producing a partial snapshot.
+    pub fn delta_put(&self, previous: &GraphSnapshot) -> Result<GraphSnapshot, DeltaError> {
+        if previous.graph_version != GRAPH_WIRE_VERSION {
+            return Err(DeltaError::new(
+                DELTA_UNSUPPORTED,
+                format!(
+                    "unsupported previous graph_version {} (supported: {GRAPH_WIRE_VERSION})",
+                    previous.graph_version
+                ),
+            ));
+        }
+        if previous.schema != self.schema {
+            return Err(DeltaError::new(
+                DELTA_SCHEMA_CHANGED,
+                "delta put requires the previous snapshot schema to match the current schema",
+            ));
+        }
+        let previous_nodes: BTreeMap<NodeId, &Node> =
+            previous.nodes.iter().map(|node| (node.id, node)).collect();
+        let mut nodes = Vec::with_capacity(self.nodes.len());
+        for (id, current) in &self.nodes {
+            let node = if self.dirty.is_node_dirty(*id) {
+                current.clone()
+            } else {
+                match previous_nodes.get(id) {
+                    Some(prior) if *prior == current => (*prior).clone(),
+                    _ => current.clone(),
+                }
+            };
+            nodes.push(node);
+        }
+        Ok(GraphSnapshot {
+            graph_version: GRAPH_WIRE_VERSION,
+            schema: self.schema.clone(),
+            root: self.root,
+            nodes,
+            next_node_id: self.next_node_id,
+            revision: self.revision,
+            mutation_log: self.mutation_log.clone(),
+            dirty: self.dirty.clone(),
+        })
+    }
+
+    /// Parse a previous snapshot JSON document and return the delta snapshot
+    /// JSON bytes (byte-identical to [`InstanceGraph::to_json`]).
+    pub fn delta_put_json(&self, previous_json: &str) -> Result<String, DeltaError> {
+        let previous = GraphSnapshot::from_json(previous_json)
+            .map_err(|error| DeltaError::new(DELTA_UNSUPPORTED, error.to_string()))?;
+        self.delta_put(&previous)?
+            .to_json()
+            .map_err(|error| DeltaError::new(DELTA_UNSUPPORTED, error.to_string()))
+    }
 
     pub fn snapshot(&self) -> GraphSnapshot {
         GraphSnapshot {

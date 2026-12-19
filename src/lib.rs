@@ -2,8 +2,11 @@
 //!
 //! Validation/loading and target emitters are separate modules, integrated by
 //! their owners. Deserializing these types alone does not validate graph closure.
+pub mod capability;
 pub mod contracts;
 pub use contracts::*;
+
+pub mod edit;
 
 #[cfg(all(feature = "generator", feature = "toml"))]
 extern crate self as lutaml_rs;

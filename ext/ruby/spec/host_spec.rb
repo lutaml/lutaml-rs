@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'bigdecimal'
+require 'date'
 require 'json'
 require 'lutaml/model'
 require 'lutaml_rs'
@@ -82,12 +84,65 @@ module HostSpecFixtures
     end
   end
 
+  class TypedModel < Lutaml::Model::Serializable
+    attribute :price, :decimal
+    attribute :day, :date
+
+    key_value do
+      map 'price', to: :price
+      map 'day', to: :day
+    end
+  end
+
+  class WalkHookLeaf < Lutaml::Model::Serializable
+    attribute :name, :string
+
+    key_value do
+      map 'name', to: :name
+    end
+
+    class << self
+      attr_reader :walk_registers
+
+      def reset_calls!
+        @walk_registers = []
+      end
+
+      def allocate_for_walk(register = nil)
+        (@walk_registers ||= []) << register
+        super
+      end
+    end
+  end
+
   class AliasModel < Lutaml::Model::Serializable
     attribute :full_name, :string, default: 'DEFAULT'
 
     key_value do
       map 'full_name', to: :full_name
       map 'fullName', to: :full_name
+    end
+  end
+
+  class NewAliasLeaf < Lutaml::Model::Serializable
+    attribute :full_name, :string, default: 'DEFAULT'
+
+    key_value do
+      map 'full_name', to: :full_name
+      map 'fullName', to: :full_name
+    end
+
+    class << self
+      attr_reader :construct_calls
+
+      def reset_calls!
+        @construct_calls = []
+      end
+
+      def new(**kwargs, &)
+        (@construct_calls ||= []) << kwargs
+        super
+      end
     end
   end
 
@@ -241,6 +296,44 @@ module HostSpecFixtures
     }
   end
 
+  def new_alias_plan
+    {
+      plan_version: 1,
+      plans: {
+        'HostSpecFixtures::NewAliasLeaf' => {
+          plan_version: 1, format: 'json',
+          model: 'HostSpecFixtures::NewAliasLeaf', register: nil,
+          rows: [
+            { kind: 'scalar', wire: 'full_name', attribute: 'full_name',
+              type: 'string', absent_action: 'set', default: 'DEFAULT' },
+            { kind: 'scalar', wire: 'fullName', attribute: 'full_name',
+              type: 'string', absent_action: 'set', default: 'DEFAULT' }
+          ],
+          unmapped: nil
+        }
+      }
+    }
+  end
+
+  def typed_plan
+    {
+      plan_version: 1,
+      plans: {
+        'HostSpecFixtures::TypedModel' => {
+          plan_version: 1, format: 'json',
+          model: 'HostSpecFixtures::TypedModel', register: nil,
+          rows: [
+            { kind: 'scalar', wire: 'price', attribute: 'price',
+              type: 'decimal', absent_action: 'set' },
+            { kind: 'scalar', wire: 'day', attribute: 'day',
+              type: 'date', absent_action: 'set' }
+          ],
+          unmapped: nil
+        }
+      }
+    }
+  end
+
   def meta_plan
     single_scalar_plan('HostSpecFixtures::MetaModel', 'meta', 'meta')
   end
@@ -291,6 +384,8 @@ RSpec.describe 'Lutaml::Native host object seam' do
   before do
     Lutaml::Native.clear_plans
     HostSpecFixtures::NormalizingLeaf.reset_calls!
+    HostSpecFixtures::NewAliasLeaf.reset_calls!
+    HostSpecFixtures::WalkHookLeaf.reset_calls!
   end
 
   after { Lutaml::Native.clear_plans }
@@ -359,6 +454,41 @@ RSpec.describe 'Lutaml::Native host object seam' do
       expect(keys).not_to include(:missing)
     end
 
+    it 'hydrates and emits modeled Decimal and Date attributes' do
+      handle = Lutaml::Native.register_plan(
+        'HostSpecFixtures::TypedModel', :json, nil, 1,
+        HostSpecFixtures.typed_plan
+      )
+      model = Lutaml::Native.hydrate_kv(
+        handle, JSON.generate('price' => '1.50', 'day' => '2024-01-02'),
+        HostSpecFixtures::TypedModel
+      )
+
+      expect(model.price).to be_a(BigDecimal)
+      expect(model.price).to eq(BigDecimal('1.5'))
+      expect(model.day).to eq(Date.new(2024, 1, 2))
+      expect(Lutaml::Native.emit_kv(handle, model)).to eq(
+        'price' => '1.5', 'day' => '2024-01-02'
+      )
+    end
+
+    it 'runs an overridden allocate_for_walk walk hook with the register' do
+      handle = Lutaml::Native.register_plan(
+        'HostSpecFixtures::WalkHookLeaf', :json, nil, 1,
+        HostSpecFixtures.single_scalar_plan(
+          'HostSpecFixtures::WalkHookLeaf', 'name', 'name'
+        )
+      )
+
+      leaf = Lutaml::Native.hydrate_kv(
+        handle, JSON.generate('name' => 'hook'),
+        HostSpecFixtures::WalkHookLeaf
+      )
+
+      expect(leaf.name).to eq('hook')
+      expect(HostSpecFixtures::WalkHookLeaf.walk_registers).to eq([:default])
+    end
+
     it 'runs a custom initialize through allocate_for_walk' do
       handle = Lutaml::Native.register_plan(
         'HostSpecFixtures::InitLeaf', :json, nil, 1,
@@ -389,6 +519,8 @@ RSpec.describe 'Lutaml::Native host object seam' do
 
       expect(container.items.map(&:name)).to eq(['alpha'])
       expect(container.items).to all(be_frozen)
+      expect(container.items.first.lutaml_parent).to be_nil
+      expect(container.items.first.lutaml_root).to be_nil
     end
 
     it 'honors the absent-alias using_default? mark guard (#1603)' do
@@ -407,6 +539,28 @@ RSpec.describe 'Lutaml::Native host object seam' do
       expect(aliased.full_name).to eq('A')
       expect(aliased.using_default?(:full_name)).to be(false)
       expect(blank.full_name).to eq('DEFAULT')
+    end
+
+    it 'passes present alias attributes once and omits absent ones to custom .new' do
+      handle = Lutaml::Native.register_plan(
+        'HostSpecFixtures::NewAliasLeaf', :json, nil, 1,
+        HostSpecFixtures.new_alias_plan
+      )
+
+      leaf = Lutaml::Native.hydrate_kv(
+        handle, JSON.generate('fullName' => 'A'),
+        HostSpecFixtures::NewAliasLeaf
+      )
+      blank = Lutaml::Native.hydrate_kv(
+        handle, JSON.generate({}), HostSpecFixtures::NewAliasLeaf
+      )
+
+      expect(leaf.full_name).to eq('A')
+      expect(blank.full_name).to eq('DEFAULT')
+      expect(HostSpecFixtures::NewAliasLeaf.construct_calls).to eq(
+        [{ full_name: 'A', lutaml_register: :default },
+         { lutaml_register: :default }]
+      )
     end
 
     it 'remains GC.stress and GC.compact safe' do

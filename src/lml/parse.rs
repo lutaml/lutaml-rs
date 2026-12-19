@@ -44,7 +44,9 @@ pub fn parse_lml_with_bounds(input: &str, bounds: &LmlSecurityBounds) -> LmlResu
             .location_with_length(offset, Some('\u{feff}'.len_utf8()))
             .span();
         return Err(
-            LmlError::parse("LML source must not start with a byte-order mark").with_span(span),
+            LmlError::parse("LML source must not start with a byte-order mark")
+                .with_code("parse/LML-001")
+                .with_span(span),
         );
     }
     parser.parse_document_items(&mut document, false)?;
@@ -189,13 +191,17 @@ impl<'a> Parser<'a> {
     }
 
     fn error(&self, message: impl Into<String>) -> LmlError {
+        self.error_with_code("parse/LML-001", message)
+    }
+
+    fn error_with_code(&self, code: &str, message: impl Into<String>) -> LmlError {
         let length = self.src[self.pos.min(self.src.len())..]
             .chars()
             .next()
             .map(char::len_utf8);
         let position = self.location_with_length(self.pos, length);
         let span = position.span();
-        let error = LmlError::parse(message).with_span(span);
+        let error = LmlError::parse(message).with_code(code).with_span(span);
         match (position.line, position.column) {
             (Some(line), Some(column)) => error.with_location(line, column),
             _ => error,
@@ -223,10 +229,18 @@ impl<'a> Parser<'a> {
                 continue;
             }
             if self.rest().starts_with("/*") {
+                let open = self.pos;
                 self.pos += 2;
                 match self.rest().find("*/") {
                     Some(end) => self.pos += end + 2,
-                    None => return Err(self.error("unterminated block comment")),
+                    None => {
+                        // Anchor the diagnostic at the opening `/*`, matching
+                        // the Ruby Preprocessor's parse/LML-002 location.
+                        self.pos = open;
+                        return Err(
+                            self.error_with_code("parse/LML-002", "unterminated block comment")
+                        );
+                    }
                 }
                 continue;
             }

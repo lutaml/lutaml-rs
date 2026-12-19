@@ -156,6 +156,11 @@ Key entry points:
 * Integration: `FormatKind::plan_format()` maps `xml`, `json`, `yaml`, and
   `toml` onto the existing `PlanFormat` used by the compiled plan executor and
   the lane capability probes.
+* Capability lookup: `registry::format_capability(name)` resolves a format
+  name against the `lutaml_rs::capability` matrix, returning the supported
+  entry or a structured `NamedRefusal` with a stable clause id for refused and
+  unknown formats such as JSONL, YAMLS, the RDF family, VFormat and custom
+  adapters. See `docs/parity/model-formats.adoc` for the full matrices.
 
 == Parsers and feature availability
 

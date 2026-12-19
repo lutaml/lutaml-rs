@@ -1,0 +1,586 @@
+{
+  "schema": {
+    "models": {
+      "Person@default": {
+        "model_id": "Person@default",
+        "class_name": "Person",
+        "namespace_uri": "urn:test:person",
+        "local_name": "person",
+        "attributes": [
+          {
+            "model_id": "Person@default",
+            "attribute_id": "name",
+            "name": {
+              "local_name": "name"
+            },
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            }
+          },
+          {
+            "model_id": "Person@default",
+            "attribute_id": "age",
+            "name": {
+              "local_name": "age"
+            },
+            "type": {
+              "kind": "builtin",
+              "name": "integer"
+            }
+          },
+          {
+            "model_id": "Person@default",
+            "attribute_id": "label",
+            "name": {
+              "namespace_uri": "urn:test:labels",
+              "local_name": "display-name"
+            },
+            "type": {
+              "kind": "builtin",
+              "name": "token"
+            }
+          },
+          {
+            "model_id": "Person@default",
+            "attribute_id": "address",
+            "name": {
+              "local_name": "address"
+            },
+            "type": {
+              "kind": "model",
+              "model_id": "Address@default"
+            }
+          },
+          {
+            "model_id": "Person@default",
+            "attribute_id": "mentor",
+            "name": {
+              "local_name": "mentor"
+            },
+            "type": {
+              "kind": "model",
+              "model_id": "Person@default"
+            }
+          },
+          {
+            "model_id": "Person@default",
+            "attribute_id": "tags",
+            "name": {
+              "local_name": "tags"
+            },
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "collection": true
+          },
+          {
+            "model_id": "Person@default",
+            "attribute_id": "scores",
+            "name": {
+              "local_name": "scores"
+            },
+            "type": {
+              "kind": "builtin",
+              "name": "integer"
+            },
+            "collection": true
+          },
+          {
+            "model_id": "Person@default",
+            "attribute_id": "friends",
+            "name": {
+              "local_name": "friends"
+            },
+            "type": {
+              "kind": "model",
+              "model_id": "Person@default"
+            },
+            "collection": true
+          },
+          {
+            "model_id": "Person@default",
+            "attribute_id": "meta",
+            "name": {
+              "local_name": "meta"
+            },
+            "type": {
+              "kind": "any"
+            }
+          },
+          {
+            "model_id": "Person@default",
+            "attribute_id": "title",
+            "name": {
+              "local_name": "title"
+            },
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": true
+          }
+        ]
+      },
+      "Address@default": {
+        "model_id": "Address@default",
+        "class_name": "Address",
+        "local_name": "address",
+        "attributes": [
+          {
+            "model_id": "Address@default",
+            "attribute_id": "street",
+            "name": {
+              "local_name": "street"
+            },
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            }
+          },
+          {
+            "model_id": "Address@default",
+            "attribute_id": "city",
+            "name": {
+              "local_name": "city"
+            },
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "requests": [
+    {
+      "request_id": "create-root",
+      "operation": {
+        "op": "create",
+        "model_id": "Person@default"
+      }
+    },
+    {
+      "request_id": "create-a",
+      "operation": {
+        "op": "create",
+        "model_id": "Person@default"
+      }
+    },
+    {
+      "request_id": "create-b",
+      "operation": {
+        "op": "create",
+        "model_id": "Person@default"
+      }
+    },
+    {
+      "request_id": "create-target",
+      "operation": {
+        "op": "create",
+        "model_id": "Person@default"
+      }
+    },
+    {
+      "request_id": "set-children",
+      "operation": {
+        "op": "set",
+        "address": {
+          "kind": "path",
+          "path": "@children"
+        },
+        "value": {
+          "kind": "collection",
+          "items": [
+            {
+              "kind": "node",
+              "node": 2
+            },
+            {
+              "kind": "node",
+              "node": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request_id": "get-children",
+      "operation": {
+        "op": "get",
+        "address": {
+          "kind": "path",
+          "path": "@children"
+        }
+      }
+    },
+    {
+      "request_id": "get-child0",
+      "operation": {
+        "op": "get",
+        "address": {
+          "kind": "path",
+          "path": "@children[0]"
+        }
+      }
+    },
+    {
+      "request_id": "set-child0-name",
+      "operation": {
+        "op": "set",
+        "address": {
+          "kind": "path",
+          "path": "@children[0].name"
+        },
+        "value": {
+          "kind": "value",
+          "value": "Renamed"
+        }
+      }
+    },
+    {
+      "request_id": "move-children",
+      "operation": {
+        "op": "move",
+        "address": {
+          "kind": "path",
+          "path": "@children"
+        },
+        "from": 0,
+        "to": 1
+      }
+    },
+    {
+      "request_id": "insert-child",
+      "operation": {
+        "op": "insert",
+        "address": {
+          "kind": "path",
+          "path": "@children"
+        },
+        "index": 1,
+        "value": {
+          "kind": "node",
+          "node": 2
+        }
+      }
+    },
+    {
+      "request_id": "remove-child",
+      "operation": {
+        "op": "remove",
+        "address": {
+          "kind": "path",
+          "path": "@children[2]"
+        }
+      }
+    },
+    {
+      "request_id": "set-links",
+      "operation": {
+        "op": "set",
+        "address": {
+          "kind": "path",
+          "path": "@links"
+        },
+        "value": {
+          "kind": "collection",
+          "items": [
+            {
+              "kind": "value",
+              "value": {
+                "to": 2,
+                "label": "knows"
+              }
+            },
+            {
+              "kind": "value",
+              "value": {
+                "to": 3
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request_id": "get-links",
+      "operation": {
+        "op": "get",
+        "address": {
+          "kind": "path",
+          "path": "@links"
+        }
+      }
+    },
+    {
+      "request_id": "get-link0",
+      "operation": {
+        "op": "get",
+        "address": {
+          "kind": "path",
+          "path": "@links[0]"
+        }
+      }
+    },
+    {
+      "request_id": "set-link0-name",
+      "operation": {
+        "op": "set",
+        "address": {
+          "kind": "path",
+          "path": "@links[0].name"
+        },
+        "value": {
+          "kind": "value",
+          "value": "Linked"
+        }
+      }
+    },
+    {
+      "request_id": "insert-link",
+      "operation": {
+        "op": "insert",
+        "address": {
+          "kind": "path",
+          "path": "@links"
+        },
+        "index": 0,
+        "value": {
+          "kind": "value",
+          "value": {
+            "to": 4,
+            "label": {
+              "namespace_uri": "urn:test:labels",
+              "local_name": "rel"
+            }
+          }
+        }
+      }
+    },
+    {
+      "request_id": "move-links",
+      "operation": {
+        "op": "move",
+        "address": {
+          "kind": "path",
+          "path": "@links"
+        },
+        "from": 0,
+        "to": 2
+      }
+    },
+    {
+      "request_id": "remove-link",
+      "operation": {
+        "op": "remove",
+        "address": {
+          "kind": "path",
+          "path": "@links[0]"
+        }
+      }
+    },
+    {
+      "request_id": "add-residue",
+      "operation": {
+        "op": "add_residue",
+        "node": 1,
+        "token": {
+          "kind": "comment",
+          "payload": "kept",
+          "position": 2
+        }
+      }
+    },
+    {
+      "request_id": "get-residue",
+      "operation": {
+        "op": "get",
+        "address": {
+          "kind": "path",
+          "path": "@residue"
+        }
+      }
+    },
+    {
+      "request_id": "set-residue",
+      "operation": {
+        "op": "set",
+        "address": {
+          "kind": "path",
+          "path": "@residue"
+        },
+        "value": {
+          "kind": "collection",
+          "items": [
+            {
+              "kind": "value",
+              "value": {
+                "kind": "pi",
+                "payload": "x"
+              }
+            },
+            {
+              "kind": "value",
+              "value": {
+                "kind": "comment",
+                "payload": "y",
+                "name": {
+                  "local_name": "c"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request_id": "insert-residue",
+      "operation": {
+        "op": "insert",
+        "address": {
+          "kind": "path",
+          "path": "@residue"
+        },
+        "index": 0,
+        "value": {
+          "kind": "value",
+          "value": {
+            "kind": "comment",
+            "payload": "first"
+          }
+        }
+      }
+    },
+    {
+      "request_id": "get-residue-ordering",
+      "operation": {
+        "op": "get",
+        "address": {
+          "kind": "path",
+          "path": "@residue"
+        }
+      }
+    },
+    {
+      "request_id": "move-residue-refused",
+      "operation": {
+        "op": "move",
+        "address": {
+          "kind": "path",
+          "path": "@residue"
+        },
+        "from": 0,
+        "to": 1
+      }
+    },
+    {
+      "request_id": "remove-residue",
+      "operation": {
+        "op": "remove",
+        "address": {
+          "kind": "path",
+          "path": "@residue"
+        }
+      }
+    },
+    {
+      "request_id": "get-residue-empty",
+      "operation": {
+        "op": "get",
+        "address": {
+          "kind": "path",
+          "path": "@residue"
+        }
+      }
+    },
+    {
+      "request_id": "add-final-root-residue",
+      "operation": {
+        "op": "add_residue",
+        "node": 1,
+        "token": {
+          "kind": "comment",
+          "payload": "final root"
+        }
+      }
+    },
+    {
+      "request_id": "add-final-child-residue",
+      "operation": {
+        "op": "add_residue",
+        "node": 3,
+        "token": {
+          "kind": "definition",
+          "payload": "child residue"
+        }
+      }
+    },
+    {
+      "request_id": "child-out-of-bounds",
+      "operation": {
+        "op": "get",
+        "address": {
+          "kind": "path",
+          "path": "@children[9]"
+        }
+      }
+    },
+    {
+      "request_id": "unknown-structural",
+      "operation": {
+        "op": "get",
+        "address": {
+          "kind": "path",
+          "path": "@unknown"
+        }
+      }
+    },
+    {
+      "request_id": "get-links-final",
+      "operation": {
+        "op": "get",
+        "address": {
+          "kind": "path",
+          "path": "@links"
+        }
+      }
+    }
+  ],
+  "responses": [
+    "{\"request_id\":\"create-root\",\"ok\":true,\"result\":{\"kind\":\"created\",\"node\":1},\"revision\":1}",
+    "{\"request_id\":\"create-a\",\"ok\":true,\"result\":{\"kind\":\"created\",\"node\":2},\"revision\":2}",
+    "{\"request_id\":\"create-b\",\"ok\":true,\"result\":{\"kind\":\"created\",\"node\":3},\"revision\":3}",
+    "{\"request_id\":\"create-target\",\"ok\":true,\"result\":{\"kind\":\"created\",\"node\":4},\"revision\":4}",
+    "{\"request_id\":\"set-children\",\"ok\":true,\"result\":{\"kind\":\"ok\"},\"revision\":5}",
+    "{\"request_id\":\"get-children\",\"ok\":true,\"result\":{\"kind\":\"got\",\"result\":{\"kind\":\"node_ids\",\"nodes\":[2,3]}},\"revision\":5}",
+    "{\"request_id\":\"get-child0\",\"ok\":true,\"result\":{\"kind\":\"got\",\"result\":{\"kind\":\"node\",\"node\":{\"id\":2,\"model_id\":\"Person@default\",\"name\":{\"namespace_uri\":\"urn:test:person\",\"local_name\":\"person\"},\"slots\":[],\"children\":[],\"links\":[],\"residue\":[]}}},\"revision\":5}",
+    "{\"request_id\":\"set-child0-name\",\"ok\":true,\"result\":{\"kind\":\"ok\"},\"revision\":6}",
+    "{\"request_id\":\"move-children\",\"ok\":true,\"result\":{\"kind\":\"ok\"},\"revision\":7}",
+    "{\"request_id\":\"insert-child\",\"ok\":true,\"result\":{\"kind\":\"ok\"},\"revision\":8}",
+    "{\"request_id\":\"remove-child\",\"ok\":true,\"result\":{\"kind\":\"ok\"},\"revision\":9}",
+    "{\"request_id\":\"set-links\",\"ok\":true,\"result\":{\"kind\":\"ok\"},\"revision\":10}",
+    "{\"request_id\":\"get-links\",\"ok\":true,\"result\":{\"kind\":\"got\",\"result\":{\"kind\":\"links\",\"links\":[{\"from\":1,\"to\":2,\"label\":{\"local_name\":\"knows\"}},{\"from\":1,\"to\":3}]}},\"revision\":10}",
+    "{\"request_id\":\"get-link0\",\"ok\":true,\"result\":{\"kind\":\"got\",\"result\":{\"kind\":\"links\",\"links\":[{\"from\":1,\"to\":2,\"label\":{\"local_name\":\"knows\"}}]}},\"revision\":10}",
+    "{\"request_id\":\"set-link0-name\",\"ok\":true,\"result\":{\"kind\":\"ok\"},\"revision\":11}",
+    "{\"request_id\":\"insert-link\",\"ok\":true,\"result\":{\"kind\":\"ok\"},\"revision\":12}",
+    "{\"request_id\":\"move-links\",\"ok\":true,\"result\":{\"kind\":\"ok\"},\"revision\":13}",
+    "{\"request_id\":\"remove-link\",\"ok\":true,\"result\":{\"kind\":\"ok\"},\"revision\":14}",
+    "{\"request_id\":\"add-residue\",\"ok\":true,\"result\":{\"kind\":\"ok\"},\"revision\":15}",
+    "{\"request_id\":\"get-residue\",\"ok\":true,\"result\":{\"kind\":\"got\",\"result\":{\"kind\":\"residue\",\"tokens\":[{\"kind\":\"comment\",\"payload\":\"kept\",\"position\":2}]}},\"revision\":15}",
+    "{\"request_id\":\"set-residue\",\"ok\":true,\"result\":{\"kind\":\"ok\"},\"revision\":16}",
+    "{\"request_id\":\"insert-residue\",\"ok\":true,\"result\":{\"kind\":\"ok\"},\"revision\":17}",
+    "{\"request_id\":\"get-residue-ordering\",\"ok\":true,\"result\":{\"kind\":\"got\",\"result\":{\"kind\":\"residue\",\"tokens\":[{\"kind\":\"comment\",\"payload\":\"first\"},{\"kind\":\"pi\",\"payload\":\"x\"},{\"kind\":\"comment\",\"name\":{\"local_name\":\"c\"},\"payload\":\"y\"}]}},\"revision\":17}",
+    "{\"request_id\":\"move-residue-refused\",\"ok\":false,\"error\":{\"code\":\"invalid_operation\",\"message\":\"edit.residue_move_unsupported: residue tokens cannot be moved; remove or re-insert them\"},\"revision\":17}",
+    "{\"request_id\":\"remove-residue\",\"ok\":true,\"result\":{\"kind\":\"ok\"},\"revision\":18}",
+    "{\"request_id\":\"get-residue-empty\",\"ok\":true,\"result\":{\"kind\":\"got\",\"result\":{\"kind\":\"residue\",\"tokens\":[]}},\"revision\":18}",
+    "{\"request_id\":\"add-final-root-residue\",\"ok\":true,\"result\":{\"kind\":\"ok\"},\"revision\":19}",
+    "{\"request_id\":\"add-final-child-residue\",\"ok\":true,\"result\":{\"kind\":\"ok\"},\"revision\":20}",
+    "{\"request_id\":\"child-out-of-bounds\",\"ok\":false,\"error\":{\"code\":\"index_out_of_bounds\",\"message\":\"index 9 is out of bounds for length 2 in path \\\"@children[9]\\\"\",\"node\":1,\"path\":\"@children[9]\"},\"revision\":20}",
+    "{\"request_id\":\"unknown-structural\",\"ok\":false,\"error\":{\"code\":\"invalid_path\",\"message\":\"invalid path \\\"@unknown\\\": unknown structural selector \\\"@unknown\\\"\",\"path\":\"@unknown\"},\"revision\":20}",
+    "{\"request_id\":\"get-links-final\",\"ok\":true,\"result\":{\"kind\":\"got\",\"result\":{\"kind\":\"links\",\"links\":[{\"from\":1,\"to\":3},{\"from\":1,\"to\":4,\"label\":{\"namespace_uri\":\"urn:test:labels\",\"local_name\":\"rel\"}}]}},\"revision\":20}"
+  ],
+  "snapshot": "{\"graph_version\":1,\"schema\":{\"models\":{\"Address@default\":{\"model_id\":\"Address@default\",\"class_name\":\"Address\",\"local_name\":\"address\",\"attributes\":[{\"model_id\":\"Address@default\",\"attribute_id\":\"street\",\"name\":{\"local_name\":\"street\"},\"type\":{\"kind\":\"builtin\",\"name\":\"string\"},\"collection\":false,\"required\":false},{\"model_id\":\"Address@default\",\"attribute_id\":\"city\",\"name\":{\"local_name\":\"city\"},\"type\":{\"kind\":\"builtin\",\"name\":\"string\"},\"collection\":false,\"required\":false}]},\"Person@default\":{\"model_id\":\"Person@default\",\"class_name\":\"Person\",\"namespace_uri\":\"urn:test:person\",\"local_name\":\"person\",\"attributes\":[{\"model_id\":\"Person@default\",\"attribute_id\":\"name\",\"name\":{\"local_name\":\"name\"},\"type\":{\"kind\":\"builtin\",\"name\":\"string\"},\"collection\":false,\"required\":false},{\"model_id\":\"Person@default\",\"attribute_id\":\"age\",\"name\":{\"local_name\":\"age\"},\"type\":{\"kind\":\"builtin\",\"name\":\"integer\"},\"collection\":false,\"required\":false},{\"model_id\":\"Person@default\",\"attribute_id\":\"label\",\"name\":{\"namespace_uri\":\"urn:test:labels\",\"local_name\":\"display-name\"},\"type\":{\"kind\":\"builtin\",\"name\":\"token\"},\"collection\":false,\"required\":false},{\"model_id\":\"Person@default\",\"attribute_id\":\"address\",\"name\":{\"local_name\":\"address\"},\"type\":{\"kind\":\"model\",\"model_id\":\"Address@default\"},\"collection\":false,\"required\":false},{\"model_id\":\"Person@default\",\"attribute_id\":\"mentor\",\"name\":{\"local_name\":\"mentor\"},\"type\":{\"kind\":\"model\",\"model_id\":\"Person@default\"},\"collection\":false,\"required\":false},{\"model_id\":\"Person@default\",\"attribute_id\":\"tags\",\"name\":{\"local_name\":\"tags\"},\"type\":{\"kind\":\"builtin\",\"name\":\"string\"},\"collection\":true,\"required\":false},{\"model_id\":\"Person@default\",\"attribute_id\":\"scores\",\"name\":{\"local_name\":\"scores\"},\"type\":{\"kind\":\"builtin\",\"name\":\"integer\"},\"collection\":true,\"required\":false},{\"model_id\":\"Person@default\",\"attribute_id\":\"friends\",\"name\":{\"local_name\":\"friends\"},\"type\":{\"kind\":\"model\",\"model_id\":\"Person@default\"},\"collection\":true,\"required\":false},{\"model_id\":\"Person@default\",\"attribute_id\":\"meta\",\"name\":{\"local_name\":\"meta\"},\"type\":{\"kind\":\"any\"},\"collection\":false,\"required\":false},{\"model_id\":\"Person@default\",\"attribute_id\":\"title\",\"name\":{\"local_name\":\"title\"},\"type\":{\"kind\":\"builtin\",\"name\":\"string\"},\"collection\":false,\"required\":true}]}}},\"root\":1,\"nodes\":[{\"id\":1,\"model_id\":\"Person@default\",\"name\":{\"namespace_uri\":\"urn:test:person\",\"local_name\":\"person\"},\"slots\":[],\"children\":[3,2],\"links\":[{\"to\":3},{\"to\":4,\"label\":{\"namespace_uri\":\"urn:test:labels\",\"local_name\":\"rel\"}}],\"residue\":[{\"kind\":\"comment\",\"payload\":\"final root\"}]},{\"id\":2,\"model_id\":\"Person@default\",\"name\":{\"namespace_uri\":\"urn:test:person\",\"local_name\":\"person\"},\"slots\":[{\"key\":{\"model_id\":\"Person@default\",\"attribute_id\":\"name\"},\"name\":{\"local_name\":\"name\"},\"value\":{\"kind\":\"single\",\"value\":{\"kind\":\"text\",\"builtin\":\"string\",\"value\":\"Linked\"}}}],\"children\":[],\"links\":[],\"residue\":[]},{\"id\":3,\"model_id\":\"Person@default\",\"name\":{\"namespace_uri\":\"urn:test:person\",\"local_name\":\"person\"},\"slots\":[],\"children\":[],\"links\":[],\"residue\":[{\"kind\":\"definition\",\"payload\":\"child residue\"}]},{\"id\":4,\"model_id\":\"Person@default\",\"name\":{\"namespace_uri\":\"urn:test:person\",\"local_name\":\"person\"},\"slots\":[],\"children\":[],\"links\":[],\"residue\":[]}],\"next_node_id\":5,\"revision\":20,\"mutation_log\":[{\"seq\":1,\"op\":\"create\",\"node\":1},{\"seq\":2,\"op\":\"create\",\"node\":2},{\"seq\":3,\"op\":\"create\",\"node\":3},{\"seq\":4,\"op\":\"create\",\"node\":4},{\"seq\":5,\"op\":\"set_children\",\"node\":1},{\"seq\":6,\"op\":\"set\",\"node\":2,\"attribute\":\"Person@default#name\"},{\"seq\":7,\"op\":\"move_child\",\"node\":1,\"index\":1},{\"seq\":8,\"op\":\"attach\",\"node\":1,\"index\":1},{\"seq\":9,\"op\":\"remove_child\",\"node\":1,\"index\":2},{\"seq\":10,\"op\":\"set_links\",\"node\":1},{\"seq\":11,\"op\":\"set\",\"node\":2,\"attribute\":\"Person@default#name\"},{\"seq\":12,\"op\":\"insert_link\",\"node\":1,\"index\":0},{\"seq\":13,\"op\":\"move_link\",\"node\":1,\"index\":2},{\"seq\":14,\"op\":\"remove_link\",\"node\":1,\"index\":0},{\"seq\":15,\"op\":\"add_residue\",\"node\":1,\"index\":0},{\"seq\":16,\"op\":\"set_residue\",\"node\":1},{\"seq\":17,\"op\":\"insert_residue\",\"node\":1,\"index\":0},{\"seq\":18,\"op\":\"clear_residue\",\"node\":1},{\"seq\":19,\"op\":\"add_residue\",\"node\":1,\"index\":0},{\"seq\":20,\"op\":\"add_residue\",\"node\":3,\"index\":0}],\"dirty\":{\"nodes\":[1,2,3,4],\"attributes\":[{\"node\":2,\"attributes\":[{\"model_id\":\"Person@default\",\"attribute_id\":\"name\"}]}],\"aspects\":[{\"node\":1,\"aspects\":[\"created\",\"children\",\"links\",\"residue\"]},{\"node\":2,\"aspects\":[\"created\"]},{\"node\":3,\"aspects\":[\"created\",\"residue\"]},{\"node\":4,\"aspects\":[\"created\"]}]}}"
+}

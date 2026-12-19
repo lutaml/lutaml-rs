@@ -5,7 +5,7 @@ require 'lutaml_rs'
 
 RSpec.describe 'Lutaml::Native document registry wire protocol' do
   let(:fixture) do
-    path = File.expand_path('../../../tests/fixtures/registry/decisions.json', __dir__)
+    path = File.expand_path('../fixtures/registry/decisions.json', __dir__)
     JSON.parse(File.read(path))
   end
 

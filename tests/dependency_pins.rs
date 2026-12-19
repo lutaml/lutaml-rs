@@ -5,16 +5,18 @@ fn documented_moxml_revision_matches_native_and_wasm_pins() {
         .lines()
         .find(|line| line.starts_with("moxml = "))
         .expect("moxml dependency");
-    let revision = dependency
-        .split_once("rev = \"")
+    let version = dependency
+        .split_once("version = \"")
         .and_then(|(_, value)| value.split('"').next())
-        .expect("moxml Git revision");
-    let url = "https://github.com/lutaml/moxml-rs";
+        .map(|value| value.trim_start_matches('='))
+        .expect("moxml version pin");
     assert!(
-        include_str!("../README.md").contains(&format!("{url}/commit/{revision}")),
-        "README must link to the pinned moxml revision {revision}"
+        include_str!("../README.md").contains(&format!("`moxml` crate `={version}`")),
+        "README must document the pinned moxml version {version}"
     );
-    let source = format!("source = \"git+{url}?rev={revision}#{revision}\"");
+    let source = format!(
+        "name = \"moxml\"\nversion = \"{version}\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\""
+    );
     for (path, lockfile) in [
         ("Cargo.lock", include_str!("../Cargo.lock")),
         (
@@ -23,8 +25,8 @@ fn documented_moxml_revision_matches_native_and_wasm_pins() {
         ),
     ] {
         assert!(
-            lockfile.lines().any(|line| line == source),
-            "{path} must resolve the pinned moxml revision {revision}"
+            lockfile.contains(&source),
+            "{path} must resolve the pinned moxml version {version}"
         );
     }
 }

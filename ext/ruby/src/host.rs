@@ -22,14 +22,14 @@ use lutaml_rs::executor::{
     Executor, FieldValue, HydratedDocument, HydratedModel, HydratedValue, NodeId, ScalarValue,
 };
 use lutaml_rs::plan::{KvRow, PlanFormat, PlanGraph};
-use lutaml_rs::value::{ObjectMap, Value as Neutral};
+use lutaml_rs::value::Value as Neutral;
 use magnus::{
-    prelude::*, r_hash::ForEach, Error, ExceptionClass, Float, Integer, KwArgs, RArray, RClass,
-    RHash, RModule, RString, Ruby, Symbol, Value,
+    prelude::*, Error, Float, Integer, KwArgs, RArray, RClass, RHash, RModule, RString, Ruby,
+    Symbol, Value,
 };
 
-use crate::convert::{neutral_to_ruby, ruby_string, scalar_text_to_ruby};
-use crate::errors::{argument, native_error};
+use crate::convert::{neutral_to_ruby, ruby_string, ruby_wire_to_neutral, scalar_text_to_ruby};
+use crate::errors::{argument, json_generator_error, native_error};
 use crate::plan_api::PlanEntry;
 
 // ---- Ruby constant / error helpers -----------------------------------------
@@ -48,15 +48,6 @@ fn nested_constant(ruby: &Ruby, path: &[&str]) -> Option<Value> {
         current = module.const_get::<_, Value>(*name).ok()?;
     }
     Some(current)
-}
-
-fn json_generator_error(ruby: &Ruby, message: impl Into<String>) -> Error {
-    let class = nested_constant(ruby, &["JSON", "GeneratorError"])
-        .and_then(|value| ExceptionClass::try_convert(value).ok());
-    match class {
-        Some(class) => Error::new(class, message.into()),
-        None => native_error(ruby, "Error", message.into()),
-    }
 }
 
 fn cyclic_error(ruby: &Ruby, class_name: &str) -> Error {
@@ -219,39 +210,65 @@ fn hydrated_value_to_host(
     built: RArray,
     value: &HydratedValue,
 ) -> Result<Value, Error> {
-    match value {
-        HydratedValue::Null => Ok(ruby.qnil().as_value()),
-        HydratedValue::Scalar(ScalarValue::Boolean(flag)) => Ok(if *flag {
-            ruby.qtrue().as_value()
-        } else {
-            ruby.qfalse().as_value()
-        }),
-        HydratedValue::Scalar(ScalarValue::Text { builtin, value }) => {
-            scalar_text_to_ruby(ruby, builtin, value)
-        }
-        HydratedValue::Array(items) => {
-            let array = ruby.ary_new_capa(items.len());
-            for item in items {
-                array.push(hydrated_value_to_host(ruby, built, item)?)?;
+    enum Action<'a> {
+        Visit(&'a HydratedValue),
+        BuildArray(usize),
+    }
+    let results = ruby.ary_new();
+    let mut actions = vec![Action::Visit(value)];
+    while let Some(action) = actions.pop() {
+        match action {
+            Action::Visit(value) => match value {
+                HydratedValue::Null => results.push(ruby.qnil().as_value())?,
+                HydratedValue::Scalar(ScalarValue::Boolean(flag)) => {
+                    results.push(if *flag {
+                        ruby.qtrue().as_value()
+                    } else {
+                        ruby.qfalse().as_value()
+                    })?;
+                }
+                HydratedValue::Scalar(ScalarValue::Text { builtin, value }) => {
+                    let converted = scalar_text_to_ruby(ruby, builtin, value)?;
+                    results.push(converted)?;
+                }
+                HydratedValue::Array(items) => {
+                    actions.push(Action::BuildArray(items.len()));
+                    for item in items.iter().rev() {
+                        actions.push(Action::Visit(item));
+                    }
+                }
+                HydratedValue::Raw(value) => {
+                    let converted = neutral_to_ruby(ruby, value)?;
+                    results.push(converted)?;
+                }
+                HydratedValue::Model(id) => {
+                    let value = built.entry::<Value>(*id as isize)?;
+                    if value.is_nil() {
+                        return Err(argument(ruby, "hydrated child was not constructed"));
+                    }
+                    results.push(value)?;
+                }
+            },
+            Action::BuildArray(len) => {
+                let start = results.len() - len;
+                let array = ruby.ary_new_capa(len);
+                for index in start..results.len() {
+                    let item: Value = results.entry(index as isize)?;
+                    array.push(item)?;
+                }
+                results.resize(start)?;
+                results.push(array.as_value())?;
             }
-            Ok(array.as_value())
-        }
-        HydratedValue::Raw(value) => neutral_to_ruby(ruby, value),
-        HydratedValue::Model(id) => {
-            let value = built.entry::<Value>(*id as isize)?;
-            if value.is_nil() {
-                return Err(argument(ruby, "hydrated child was not constructed"));
-            }
-            Ok(value)
         }
     }
+    results.entry(0)
 }
 
 fn wire_child_links(
-    ruby: &Ruby,
     built: RArray,
     node: &HydratedModel,
     instance: Value,
+    root: Value,
 ) -> Result<(), Error> {
     for child_id in model_children(node) {
         let child = built.entry::<Value>(child_id as isize)?;
@@ -271,15 +288,6 @@ fn wire_child_links(
         if let Some(result) = child.check_funcall::<_, _, Value>("lutaml_root", ()) {
             let current_root = result?;
             if current_root.is_nil() {
-                let parent_root = match instance.check_funcall::<_, _, Value>("lutaml_root", ()) {
-                    Some(result) => result?,
-                    None => ruby.qnil().as_value(),
-                };
-                let root = if parent_root.is_nil() {
-                    instance
-                } else {
-                    parent_root
-                };
                 if let Some(result) = child.check_funcall::<_, _, Value>("lutaml_root=", (root,)) {
                     result?;
                 }
@@ -474,13 +482,23 @@ pub(crate) fn hydrate_models(
             instance
         };
 
-        wire_child_links(ruby, built, node, instance)?;
         built.store(node_id as isize, instance)?;
     }
 
     let root = built.entry::<Value>(document.root as isize)?;
     if root.is_nil() {
         return Err(argument(ruby, "root model instance was not constructed"));
+    }
+    // Wire parent/root links after every instance exists so a deep chain's
+    // descendants all receive the document root rather than the intermediate
+    // ancestor that happened to be constructed first in post-order.
+    for node_id in postorder(document) {
+        let node = document.node(node_id);
+        let instance = built.entry::<Value>(node_id as isize)?;
+        if instance.is_nil() {
+            continue;
+        }
+        wire_child_links(built, node, instance, root)?;
     }
     Ok(root)
 }
@@ -536,94 +554,6 @@ fn ruby_string_lossy_for_wire(ruby: &Ruby, value: Value, json: bool) -> Result<S
         )),
         Err(_) => Err(argument(ruby, "Ruby String value is not valid UTF-8")),
     }
-}
-
-fn ruby_wire_key(ruby: &Ruby, value: Value, json: bool) -> Result<String, Error> {
-    if let Some(symbol) = Symbol::from_value(value) {
-        return symbol.name().map(|name| name.into_owned()).map_err(|_| {
-            if json {
-                json_generator_error(ruby, "source sequence is illegal/malformed utf-8")
-            } else {
-                argument(ruby, "hash key symbol is not valid UTF-8")
-            }
-        });
-    }
-    ruby_string_lossy_for_wire(ruby, value, json).map_err(|error| {
-        if RString::from_value(value).is_none() {
-            argument(ruby, "hash keys must be Strings or Symbols")
-        } else {
-            error
-        }
-    })
-}
-
-/// Convert a Ruby wire value to the crate's neutral value, with the JSON
-/// generator's error classes for non-finite floats and invalid UTF-8.
-fn ruby_wire_to_neutral(ruby: &Ruby, value: Value, json: bool) -> Result<Neutral, Error> {
-    if value.is_nil() {
-        return Ok(Neutral::Null);
-    }
-    if value.is_kind_of(ruby.class_true_class()) {
-        return Ok(Neutral::Bool(true));
-    }
-    if value.is_kind_of(ruby.class_false_class()) {
-        return Ok(Neutral::Bool(false));
-    }
-    if let Some(hash) = RHash::from_value(value) {
-        let mut map = ObjectMap::new();
-        hash.foreach(|key: Value, item: Value| -> Result<ForEach, Error> {
-            let key = ruby_wire_key(ruby, key, json)?;
-            let item = ruby_wire_to_neutral(ruby, item, json)?;
-            map.insert(key, item);
-            Ok(ForEach::Continue)
-        })?;
-        return Ok(Neutral::Object(map));
-    }
-    if let Some(array) = RArray::from_value(value) {
-        let mut items = Vec::with_capacity(array.len());
-        for item in array {
-            items.push(ruby_wire_to_neutral(ruby, item, json)?);
-        }
-        return Ok(Neutral::Array(items));
-    }
-    if let Some(text) = RString::from_value(value) {
-        let _ = text;
-        return Ok(Neutral::String(ruby_string_lossy_for_wire(
-            ruby, value, json,
-        )?));
-    }
-    if let Some(float) = Float::from_value(value) {
-        return Ok(Neutral::Number(parse_float_or_fail(
-            ruby,
-            float.to_f64(),
-            json,
-        )?));
-    }
-    if Integer::from_value(value).is_some() {
-        let text: String = value.funcall("to_s", ())?;
-        return Ok(Neutral::Number(text));
-    }
-    if let Some(symbol) = Symbol::from_value(value) {
-        let text = symbol
-            .name()
-            .map(|name| name.into_owned())
-            .map_err(|_| argument(ruby, "Symbol name is not valid UTF-8"))?;
-        return Ok(Neutral::String(text));
-    }
-    if let Some(result) = value.check_funcall::<_, _, Value>("to_hash", ()) {
-        let hash_value = result?;
-        if let Some(hash) = RHash::from_value(hash_value) {
-            return ruby_wire_to_neutral(ruby, hash.as_value(), json);
-        }
-        return Err(argument(ruby, "to_hash must return a Hash"));
-    }
-    Err(argument(
-        ruby,
-        format!(
-            "unsupported Ruby value for wire conversion: {}",
-            ruby_inspect(ruby, value)
-        ),
-    ))
 }
 
 fn ruby_inspect(ruby: &Ruby, value: Value) -> String {
@@ -758,23 +688,44 @@ fn serialize_scalar_item(
     ))
 }
 
-fn array_items(ruby: &Ruby, value: Value) -> Result<Option<Vec<Value>>, Error> {
+fn anchor_items(ruby: &Ruby, anchors: RArray, value: Value) -> Result<Option<Vec<usize>>, Error> {
+    let array = if let Some(array) = RArray::from_value(value) {
+        Some(array)
+    } else if let Some(result) = value.check_funcall::<_, _, RArray>("to_a", ()) {
+        Some(result?)
+    } else {
+        None
+    };
+    let Some(array) = array else {
+        return Ok(None);
+    };
+    let _ = ruby;
+    let len = array.len();
+    let mut ids = Vec::with_capacity(len);
+    for index in 0..len {
+        let item: Value = array.entry(index as isize)?;
+        let anchor = anchors.len();
+        anchors.push(item)?;
+        ids.push(anchor);
+    }
+    Ok(Some(ids))
+}
+
+fn anchor_value(anchors: RArray, value: Value) -> Result<usize, Error> {
+    let anchor = anchors.len();
+    anchors.push(value)?;
+    Ok(anchor)
+}
+
+fn collection_is_empty(ruby: &Ruby, value: Value) -> Result<Option<bool>, Error> {
+    let _ = ruby;
     if let Some(array) = RArray::from_value(value) {
-        let mut items = Vec::with_capacity(array.len());
-        for item in array {
-            items.push(item);
-        }
-        return Ok(Some(items));
+        return Ok(Some(array.is_empty()));
     }
     if let Some(result) = value.check_funcall::<_, _, RArray>("to_a", ()) {
         let array = result?;
-        let mut items = Vec::with_capacity(array.len());
-        for item in array {
-            items.push(item);
-        }
-        return Ok(Some(items));
+        return Ok(Some(array.is_empty()));
     }
-    let _ = ruby;
     Ok(None)
 }
 
@@ -797,8 +748,8 @@ fn should_render_attribute(
     }
     if collection {
         if let Some(value) = value {
-            if let Some(items) = array_items(ruby, value)? {
-                return Ok(!items.is_empty());
+            if let Some(empty) = collection_is_empty(ruby, value)? {
+                return Ok(!empty);
             }
         }
     }
@@ -822,43 +773,43 @@ fn instance_register(
     resolve_register(ruby, class_value, raw)
 }
 
+enum BuildTask {
+    Enter {
+        plan_id: String,
+        anchor: usize,
+        node_id: usize,
+    },
+    Exit {
+        identity: u64,
+    },
+}
+
 struct ModelBuilder<'r> {
     ruby: &'r Ruby,
     graph: &'r PlanGraph,
     json: bool,
-    nodes: Vec<HydratedModel>,
+    nodes: Vec<Option<HydratedModel>>,
     path: HashSet<u64>,
 }
 
 impl<'r> ModelBuilder<'r> {
-    fn build_node(&mut self, plan_id: &str, instance: Value) -> Result<NodeId, Error> {
-        let ruby = self.ruby;
-        let identity = object_identity(ruby, instance)?;
-        if self.path.contains(&identity) {
-            return Err(cyclic_error(ruby, &class_name_of(ruby, instance)));
-        }
-        let Some(plan) = self.graph.plan(plan_id) else {
-            return Err(argument(
-                ruby,
-                format!("plan {plan_id:?} is not present in the plan graph"),
-            ));
-        };
-        let Some(rows) = plan.kv_rows() else {
-            return Err(argument(ruby, "plan has no key-value rows"));
-        };
-        self.path.insert(identity);
-        let result = self.build_fields(plan_id, plan, rows, instance);
-        self.path.remove(&identity);
-        result
+    fn alloc_node(&mut self) -> usize {
+        let id = self.nodes.len();
+        self.nodes.push(None);
+        id
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn build_fields(
         &mut self,
+        anchors: RArray,
         plan_id: &str,
         plan: &lutaml_rs::plan::Plan,
         rows: &[KvRow],
         instance: Value,
-    ) -> Result<NodeId, Error> {
+        node_id: usize,
+        scheduled: &mut Vec<BuildTask>,
+    ) -> Result<(), Error> {
         let ruby = self.ruby;
         let class_value = instance.class().as_value();
         let register = instance_register(ruby, instance, class_value, plan.register.as_deref())?;
@@ -891,10 +842,13 @@ impl<'r> ModelBuilder<'r> {
                                 let type_value =
                                     attribute_type(ruby, class_value, register, attribute)?;
                                 if *collection {
-                                    let items =
-                                        array_items(ruby, value)?.unwrap_or_else(|| vec![value]);
-                                    let mut hydrated = Vec::with_capacity(items.len());
-                                    for item in items {
+                                    let item_anchors = match anchor_items(ruby, anchors, value)? {
+                                        Some(ids) => ids,
+                                        None => vec![anchor_value(anchors, value)?],
+                                    };
+                                    let mut hydrated = Vec::with_capacity(item_anchors.len());
+                                    for anchor in item_anchors {
+                                        let item: Value = anchors.entry(anchor as isize)?;
                                         hydrated.push(serialize_scalar_item(
                                             ruby, type_value, item, self.json,
                                         )?);
@@ -936,10 +890,13 @@ impl<'r> ModelBuilder<'r> {
                             Some(value) if value.is_nil() => FieldValue::Null,
                             Some(value) => {
                                 if *collection {
-                                    let items =
-                                        array_items(ruby, value)?.unwrap_or_else(|| vec![value]);
-                                    let mut hydrated = Vec::with_capacity(items.len());
-                                    for item in items {
+                                    let item_anchors = match anchor_items(ruby, anchors, value)? {
+                                        Some(ids) => ids,
+                                        None => vec![anchor_value(anchors, value)?],
+                                    };
+                                    let mut hydrated = Vec::with_capacity(item_anchors.len());
+                                    for anchor in item_anchors {
+                                        let item: Value = anchors.entry(anchor as isize)?;
                                         if item.is_nil() {
                                             hydrated.push(HydratedValue::Null);
                                             continue;
@@ -951,8 +908,13 @@ impl<'r> ModelBuilder<'r> {
                                             ruby,
                                             item,
                                         )?;
-                                        let node = self.build_node(&resolved, item)?;
-                                        hydrated.push(HydratedValue::Model(node));
+                                        let child_id = self.alloc_node();
+                                        scheduled.push(BuildTask::Enter {
+                                            plan_id: resolved,
+                                            anchor,
+                                            node_id: child_id,
+                                        });
+                                        hydrated.push(HydratedValue::Model(child_id));
                                     }
                                     FieldValue::Value(HydratedValue::Array(hydrated))
                                 } else {
@@ -963,8 +925,14 @@ impl<'r> ModelBuilder<'r> {
                                         ruby,
                                         value,
                                     )?;
-                                    let node = self.build_node(&resolved, value)?;
-                                    FieldValue::Value(HydratedValue::Model(node))
+                                    let anchor = anchor_value(anchors, value)?;
+                                    let child_id = self.alloc_node();
+                                    scheduled.push(BuildTask::Enter {
+                                        plan_id: resolved,
+                                        anchor,
+                                        node_id: child_id,
+                                    });
+                                    FieldValue::Value(HydratedValue::Model(child_id))
                                 }
                             }
                         }
@@ -1010,16 +978,24 @@ impl<'r> ModelBuilder<'r> {
                                         ),
                                     )
                                 })?;
-                                let items =
-                                    array_items(ruby, value)?.unwrap_or_else(|| vec![value]);
-                                let mut hydrated = Vec::with_capacity(items.len());
-                                for item in items {
+                                let item_anchors = match anchor_items(ruby, anchors, value)? {
+                                    Some(ids) => ids,
+                                    None => vec![anchor_value(anchors, value)?],
+                                };
+                                let mut hydrated = Vec::with_capacity(item_anchors.len());
+                                for anchor in item_anchors {
+                                    let item: Value = anchors.entry(anchor as isize)?;
                                     if item.is_nil() {
                                         hydrated.push(HydratedValue::Null);
                                         continue;
                                     }
-                                    let node = self.build_node(&child_plan_id, item)?;
-                                    hydrated.push(HydratedValue::Model(node));
+                                    let child_id = self.alloc_node();
+                                    scheduled.push(BuildTask::Enter {
+                                        plan_id: child_plan_id.clone(),
+                                        anchor,
+                                        node_id: child_id,
+                                    });
+                                    hydrated.push(HydratedValue::Model(child_id));
                                 }
                                 FieldValue::Value(HydratedValue::Array(hydrated))
                             }
@@ -1047,15 +1023,14 @@ impl<'r> ModelBuilder<'r> {
             }
         }
 
-        let node_id = self.nodes.len();
-        self.nodes.push(HydratedModel {
+        self.nodes[node_id] = Some(HydratedModel {
             plan_id: plan_id.to_owned(),
             model: plan.model.clone(),
             fields,
             present_attributes: present,
             content_order: Vec::new(),
         });
-        Ok(node_id)
+        Ok(())
     }
 }
 
@@ -1130,6 +1105,11 @@ fn resolve_child_map_plan_id(
 
 /// Lower a real Ruby model instance through the plan emission pipeline and
 /// return the wire neutral value.
+///
+/// Graph traversal uses an explicit heap stack: every Ruby instance read
+/// during traversal is anchored in a Ruby-owned array and referenced through
+/// anchor indices, so deep model chains emit without recursion and stay safe
+/// under `GC.stress` and `GC.compact`.
 pub(crate) fn emit_model(
     ruby: &Ruby,
     entry: &PlanEntry,
@@ -1137,6 +1117,8 @@ pub(crate) fn emit_model(
     format: PlanFormat,
 ) -> Result<Neutral, Error> {
     let json = matches!(format, PlanFormat::Json);
+    let anchors = ruby.ary_new();
+    anchors.push(instance)?;
     let mut builder = ModelBuilder {
         ruby,
         graph: &entry.graph,
@@ -1144,10 +1126,68 @@ pub(crate) fn emit_model(
         nodes: Vec::new(),
         path: HashSet::new(),
     };
-    let root = builder.build_node(&entry.root_plan_id, instance)?;
+    let root_id = builder.alloc_node();
+    let mut tasks = vec![BuildTask::Enter {
+        plan_id: entry.root_plan_id.clone(),
+        anchor: 0,
+        node_id: root_id,
+    }];
+    while let Some(task) = tasks.pop() {
+        match task {
+            BuildTask::Enter {
+                plan_id,
+                anchor,
+                node_id,
+            } => {
+                let instance: Value = anchors.entry(anchor as isize)?;
+                let identity = object_identity(ruby, instance)?;
+                if builder.path.contains(&identity) {
+                    return Err(cyclic_error(ruby, &class_name_of(ruby, instance)));
+                }
+                let Some(plan) = builder.graph.plan(&plan_id) else {
+                    return Err(argument(
+                        ruby,
+                        format!("plan {plan_id:?} is not present in the plan graph"),
+                    ));
+                };
+                let Some(rows) = plan.kv_rows() else {
+                    return Err(argument(ruby, "plan has no key-value rows"));
+                };
+                builder.path.insert(identity);
+                let mut scheduled = Vec::new();
+                if let Err(error) = builder.build_fields(
+                    anchors,
+                    &plan_id,
+                    plan,
+                    rows,
+                    instance,
+                    node_id,
+                    &mut scheduled,
+                ) {
+                    builder.path.remove(&identity);
+                    return Err(error);
+                }
+                tasks.push(BuildTask::Exit { identity });
+                for child in scheduled.into_iter().rev() {
+                    tasks.push(child);
+                }
+            }
+            BuildTask::Exit { identity } => {
+                builder.path.remove(&identity);
+            }
+        }
+    }
+    let nodes = builder
+        .nodes
+        .into_iter()
+        .enumerate()
+        .map(|(index, node)| {
+            node.ok_or_else(|| argument(ruby, format!("model node {index} was not built")))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let document = HydratedDocument {
-        root,
-        nodes: builder.nodes,
+        root: root_id,
+        nodes,
         namespace_prefixes: Default::default(),
     };
     let executor = Executor::new();

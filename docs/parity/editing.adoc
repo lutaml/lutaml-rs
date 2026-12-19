@@ -1,0 +1,169 @@
+= Editing, path, delta-put, and complement parity
+
+Status:: Active parity record for lutaml/lutaml-rs issue #75
+Ruby reference:: `lib/lutaml/path/{parser,instance_path,lens,view,patch,differ}.rb`, `lib/lutaml/model/delta.rb`, `lib/lutaml/model/serialize/delta_tracking.rb`, `lib/lutaml/key_value/transformation/delta_emission.rb`, and `lib/lutaml/model/complement.rb` in the pinned Ruby lutaml checkout.
+Rust surface:: `src/graph/{path,state,protocol,host,wasm}.rs`, `src/edit/mod.rs`, `src/executor/delta.rs`, `src/lml/live.rs`.
+Fixtures:: `tests/fixtures/graph/ruby_path_parity.json`, `tests/fixtures/graph/editing_parity.json`, and `tests/fixtures/graph/binding_sequence.json`.
+Tests:: `tests/graph.rs`, `tests/graph_bindings.rs`, `tests/live_models.rs`, and `tests/plan_executor.rs`.
+
+== Capability matrix
+
+[cols="1.3,1.2,1.4,0.6,2",options="header"]
+|===
+| Capability
+| Ruby evidence
+| Rust surface
+| Status
+| Notes
+
+| Dotted attribute/index paths with escapes
+| `Lutaml::Path::Lens` over model attributes, hash keys, and arrays; `a\\.b`, `\\0`
+| `GraphPath::parse`, `LensKind::{Node,Attribute,Entry}`
+| parity
+| Dotted attributes, `[n]`/`.n` indices, and `\\` escapes match the Ruby lens addressing rules. `tests/fixtures/graph/ruby_path_parity.json` pins the shared cases.
+
+| Structural children paths
+| not in Ruby path syntax (Ruby views traverse model collections)
+| `@children`, `@children[i]`, `LensKind::{Children,Child}`; get/set/insert/remove/move/clear through `Address::Path` and `GraphRequest`
+| extension
+| The graph kernel's structural child list is addressable with the same escape rules (`\\@children` is a literal attribute name). `@children[i]` also traverses to the child node (`@children[0].name`).
+
+| Structural links paths
+| not in Ruby path syntax
+| `@links`, `@links[i]`, `LensKind::{Links,Link}`; get/set/insert/remove/move/clear
+| extension
+| Link descriptors are node handles (`{"kind":"node","node":N}`) or objects `{"to":N,"label":...}`. `@links[i]` returns a single-element `Links` result and traverses to the link target.
+
+| Complement residue paths
+| `Complement` entries and residue buckets
+| `@residue`, `LensKind::Residue`; get/set/insert/remove/clear
+| partial/extension
+| Residue tokens are read and replaced through path operations; moves are refused with `edit.residue_move_unsupported`.
+
+| Compiled lens neutral metadata
+| Ruby `Lens#to_s`, compiled once
+| `Lens::to_neutral`, host `compile_path`
+| parity
+| New lens kinds expose `kind`, `node`, and `index` maps to every host binding without binding edits.
+
+| Delta put for plan documents
+| `DeltaPutSpec` (`lib/lutaml/model/serialize/delta_tracking.rb`)
+| `Executor::delta_put`, `Executor::emit`; `edit::{delta_put,delta_put_json,validate_plan_delta_support}`
+| parity (KV subset)
+| Supported: KV plans with scalar/model rows, nested singular models, collections, render policies, defaults, and recursive non-cyclic graphs. Output matches full emission in value and JSON bytes across chained edits.
+
+| Delta put for graph snapshots
+| not applicable (Ruby operates on model instances)
+| `InstanceGraph::delta_put`, `InstanceGraph::delta_put_json`
+| extension
+| Reuses unchanged node records from a previous `GraphSnapshot`; output equals `snapshot()` and `to_json()` byte for byte. Uses the graph dirty sets plus stored-node equality for non-revision edits such as source spans.
+
+| Complement residue stability
+| `Complement`, unmodeled XML/KV residue
+| `Node::residue`, `AddResidue`/`Address::Residue`, snapshot JSON, `tests/canon_lens_laws.rs`
+| parity
+| Residue tokens survive attribute, collection, child, link, snapshot, protocol, and delta-snapshot operations; plan KV unmapped extras survive the canon lens laws. Node removal is documented under `edit.residue_node_removal`.
+|===
+
+== Path syntax
+
+Paths are dotted segments with the existing escapes preserved. A segment
+starting with an unescaped `@` selects a structural address: `@children`
+addresses the ordered structural child list, `@links` addresses the ordered
+outgoing link list, and `@residue` addresses the node's complement-residue
+tokens. Numeric segments, bracket indices, and escapes continue to work as
+before, so `@children[1]`, `@children.1`, and `@children[1].name` are valid.
+An attribute whose name begins with `@` is written escaped (`\\@children`),
+exactly as numeric attribute names are written `\\0`.
+
+[cols="1,1,3",options="header"]
+|===
+| Path
+| Operations
+| Result and input shape
+
+| `@children`
+| get, set, insert, remove, move, clear
+| `get` returns `NodeIds`; `set` accepts a collection of node inputs (replace the whole list); `insert` accepts one node input at an optional index; `remove` clears the list; `move` reorders; `clear` clears.
+
+| `@children[i]`
+| get, set, remove
+| `get` returns the child node; `set` accepts one node input; `remove` removes that child. The path traverses to the child node when more segments follow.
+
+| `@links`
+| get, set, insert, remove, move, clear
+| `get` returns `Links`; `set` accepts a collection of link descriptors (`{"kind":"node","node":N}` or `{"kind":"value","value":{"to":N,"label":...}}`); `insert` accepts one descriptor; `remove` clears; `move` reorders.
+
+| `@links[i]`
+| get, set, remove
+| `get` returns `Links` containing that single edge; `set` accepts a descriptor; `remove` removes that edge. The path traverses to the link target node when more segments follow.
+
+| `@residue`
+| get, set, insert, remove, clear
+| `get` returns `Residue` tokens; `set` replaces with a collection of token objects; `insert` adds one token at an optional index; `remove` and `clear` clear the tokens. `move` is refused with `edit.residue_move_unsupported`.
+|===
+
+All structural path operations are atomic: a failed operation restores the
+graph, revision, mutation log, and dirty sets. The same syntax is accepted
+by `GraphRequest` JSON (`{"kind":"path","path":"@children[0].name"}`) and by
+the host `compile_path` surfaces; the LML live bridge refuses structural
+edits with `live/unsupported_shape` rather than drifting its source text.
+
+== Delta put API
+
+`Executor::delta_put(graph, plan_id, previous, document)` returns a neutral
+document equal to `Executor::emit(graph, plan_id, document)` (and byte-equal
+through `Value::to_json_string`). `previous` is the previously emitted
+neutral document; `edit::delta_put` and `edit::delta_put_json` expose the
+same operation as free functions. Scalar cells are recomputed directly,
+unchanged nested model subtrees and collection items are reused from the
+previous document after semantic subtree comparison, and non-object or
+unhydratable previous documents fall back to a full emission. Extra keys in
+a tampered previous document never leak into the delta output.
+
+`InstanceGraph::delta_put(previous)` returns a `GraphSnapshot` equal to
+`InstanceGraph::snapshot()` while reusing unchanged node records when the
+graph dirty set does not mark them and their stored state matches.
+`InstanceGraph::delta_put_json(previous_json)` returns the snapshot JSON
+bytes.
+
+== Complement residue
+
+Residue tokens stay in attachment order and survive attribute, collection,
+child, link, snapshot, protocol, delta-snapshot, and LML live edits. The
+protocol exposes them through `AddResidue`, `Get`/`Clear` on `Address::Residue`,
+and the `@residue` path selector (`set`, `insert`, `remove`, `clear`).
+`tests/fixtures/graph/editing_parity.json` pins the protocol sequence,
+including residue ordering and round trips.
+
+== Named refusal clauses
+
+* `edit.delta_unsupported` — base refusal for a plan shape or previous
+  document without an incremental delta lane; XML plans report
+  `xml_lane_not_compiled_for_delta` in the message.
+* `edit.delta_custom_method_unsupported` — a plan row uses custom
+  serialization methods.
+* `edit.delta_value_map_unsupported` — a plan row carries a scalar value map.
+* `edit.delta_child_map_unsupported` — a plan row is a keyed/root child map.
+* `edit.delta_unmapped_unsupported` — a plan carries an unmapped catch-all.
+* `edit.delta_schema_changed` — a graph snapshot delta previous schema differs
+  from the current schema.
+* `edit.residue_move_unsupported` — moving `@residue` (or `Address::Residue`)
+  is refused; residue tokens stay in attachment order.
+* `edit.residue_node_removal` — documented transition rather than a refusal:
+  removing a node discards the residue tokens attached to that node; no
+  cross-node residue transfer is supported.
+
+== Remaining gaps
+
+* Ruby's filter conditions, glob patterns, and deep wildcards (`[a='1']`,
+  `*`, `**`) in `Lutaml::Path` are not implemented by the Rust graph path
+  parser; the Rust parser stays concrete.
+* Ruby `Lutaml::Path::Patch` JSON wire composition (`put`/`delete`, model
+  value codec) is not ported; graph protocol operations are the Rust mutation
+  wire.
+* Plan delta put is a Rust API only in this change; graph snapshots expose
+  `delta_put`/`delta_put_json` and host bindings receive the structural lens
+  metadata through their existing `compile_path` surface.
+* Delta tests exercise neutral documents and JSON bytes; native YAML/TOML
+  rendering adapters are outside this card.

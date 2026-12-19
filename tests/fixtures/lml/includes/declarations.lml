@@ -1,0 +1,7 @@
+class SharedDecl { }
+enum SharedEnum {
+  alpha
+}
+data_type SharedType {
+  attribute value, String
+}

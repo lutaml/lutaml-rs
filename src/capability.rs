@@ -1,0 +1,1607 @@
+//! Ruby model/validation and serialization-format capability matrices with
+//! stable named refusal clauses (lutaml/lutaml-rs#72, #73).
+//!
+//! The matrices are declarative data: every entry is either `supported` with
+//! parity evidence, `partial` with the implemented scope recorded, or
+//! `refused` with a stable clause id. Unsupported features refuse through a
+//! shared clause marker (`refused clause <id>: <detail>`) so a caller can
+//! recover the clause from a [`ContractError`] with
+//! [`ContractError::refusal_clause`] instead of parsing free-form prose.
+//!
+//! `docs/parity/model-formats.adoc` renders the same matrices for reviewers;
+//! `docs/parity/inventory.yaml` remains the separate reviewed inventory.
+
+use crate::contracts::{ContractError, ErrorReason};
+use crate::plan::PlanFormat;
+use serde::{Deserialize, Deserializer, Serialize};
+use std::fmt;
+
+/// Prefix of the structured clause marker embedded in refusal details.
+pub const CLAUSE_PREFIX: &str = "refused clause ";
+
+/// Support status vocabulary of the capability matrices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CapabilityStatus {
+    /// Implemented with parity evidence (declaration, plan, codec, or tests).
+    Supported,
+    /// A documented subset is implemented; the remaining scope is named.
+    Partial,
+    /// Not implemented; refused with the attached named clause.
+    Refused,
+}
+
+impl CapabilityStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Supported => "supported",
+            Self::Partial => "partial",
+            Self::Refused => "refused",
+        }
+    }
+}
+
+impl fmt::Display for CapabilityStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Matrix area.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CapabilityArea {
+    Model,
+    Format,
+    Execution,
+}
+
+impl CapabilityArea {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Model => "model",
+            Self::Format => "format",
+            Self::Execution => "execution",
+        }
+    }
+}
+
+impl fmt::Display for CapabilityArea {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// A stable named refusal clause. `id` is the wire/join key; `message` is the
+/// human-readable reason. Clauses are versioned by adding new ids, never by
+/// renaming an existing one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RefusalClause {
+    pub id: &'static str,
+    pub message: &'static str,
+}
+
+impl RefusalClause {
+    const fn new(id: &'static str, message: &'static str) -> Self {
+        Self { id, message }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        self.id
+    }
+}
+
+impl fmt::Display for RefusalClause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.id)
+    }
+}
+
+impl Serialize for RefusalClause {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut state = serializer.serialize_struct("RefusalClause", 2)?;
+        state.serialize_field("id", self.id)?;
+        state.serialize_field("message", self.message)?;
+        state.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for RefusalClause {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            Id(String),
+            Object { id: String },
+        }
+        let id = match Wire::deserialize(deserializer)? {
+            Wire::Id(id) => id,
+            Wire::Object { id } => id,
+        };
+        clause_by_id(&id)
+            .copied()
+            .ok_or_else(|| serde::de::Error::custom(format!("unknown refusal clause {id:?}")))
+    }
+}
+
+/// One row of a capability matrix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct CapabilityEntry {
+    pub id: &'static str,
+    pub area: CapabilityArea,
+    pub title: &'static str,
+    pub status: CapabilityStatus,
+    pub clause: Option<&'static RefusalClause>,
+    pub evidence: &'static [&'static str],
+    pub scope: &'static str,
+    pub aliases: &'static [&'static str],
+}
+
+impl CapabilityEntry {
+    pub fn refusal_clause(&self) -> Option<&'static RefusalClause> {
+        self.clause
+    }
+
+    pub fn is_supported(&self) -> bool {
+        self.status == CapabilityStatus::Supported
+    }
+
+    pub fn is_refused(&self) -> bool {
+        self.status == CapabilityStatus::Refused
+    }
+}
+
+/// A structured refusal pairing a feature name with its stable clause.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamedRefusal {
+    pub feature: String,
+    pub clause: RefusalClause,
+    pub detail: String,
+}
+
+impl NamedRefusal {
+    pub fn new(
+        feature: impl Into<String>,
+        clause: &'static RefusalClause,
+        detail: impl AsRef<str>,
+    ) -> Self {
+        Self {
+            feature: feature.into(),
+            clause: *clause,
+            detail: detail.as_ref().to_owned(),
+        }
+    }
+
+    pub fn clause_id(&self) -> &'static str {
+        self.clause.id
+    }
+
+    /// The structured detail line: `refused clause <id>: <detail>`.
+    pub fn line(&self) -> String {
+        clause_detail(&self.clause, &self.detail)
+    }
+
+    /// Convert to the shared contract error shape for host integration.
+    pub fn to_contract_error(&self, reason: ErrorReason) -> Box<ContractError> {
+        Box::new(ContractError {
+            reason,
+            model_id: None,
+            attribute: None,
+            format: Some(self.feature.clone()),
+            rule: Some(self.clause.id.to_owned()),
+            location: String::new(),
+            klass: None,
+            detail: Some(self.line()),
+        })
+    }
+}
+
+// ---- Stable clause catalogue -------------------------------------------------
+
+pub static MODEL_EXECUTABLE_DEFAULT: RefusalClause = RefusalClause::new(
+    "model.executable-default",
+    "Proc, lambda and delegated defaults are executable and have no declarative form; supply constants through DefaultBindings",
+);
+pub static MODEL_CUSTOM_METHOD: RefusalClause = RefusalClause::new(
+    "model.custom-method",
+    "executable with:/method/callback hooks are not portable; only declared serialization hook names travel",
+);
+pub static MODEL_VALUE_TRANSFORMER: RefusalClause = RefusalClause::new(
+    "model.value-transformer",
+    "ValueTransformer classes and executable transform rules are not portable",
+);
+pub static MODEL_UNION: RefusalClause = RefusalClause::new(
+    "model.union",
+    "union attributes and union type declarations have no portable spelling; member selection and casting are not implemented",
+);
+pub static MODEL_CONSOLIDATION: RefusalClause = RefusalClause::new(
+    "model.consolidation",
+    "consolidation maps and pattern chunking require Ruby host grouping and dispatch",
+);
+pub static MODEL_ORGANIZATION: RefusalClause = RefusalClause::new(
+    "model.organization",
+    "collection organization metadata requires Ruby host collection classes",
+);
+pub static MODEL_LIQUID: RefusalClause = RefusalClause::new(
+    "model.liquid",
+    "Liquid drops, mappings and indexed access are Ruby host features",
+);
+pub static MODEL_DELEGATE: RefusalClause = RefusalClause::new(
+    "model.delegate",
+    "delegated attribute mappings require Ruby host objects",
+);
+pub static MODEL_DERIVED_ATTRIBUTE: RefusalClause = RefusalClause::new(
+    "model.derived-attribute",
+    "derived (method-backed) attributes require Ruby host readers",
+);
+pub static MODEL_WHEN_ATTRIBUTE: RefusalClause = RefusalClause::new(
+    "model.when-attribute",
+    "when_attribute partition rules are not implemented; use a declared discriminator (polymorphism)",
+);
+pub static MODEL_VALUE_MAP: RefusalClause = RefusalClause::new(
+    "model.value-map",
+    "value_map conversions have no portable declaration and runtime overrides are refused",
+);
+pub static MODEL_INHERITANCE_MERGE: RefusalClause = RefusalClause::new(
+    "model.inheritance-merge",
+    "Ruby inheritance and mapping-merge policies are not portable",
+);
+pub static MODEL_EVOLUTION: RefusalClause = RefusalClause::new(
+    "model.evolution",
+    "model evolution and versioning steps require Ruby host metadata",
+);
+pub static MODEL_VALIDATION_FRAMEWORK: RefusalClause = RefusalClause::new(
+    "model.validation-framework",
+    "the Ruby validation profile/rule/report/remediation framework is not implemented",
+);
+pub static MODEL_RUNTIME_REGISTER: RefusalClause = RefusalClause::new(
+    "model.runtime-register",
+    "runtime register mutation requires Ruby host type-registry objects",
+);
+pub static MODEL_NAMESPACE_BINDING: RefusalClause = RefusalClause::new(
+    "model.namespace-binding",
+    "live namespace binding objects require Ruby host classes",
+);
+pub static MODEL_TYPE_RESOLVER: RefusalClause = RefusalClause::new(
+    "model.type-context",
+    "custom type resolver/context fallbacks and live substitutions are Ruby host mechanisms",
+);
+pub static MODEL_CUSTOM_COLLECTION: RefusalClause = RefusalClause::new(
+    "model.custom-collection",
+    "custom collection classes need a trusted type binding; Ruby collection methods are host-only",
+);
+pub static MODEL_IMPERATIVE_ELEMENT_ORDER: RefusalClause = RefusalClause::new(
+    "model.imperative-element-order",
+    "imperative element_order and ordered callbacks have no declarative equivalent",
+);
+
+pub static FORMAT_JSONL: RefusalClause = RefusalClause::new(
+    "format.jsonl",
+    "JSON Lines streaming is not a compiled lane or plan format; only a generated JSONL helper exists",
+);
+pub static FORMAT_YAMLS: RefusalClause = RefusalClause::new(
+    "format.yamls",
+    "multi-document YAML streams are not implemented as a lane or plan format",
+);
+pub static FORMAT_JSONLD: RefusalClause = RefusalClause::new(
+    "format.jsonld",
+    "JSON-LD contexts and linked-data mappings are not implemented",
+);
+pub static FORMAT_YAMLLD: RefusalClause = RefusalClause::new(
+    "format.yamlld",
+    "YAML-LD contexts and linked-data mappings are not implemented",
+);
+pub static FORMAT_RDF: RefusalClause = RefusalClause::new(
+    "format.rdf",
+    "RDF graph statements, IRIs, literals and predicate mappings are not implemented",
+);
+pub static FORMAT_TURTLE: RefusalClause = RefusalClause::new(
+    "format.turtle",
+    "Turtle RDF graph parsing and emission are not implemented",
+);
+pub static FORMAT_VFORMAT: RefusalClause = RefusalClause::new(
+    "format.vformat",
+    "the VFormat structured property codec is not implemented",
+);
+pub static FORMAT_JSON_GENERATOR_OPTIONS: RefusalClause = RefusalClause::new(
+    "format.json.generator-options",
+    "Ruby JSON generator options (pretty, allow_duplicate_key, allow_nan, array_nl, as_json, ascii_only, buffer_initial_length) are not implemented",
+);
+pub static FORMAT_XML_DOCUMENT_OPTIONS: RefusalClause = RefusalClause::new(
+    "format.xml.document-options",
+    "Ruby XML document/content options (declaration, encoding, doctype, indentation and root options) are not implemented",
+);
+pub static FORMAT_CUSTOM_ADAPTER: RefusalClause = RefusalClause::new(
+    "format.custom-adapter",
+    "custom adapter registration and arbitrary format adapters are Ruby host mechanisms; use a declared grammar lens or an explicit lane",
+);
+pub static FORMAT_SERIALIZATION_PROFILE: RefusalClause = RefusalClause::new(
+    "format.serialization-profile",
+    "Ruby mapping/serialization profiles (#176) have no compiled-plan representation",
+);
+pub static FORMAT_ENGINE_SELECTION: RefusalClause = RefusalClause::new(
+    "format.engine-selection",
+    "Ruby adapter engine selection (standard/oj/multi_json/yeptris and peers) is replaced by compile-time Cargo features",
+);
+pub static FORMAT_VCARD: RefusalClause = RefusalClause::new(
+    "format.vcard",
+    "the vCard format namespace and mappings are not implemented",
+);
+pub static FORMAT_VOBJECT: RefusalClause = RefusalClause::new(
+    "format.vobject",
+    "the vObject format namespace and mappings are not implemented",
+);
+pub static FORMAT_UNSUPPORTED: RefusalClause = RefusalClause::new(
+    "format.unsupported",
+    "the format is not one of the supported lutaml-rs serialization formats (xml, json, yaml, toml, hash, lml)",
+);
+
+/// Every named clause in the catalogue, for enumeration and tests.
+pub static REFUSAL_CLAUSES: &[&RefusalClause] = &[
+    &MODEL_EXECUTABLE_DEFAULT,
+    &MODEL_CUSTOM_METHOD,
+    &MODEL_VALUE_TRANSFORMER,
+    &MODEL_UNION,
+    &MODEL_CONSOLIDATION,
+    &MODEL_ORGANIZATION,
+    &MODEL_LIQUID,
+    &MODEL_DELEGATE,
+    &MODEL_DERIVED_ATTRIBUTE,
+    &MODEL_WHEN_ATTRIBUTE,
+    &MODEL_VALUE_MAP,
+    &MODEL_INHERITANCE_MERGE,
+    &MODEL_EVOLUTION,
+    &MODEL_VALIDATION_FRAMEWORK,
+    &MODEL_RUNTIME_REGISTER,
+    &MODEL_NAMESPACE_BINDING,
+    &MODEL_TYPE_RESOLVER,
+    &MODEL_CUSTOM_COLLECTION,
+    &MODEL_IMPERATIVE_ELEMENT_ORDER,
+    &FORMAT_JSONL,
+    &FORMAT_YAMLS,
+    &FORMAT_JSONLD,
+    &FORMAT_YAMLLD,
+    &FORMAT_RDF,
+    &FORMAT_TURTLE,
+    &FORMAT_VFORMAT,
+    &FORMAT_JSON_GENERATOR_OPTIONS,
+    &FORMAT_XML_DOCUMENT_OPTIONS,
+    &FORMAT_CUSTOM_ADAPTER,
+    &FORMAT_SERIALIZATION_PROFILE,
+    &FORMAT_ENGINE_SELECTION,
+    &FORMAT_VCARD,
+    &FORMAT_VOBJECT,
+    &FORMAT_UNSUPPORTED,
+];
+
+// ---- Model and validation capability matrix ---------------------------------
+
+pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
+    CapabilityEntry {
+        id: "model.choices.v1",
+        area: CapabilityArea::Model,
+        title: "Explicit model choices v1",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/lml/validate/mod.rs",
+            "src/portable/mod.rs",
+            "tests/model_choices.rs",
+            "tests/parity.rs",
+            "tests/capability_parity.rs",
+        ],
+        scope: "Version 1 explicit validation groups (min/max/format/members), nested groups and the model.choices.v1 capability gate load, materialize and validate; codecs defer group checks.",
+        aliases: &[
+            "choice",
+            "choices",
+            "model.choice",
+            "model.choices",
+            "model.choices.v1",
+        ],
+    },
+    CapabilityEntry {
+        id: "model.enums",
+        area: CapabilityArea::Model,
+        title: "Enumeration values",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/lml/validate/defaults.rs",
+            "src/generator/named_values.rs",
+            "tests/named_enums.rs",
+            "tests/generator.rs",
+            "tests/capability_parity.rs",
+        ],
+        scope: "Attribute `values` metadata is type-checked, deduplicated, default-checked and emitted as named enum values.",
+        aliases: &["enum", "enums", "enumeration", "enum-values", "values"],
+    },
+    CapabilityEntry {
+        id: "model.facets",
+        area: CapabilityArea::Model,
+        title: "Facets and restrictions",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/portable/mod.rs",
+            "src/lml/validate/defaults.rs",
+            "tests/portable.rs",
+            "tests/lml.rs",
+            "tests/capability_parity.rs",
+        ],
+        scope: "Pattern, white_space (preserve/replace/collapse), length/min_length/max_length, total/fraction digits, ordered bounds and enumeration facets validate declarations and checked default values.",
+        aliases: &[
+            "facets",
+            "restriction",
+            "restrictions",
+            "pattern",
+            "white-space",
+            "restriction.length",
+            "restriction.min-length",
+            "restriction.max-length",
+            "restriction.pattern",
+            "restriction.min-inclusive",
+            "restriction.max-inclusive",
+            "restriction.min-exclusive",
+            "restriction.max-exclusive",
+            "restriction.total-digits",
+            "restriction.fraction-digits",
+            "restriction.white-space",
+        ],
+    },
+    CapabilityEntry {
+        id: "model.constraints",
+        area: CapabilityArea::Model,
+        title: "Validation and cardinality",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/lml/validate/mod.rs",
+            "src/lml/validate/defaults.rs",
+            "src/plan/mod.rs",
+            "tests/lml.rs",
+            "tests/model_choices.rs",
+            "tests/capability_parity.rs",
+        ],
+        scope: "Required attributes, declared collection min/max bounds, enum membership, choice bounds and plan-time required/type checks are enforced.",
+        aliases: &[
+            "validation",
+            "constraints",
+            "cardinality",
+            "required",
+            "bounded-collections",
+        ],
+    },
+    CapabilityEntry {
+        id: "model.defaults",
+        area: CapabilityArea::Model,
+        title: "Declarative defaults",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/lml/validate/defaults.rs",
+            "src/portable/mod.rs",
+            "src/generator/mod.rs",
+            "tests/lml.rs",
+            "tests/portable.rs",
+            "tests/plan_executor.rs",
+        ],
+        scope: "Typed neutral defaults (including null and collection defaults) validate against the declared type, enum and facets, and apply through plan absent actions.",
+        aliases: &["defaults", "default"],
+    },
+    CapabilityEntry {
+        id: "model.collections",
+        area: CapabilityArea::Model,
+        title: "Collections",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/contracts.rs",
+            "src/lml/validate/defaults.rs",
+            "src/portable/plan.rs",
+            "tests/collection_sorting.rs",
+            "tests/serialization_lanes.rs",
+            "tests/capability_parity.rs",
+        ],
+        scope: "Bounded collections, initialize_empty, scalar/model collections, child maps and declarative sorting in generated plan rows are supported.",
+        aliases: &["collections", "collection"],
+    },
+    CapabilityEntry {
+        id: "model.collections.sorting",
+        area: CapabilityArea::Model,
+        title: "Declarative collection sorting",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &[
+            "src/lml/validate/defaults.rs",
+            "tests/collection_sorting.rs",
+            "tests/parity.rs",
+        ],
+        scope: "Sorting by a scalar string/token/integer member with asc/desc, input_order ties and last missing is supported; unmodelled Ruby collection APIs remain host-only.",
+        aliases: &["collections.sorting", "collection-sorting"],
+    },
+    CapabilityEntry {
+        id: "model.namespace",
+        area: CapabilityArea::Model,
+        title: "XML namespaces",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/portable/mod.rs",
+            "src/plan/xml.rs",
+            "src/lml/validate/mapping.rs",
+            "tests/portable.rs",
+            "tests/serialization_lanes.rs",
+            "tests/capability_parity.rs",
+        ],
+        scope: "inherit/unqualified/uri namespace modes, effective rule namespaces and prefixed XML plan rows resolve as declared.",
+        aliases: &["namespace", "namespaces", "xml.namespaces"],
+    },
+    CapabilityEntry {
+        id: "model.polymorphism",
+        area: CapabilityArea::Model,
+        title: "Polymorphism and discriminators",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/lml/validate/graph.rs",
+            "src/portable/bindings.rs",
+            "src/plan/mod.rs",
+            "tests/portable.rs",
+            "tests/generator.rs",
+            "tests/parity.rs",
+            "tests/capability_parity.rs",
+        ],
+        scope: "Declared and rule-level discriminator case maps, static class maps and trusted dynamic polymorphic bindings hydrate and emit through plan rows.",
+        aliases: &[
+            "polymorphism",
+            "polymorphic",
+            "discriminator",
+            "polymorphic-map",
+            "polymorphic-bindings",
+        ],
+    },
+    CapabilityEntry {
+        id: "model.custom-initialize",
+        area: CapabilityArea::Model,
+        title: "Custom initializer marker",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/lml/validate/mod.rs",
+            "src/portable/mod.rs",
+            "src/generator/mod.rs",
+            "tests/portable.rs",
+            "tests/generator.rs",
+            "tests/lml.rs",
+        ],
+        scope: "The `custom_initialize: true` marker loads, checksums, materializes and emits the named construction stub; no initializer body is executed or exported.",
+        aliases: &["custom-initialize", "custom_initialize"],
+    },
+    CapabilityEntry {
+        id: "model.bindings",
+        area: CapabilityArea::Model,
+        title: "Trusted bindings",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/portable/bindings.rs",
+            "src/portable/mod.rs",
+            "tests/portable.rs",
+            "tests/capability_parity.rs",
+        ],
+        scope: "DefaultBindings constants and PolymorphicBindings dynamic case tables are validated, matched by name and refused when malformed or unused.",
+        aliases: &["bindings", "default-bindings", "polymorphic-bindings"],
+    },
+    CapabilityEntry {
+        id: "model.registers",
+        area: CapabilityArea::Model,
+        title: "Registers",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/contracts.rs",
+            "src/generator/mod.rs",
+            "src/portable/mod.rs",
+            "tests/register_resolution.rs",
+            "tests/capability_parity.rs",
+        ],
+        scope: "Model@register identifiers select declared models and mappings; same-name models in different registers receive deterministic generated names.",
+        aliases: &["register", "registers", "register-resolution"],
+    },
+    CapabilityEntry {
+        id: "model.type-substitution",
+        area: CapabilityArea::Model,
+        title: "Type substitutions",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/lml/validate/graph.rs",
+            "src/lml/mod.rs",
+            "tests/register_resolution.rs",
+        ],
+        scope: "Bundle-level type_substitutions rewrite model references and discriminator cases inside one register; cross-register or dangling substitutions refuse.",
+        aliases: &["type-substitution", "type_substitutions"],
+    },
+    CapabilityEntry {
+        id: "model.sequence",
+        area: CapabilityArea::Model,
+        title: "XML sequence and choice compositors",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &[
+            "src/contracts.rs",
+            "src/lml/validate/mapping.rs",
+            "src/portable/plan.rs",
+            "tests/lml.rs",
+        ],
+        scope: "XML sequence/choice compositor declarations validate and lower into ordered XML plan rows; full Ruby Sequence reconstruction and positional enforcement remain open.",
+        aliases: &["sequence", "xml.sequence", "xml.choice", "compositors"],
+    },
+    CapabilityEntry {
+        id: "model.ordered-content",
+        area: CapabilityArea::Model,
+        title: "Ordered content descriptor",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/lml/validate/mod.rs",
+            "src/lml/mod.rs",
+            "tests/lml.rs",
+            "tests/lml_pipeline.rs",
+        ],
+        scope: "The versioned ordered_content descriptor (`__lml_content`, version 1) validates, checksums and validates instance mixed-content tokens.",
+        aliases: &["ordered-content", "ordered_content", "mixed-content"],
+    },
+    CapabilityEntry {
+        id: "model.value-policy",
+        area: CapabilityArea::Model,
+        title: "Absent/null/value policy",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &[
+            "src/contracts.rs",
+            "src/plan/mod.rs",
+            "src/portable/plan.rs",
+            "tests/plan_executor.rs",
+            "tests/portable.rs",
+        ],
+        scope: "Absent actions, explicit null vs absent, render_nil/render_empty/render_default policies and default provenance are represented; the complete Ruby ValuePolicy matrix (whole-value custom types, unions) is not.",
+        aliases: &[
+            "value-policy",
+            "render-nil",
+            "render-empty",
+            "render-default",
+            "render-policy",
+        ],
+    },
+    CapabilityEntry {
+        id: "model.serialization-hooks",
+        area: CapabilityArea::Model,
+        title: "Named serialization hooks",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/contracts.rs",
+            "src/portable/bindings.rs",
+            "src/plan/mod.rs",
+            "tests/portable.rs",
+            "tests/lml.rs",
+        ],
+        scope: "Hook names travel without bodies; every declared directional hook slot refuses by key and name until the consumer installs it.",
+        aliases: &["serialization-hooks", "custom-hooks", "handwritten-serialization"],
+    },
+    CapabilityEntry {
+        id: "model.type-resolution",
+        area: CapabilityArea::Model,
+        title: "Declared type resolution",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &[
+            "src/lml/validate/graph.rs",
+            "src/portable/mod.rs",
+            "src/generator/mod.rs",
+        ],
+        scope: "Builtin, model, named value and register IDs resolve and validate refs; Ruby custom TypeResolver/TypeContext fallback chains and live context lookups are refused separately.",
+        aliases: &["type-resolution", "type-resolver"],
+    },
+    CapabilityEntry {
+        id: "model.custom-collection",
+        area: CapabilityArea::Model,
+        title: "Custom collection classes",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &[
+            "src/portable/mod.rs",
+            "src/portable/plan.rs",
+            "tests/parity.rs",
+        ],
+        scope: "A named collection class travels as collection.class and requires a trusted binding; Ruby collection methods and unbound custom classes refuse.",
+        aliases: &["custom-collections", "custom-collection", "custom-collection-class"],
+    },
+    CapabilityEntry {
+        id: "model.executable-default",
+        area: CapabilityArea::Model,
+        title: "Proc/lambda/delegated defaults",
+        status: CapabilityStatus::Refused,
+        clause: Some(&MODEL_EXECUTABLE_DEFAULT),
+        evidence: &["src/lml/validate/defaults.rs", "src/lml/validate/mod.rs"],
+        scope: "Refused by name; use DefaultBindings constants instead.",
+        aliases: &["proc-default", "lambda-default", "executable-default", "lambda_default"],
+    },
+    CapabilityEntry {
+        id: "model.custom-method",
+        area: CapabilityArea::Model,
+        title: "Executable custom methods and callbacks",
+        status: CapabilityStatus::Refused,
+        clause: Some(&MODEL_CUSTOM_METHOD),
+        evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs"],
+        scope: "Refused by name; only named `custom` hook slots are declarative.",
+        aliases: &["custom-methods", "custom_methods", "with", "callback", "method-backed"],
+    },
+    CapabilityEntry {
+        id: "model.value-transformer",
+        area: CapabilityArea::Model,
+        title: "ValueTransformer and executable transforms",
+        status: CapabilityStatus::Refused,
+        clause: Some(&MODEL_VALUE_TRANSFORMER),
+        evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "tests/parity.rs"],
+        scope: "Refused by name at declaration and mapping rule level.",
+        aliases: &["value-transformer", "value_transformer", "transforms", "transform"],
+    },
+    CapabilityEntry {
+        id: "model.union",
+        area: CapabilityArea::Model,
+        title: "Union types and union attributes",
+        status: CapabilityStatus::Refused,
+        clause: Some(&MODEL_UNION),
+        evidence: &["src/lml/validate/defaults.rs", "tests/parity.rs"],
+        scope: "Refused by name; type kind `union` and member keys carry the clause.",
+        aliases: &["union", "unions"],
+    },
+    CapabilityEntry {
+        id: "model.consolidation",
+        area: CapabilityArea::Model,
+        title: "Consolidation maps",
+        status: CapabilityStatus::Refused,
+        clause: Some(&MODEL_CONSOLIDATION),
+        evidence: &["src/lml/validate/mod.rs"],
+        scope: "Refused by name; consolidation is Ruby host grouping/dispatch.",
+        aliases: &["consolidation", "consolidations", "consolidation-map", "consolidate-map"],
+    },
+    CapabilityEntry {
+        id: "model.organization",
+        area: CapabilityArea::Model,
+        title: "Collection organization",
+        status: CapabilityStatus::Refused,
+        clause: Some(&MODEL_ORGANIZATION),
+        evidence: &["src/lml/validate/mod.rs"],
+        scope: "Refused by name; organization metadata needs Ruby collection classes.",
+        aliases: &["organization", "organizes", "organization-map"],
+    },
+    CapabilityEntry {
+        id: "model.liquid",
+        area: CapabilityArea::Model,
+        title: "Liquid drops and templates",
+        status: CapabilityStatus::Refused,
+        clause: Some(&MODEL_LIQUID),
+        evidence: &["src/lml/validate/mod.rs"],
+        scope: "Refused by name; Liquid is a Ruby host template integration.",
+        aliases: &[
+            "liquid",
+            "liquid-drops",
+            "liquid-templates",
+            "liquefiable",
+            "liquid_class",
+            "liquid-mapping",
+        ],
+    },
+    CapabilityEntry {
+        id: "model.delegate",
+        area: CapabilityArea::Model,
+        title: "Delegated mappings",
+        status: CapabilityStatus::Refused,
+        clause: Some(&MODEL_DELEGATE),
+        evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs"],
+        scope: "Refused by name; delegated values require Ruby host objects.",
+        aliases: &["delegate", "delegates", "delegated-default"],
+    },
+    CapabilityEntry {
+        id: "model.derived-attribute",
+        area: CapabilityArea::Model,
+        title: "Derived attributes",
+        status: CapabilityStatus::Refused,
+        clause: Some(&MODEL_DERIVED_ATTRIBUTE),
+        evidence: &["src/lml/validate/mod.rs"],
+        scope: "Refused by name; method-backed derived readers are Ruby host behavior.",
+        aliases: &["derived", "derived-attribute", "derived-attributes", "derived_attribute"],
+    },
+    CapabilityEntry {
+        id: "model.when-attribute",
+        area: CapabilityArea::Model,
+        title: "when_attribute partitions",
+        status: CapabilityStatus::Refused,
+        clause: Some(&MODEL_WHEN_ATTRIBUTE),
+        evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs"],
+        scope: "Refused by name; class-level polymorphism with a declared discriminator is supported instead.",
+        aliases: &["when-attribute", "when_attribute", "when-attribute-partition"],
+    },
+    CapabilityEntry {
+        id: "model.value-map",
+        area: CapabilityArea::Model,
+        title: "value_map conversions",
+        status: CapabilityStatus::Refused,
+        clause: Some(&MODEL_VALUE_MAP),
+        evidence: &["src/lml/validate/mod.rs", "src/plan/mod.rs"],
+        scope: "Refused by name at declaration and runtime override seams.",
+        aliases: &["value-map", "value_map", "value-map-override"],
+    },
+    CapabilityEntry {
+        id: "model.inheritance-merge",
+        area: CapabilityArea::Model,
+        title: "Inheritance and mapping merge policy",
+        status: CapabilityStatus::Refused,
+        clause: Some(&MODEL_INHERITANCE_MERGE),
+        evidence: &["src/lml/validate/mod.rs"],
+        scope: "Refused by name; generated declarations are flat.",
+        aliases: &["inheritance", "mapping-merge", "mapping_merge", "inherits"],
+    },
+    CapabilityEntry {
+        id: "model.evolution",
+        area: CapabilityArea::Model,
+        title: "Model evolution and versioning",
+        status: CapabilityStatus::Refused,
+        clause: Some(&MODEL_EVOLUTION),
+        evidence: &["src/lml/validate/mod.rs"],
+        scope: "Refused by name; schema versions are exact and evolution steps are not compiled.",
+        aliases: &["evolution", "model-evolution", "versioning", "model-versions"],
+    },
+    CapabilityEntry {
+        id: "model.validation-framework",
+        area: CapabilityArea::Model,
+        title: "Validation profiles and reports",
+        status: CapabilityStatus::Refused,
+        clause: Some(&MODEL_VALIDATION_FRAMEWORK),
+        evidence: &["src/lml/validate/mod.rs"],
+        scope: "Refused by name; the Ruby profile/rule/report/remediation framework is not portable.",
+        aliases: &["validation-framework", "validation-profiles", "validation_profile", "remediation", "validations"],
+    },
+    CapabilityEntry {
+        id: "model.runtime-register",
+        area: CapabilityArea::Model,
+        title: "Runtime register mutation",
+        status: CapabilityStatus::Refused,
+        clause: Some(&MODEL_RUNTIME_REGISTER),
+        evidence: &["src/lml/validate/graph.rs", "tests/register_resolution.rs"],
+        scope: "Refused by name at bundle level; registers are declarations, not live registries.",
+        aliases: &["register.runtime", "runtime-register", "runtime_register"],
+    },
+    CapabilityEntry {
+        id: "model.namespace-binding",
+        area: CapabilityArea::Model,
+        title: "Live namespace binding objects",
+        status: CapabilityStatus::Refused,
+        clause: Some(&MODEL_NAMESPACE_BINDING),
+        evidence: &["src/lml/validate/graph.rs", "tests/register_resolution.rs"],
+        scope: "Refused by name at bundle level; namespaces travel as URIs and prefixes.",
+        aliases: &["namespace.ruby-binding", "namespace-binding", "namespace_binding"],
+    },
+    CapabilityEntry {
+        id: "model.type-context",
+        area: CapabilityArea::Model,
+        title: "Type contexts and resolver fallbacks",
+        status: CapabilityStatus::Refused,
+        clause: Some(&MODEL_TYPE_RESOLVER),
+        evidence: &["src/lml/validate/mod.rs"],
+        scope: "Refused by name; declarative type_substitutions cover the portable substitution subset.",
+        aliases: &["context", "contexts", "type-context", "type-resolver", "type_context"],
+    },
+    CapabilityEntry {
+        id: "model.imperative-element-order",
+        area: CapabilityArea::Model,
+        title: "Imperative element order",
+        status: CapabilityStatus::Refused,
+        clause: Some(&MODEL_IMPERATIVE_ELEMENT_ORDER),
+        evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs"],
+        scope: "Refused by name; declarative ordered_content is supported instead.",
+        aliases: &["element-order", "element_order", "imperative-element-order", "ordered-callback"],
+    },
+];
+
+// ---- Format capability matrix -----------------------------------------------
+
+pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
+    CapabilityEntry {
+        id: "format.xml",
+        area: CapabilityArea::Format,
+        title: "XML",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/plan/xml.rs",
+            "src/executor/xml.rs",
+            "src/lanes/leptris_lane.rs",
+            "src/xml/mod.rs",
+            "tests/serialization_lanes.rs",
+            "tests/xml_runtime.rs",
+            "tests/capability_parity.rs",
+        ],
+        scope: "XML mapping declarations, XML plan rows on the host tree executor, the leptris lane behind the `leptris` feature and the moxml codegen binding behind `xml`; Ruby XML document/content options remain separately refused.",
+        aliases: &["xml"],
+    },
+    CapabilityEntry {
+        id: "format.json",
+        area: CapabilityArea::Format,
+        title: "JSON",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/plan/mod.rs",
+            "src/portable/plan.rs",
+            "src/lanes/yeptris_lane.rs",
+            "src/codecs/mod.rs",
+            "tests/json.rs",
+            "tests/portable.rs",
+            "tests/parity.rs",
+            "tests/capability_parity.rs",
+        ],
+        scope: "JSON mapping declarations, key-value plan rows, generated JSON codecs and the yeptris lane behind the `yaml` feature; Ruby generator options are separately refused.",
+        aliases: &["json"],
+    },
+    CapabilityEntry {
+        id: "format.yaml",
+        area: CapabilityArea::Format,
+        title: "YAML",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/lanes/yeptris_lane.rs",
+            "src/lml/tree.rs",
+            "src/registry/mod.rs",
+            "src/portable/plan.rs",
+            "tests/lml.rs",
+            "tests/registry.rs",
+            "tests/portable.rs",
+        ],
+        scope: "YAML plan rows and the yeptris lane behind the `yaml` feature, raw YAML tree loading for LML, and registry parsing; multi-document streams are separately refused.",
+        aliases: &["yaml", "yml"],
+    },
+    CapabilityEntry {
+        id: "format.toml",
+        area: CapabilityArea::Format,
+        title: "TOML",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/lanes/toml_lane.rs",
+            "src/codecs/toml.rs",
+            "src/lml/executable/toml.rs",
+            "src/registry/mod.rs",
+            "tests/toml.rs",
+            "tests/portable.rs",
+        ],
+        scope: "TOML mapping rows, generated codecs and the teptris lane behind the `toml` feature; TOML's no-null contract keeps null-valued shapes refused.",
+        aliases: &["toml"],
+    },
+    CapabilityEntry {
+        id: "format.hash",
+        area: CapabilityArea::Format,
+        title: "Hash",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/plan/mod.rs",
+            "src/lanes/mod.rs",
+            "src/portable/plan.rs",
+            "src/portable/bindings.rs",
+            "tests/parity.rs",
+            "tests/serialization_lanes.rs",
+            "tests/capability_parity.rs",
+        ],
+        scope: "The host key-value lane executes Hash plans and generated Hash readers/writers reuse the JSON mapping.",
+        aliases: &["hash"],
+    },
+    CapabilityEntry {
+        id: "format.key-value",
+        area: CapabilityArea::Format,
+        title: "Shared key-value infrastructure",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/contracts.rs",
+            "src/portable/plan.rs",
+            "src/lanes/mod.rs",
+            "tests/portable.rs",
+            "tests/plan_executor.rs",
+        ],
+        scope: "Shared key aliases, render policies, child/root mappings and plan refusal gates serve JSON, YAML, TOML and Hash.",
+        aliases: &["key-value", "key_value", "keyvalue", "kv"],
+    },
+    CapabilityEntry {
+        id: "format.lml",
+        area: CapabilityArea::Format,
+        title: "LML declarations and document graph",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/lml/mod.rs",
+            "src/lml/validate/mod.rs",
+            "src/portable/mod.rs",
+            "src/registry/mod.rs",
+            "tests/lml.rs",
+            "tests/lml_pipeline.rs",
+            "tests/portable.rs",
+        ],
+        scope: "Neutral portable-exact JSON/YAML declarations, validation, canonical identity, the executable LML document graph/parser and registry parsing.",
+        aliases: &["lml", "lutaml"],
+    },
+    CapabilityEntry {
+        id: "format.jsonl",
+        area: CapabilityArea::Format,
+        title: "JSON Lines stream",
+        status: CapabilityStatus::Refused,
+        clause: Some(&FORMAT_JSONL),
+        evidence: &["src/plan/mod.rs", "src/lanes/mod.rs"],
+        scope: "No stream lane or plan format; generated JSON codecs expose a JSONL helper, but format selection refuses.",
+        aliases: &["jsonl", "json-lines", "json-lines-stream", "jsonl-stream"],
+    },
+    CapabilityEntry {
+        id: "format.yamls",
+        area: CapabilityArea::Format,
+        title: "YAML stream",
+        status: CapabilityStatus::Refused,
+        clause: Some(&FORMAT_YAMLS),
+        evidence: &["src/plan/mod.rs", "src/lanes/mod.rs"],
+        scope: "Multi-document YAML streams are refused; single-document YAML is supported.",
+        aliases: &["yamls", "yaml-stream", "yaml-streams"],
+    },
+    CapabilityEntry {
+        id: "format.jsonld",
+        area: CapabilityArea::Format,
+        title: "JSON-LD",
+        status: CapabilityStatus::Refused,
+        clause: Some(&FORMAT_JSONLD),
+        evidence: &["src/plan/mod.rs", "src/registry/mod.rs"],
+        scope: "Linked-data contexts, IDs, type terms and configured JSON adapter options are not implemented.",
+        aliases: &["jsonld", "json-ld", "json_ld"],
+    },
+    CapabilityEntry {
+        id: "format.yamlld",
+        area: CapabilityArea::Format,
+        title: "YAML-LD",
+        status: CapabilityStatus::Refused,
+        clause: Some(&FORMAT_YAMLLD),
+        evidence: &["src/plan/mod.rs", "src/registry/mod.rs"],
+        scope: "Linked-data YAML mappings and representation options are not implemented.",
+        aliases: &["yamlld", "yaml-ld", "yaml_ld"],
+    },
+    CapabilityEntry {
+        id: "format.rdf",
+        area: CapabilityArea::Format,
+        title: "RDF",
+        status: CapabilityStatus::Refused,
+        clause: Some(&FORMAT_RDF),
+        evidence: &["src/plan/mod.rs", "src/registry/mod.rs"],
+        scope: "RDF graph statements, IRIs, literals, language/datatype tags, namespaces and member mappings are not implemented.",
+        aliases: &["rdf"],
+    },
+    CapabilityEntry {
+        id: "format.turtle",
+        area: CapabilityArea::Format,
+        title: "Turtle",
+        status: CapabilityStatus::Refused,
+        clause: Some(&FORMAT_TURTLE),
+        evidence: &["src/plan/mod.rs", "src/registry/mod.rs"],
+        scope: "RDF/Turtle graph parsing, emission, register selection and adapter options are not implemented.",
+        aliases: &["turtle", "ttl"],
+    },
+    CapabilityEntry {
+        id: "format.vformat",
+        area: CapabilityArea::Format,
+        title: "VFormat",
+        status: CapabilityStatus::Refused,
+        clause: Some(&FORMAT_VFORMAT),
+        evidence: &["src/plan/mod.rs", "src/registry/mod.rs"],
+        scope: "The structured-property VFormat codec and mappings are not implemented.",
+        aliases: &["vformat", "v-format"],
+    },
+    CapabilityEntry {
+        id: "format.custom-adapter",
+        area: CapabilityArea::Format,
+        title: "Custom adapters",
+        status: CapabilityStatus::Refused,
+        clause: Some(&FORMAT_CUSTOM_ADAPTER),
+        evidence: &["src/registry/mod.rs"],
+        scope: "Registry declarations remain detection/selection metadata only; arbitrary adapter registration is refused.",
+        aliases: &["custom-adapter", "custom-adapters", "custom_adapter", "adapter-extension"],
+    },
+    CapabilityEntry {
+        id: "format.serialization-profile",
+        area: CapabilityArea::Format,
+        title: "Serialization profiles",
+        status: CapabilityStatus::Refused,
+        clause: Some(&FORMAT_SERIALIZATION_PROFILE),
+        evidence: &["src/plan/mod.rs", "src/registry/mod.rs"],
+        scope: "Ruby #176 mapping/serialization profiles are not represented in compiled plans.",
+        aliases: &[
+            "serialization-profile",
+            "serialization-profiles",
+            "serialization_profile",
+            "mapping-profile",
+            "profiles",
+        ],
+    },
+    CapabilityEntry {
+        id: "format.json.generator-options",
+        area: CapabilityArea::Format,
+        title: "JSON generator options",
+        status: CapabilityStatus::Refused,
+        clause: Some(&FORMAT_JSON_GENERATOR_OPTIONS),
+        evidence: &["src/plan/mod.rs", "src/lanes/mod.rs"],
+        scope: "pretty, allow_duplicate_key, allow_nan, array_nl, as_json, ascii_only and buffer_initial_length options are refused.",
+        aliases: &[
+            "json.generator-options",
+            "json-generator-options",
+            "generator-options",
+        ],
+    },
+    CapabilityEntry {
+        id: "format.xml.document-options",
+        area: CapabilityArea::Format,
+        title: "XML document options",
+        status: CapabilityStatus::Refused,
+        clause: Some(&FORMAT_XML_DOCUMENT_OPTIONS),
+        evidence: &["src/plan/mod.rs", "src/plan/xml.rs"],
+        scope: "XML declaration, encoding, doctype, indentation and root/no_root option sets are refused.",
+        aliases: &[
+            "xml.document-options",
+            "xml-document-options",
+            "document-options",
+        ],
+    },
+    CapabilityEntry {
+        id: "format.engine-selection",
+        area: CapabilityArea::Format,
+        title: "Adapter engine selection",
+        status: CapabilityStatus::Refused,
+        clause: Some(&FORMAT_ENGINE_SELECTION),
+        evidence: &["src/lanes/mod.rs"],
+        scope: "Lane selection is compile-time through Cargo features and is never environment- or config-driven.",
+        aliases: &[
+            "adapters.engine-selection",
+            "engine-selection",
+            "adapter-engine-selection",
+        ],
+    },
+    CapabilityEntry {
+        id: "format.vcard",
+        area: CapabilityArea::Format,
+        title: "vCard",
+        status: CapabilityStatus::Refused,
+        clause: Some(&FORMAT_VCARD),
+        evidence: &["src/plan/mod.rs", "src/registry/mod.rs"],
+        scope: "The vCard format namespace and mappings are not implemented.",
+        aliases: &["vcard"],
+    },
+    CapabilityEntry {
+        id: "format.vobject",
+        area: CapabilityArea::Format,
+        title: "vObject",
+        status: CapabilityStatus::Refused,
+        clause: Some(&FORMAT_VOBJECT),
+        evidence: &["src/plan/mod.rs", "src/registry/mod.rs"],
+        scope: "The vObject format namespace and mappings are not implemented.",
+        aliases: &["vobject"],
+    },
+];
+
+/// Execution feature entries for the supported formats.
+pub static EXECUTION_CAPABILITIES: &[CapabilityEntry] = &[
+    CapabilityEntry {
+        id: "execution.plan-wire",
+        area: CapabilityArea::Execution,
+        title: "Compiled plan wire and executor",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/plan/mod.rs",
+            "src/executor/mod.rs",
+            "src/executor/hydrate.rs",
+            "src/executor/emit.rs",
+            "tests/plan_executor.rs",
+        ],
+        scope: "Versioned plan graphs compile atomically and hydrate/emit through the explicit frame-stack executor with refusal gates.",
+        aliases: &["plan-wire", "execution.plan-wire", "executor"],
+    },
+    CapabilityEntry {
+        id: "execution.lanes",
+        area: CapabilityArea::Execution,
+        title: "Explicit serialization lanes",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/lanes/mod.rs",
+            "src/lanes/leptris_lane.rs",
+            "src/lanes/yeptris_lane.rs",
+            "src/lanes/toml_lane.rs",
+            "tests/serialization_lanes.rs",
+        ],
+        scope: "Each format resolves to one explicit lane family (leptris/yeptris/teptris/host), probed by compiled capabilities and never environment-driven.",
+        aliases: &["lanes", "lane-family"],
+    },
+    CapabilityEntry {
+        id: "execution.generated-codecs",
+        area: CapabilityArea::Execution,
+        title: "Generated Rust codecs",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/generator/mod.rs",
+            "src/codecs/mod.rs",
+            "src/xml/mod.rs",
+            "tests/generator.rs",
+            "tests/json.rs",
+            "tests/xml_runtime.rs",
+        ],
+        scope: "Model, JSON and XML emitters generate deterministic Rust types, codecs and validation hooks from the same bundle identity.",
+        aliases: &["generated-codecs", "codecs", "generation"],
+    },
+];
+
+/// The supported plan formats in stable display order.
+pub static SUPPORTED_PLAN_FORMATS: &[&str] = &["xml", "json", "yaml", "toml", "hash"];
+
+// ---- Lookup and refusal helpers ---------------------------------------------
+
+fn normalize_name(raw: &str) -> String {
+    let lowered = raw.trim().to_ascii_lowercase().replace(['_', ' '], "-");
+    match lowered.as_str() {
+        "json-ld" => "jsonld".to_owned(),
+        "yaml-ld" => "yamlld".to_owned(),
+        "json-line" | "json-lines" | "jsonl-stream" => "jsonl".to_owned(),
+        "yaml-stream" | "yaml-streams" => "yamls".to_owned(),
+        "v-format" => "vformat".to_owned(),
+        _ => lowered,
+    }
+}
+
+fn entry_matches(entry: &'static CapabilityEntry, query: &str) -> bool {
+    let normalized = normalize_name(query);
+    if normalized.is_empty() {
+        return false;
+    }
+    if normalize_name(entry.id) == normalized {
+        return true;
+    }
+    if let Some((_, tail)) = entry.id.split_once('.') {
+        if normalize_name(tail) == normalized {
+            return true;
+        }
+    }
+    if entry
+        .aliases
+        .iter()
+        .any(|alias| normalize_name(alias) == normalized)
+    {
+        return true;
+    }
+    entry
+        .clause
+        .is_some_and(|clause| normalize_name(clause.id) == normalized)
+}
+
+/// Look up a model matrix entry by id, alias or clause id.
+pub fn model_capability(query: &str) -> Option<&'static CapabilityEntry> {
+    MODEL_CAPABILITIES
+        .iter()
+        .find(|entry| entry_matches(entry, query))
+}
+
+/// Look up a format/execution matrix entry by id, alias or clause id.
+pub fn format_capability(query: &str) -> Option<&'static CapabilityEntry> {
+    let normalized = normalize_name(query);
+    if normalized.starts_with("restriction.") {
+        return model_capability("model.facets");
+    }
+    FORMAT_CAPABILITIES
+        .iter()
+        .chain(EXECUTION_CAPABILITIES.iter())
+        .find(|entry| entry_matches(entry, query))
+}
+
+/// Look up any matrix entry by id, alias or clause id.
+pub fn lookup(query: &str) -> Option<&'static CapabilityEntry> {
+    let normalized = normalize_name(query);
+    if normalized.starts_with("restriction.") {
+        return model_capability("model.facets");
+    }
+    if normalized.starts_with("model.") || normalized.starts_with("choice") {
+        if let Some(entry) = model_capability(query) {
+            return Some(entry);
+        }
+    }
+    if let Some(entry) = model_capability(query) {
+        return Some(entry);
+    }
+    format_capability(query)
+}
+
+/// Projection of the model matrix.
+pub fn model_capabilities() -> &'static [CapabilityEntry] {
+    MODEL_CAPABILITIES
+}
+
+/// Projection of the format matrix.
+pub fn format_capabilities() -> &'static [CapabilityEntry] {
+    FORMAT_CAPABILITIES
+}
+
+/// Projection of the execution feature matrix.
+pub fn execution_capabilities() -> &'static [CapabilityEntry] {
+    EXECUTION_CAPABILITIES
+}
+
+/// All matrix entries in model, format, execution order.
+pub fn all_capabilities() -> Vec<&'static CapabilityEntry> {
+    MODEL_CAPABILITIES
+        .iter()
+        .chain(FORMAT_CAPABILITIES.iter())
+        .chain(EXECUTION_CAPABILITIES.iter())
+        .collect()
+}
+
+/// The named clause for a refused entry, if the query matches one.
+pub fn refusal_clause(query: &str) -> Option<&'static RefusalClause> {
+    lookup(query).and_then(|entry| entry.clause)
+}
+
+/// The refused entry for a query, if any.
+pub fn refusal_for(query: &str) -> Option<&'static CapabilityEntry> {
+    lookup(query).filter(|entry| entry.status == CapabilityStatus::Refused)
+}
+
+/// Resolve a clause id (or alias) to the static clause catalogue entry.
+pub fn clause_by_id(id: &str) -> Option<&'static RefusalClause> {
+    REFUSAL_CLAUSES
+        .iter()
+        .copied()
+        .find(|clause| clause.id == id)
+}
+
+/// Build the structured refusal detail line.
+pub fn clause_detail(clause: &RefusalClause, detail: impl AsRef<str>) -> String {
+    format!("{CLAUSE_PREFIX}{}: {}", clause.id, detail.as_ref())
+}
+
+/// Recover a stable clause id from a structured detail line.
+pub fn parse_refusal_clause(detail: &str) -> Option<&'static str> {
+    let rest = detail.strip_prefix(CLAUSE_PREFIX)?;
+    let id = rest
+        .split_once(':')
+        .map(|(id, _)| id)
+        .unwrap_or(rest)
+        .trim();
+    clause_by_id(id).map(|clause| clause.id)
+}
+
+/// Build a structured refusal for a refused feature, or `None` when the
+/// feature is supported/partial/unknown.
+pub fn refuse(feature: &str, detail: impl AsRef<str>) -> Option<NamedRefusal> {
+    let clause = refusal_clause(feature)?;
+    Some(NamedRefusal::new(feature, clause, detail))
+}
+
+impl ContractError {
+    /// The stable refusal clause id carried by this error's structured detail,
+    /// if any.
+    pub fn refusal_clause(&self) -> Option<&'static str> {
+        self.detail.as_deref().and_then(parse_refusal_clause)
+    }
+
+    /// The static clause entry carried by this error, if any.
+    pub fn refusal_clause_entry(&self) -> Option<&'static RefusalClause> {
+        self.refusal_clause().and_then(clause_by_id)
+    }
+}
+
+/// Recognized unsupported Ruby member keys for LML/portable validation.
+///
+/// Returns the named clause and the shared contract error reason that matches
+/// the existing loader vocabulary.
+pub fn model_member_refusal(key: &str) -> Option<(&'static RefusalClause, ErrorReason)> {
+    let normalized = key.trim().to_ascii_lowercase().replace('-', "_");
+    match normalized.as_str() {
+        "liquid" | "liquid_class" | "liquid_mapping" | "liquid_drops" | "liquefiable"
+        | "to_liquid" => Some((&MODEL_LIQUID, ErrorReason::UnsupportedMapping)),
+        "union" | "unions" => Some((&MODEL_UNION, ErrorReason::UnsupportedType)),
+        "consolidation"
+        | "consolidations"
+        | "consolidation_map"
+        | "consolidate_map"
+        | "consolidation_rules" => Some((&MODEL_CONSOLIDATION, ErrorReason::UnsupportedMapping)),
+        "organization" | "organizes" | "organization_map" => {
+            Some((&MODEL_ORGANIZATION, ErrorReason::UnsupportedMapping))
+        }
+        "delegate" | "delegates" => Some((&MODEL_DELEGATE, ErrorReason::UnsupportedMapping)),
+        "derived" | "derived_attribute" | "derived_attributes" => {
+            Some((&MODEL_DERIVED_ATTRIBUTE, ErrorReason::UnsupportedMapping))
+        }
+        "transform" | "transforms" | "value_transformer" | "value_transformers" => {
+            Some((&MODEL_VALUE_TRANSFORMER, ErrorReason::UnsupportedMapping))
+        }
+        "when_attribute" => Some((&MODEL_WHEN_ATTRIBUTE, ErrorReason::UnsupportedMapping)),
+        "value_map" => Some((&MODEL_VALUE_MAP, ErrorReason::UnsupportedMapping)),
+        "proc" | "lambda" => Some((&MODEL_EXECUTABLE_DEFAULT, ErrorReason::LambdaDefault)),
+        "with" | "custom_methods" | "method" | "callback" => {
+            Some((&MODEL_CUSTOM_METHOD, ErrorReason::UnsupportedMapping))
+        }
+        "element_order" | "imperative_element_order" => Some((
+            &MODEL_IMPERATIVE_ELEMENT_ORDER,
+            ErrorReason::ImperativeElementOrder,
+        )),
+        "inheritance" | "parent" | "inherits" | "mapping_merge" | "inherit_mappings" => {
+            Some((&MODEL_INHERITANCE_MERGE, ErrorReason::UnsupportedMapping))
+        }
+        "evolution" | "evolutions" | "evolution_steps" | "versions" | "model_versions" => {
+            Some((&MODEL_EVOLUTION, ErrorReason::UnsupportedMapping))
+        }
+        "type_resolver" | "type_context" | "context" | "contexts" | "fallbacks" => {
+            Some((&MODEL_TYPE_RESOLVER, ErrorReason::UnsupportedMapping))
+        }
+        "runtime_register" => Some((&MODEL_RUNTIME_REGISTER, ErrorReason::UnsupportedMapping)),
+        "namespace_binding" => Some((&MODEL_NAMESPACE_BINDING, ErrorReason::UnsupportedMapping)),
+        "validation_framework"
+        | "validations"
+        | "validation_profile"
+        | "validation_profiles"
+        | "remediation" => Some((&MODEL_VALIDATION_FRAMEWORK, ErrorReason::UnsupportedMapping)),
+        _ => None,
+    }
+}
+
+/// The supported plan formats in stable order.
+pub fn supported_formats() -> &'static [&'static str] {
+    SUPPORTED_PLAN_FORMATS
+}
+
+/// Whether a name resolves to a supported plan format
+/// (`xml`, `json`, `yaml`, `toml`, `hash`).
+pub fn is_plan_format(name: &str) -> bool {
+    plan_format(name).is_ok()
+}
+
+/// The named clause for an unsupported or unknown format name, if any.
+/// Supported formats return `None`.
+pub fn format_refusal(name: &str) -> Option<&'static RefusalClause> {
+    if let Some(entry) = lookup(name) {
+        if entry.area == CapabilityArea::Format {
+            if entry.status == CapabilityStatus::Refused {
+                return entry.clause;
+            }
+            return None;
+        }
+    }
+    // A refused entry reached through a model alias is not a format refusal.
+    if let Some(clause) = refusal_clause(name) {
+        if clause.id.starts_with("format.") {
+            return Some(clause);
+        }
+    }
+    Some(&FORMAT_UNSUPPORTED)
+}
+
+/// Require a supported matrix entry for a format name; refused and unknown
+/// names return a structured `NamedRefusal` instead of a silent fallback.
+pub fn require_format(name: &str) -> Result<&'static CapabilityEntry, NamedRefusal> {
+    if let Some(entry) = lookup(name) {
+        if entry.area == CapabilityArea::Format {
+            if entry.status != CapabilityStatus::Refused {
+                return Ok(entry);
+            }
+            let clause = entry.clause.unwrap_or(&FORMAT_UNSUPPORTED);
+            return Err(NamedRefusal::new(
+                name,
+                clause,
+                format!("format {name} is refused ({})", clause.message),
+            ));
+        }
+    }
+    if let Some(clause) = refusal_clause(name) {
+        if clause.id.starts_with("format.") {
+            return Err(NamedRefusal::new(
+                name,
+                clause,
+                format!("format {name} is refused ({})", clause.message),
+            ));
+        }
+    }
+    Err(NamedRefusal::new(
+        name,
+        &FORMAT_UNSUPPORTED,
+        format!("format {name} is not supported"),
+    ))
+}
+
+/// Resolve a format name to its compiled [`PlanFormat`], refusing unsupported
+/// and unknown names with a structured named clause.
+pub fn plan_format(name: &str) -> Result<PlanFormat, NamedRefusal> {
+    let normalized = normalize_name(name);
+    let format = match normalized.as_str() {
+        "xml" => Some(PlanFormat::Xml),
+        "json" => Some(PlanFormat::Json),
+        "yaml" | "yml" => Some(PlanFormat::Yaml),
+        "toml" => Some(PlanFormat::Toml),
+        "hash" => Some(PlanFormat::Hash),
+        _ => None,
+    };
+    if let Some(format) = format {
+        // Still verify the matrix entry is supported.
+        let entry = lookup(name).ok_or_else(|| {
+            NamedRefusal::new(
+                name,
+                &FORMAT_UNSUPPORTED,
+                format!("format {name} is not supported"),
+            )
+        })?;
+        if entry.status == CapabilityStatus::Supported {
+            return Ok(format);
+        }
+        let clause = entry.clause.unwrap_or(&FORMAT_UNSUPPORTED);
+        return Err(NamedRefusal::new(
+            name,
+            clause,
+            format!("format {name} is refused ({})", clause.message),
+        ));
+    }
+    match require_format(name) {
+        Ok(_) => Err(NamedRefusal::new(
+            name,
+            &FORMAT_UNSUPPORTED,
+            format!("format {name} has no compiled plan format"),
+        )),
+        Err(refusal) => Err(refusal),
+    }
+}
+
+/// Look up a support entry for a model or format feature, returning a
+/// structured refusal when the feature is refused.
+pub fn check_feature(feature: &str) -> Result<&'static CapabilityEntry, NamedRefusal> {
+    let entry = lookup(feature).ok_or_else(|| {
+        NamedRefusal::new(
+            feature,
+            &FORMAT_UNSUPPORTED,
+            format!("feature {feature} is not in the capability matrix"),
+        )
+    })?;
+    if entry.status == CapabilityStatus::Refused {
+        let clause = entry.clause.unwrap_or(&FORMAT_UNSUPPORTED);
+        return Err(NamedRefusal::new(
+            feature,
+            clause,
+            format!("feature {feature} is refused ({})", clause.message),
+        ));
+    }
+    Ok(entry)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_refused_entry_has_a_unique_registered_clause() {
+        let mut seen = std::collections::BTreeSet::new();
+        for entry in all_capabilities() {
+            if entry.status == CapabilityStatus::Refused {
+                let clause = entry
+                    .clause
+                    .unwrap_or_else(|| panic!("{} lacks clause", entry.id));
+                assert!(clause_by_id(clause.id).is_some(), "{}", clause.id);
+                assert!(seen.insert(clause.id), "duplicate clause {}", clause.id);
+            } else {
+                assert!(entry.clause.is_none(), "{} should not refuse", entry.id);
+            }
+            assert!(!entry.evidence.is_empty(), "{}", entry.id);
+        }
+    }
+}

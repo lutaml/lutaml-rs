@@ -106,12 +106,20 @@ Python (`ext/python/tests/test_graph.py`), Ruby
 (`ext/ruby/spec/graph_spec.rb`), and Node-WASM (`tests/wasm_graph/run.mjs`)
 all assert identical output.
 
-Remaining gap: path lenses address nodes, attribute slots, and collection
-entries (`items[0].name`, escaped segments) only. Structural children and
-links are addressable through `Address::Children`/`Child`/`Links` and the host
-methods, not through dotted path syntax yet. Dirty-state materialization is
-exposed as neutral maps (`InstanceGraph::dirty_value`,
-`mutation_log_value`, and the host `dirty`/`mutation_log` methods).
+Path lenses address nodes, attribute slots, collection entries
+(`items[0].name`, escaped segments), and structural selectors:
+`@children`, `@children[i]`, `@links`, `@links[i]`, and `@residue` (escaped
+`\@children` stays a literal attribute name). Structural paths support
+get/set/insert/remove/move/clear through the shared operation protocol; host
+bindings expose the compiled lens metadata through `compile_path`.
+`InstanceGraph::delta_put`/`delta_put_json` produce snapshot parity against
+a previous snapshot using the dirty sets, and `Executor::delta_put` (plus
+`lutaml_rs::edit::{delta_put, delta_put_json}`) provides incremental plan
+documents with byte/value parity to full emission and named refusal clauses.
+The capability matrix and refusal clauses are recorded in
+`docs/parity/editing.adoc`. Dirty-state materialization is exposed as neutral
+maps (`InstanceGraph::dirty_value`, `mutation_log_value`, and the host
+`dirty`/`mutation_log` methods).
 
 ## Live models on the incremental tier with source offsets
 
@@ -272,6 +280,19 @@ exposed as `lutaml.registry_detect_json` (Python),
 Rust, Python, Ruby, and Node-WASM tests. See `docs/registry.adoc` for the
 declaration model, precedence table, parser/feature matrix, wire protocol, and
 binding gaps.
+
+## Capability matrices and named refusals
+
+`lutaml_rs::capability` records the model/validation and serialization-format
+capability matrices for issues #72 and #73, with each feature marked
+`supported`, `partial` or `refused`, parity evidence paths, and a stable named
+refusal clause for refused features. Unsupported declarations and formats
+refuse with a structured `refused clause <id>: <detail>` marker that
+`ContractError::refusal_clause()` recovers; `capability::require_format`,
+`capability::plan_format` and `registry::format_capability` return a
+`NamedRefusal` instead of silently falling back. The rendered matrices are in
+`docs/parity/model-formats.adoc`; `docs/parity/inventory.yaml` remains the
+separate reviewed inventory.
 
 ## Serialization lanes
 

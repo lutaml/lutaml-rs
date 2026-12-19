@@ -2,7 +2,10 @@
 
 From this directory in a lutaml-rs checkout, run `bundle install` and
 `bundle exec rake compile:dev spec`. Building from source uses Rust, Ruby
-headers, and the root crate through a Cargo path dependency.
+headers, and the published `lutaml-rs =0.1.3` crate; the generated-bundle
+fixture is bundled at `fixtures/ruby_portable_interop.json`, so a standalone
+copy of `ext/ruby` builds with `gem build lutaml-rs.gemspec` without the
+repository root.
 
 `require "lutaml_rs"` loads the native extension. Use
 `LutamlRs.validate_bundle` to report the compiled bundle's identity as a hash
@@ -38,8 +41,15 @@ unchanged for existing callers).
   nested Ruby Hashes/Arrays/scalars keyed by attribute Symbols. Explicit
   `nil` fields are present (`key => nil`); absent (`skip`) fields are
   omitted. Integers become exact Ruby Integers, Floats Ruby Floats (signed
-  zero preserved), Decimal/Rational/temporal values exact Strings, and
-  Symbols Ruby Symbols.
+  zero preserved), Decimal becomes `BigDecimal`, Rational becomes `Rational`,
+  Date/DateTime/Time builtins become Ruby `Date`/`DateTime`/`Time` values
+  (`time_without_date`/`date_with_timezone` stay lexical Strings for round trips),
+  Symbols Ruby Symbols, and other builtins (token, URI, duration, binary
+  encodings) exact Strings. Input values accept `BigDecimal`, `Rational`,
+  Date/DateTime/Time (including YAML Date/Time values parsed by Psych), and
+  `Lutaml::Model::Type::Value` wrappers unrolled to their payload;
+  non-terminating Rationals and non-finite numeric values raise
+  `ArgumentError`.
   Passing a model class (or `model:` / `model_class:`) constructs real Ruby
   model instances: standard classes allocate through `allocate_for_walk`;
   classes overriding `self.new` construct through their real `.new(**attrs)`
@@ -118,7 +128,7 @@ With it, `Lutaml::Native` also exposes:
   `generate(vocabulary, cap)`, `generate_from(prefix, vocabulary, cap)`,
   `entry`, `source_hash`, `semantics_hash`, and `identity`. The descriptor
   and states match the shared golden fixture
-  `tests/fixtures/grammar/constrained_states.json`.
+  `fixtures/grammar/constrained_states.json`.
 
 ### Canon feature (optional)
 
@@ -182,7 +192,7 @@ reimplemented in the extension):
   from the neutral value map representation.
 
 `ext/ruby/spec/graph_spec.rb` replays the shared
-`tests/fixtures/graph/binding_sequence.json` fixture through `execute_json`
+`fixtures/graph/binding_sequence.json` fixture through `execute_json`
 and the direct methods and asserts the same responses and snapshot as the
 Rust, Python, and Node-WASM tests.
 
@@ -201,6 +211,17 @@ built during hydration are rooted in a Ruby Array so `GC.stress` and
 `GC.compact` stay safe, and panics are caught in the trampoline and resumed
 after the GVL returns.
 
+### Deep documents and GC safety
+
+Ruby <-> Rust value conversion (input Hashes/Arrays and scalars, hydrated and
+emitted documents, and model instance graphs) uses explicit heap work stacks.
+Every Ruby object needed across a work step is held in a Ruby-owned anchor or
+result array, so conversion depth is bounded by the heap rather than the Ruby
+or Rust call stack and `GC.stress`/`GC.compact` cannot drop or stale an
+intermediate object. Conversion is verified at 20,000-level documents both
+with and without model classes (the spec suite exercises 5,000 levels), so the
+Ruby seam's `MAX_NATIVE_DEPTH` can safely be raised to 20,000.
+
 ### Precompiled platform gems
 
 `Rakefile` configures `RbSys::ExtensionTask` cross-compilation for
@@ -208,5 +229,11 @@ after the GVL returns.
 `x64-mingw-ucrt`. `rake gem:native:any` builds the source gem,
 `rake checksums` / `rake gem:native:any:checksum` writes SHA512 checksum
 files under `checksums/`, and `.github/workflows/native-gems.yml` builds the
-platform gem matrix with `rb-sys-dock` and uploads the gems with a
-`CHECKSUMS-<platform>` manifest.
+platform gem matrix with `rb-sys-dock`, uploads per-platform
+`CHECKSUMS-<platform>` files, and assembles a combined SHA-256 `CHECKSUMS`
+manifest covering all five platform gems plus the source gem. Tag pushes
+(`v*`) or a workflow_dispatch run with `publish: true` publish the checksum-
+verified gems through RubyGems OIDC trusted publishing (`release`
+environment; register this workflow as a trusted publisher for `lutaml-rs`).
+The gem version is the owner-selected version in `lutaml-rs.gemspec`; no
+credentials or signatures are stored in the repository.

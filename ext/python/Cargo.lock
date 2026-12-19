@@ -35,7 +35,8 @@ dependencies = [
 [[package]]
 name = "canon-rs"
 version = "0.1.0"
-source = "git+https://github.com/lutaml/canon?rev=9ce6acb3320629716e58b86957ef8f92ead43a97#9ce6acb3320629716e58b86957ef8f92ead43a97"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e1c40299bab26c99bea38eb711d1e059ef8ffbb440b849687fca6ef0c303e9c"
 dependencies = [
  "moxml",
  "sha2",
@@ -202,7 +203,7 @@ dependencies = [
 
 [[package]]
 name = "lutaml-rs"
-version = "0.1.1"
+version = "0.1.3"
 dependencies = [
  "canon-rs",
  "num-bigint",
@@ -233,8 +234,9 @@ dependencies = [
 
 [[package]]
 name = "moxml"
-version = "0.1.9"
-source = "git+https://github.com/moxml/moxml-rs?rev=6d4f6c28f682289a49db0814fcb621affcaa9687#6d4f6c28f682289a49db0814fcb621affcaa9687"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad356177addf71c7221326f314ae678f89d29b364df6e7d2b348aac432c60a1e"
 dependencies = [
  "quick-xml",
  "regex",

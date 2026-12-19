@@ -1,0 +1,5 @@
+require "shared.lml"
+
+class Root {
+  attribute shared, Shared
+}

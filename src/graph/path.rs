@@ -6,11 +6,15 @@ use crate::value::Value;
 use std::fmt;
 use std::str::FromStr;
 
-/// One path segment: an attribute name/id or a collection index.
+/// One path segment: an attribute name/id, a collection index, or a
+/// structural selector (`@children`, `@links`, `@residue`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum PathStep {
     Attribute(String),
     Index(usize),
+    Children,
+    Links,
+    Residue,
 }
 
 /// A parsed path. Syntax:
@@ -20,7 +24,13 @@ pub enum PathStep {
 ///   only of digits, or `[digits]`, is an index);
 /// - `\` escapes the next character (`.`, `[`, `]`, `\`, or anything else),
 ///   making the whole segment a literal attribute name even when numeric
-///   (`\0` is attribute `"0"`, `a\.b` is attribute `"a.b"`).
+///   (`\0` is attribute `"0"`, `a\.b` is attribute `"a.b"`, and
+///   `\@children` is an attribute named `"@children"`);
+/// - the unescaped structural selectors `@children`, `@links`, and `@residue`
+///   address the node's ordered structural children, ordered outgoing links,
+///   and complement-residue tokens. An index may follow a structural
+///   selector in the same segment (`@children[0]`, `@links.1`) or as a
+///   later numeric segment (`@children.0`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct GraphPath {
     raw: String,
@@ -48,6 +58,7 @@ impl GraphPath {
             }
             let mut name = String::new();
             let mut escaped = false;
+            let mut leading_escaped = false;
             let mut index = None;
             let mut saw_bracket = false;
             while i < chars.len() {
@@ -59,6 +70,9 @@ impl GraphPath {
                         i += 1;
                         if i >= chars.len() {
                             return Err(invalid_path(raw, "trailing escape"));
+                        }
+                        if name.is_empty() {
+                            leading_escaped = true;
                         }
                         name.push(chars[i]);
                         escaped = true;
@@ -110,7 +124,27 @@ impl GraphPath {
             if name.is_empty() && index.is_none() {
                 return Err(invalid_path(raw, "empty path segment"));
             }
-            if let Some(parsed) = index {
+            let structural = if !leading_escaped && name.starts_with('@') {
+                match name.as_str() {
+                    "@children" => Some(PathStep::Children),
+                    "@links" => Some(PathStep::Links),
+                    "@residue" => Some(PathStep::Residue),
+                    other => {
+                        return Err(invalid_path(
+                            raw,
+                            &format!("unknown structural selector {other:?}"),
+                        ))
+                    }
+                }
+            } else {
+                None
+            };
+            if let Some(step) = structural {
+                steps.push(step);
+                if let Some(parsed) = index {
+                    steps.push(PathStep::Index(parsed));
+                }
+            } else if let Some(parsed) = index {
                 if !name.is_empty() {
                     steps.push(PathStep::Attribute(name));
                 }
@@ -181,8 +215,14 @@ impl Lens {
 
     pub fn node_id(&self) -> Option<NodeId> {
         match &self.kind {
-            LensKind::Node(node) => Some(*node),
-            LensKind::Attribute { node, .. } | LensKind::Entry { node, .. } => Some(*node),
+            LensKind::Node(node)
+            | LensKind::Attribute { node, .. }
+            | LensKind::Entry { node, .. }
+            | LensKind::Children { node }
+            | LensKind::Child { node, .. }
+            | LensKind::Links { node }
+            | LensKind::Link { node, .. }
+            | LensKind::Residue { node } => Some(*node),
         }
     }
 
@@ -192,23 +232,31 @@ impl Lens {
             | LensKind::Entry {
                 node, key, name, ..
             } => Some((*node, key, name)),
-            LensKind::Node(_) => None,
+            _ => None,
         }
     }
 
-    /// The wire name of this lens kind (`node`, `attribute`, or `entry`).
+    /// The wire name of this lens kind (`node`, `attribute`, `entry`,
+    /// `children`, `child`, `links`, `link`, or `residue`).
     pub fn kind_name(&self) -> &'static str {
         match &self.kind {
             LensKind::Node(_) => "node",
             LensKind::Attribute { .. } => "attribute",
             LensKind::Entry { .. } => "entry",
+            LensKind::Children { .. } => "children",
+            LensKind::Child { .. } => "child",
+            LensKind::Links { .. } => "links",
+            LensKind::Link { .. } => "link",
+            LensKind::Residue { .. } => "residue",
         }
     }
 
-    /// The addressed collection index for an entry lens.
+    /// The addressed collection/index for an entry, child, or link lens.
     pub fn index(&self) -> Option<usize> {
         match &self.kind {
-            LensKind::Entry { index, .. } => Some(*index),
+            LensKind::Entry { index, .. }
+            | LensKind::Child { index, .. }
+            | LensKind::Link { index, .. } => Some(*index),
             _ => None,
         }
     }
@@ -245,6 +293,33 @@ impl Lens {
                 ("name", qualified_name_neutral(name)),
                 ("index", Value::number(index.to_string())),
             ]),
+            LensKind::Children { node } => Value::object([
+                ("path", path),
+                ("kind", Value::string("children")),
+                ("node", Value::number(node.raw().to_string())),
+            ]),
+            LensKind::Child { node, index } => Value::object([
+                ("path", path),
+                ("kind", Value::string("child")),
+                ("node", Value::number(node.raw().to_string())),
+                ("index", Value::number(index.to_string())),
+            ]),
+            LensKind::Links { node } => Value::object([
+                ("path", path),
+                ("kind", Value::string("links")),
+                ("node", Value::number(node.raw().to_string())),
+            ]),
+            LensKind::Link { node, index } => Value::object([
+                ("path", path),
+                ("kind", Value::string("link")),
+                ("node", Value::number(node.raw().to_string())),
+                ("index", Value::number(index.to_string())),
+            ]),
+            LensKind::Residue { node } => Value::object([
+                ("path", path),
+                ("kind", Value::string("residue")),
+                ("node", Value::number(node.raw().to_string())),
+            ]),
         }
     }
 }
@@ -270,5 +345,27 @@ pub enum LensKind {
         key: AttributeKey,
         name: QualifiedName,
         index: usize,
+    },
+    /// The ordered structural children of a node (`@children`).
+    Children {
+        node: NodeId,
+    },
+    /// One structural child by index (`@children[i]`).
+    Child {
+        node: NodeId,
+        index: usize,
+    },
+    /// The ordered outgoing links of a node (`@links`).
+    Links {
+        node: NodeId,
+    },
+    /// One outgoing link edge by index (`@links[i]`).
+    Link {
+        node: NodeId,
+        index: usize,
+    },
+    /// The complement-residue tokens attached to a node (`@residue`).
+    Residue {
+        node: NodeId,
     },
 }
