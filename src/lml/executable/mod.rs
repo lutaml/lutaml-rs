@@ -1722,7 +1722,7 @@ impl ExecutableSet {
                         .flat_map(|mapping| mapping.rules.iter())
                         .find(|rule| {
                             rule.kind.as_deref().unwrap_or("map") == "map"
-                                && rule.wire.as_deref() == Some(key.as_str())
+                                && rule.wire.as_deref() == Some(&key[..])
                         })
                         .and_then(|rule| rule.field.as_deref())
                         .and_then(|field| schema.attribute(field))
