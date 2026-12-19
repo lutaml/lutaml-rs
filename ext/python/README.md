@@ -96,6 +96,14 @@ available yet. The extension module and `lutaml` package are additive: plan
 execution (hydration/emission over the compiled plan wire) can be exposed as
 new functions or classes without changing these names or signatures.
 
+The optional `grammar` feature (PARG artifacts, grammar lenses, LML parse
+boundary, and grammar-constrained generation) is not yet enabled for this
+Python extension: its Cargo dependency pins `runtime` only and its lockfile
+does not carry parsanol. The Rust crate exposes `grammar::constrained` and
+the Ruby and WASM bindings expose the same descriptor/state/allowed-token
+results; mirroring those entry points in Python requires enabling the
+`grammar` feature and updating the extension lockfile.
+
 
 ## Live instance graph bindings
 

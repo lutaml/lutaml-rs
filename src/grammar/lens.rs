@@ -297,6 +297,23 @@ impl GrammarLens {
         &self.templates
     }
 
+    /// The constrained-generation descriptor derived from this lens's
+    /// verified artifact and entry.
+    pub fn constraint_descriptor(
+        &self,
+    ) -> Result<super::constrained::ConstraintDescriptor, super::constrained::ConstraintError> {
+        super::constrained::ConstraintDescriptor::from_artifact(&self.artifact, &self.entry)
+    }
+
+    /// A constrained generator over the same verified artifact entry this
+    /// lens parses with (the shared grammar semantics, bindings, and
+    /// canonical identity).
+    pub fn constrained_decoder(
+        &self,
+    ) -> Result<super::constrained::ConstrainedDecoder, super::constrained::ConstraintError> {
+        super::constrained::ConstrainedDecoder::new(self.artifact.clone(), &self.entry)
+    }
+
     /// Whether the lens carries emission templates.
     pub fn writer_available(&self) -> bool {
         !self.templates.is_empty()

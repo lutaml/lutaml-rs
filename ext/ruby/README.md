@@ -22,9 +22,9 @@ unchanged for existing callers).
 
 - `Lutaml::Native.version` — crate version string (`Lutaml::Native::VERSION`).
 - `Lutaml::Native.capabilities` — Symbols for the implemented lanes:
-  `:kv_hydrate`, `:kv_emit`, plus `:lml_parse`, `:grammar_lens` when the
-  extension is built with the optional `grammar` feature. XML lanes are
-  intentionally not claimed.
+  `:kv_hydrate`, `:kv_emit`, plus `:lml_parse`, `:grammar_lens`, and
+  `:constrained_decoding` when the extension is built with the optional
+  `grammar` feature. XML lanes are intentionally not claimed.
 - `Lutaml::Native.register_plan(model_id, format, register,
   context_generation, plan)` — parse/validate a plan graph (JSON String or
   Hash) and return a `Lutaml::Native::PlanHandle`. `format` is one of
@@ -110,6 +110,15 @@ With it, `Lutaml::Native` also exposes:
   text or an existing LML file path through the native parser and return
   Ruby Hash/Array values directly; failures raise `ParseError` carrying the
   structured diagnostic (`parse/LML-001`, `parse/LML-002`, ...).
+- `Lutaml::Native::ConstrainedDecoder.load(path, entry, expected_identity =
+  nil)` — grammar-constrained generation over a verified artifact entry
+  (optional expected identity Hash with `:source_hash`, `:semantics_hash`,
+  and `:checksum`; a stale pin raises `ArtifactError`). The handle exposes
+  `descriptor`, `state(prefix)`, `allowed_tokens(prefix, vocabulary)`,
+  `generate(vocabulary, cap)`, `generate_from(prefix, vocabulary, cap)`,
+  `entry`, `source_hash`, `semantics_hash`, and `identity`. The descriptor
+  and states match the shared golden fixture
+  `tests/fixtures/grammar/constrained_states.json`.
 
 ### Canon feature (optional)
 

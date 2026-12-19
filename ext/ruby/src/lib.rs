@@ -127,7 +127,7 @@ fn capabilities(ruby: &Ruby) -> Result<RArray, Error> {
     #[cfg(not(any(feature = "grammar", feature = "canon")))]
     let names: Vec<&str> = vec!["kv_hydrate", "kv_emit"];
     #[cfg(feature = "grammar")]
-    names.extend(["lml_parse", "grammar_lens"]);
+    names.extend(["lml_parse", "grammar_lens", "constrained_decoding"]);
     #[cfg(feature = "canon")]
     names.push("canonical_equivalence");
     let array = ruby.ary_new_capa(names.len());

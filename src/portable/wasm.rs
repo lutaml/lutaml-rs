@@ -687,3 +687,169 @@ pub fn portable_grammar_canonical_sha256(
         ))
     })
 }
+
+#[cfg(feature = "grammar")]
+fn constrained_decoder(
+    artifact_json: &str,
+    entry: &str,
+    expected_json: &str,
+) -> Result<crate::grammar::ConstrainedDecoder, JsValue> {
+    let artifact = crate::grammar::GrammarArtifact::from_json(artifact_json).map_err(|e| {
+        js_error(*error(
+            ErrorReason::InvalidDocument,
+            "/grammar",
+            e.to_string(),
+        ))
+    })?;
+    let expected = if expected_json.trim().is_empty() {
+        None
+    } else {
+        Some(
+            serde_json::from_str::<crate::grammar::ArtifactIdentity>(expected_json).map_err(
+                |e| {
+                    js_error(*error(
+                        ErrorReason::InvalidDocument,
+                        "/expected_identity",
+                        e.to_string(),
+                    ))
+                },
+            )?,
+        )
+    };
+    let decoder = match expected {
+        Some(expected) => {
+            crate::grammar::ConstrainedDecoder::with_identity(artifact, entry, &expected)
+        }
+        None => crate::grammar::ConstrainedDecoder::new(artifact, entry),
+    }
+    .map_err(|e| {
+        js_error(*error(
+            ErrorReason::InvalidDocument,
+            "/grammar",
+            e.to_string(),
+        ))
+    })?;
+    Ok(decoder)
+}
+
+#[cfg(feature = "grammar")]
+fn constrained_vocabulary(vocabulary_json: &str) -> Result<Vec<String>, JsValue> {
+    serde_json::from_str(vocabulary_json).map_err(|e| {
+        js_error(*error(
+            ErrorReason::InvalidDocument,
+            "/vocabulary",
+            e.to_string(),
+        ))
+    })
+}
+
+/// The constrained-generation descriptor derived from a sealed PARG artifact
+/// JSON envelope; `expected_identity_json` is an optional JSON identity pin
+/// (`{"source_hash": ..., "semantics_hash": ..., "checksum": ...}`).
+#[cfg(feature = "grammar")]
+#[wasm_bindgen]
+pub fn portable_grammar_constrained_descriptor(
+    artifact_json: &str,
+    entry: &str,
+    expected_identity_json: &str,
+) -> Result<String, JsValue> {
+    require_initialized().map_err(|e| js_error(*e))?;
+    let decoder = constrained_decoder(artifact_json, entry, expected_identity_json)?;
+    serde_json::to_string(&decoder.descriptor().to_value()).map_err(|e| {
+        js_error(*error(
+            ErrorReason::InvalidDocument,
+            "/output",
+            e.to_string(),
+        ))
+    })
+}
+
+/// The constrained state (`complete`/`alive`/`dead`, allowed characters and
+/// allowed terminals) of `prefix` under the artifact entry.
+#[cfg(feature = "grammar")]
+#[wasm_bindgen]
+pub fn portable_grammar_constrained_state(
+    artifact_json: &str,
+    entry: &str,
+    prefix: &str,
+) -> Result<String, JsValue> {
+    require_initialized().map_err(|e| js_error(*e))?;
+    let decoder = constrained_decoder(artifact_json, entry, "")?;
+    let state = decoder.state(prefix).map_err(|e| {
+        js_error(*error(
+            ErrorReason::InvalidDocument,
+            "/input",
+            e.to_string(),
+        ))
+    })?;
+    serde_json::to_string(&state).map_err(|e| {
+        js_error(*error(
+            ErrorReason::InvalidDocument,
+            "/output",
+            e.to_string(),
+        ))
+    })
+}
+
+/// The allowed token texts (JSON string array) from `vocabulary_json` at
+/// `prefix`.
+#[cfg(feature = "grammar")]
+#[wasm_bindgen]
+pub fn portable_grammar_constrained_allowed_tokens(
+    artifact_json: &str,
+    entry: &str,
+    prefix: &str,
+    vocabulary_json: &str,
+) -> Result<String, JsValue> {
+    require_initialized().map_err(|e| js_error(*e))?;
+    let decoder = constrained_decoder(artifact_json, entry, "")?;
+    let vocabulary = constrained_vocabulary(vocabulary_json)?;
+    let allowed = decoder.allowed_tokens(prefix, &vocabulary).map_err(|e| {
+        js_error(*error(
+            ErrorReason::InvalidDocument,
+            "/input",
+            e.to_string(),
+        ))
+    })?;
+    serde_json::to_string(&allowed).map_err(|e| {
+        js_error(*error(
+            ErrorReason::InvalidDocument,
+            "/output",
+            e.to_string(),
+        ))
+    })
+}
+
+/// Deterministically generate from `prefix` with `vocabulary_json` (JSON
+/// string array), stopping at the first complete parse or after `cap` tokens.
+/// Returns the generated document JSON
+/// (`{"text": ..., "tokens": [...], "complete": ...}`).
+#[cfg(feature = "grammar")]
+#[wasm_bindgen]
+pub fn portable_grammar_constrained_generate(
+    artifact_json: &str,
+    entry: &str,
+    prefix: &str,
+    vocabulary_json: &str,
+    cap: u32,
+) -> Result<String, JsValue> {
+    require_initialized().map_err(|e| js_error(*e))?;
+    let decoder = constrained_decoder(artifact_json, entry, "")?;
+    let vocabulary = constrained_vocabulary(vocabulary_json)?;
+    let generated = decoder
+        .generate_from(prefix, &vocabulary, cap as usize)
+        .map_err(|e| {
+            js_error(*error(
+                ErrorReason::InvalidDocument,
+                "/input",
+                e.to_string(),
+            ))
+        })?;
+    serde_json::to_string(&generated).map_err(|e| {
+        js_error(*error(
+            ErrorReason::InvalidDocument,
+            "/output",
+            e.to_string(),
+        ))
+    })
+}

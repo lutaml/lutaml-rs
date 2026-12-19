@@ -272,7 +272,7 @@ RSpec.describe Lutaml::Native do
       expect(capabilities).to all(be_a(Symbol))
       expect(capabilities).to include(:kv_hydrate, :kv_emit)
       expect(capabilities).not_to include(:xml_hydrate, :xml_emit)
-      expect(capabilities - %i[kv_hydrate kv_emit lml_parse grammar_lens canonical_equivalence])
+      expect(capabilities - %i[kv_hydrate kv_emit lml_parse grammar_lens constrained_decoding canonical_equivalence])
         .to be_empty
     end
 
@@ -282,6 +282,7 @@ RSpec.describe Lutaml::Native do
       expect(described_class).not_to respond_to(:parse_lml)
       expect(described_class).not_to respond_to(:verify_artifact)
       expect(described_class.const_defined?(:GrammarLens)).to be(false)
+      expect(described_class.const_defined?(:ConstrainedDecoder)).to be(false)
     end
   end
 
@@ -764,6 +765,94 @@ RSpec.describe Lutaml::Native do
           .to raise_error(Lutaml::Native::ParseError, %r{parse/LML-001})
         expect { described_class.parse_lml("class X {\n/* never closed\n") }
           .to raise_error(Lutaml::Native::ParseError, %r{parse/LML-002})
+      end
+
+      it 'derives the constrained decoder descriptor and refuses a stale identity' do
+        golden = JSON.parse(
+          File.read(
+            File.expand_path(
+              '../../../tests/fixtures/grammar/constrained_states.json', __dir__
+            )
+          )
+        )
+        files = {
+          'ini' => 'ini.parg',
+          'ports' => 'ports.parg',
+          'pubid' => 'pubid_gb.parg'
+        }
+        golden['descriptors'].each do |name, pin|
+          decoder = Lutaml::Native::ConstrainedDecoder.load(
+            NativeSpecFixtures.grammar_fixture(files.fetch(name)),
+            pin['entry']
+          )
+          descriptor = decoder.descriptor
+          expect(descriptor['format']).to eq(pin['format'])
+          expect(descriptor['root']).to eq(pin['root'])
+          expect(descriptor['grammar']).to eq(pin['grammar'])
+          expect(descriptor['version']).to eq(pin['version'])
+          expect(descriptor['source_hash']).to eq(pin['source_hash'])
+          expect(descriptor['semantics_hash']).to eq(pin['semantics_hash'])
+          expect(descriptor['checksum']).to eq(pin['checksum'])
+          expect(descriptor['terminals'].length).to eq(pin['terminal_count'])
+          expect(descriptor['bindings'].length).to eq(pin['binding_count'])
+          expect(descriptor['descriptor_sha256']).to eq(pin['descriptor_sha256'])
+          expect(decoder.identity).to eq(
+            source_hash: pin['source_hash'],
+            semantics_hash: pin['semantics_hash'],
+            checksum: pin['checksum']
+          )
+          expect(decoder.entry).to eq(pin['entry'])
+        end
+
+        ini = NativeSpecFixtures.grammar_fixture('ini.parg')
+        ports = NativeSpecFixtures.grammar_fixture('ports.parg')
+        identity = Lutaml::Native::ConstrainedDecoder.load(ini, 'main').identity
+        expect do
+          Lutaml::Native::ConstrainedDecoder.load(ports, 'main', identity)
+        end.to raise_error(Lutaml::Native::ArtifactError, /identity mismatch/)
+      end
+
+      it 'matches the shared golden states and allowed tokens' do
+        golden = JSON.parse(
+          File.read(
+            File.expand_path(
+              '../../../tests/fixtures/grammar/constrained_states.json', __dir__
+            )
+          )
+        )
+        files = {
+          'ini' => 'ini.parg',
+          'ports' => 'ports.parg',
+          'pubid' => 'pubid_gb.parg'
+        }
+        decoders = {}
+        golden['cases'].each do |item|
+          decoder = decoders[item['grammar']] ||=
+            Lutaml::Native::ConstrainedDecoder.load(
+              NativeSpecFixtures.grammar_fixture(files.fetch(item['grammar'])),
+              item['entry']
+            )
+          expect(decoder.state(item['prefix'])).to eq(item['state'])
+          expect(
+            decoder.allowed_tokens(item['prefix'], item['vocabulary'])
+          ).to eq(item['allowed_tokens'])
+        end
+
+        pubid = Lutaml::Native::ConstrainedDecoder.load(
+          NativeSpecFixtures.grammar_fixture('pubid_gb.parg'), 'main'
+        )
+        generated = pubid.generate(%w[GB/T] + [' ', '1.1', '-2020'], 8)
+        expect(generated).to eq(
+          'text' => 'GB/T 1.1',
+          'tokens' => ['GB/T', ' ', '1.1'],
+          'complete' => true
+        )
+        full = pubid.generate(['GB/T 1.1-2020'], 4)
+        expect(full).to eq(
+          'text' => 'GB/T 1.1-2020',
+          'tokens' => ['GB/T 1.1-2020'],
+          'complete' => true
+        )
       end
     end
   else
