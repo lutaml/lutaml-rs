@@ -6,15 +6,18 @@
 //! the canonical LML formatter, the `.lml` text parser, and the pure-LML
 //! runtime.
 pub mod bounds;
+pub mod capabilities;
 pub mod document;
 pub mod error;
 pub mod executable;
 pub mod formatter;
+pub mod include;
 pub mod live;
 pub mod parse;
 #[cfg(all(feature = "grammar", not(test)))]
 pub mod parser;
 pub mod runtime;
+pub mod schema;
 pub mod transfer;
 pub(crate) mod tree;
 mod validate;
@@ -27,6 +30,9 @@ pub use bounds::{
     CODE_MAX_INPUT_BYTES, CODE_MAX_NODES, CODE_MAX_RECURSION_DEPTH, CODE_MAX_TREE_DEPTH,
     DEFAULT_MAX_COLLECTION_LENGTH, DEFAULT_MAX_INPUT_BYTES, DEFAULT_MAX_NODES,
     DEFAULT_MAX_RECURSION_DEPTH, DEFAULT_MAX_TREE_DEPTH,
+};
+pub use capabilities::{
+    capability, refusal, tooling_capabilities, tooling_refusals, ToolingCapability, ToolingRefusal,
 };
 pub use document::{
     LmlAction, LmlAssociation, LmlAttribute, LmlCardinality, LmlCollection, LmlConstraint,
@@ -43,6 +49,7 @@ pub use formatter::{
     format_canonical, quote_always, quote_scalar, render_assignment, render_literal_value,
     CanonicalFormatter,
 };
+pub use include::{resolve_includes, IncludeFile, ResolvedIncludes};
 pub use live::{LiveDiagnostic, LiveInstanceInfo, LiveModel};
 pub use parse::{parse_lml, parse_lml_with_bounds};
 pub use runtime::{
@@ -50,6 +57,7 @@ pub use runtime::{
     CompiledAttribute, CompiledClass, CompiledDataType, CompiledEnum, CompiledModel,
     CompiledPrimitive, CompiledTypeRef, HydratedAttribute, HydratedInstance, LmlRuntime,
 };
+pub use schema::{SchemaOptions, JSON_SCHEMA_DIALECT};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 pub use transfer::{

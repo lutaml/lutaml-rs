@@ -1,0 +1,299 @@
+= LML tooling parity: includes, schemas, diagnostics, and bindings
+
+This document records the LML tooling parity implemented against the Ruby
+`lutaml` gem for https://github.com/lutaml/lutaml-rs/issues/74[lutaml-rs#74].
+The capability probe and named refusal clauses below are implemented in
+`src/lml/capabilities.rs`; `tests/lml_tooling.rs` keeps this page and the code
+in sync by asserting that every identifier appears in both places.
+
+== Scope and non-goals
+
+Implemented in this change:
+
+* single-document `include` and `require` resolution with relative paths,
+  missing-file diagnostics, cycle detection, flat-namespace collision
+  diagnostics, and a deterministic per-file SHA-256 manifest;
+* JSON Schema and YAML Schema generation for the declarative LML subset,
+  routed through `LmlRuntime::to_json_schema` / `to_yaml_schema` and their
+  `_for` / `_with` variants;
+* parser diagnostic codes on the hand-written `.lml` parser, span-accurate
+  errors, and live-model diagnostics that reuse the catalog codes and
+  remedies;
+* this capability matrix and named refusal clause list.
+
+Deliberately out of scope in this change:
+
+* `ext/ruby` and `ext/python` were not edited, so the new include manifest
+  and schema generation APIs are not exposed to the Ruby or Python bindings;
+* `docs/parity/inventory.yaml` was not edited;
+* the Rust CLI was not extended with the Ruby `lutaml-lml` commands;
+* XSD, RELAX NG, and schema-to-model-class generation remain unimplemented.
+
+== Capability matrix
+
+The probe `lutaml_rs::lml::tooling_capabilities()` reports compile-time facts
+only. Grammar capabilities follow the `grammar` Cargo feature; no environment
+variable or runtime probe changes the result.
+
+[cols="2,1,4",options="header"]
+|===
+| Capability id | Available | Detail
+
+| `lml.document_graph`
+| yes
+| Native LML document graph with JSON/YAML/XML transfers.
+
+| `lml.parse`
+| yes
+| Hand-written `.lml` recursive-descent parser over the declarative surface.
+
+| `lml.canonical_formatter`
+| yes
+| Canonical LML text form with byte-identical round trips.
+
+| `lml.include_resolution`
+| yes
+| Single-document `include`/`require` resolution with relative paths, cycle detection, and flat-namespace collision diagnostics.
+
+| `lml.include_manifest_sha256`
+| yes
+| Deterministic per-file SHA-256 manifest in `LmlRuntime::include_manifest`.
+
+| `lml.schema.json`
+| yes
+| JSON Schema generation for the declarative LML subset.
+
+| `lml.schema.yaml`
+| yes
+| YAML Schema generation for the declarative LML subset.
+
+| `lml.live_models`
+| yes
+| Incremental live instance models with source-offset span tracking.
+
+| `lml.source_spans`
+| yes
+| Byte offsets and line/column spans on positioned `.lml` and XML-transfer nodes.
+
+| `lml.parser_diagnostics`
+| `grammar` feature
+| Sealed PARG parser boundary with the structured Diagnostic catalog (requires the `grammar` feature).
+
+| `lml.grammar_lens`
+| `grammar` feature
+| Grammar lenses and constrained generation artifacts (requires the `grammar` feature).
+
+| `lml.cli.bundle_generate_check`
+| yes
+| `lutaml-rs` binary generates and checks portable bundle artifacts.
+
+| `lml.cli.lutaml_lml_commands`
+| no
+| Ruby `lutaml-lml` export/verify/import/generate-ruby commands are not implemented in the Rust binary.
+
+| `binding.ruby.lml_tooling`
+| no
+| `ext/ruby` is not extended with the new include-manifest or schema-generation APIs.
+
+| `binding.python.lml_tooling`
+| no
+| `ext/python` is not extended with the new include-manifest or schema-generation APIs.
+|===
+
+== Include and require resolution
+
+`src/lml/include.rs` ports `Lutaml::Lml::IncludeResolver` onto the native
+document graph. `LmlRuntime::from_lml`, `from_file`, and `from_directory`
+resolve references before canonical identity is computed.
+
+Semantics matching Ruby:
+
+* Paths resolve relative to the directory of the including file, or the
+  current working directory for inline text. Path expansion is lexical
+  (`File.expand_path` style) and does not resolve symlinks.
+* An unreadable include is refused with diagnostic code `parse/LML-003` and
+  the message `cannot read include <path>: <reason>`.
+* Cycles are refused with `parse/LML-003` and `circular include detected:
+  <path>`; the chain tracks the active include stack.
+* Includes splice into a flat namespace. A duplicate top-level class, data
+  type, or enum name is refused with `validation/LML-V01` and the message
+  `duplicate declaration "<name>" (included from <path>); includes resolve
+  into a flat namespace`, never silently overridden.
+* The spliced collections follow Ruby's `IncludeResolver::DECLARATIONS` list:
+  classes, data types, enums, packages, namespaces, primitives, associations,
+  diagrams, groups, serialization mappings, requires, and instances.
+* Include paths are consumed on resolution.
+
+Rust extension and documented divergence:
+
+* `require` references are resolved through the same file pipeline as
+  `include` because the existing runtime already resolved them; Ruby keeps
+  `require` as document data. File and directory loads treat a missing
+  `require` as an error, while inline `from_lml` text tolerates an
+  unresolvable `require` so graphs carrying a dangling `require` still
+  round-trip. A missing `include` is always an error.
+* `LmlRuntime::include_manifest()` returns `IncludeFile { path, sha256 }`
+  entries in depth-first read order. For file loads the root file is listed
+  first, followed by each included or required file; inline text has no root
+  entry. Paths are lexically normalized absolute paths and digests are
+  `sha256:<hex>` over the exact file bytes. Entries verify with
+  `IncludeFile::verify`.
+
+The self-contained fixtures under `tests/fixtures/lml/includes/` mirror the
+Ruby `include_resolver_spec.rb` cases.
+
+== Schema generation
+
+`LmlRuntime::to_json_schema()` generates the schema for the inferred root;
+`to_json_schema_for(root)`, `to_json_schema_with(root, options)`,
+`to_yaml_schema()`, `to_yaml_schema_for(root)`, and `to_yaml_schema_with` cover
+explicit roots and options. `schema_value` exposes the shared JSON structure.
+
+`SchemaOptions` accepts `id`, `title`, `description`, and `pretty`, matching the
+Ruby generator keywords. As in Ruby's `BaseSchema`, `title` is accepted and
+not emitted.
+
+Supported subset and Ruby-matching rules:
+
+* Root selection matches `Lutaml::Lml::LoadedModel`: when no root is given the
+  only type not referenced by another type becomes the root; multiple
+  candidates fail with `Specify a schema root; candidates: ...`; no classes
+  fails with `Specify a schema root; no top-level classes (loaded classes:
+  ...)`; an unknown root fails with `Unknown schema root "<name>"; candidates:
+  ...`.
+* Root document keys are `$schema` (`https://json-schema.org/draft/2020-12/schema`),
+  optional `$id`, optional `description`, `$ref`, and `$defs`.
+* Definitions are `{"type": "object", "additionalProperties": false,
+  "properties": ...}` in root-first depth-first registration order, with
+  optional `description`.
+* Primitive types follow the LML compiler's `TYPE_MAP`: `Integer`/`integer`
+  become `integer`, `Boolean`/`boolean` become `boolean`, `Float`/`float`
+  become `number`, and every other name (including `String`, `Date`, `Time`,
+  `Uri`, `reference:(...)`, and unknown names) becomes `string`. Non-collection
+  primitives carry a nullable type list `[type, "null"]`.
+* Collection cardinality (`max > 1`, unbounded `*`/`n`/`N`/`unbounded`, or a
+  minimum above 1 without a maximum) emits `{"type": "array", "items": ...}`;
+  item schemas are non-nullable. Exact Ruby parse errors for unrecognized
+  cardinality tokens surface as `contract/LML-C04`.
+* Attributes without an explicit cardinality carry `"default": null`; `0..1`
+  does too; declared `default` properties are cast to the primitive type
+  (string, integer, number, boolean); explicit cardinality constraints without
+  a declared default omit the key, matching the Ruby `ModelCompiler` option
+  rules. `required` is not emitted because the Ruby generator does not emit it
+  for LML models.
+* `values { ... }` sets synthesize an anonymous enum definition named
+  `<Class><AttributeCamel>Values` and reference it with `$ref`; enum
+  definitions carry `value` (`type`, `default` = first value, `enum`),
+  `description`, and declared `member_fields` properties.
+* Class, data type, enum, and attribute definitions become `description`
+  values; properties referencing models emit `$ref` (wrapped in `items` for
+  collections) plus the attribute description.
+* Recursive and mutually recursive references terminate through the shared
+  `$defs` seen set.
+* JSON output is compact by default and two-space pretty with `pretty: true`.
+  YAML output starts with `%YAML 1.1` and is structurally identical to the
+  JSON schema.
+
+Unsupported schema options are rejected by the Rust type (`SchemaOptions`
+carries only the four Ruby keywords) and named by the refusal clause
+`schema/unsupported_option`; unsupported constructs refuse with the codes in
+the next section.
+
+== Diagnostics and source spans
+
+* `parse_lml` errors carry catalog codes (`parse/LML-001` for syntax,
+  `parse/LML-002` for unterminated block comments, `parse/LML-003` for include
+  resolution), byte/line/column spans, and the Ruby remedy text.
+* With the `grammar` feature, `Lutaml::Lml::Diagnostic` parity is checked
+  against all 22 Ruby catalog codes, severities, and remedies; the Rust catalog
+  appends the five `security/LML-S01`..`S05` bound codes.
+* `LiveModel` diagnostics reuse parser codes and remedies and carry real spans;
+  declaration and instance positions expose byte offsets and line/column ranges
+  through `SourcePosition::byte_range` and `SourcePosition::span`.
+* JSON and YAML transfer adapters remain unpositioned (named below).
+
+== Named refusal clauses
+
+The list below matches `tooling_refusals()` and its identifier constants.
+
+[cols="3,1,4",options="header"]
+|===
+| Refusal id | Scope | Meaning
+
+| `schema/unsupported_enum_from_table`
+| schema
+| Schema generation refuses an enum declared with `from_table` because expanding the table requires an artifact file that native schema generation does not load.
+
+| `schema/unsupported_default_value`
+| schema
+| Schema generation refuses a declared default literal that cannot be cast to the attribute's primitive JSON type.
+
+| `schema/unsupported_option`
+| schema
+| Schema options outside `id`, `title`, `description`, and `pretty` are not accepted; `title` is accepted and ignored like the Ruby generator.
+
+| `schema/unsupported_xsd`
+| schema
+| XSD generation, import, and schema compilation are not implemented in the Rust crate.
+
+| `schema/unsupported_relaxng`
+| schema
+| RELAX NG (RNG/RNC) generation and compilation are not implemented in the Rust crate.
+
+| `schema/unsupported_model_classes`
+| schema
+| Generating model classes back from a schema (Ruby `generate_model_classes`) is not implemented.
+
+| `live/unsupported_shape`
+| live
+| Live model edits outside instance attribute values and nested instances are refused with `live/unsupported_shape`.
+
+| `live/transfer_spans_unpositioned`
+| live
+| JSON and YAML transfer adapters decode through serde and carry no source positions; spans cover `.lml` and XML-transfer documents.
+
+| `cli/lutaml_lml_commands`
+| cli
+| The Rust CLI exposes bundle `generate`/`check` only; the Ruby `lutaml-lml` export, verify, import, and generate-ruby commands are absent.
+
+| `binding/ruby_lml_tooling`
+| binding
+| `ext/ruby` was not edited for this parity change; the include manifest and schema generation APIs are not exposed to Ruby bindings.
+
+| `binding/python_lml_tooling`
+| binding
+| `ext/python` was not edited for this parity change; the include manifest and schema generation APIs are not exposed to Python bindings.
+|===
+
+== Binding and CLI gaps
+
+[cols="1,1,3",options="header"]
+|===
+| Surface | Status | Gap
+
+| Rust API (`lutaml_rs::lml`)
+| implemented
+| Document graph, parser, transfers, include resolution and manifest, JSON/YAML schema generation, live models, capabilities.
+
+| `ext/ruby`
+| not touched
+| Named refusal `binding/ruby_lml_tooling`; no new include-manifest or schema API is exposed through the Ruby binding.
+
+| `ext/python`
+| not touched
+| Named refusal `binding/python_lml_tooling`; no new include-manifest or schema API is exposed through the Python binding.
+
+| Rust CLI (`lutaml-rs`)
+| partial
+| Bundle `generate`/`check` exist; the Ruby `lutaml-lml` commands are refused by name `cli/lutaml_lml_commands`.
+|===
+
+== Verification
+
+Targeted tests for this page:
+
+[source,sh]
+----
+cargo test --test lml_include --test lml_schema --test lml_tooling
+cargo test --features grammar --test lml_tooling
+----

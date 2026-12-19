@@ -18,6 +18,7 @@ use super::bounds::LmlSecurityBounds;
 use super::document::*;
 use super::error::{LmlError, LmlResult};
 use super::formatter::format_canonical;
+use super::include::{self, IncludeFile};
 use super::parse::{parse_lml, parse_lml_with_bounds};
 use super::transfer;
 use std::collections::{BTreeMap, BTreeSet};
@@ -136,6 +137,7 @@ pub struct LmlRuntime {
     document: LmlDocument,
     model: CompiledModel,
     source_path: Option<String>,
+    manifest: Vec<IncludeFile>,
 }
 
 impl LmlRuntime {
@@ -153,11 +155,12 @@ impl LmlRuntime {
     /// Parse LML text into a runtime under explicit grammar security bounds.
     pub fn from_lml_with_bounds(source: &str, bounds: &LmlSecurityBounds) -> LmlResult<Self> {
         let document = parse_lml_with_bounds(source, bounds)?;
-        let base = std::env::current_dir().unwrap_or_else(|_| Path::new(".").to_path_buf());
-        let mut visited = BTreeSet::new();
-        let document = resolve_document_references(document, &base, &mut visited, false, bounds)?;
+        let resolved = include::resolve_includes(document, None, bounds, false)?;
+        let document = resolved.document;
         bounds.validate_document(&document)?;
-        Ok(Self::from_document(document))
+        let mut runtime = Self::from_document(document);
+        runtime.manifest = resolved.manifest;
+        Ok(runtime)
     }
 
     /// Parse LML from a file path.
@@ -165,21 +168,26 @@ impl LmlRuntime {
         let path = path.as_ref();
         let text = std::fs::read_to_string(path)
             .map_err(|error| LmlError::io(format!("cannot read {}: {error}", path.display())))?;
+        let bounds = LmlSecurityBounds::default();
         let document = parse_lml(&text)?;
-        let base = path
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| Path::new(".").to_path_buf());
-        let mut visited = BTreeSet::new();
-        let document = resolve_document_references(
-            document,
-            &base,
-            &mut visited,
-            true,
-            &LmlSecurityBounds::default(),
-        )?;
+        let resolved = include::resolve_includes(document, Some(path), &bounds, true)?;
+        let document = resolved.document;
+        bounds.validate_document(&document)?;
         let mut runtime = Self::from_document(document);
         runtime.source_path = Some(path.to_string_lossy().into_owned());
+        let root_path = include::normalize_absolute(path)
+            .to_string_lossy()
+            .into_owned();
+        let mut manifest = vec![IncludeFile {
+            path: root_path,
+            sha256: IncludeFile::digest(text.as_bytes()),
+        }];
+        for entry in resolved.manifest {
+            if !manifest.iter().any(|known| known.path == entry.path) {
+                manifest.push(entry);
+            }
+        }
+        runtime.manifest = manifest;
         Ok(runtime)
     }
 
@@ -252,6 +260,7 @@ impl LmlRuntime {
             document,
             model,
             source_path: None,
+            manifest: Vec::new(),
         }
     }
 
@@ -269,6 +278,17 @@ impl LmlRuntime {
 
     pub fn source_path(&self) -> Option<&str> {
         self.source_path.as_deref()
+    }
+
+    /// The per-file SHA-256 manifest of every file read while resolving this
+    /// runtime's `include`/`require` references.
+    ///
+    /// For file loads the root file is listed first, followed by each
+    /// included or required file in depth-first resolution order. Inline
+    /// text has no root file entry. Paths are lexically normalized absolute
+    /// paths and digests use the `sha256:<hex>` form.
+    pub fn include_manifest(&self) -> &[IncludeFile] {
+        &self.manifest
     }
 
     pub fn class(&self, name: &str) -> Option<&CompiledClass> {
@@ -594,12 +614,19 @@ pub fn load_directory(path: impl AsRef<Path>) -> LmlResult<LmlRuntime> {
     collect_lml_files(path, &mut files)?;
     files.sort();
     let mut document = LmlDocument::default();
+    let mut manifest: Vec<IncludeFile> = Vec::new();
     for file in &files {
         let runtime = LmlRuntime::from_file(file)?;
+        for entry in runtime.include_manifest() {
+            if !manifest.iter().any(|known| known.path == entry.path) {
+                manifest.push(entry.clone());
+            }
+        }
         merge_documents(&mut document, runtime.into_document());
     }
     let mut runtime = LmlRuntime::from_document(document);
     runtime.source_path = Some(path.to_string_lossy().into_owned());
+    runtime.manifest = manifest;
     Ok(runtime)
 }
 
@@ -1054,54 +1081,4 @@ fn merge_documents(target: &mut LmlDocument, source: LmlDocument) {
             None => target.instances = Some(instances),
         }
     }
-}
-
-fn resolve_document_references(
-    mut document: LmlDocument,
-    base: &Path,
-    visited: &mut BTreeSet<String>,
-    strict: bool,
-    bounds: &LmlSecurityBounds,
-) -> LmlResult<LmlDocument> {
-    let references: Vec<String> = document
-        .include_paths
-        .iter()
-        .chain(document.requires.iter())
-        .filter(|path| !path.trim().is_empty())
-        .cloned()
-        .collect();
-    document.include_paths.clear();
-    document.requires.clear();
-    for reference in references {
-        let path = Path::new(&reference);
-        let resolved = if path.is_absolute() {
-            path.to_path_buf()
-        } else {
-            base.join(path)
-        };
-        let key = resolved.to_string_lossy().into_owned();
-        if !visited.insert(key.clone()) {
-            continue;
-        }
-        let text = match std::fs::read_to_string(&resolved) {
-            Ok(text) => text,
-            Err(_) if !strict => continue,
-            Err(error) => {
-                return Err(LmlError::io(format!(
-                    "cannot read {}: {error}",
-                    resolved.display()
-                )))
-            }
-        };
-        bounds.check_input(&text)?;
-        let parsed = parse_lml_with_bounds(&text, bounds)?;
-        let child_base = resolved
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| Path::new(".").to_path_buf());
-        let resolved_document =
-            resolve_document_references(parsed, &child_base, visited, strict, bounds)?;
-        merge_documents(&mut document, resolved_document);
-    }
-    Ok(document)
 }

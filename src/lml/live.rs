@@ -2060,12 +2060,22 @@ fn locate_in_instance_mut<'a>(
 // ---------------------------------------------------------------------------
 
 fn diagnostic_from_lml_error(error: &LmlError) -> LiveDiagnostic {
-    let code = if error.message.to_ascii_lowercase().contains("block comment") {
-        "parse/LML-002"
-    } else {
-        "parse/LML-001"
+    let code = error.code.clone().unwrap_or_else(|| {
+        if error.message.to_ascii_lowercase().contains("block comment") {
+            "parse/LML-002".into()
+        } else {
+            "parse/LML-001".into()
+        }
+    });
+    let remedy = match code.as_str() {
+        "parse/LML-001" => Some("Fix the syntax at the reported position."),
+        "parse/LML-002" => Some("Terminate the block comment with */."),
+        _ => None,
     };
     let mut diagnostic = LiveDiagnostic::new(code, error.message.clone());
+    if let Some(remedy) = remedy {
+        diagnostic.remedy = Some(remedy.to_string());
+    }
     if let Some(span) = error.span {
         diagnostic.span = Some(span);
     } else if let (Some(line), Some(column)) = (error.line, error.column) {
