@@ -1744,3 +1744,33 @@ fn graph_delta_put_matches_full_snapshot_and_refuses_unsupported_changes() {
     let error = graph.delta_put_json("{ not json").unwrap_err();
     assert_eq!(error.clause, DELTA_UNSUPPORTED);
 }
+
+#[test]
+fn editing_followup_surfaces_are_named_refusals() {
+    use lutaml_rs::edit::{
+        unsupported_clause, HOST_DELTA_PUT_UNSUPPORTED, PATH_FILTER_UNSUPPORTED,
+        PATH_PATCH_WIRE_UNSUPPORTED,
+    };
+    assert_eq!(
+        unsupported_clause("path_filter"),
+        Some(PATH_FILTER_UNSUPPORTED)
+    );
+    assert_eq!(
+        unsupported_clause("path_patch_wire"),
+        Some(PATH_PATCH_WIRE_UNSUPPORTED)
+    );
+    assert_eq!(
+        unsupported_clause("host_delta_put"),
+        Some(HOST_DELTA_PUT_UNSUPPORTED)
+    );
+    assert_eq!(PATH_FILTER_UNSUPPORTED, "edit.path_filter_unsupported");
+    assert_eq!(
+        PATH_PATCH_WIRE_UNSUPPORTED,
+        "edit.path_patch_wire_unsupported"
+    );
+    assert_eq!(
+        HOST_DELTA_PUT_UNSUPPORTED,
+        "edit.host_delta_put_unsupported"
+    );
+    assert_eq!(unsupported_clause("unknown"), None);
+}

@@ -29,6 +29,30 @@ pub const RESIDUE_MOVE_UNSUPPORTED: &str = "edit.residue_move_unsupported";
 /// Removing a node discards the residue tokens attached to that node.
 pub const RESIDUE_NODE_REMOVAL: &str = "edit.residue_node_removal";
 
+/// Ruby `Lutaml::Path` filter expressions, glob patterns, and deep wildcards
+/// are outside the concrete Rust graph path parser.
+pub const PATH_FILTER_UNSUPPORTED: &str = "edit.path_filter_unsupported";
+/// Ruby `Lutaml::Path::Patch` JSON wire composition is not ported.
+pub const PATH_PATCH_WIRE_UNSUPPORTED: &str = "edit.path_patch_wire_unsupported";
+/// Plan delta put is a Rust API only; host bindings do not expose it.
+pub const HOST_DELTA_PUT_UNSUPPORTED: &str = "edit.host_delta_put_unsupported";
+
+/// Named refusal clauses for editing surfaces outside this crate's executable
+/// implementation. Each maps a stable surface key to its clause identifier.
+pub const UNSUPPORTED_SURFACES: &[(&str, &str)] = &[
+    ("path_filter", PATH_FILTER_UNSUPPORTED),
+    ("path_patch_wire", PATH_PATCH_WIRE_UNSUPPORTED),
+    ("host_delta_put", HOST_DELTA_PUT_UNSUPPORTED),
+];
+
+/// Look up the named refusal clause for an editing surface key.
+pub fn unsupported_clause(surface: &str) -> Option<&'static str> {
+    UNSUPPORTED_SURFACES
+        .iter()
+        .find(|(key, _)| *key == surface)
+        .map(|(_, clause)| *clause)
+}
+
 /// A deterministic delta-put refusal naming the unsupported capability.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeltaError {
