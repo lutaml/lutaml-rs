@@ -266,14 +266,15 @@ RSpec.describe Lutaml::Native do
     it 'reports the crate version' do
       expect(described_class.version).to match(/\A\d+\.\d+\.\d+\z/)
       expect(described_class::VERSION).to eq(described_class.version)
+      expect(described_class.contract_version).to eq(1)
     end
 
     it 'claims only implemented lanes as symbols' do
       capabilities = described_class.capabilities
       expect(capabilities).to all(be_a(Symbol))
-      expect(capabilities).to include(:kv_hydrate, :kv_emit)
+      expect(capabilities).to include(:kv_hydrate, :kv_emit, :graph, :registry)
       expect(capabilities).not_to include(:xml_hydrate, :xml_emit)
-      expect(capabilities - %i[kv_hydrate kv_emit lml_parse grammar_lens constrained_decoding canonical_equivalence])
+      expect(capabilities - %i[kv_hydrate kv_emit graph registry lml_parse grammar_lens constrained_decoding canonical_equivalence])
         .to be_empty
     end
 

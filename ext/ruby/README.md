@@ -2,7 +2,7 @@
 
 From this directory in a lutaml-rs checkout, run `bundle install` and
 `bundle exec rake compile:dev spec`. Building from source uses Rust, Ruby
-headers, and the published `lutaml-rs =0.1.3` crate; the generated-bundle
+headers, and the published `lutaml-rs =0.1.4` crate; the generated-bundle
 fixture is bundled at `fixtures/ruby_portable_interop.json`, so a standalone
 copy of `ext/ruby` builds with `gem build lutaml-rs.gemspec` without the
 repository root.
@@ -25,9 +25,11 @@ unchanged for existing callers).
 
 - `Lutaml::Native.version` — crate version string (`Lutaml::Native::VERSION`).
 - `Lutaml::Native.capabilities` — Symbols for the implemented lanes:
-  `:kv_hydrate`, `:kv_emit`, plus `:lml_parse`, `:grammar_lens`, and
-  `:constrained_decoding` when the extension is built with the optional
-  `grammar` feature. XML lanes are intentionally not claimed.
+  `:kv_hydrate`, `:kv_emit`, `:graph`, `:registry`, plus `:lml_parse`,
+  `:grammar_lens`, `:constrained_decoding` (grammar feature), and
+  `:canonical_equivalence` (canon feature). XML lanes are intentionally not
+  claimed. `Lutaml::Native.contract_version` returns the companion contract
+  version (`1`).
 - `Lutaml::Native.register_plan(model_id, format, register,
   context_generation, plan)` — parse/validate a plan graph (JSON String or
   Hash) and return a `Lutaml::Native::PlanHandle`. `format` is one of
