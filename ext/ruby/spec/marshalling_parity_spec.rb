@@ -204,10 +204,10 @@ RSpec.describe 'Ruby host marshalling parity' do
     native.register_plan(model, format, register, generation, plan)
   end
 
-  def deep_hash_hops(hash)
+  def deep_hash_hops(value)
     hops = 0
-    current = hash
-    while current.is_a?(Hash)
+    current = value
+    while current.is_a?(Hash) || current.is_a?(Lutaml::Native::ModelValue)
       child = current[:child] || current['child']
       break unless child
 

@@ -7,7 +7,8 @@
 //! callers.
 
 use lutaml_rs::ContractError;
-use magnus::{function, method, prelude::*, Error, Module, RArray, RHash, Ruby};
+use magnus::typed_data::Obj;
+use magnus::{function, method, prelude::*, Error, Integer, Module, RArray, RHash, Ruby, Value};
 
 pub use lutaml_rs::{contracts, values};
 
@@ -89,12 +90,70 @@ fn argument_error(ruby: &Ruby, error: &ContractError) -> Error {
     Error::new(ruby.exception_arg_error(), error.to_string())
 }
 
-fn validate_bundle(ruby: &Ruby) -> Result<RHash, Error> {
-    let identity = ruby.hash_new();
-    identity.aset(ruby.to_symbol("id"), BUNDLE_ID)?;
-    identity.aset(ruby.to_symbol("version"), BUNDLE_VERSION)?;
-    identity.aset(ruby.to_symbol("checksum"), BUNDLE_CHECKSUM)?;
-    Ok(identity)
+/// `LutamlRs::BundleIdentity` — the compiled bundle's identity, returned by
+/// `LutamlRs.validate_bundle`.
+#[magnus::wrap(class = "LutamlRs::BundleIdentity", free_immediately)]
+struct BundleIdentityHandle {
+    id: &'static str,
+    version: u32,
+    checksum: &'static str,
+}
+
+impl BundleIdentityHandle {
+    fn id(&self) -> &'static str {
+        self.id
+    }
+
+    fn version(&self) -> u32 {
+        self.version
+    }
+
+    fn checksum(&self) -> &'static str {
+        self.checksum
+    }
+
+    fn eq(&self, other: Value) -> bool {
+        match Obj::<Self>::try_convert(other) {
+            Ok(other) => {
+                self.id == other.id
+                    && self.version == other.version
+                    && self.checksum == other.checksum
+            }
+            Err(_) => false,
+        }
+    }
+
+    fn hash_value(ruby: &Ruby, this: &Self) -> Result<Integer, Error> {
+        let fields = ruby.ary_new_capa(4);
+        fields.push(ruby.to_symbol("BundleIdentity"))?;
+        fields.push(this.id)?;
+        fields.push(this.version)?;
+        fields.push(this.checksum)?;
+        fields.funcall("hash", ())
+    }
+
+    fn to_h(ruby: &Ruby, this: &Self) -> Result<RHash, Error> {
+        let hash = ruby.hash_new();
+        hash.aset(ruby.to_symbol("id"), this.id)?;
+        hash.aset(ruby.to_symbol("version"), this.version)?;
+        hash.aset(ruby.to_symbol("checksum"), this.checksum)?;
+        Ok(hash)
+    }
+
+    fn inspect(&self) -> String {
+        format!(
+            "#<LutamlRs::BundleIdentity id={:?} version={} checksum={:?}>",
+            self.id, self.version, self.checksum
+        )
+    }
+}
+
+fn validate_bundle(ruby: &Ruby) -> Result<Obj<BundleIdentityHandle>, Error> {
+    Ok(ruby.obj_wrap(BundleIdentityHandle {
+        id: BUNDLE_ID,
+        version: BUNDLE_VERSION,
+        checksum: BUNDLE_CHECKSUM,
+    }))
 }
 
 #[magnus::wrap(class = "LutamlRs::Record", free_immediately)]
@@ -193,6 +252,7 @@ fn define_lutaml_native(ruby: &Ruby) -> Result<(), Error> {
     native.define_singleton_method("emit_kv_json", function!(plan_api::emit_kv_json, -1))?;
     native.define_singleton_method("emit_models", function!(plan_api::emit_models, -1))?;
 
+    plan_api::init(ruby, native)?;
     graph_api::init(ruby, native)?;
     #[cfg(feature = "grammar")]
     grammar_api::init(ruby, native)?;
@@ -205,6 +265,18 @@ fn define_lutaml_native(ruby: &Ruby) -> Result<(), Error> {
 fn init(ruby: &Ruby) -> Result<(), Error> {
     let module = ruby.define_module("LutamlRs")?;
     module.define_singleton_method("validate_bundle", function!(validate_bundle, 0))?;
+
+    let bundle_identity = module.define_class("BundleIdentity", ruby.class_object())?;
+    bundle_identity.undef_default_alloc_func();
+    bundle_identity.define_method("id", method!(BundleIdentityHandle::id, 0))?;
+    bundle_identity.define_method("version", method!(BundleIdentityHandle::version, 0))?;
+    bundle_identity.define_method("checksum", method!(BundleIdentityHandle::checksum, 0))?;
+    bundle_identity.define_method("==", method!(BundleIdentityHandle::eq, 1))?;
+    bundle_identity.define_method("eql?", method!(BundleIdentityHandle::eq, 1))?;
+    bundle_identity.define_method("hash", method!(BundleIdentityHandle::hash_value, 0))?;
+    bundle_identity.define_method("to_h", method!(BundleIdentityHandle::to_h, 0))?;
+    bundle_identity.define_method("to_s", method!(BundleIdentityHandle::inspect, 0))?;
+    bundle_identity.define_method("inspect", method!(BundleIdentityHandle::inspect, 0))?;
 
     let record = module.define_class("Record", ruby.class_object())?;
     record.undef_default_alloc_func();

@@ -33,7 +33,12 @@ RSpec.describe 'Lutaml::Native graph host bindings' do
     expect(root.handle).to eq(1)
     expect(root.node_id).to eq(1)
     expect(root.model_id).to eq('Person@default')
-    expect(root.name).to eq('local_name' => 'person', 'namespace_uri' => 'urn:test:person')
+    expect(root.name).to be_a(Lutaml::Native::QualifiedName)
+    expect(root.name.local_name).to eq('person')
+    expect(root.name.namespace_uri).to eq('urn:test:person')
+    expect(root.name.to_h).to eq(
+      'local_name' => 'person', 'namespace_uri' => 'urn:test:person'
+    )
 
     root.set_attribute('name', 'Alice')
     root.set_attribute('age', 30)
@@ -88,15 +93,45 @@ RSpec.describe 'Lutaml::Native graph host bindings' do
 
     mentor = graph.create('Person@default', parent: root, attribute: 'mentor')
     expect(mentor.handle).to eq(7)
-    expect(root.attribute('mentor')['value']).to eq(
-      'kind' => 'single', 'value' => { 'kind' => 'node', 'node' => 7 }
+    mentor_slot = root.attribute('mentor')
+    expect(mentor_slot).to be_a(Lutaml::Native::Slot)
+    expect(mentor_slot.key.model_id).to eq('Person@default')
+    expect(mentor_slot.key.attribute_id).to eq('mentor')
+    expect(mentor_slot.name.local_name).to eq('mentor')
+    expect(mentor_slot.value).to be_a(Lutaml::Native::SlotValue)
+    expect(mentor_slot.value.kind).to eq(:single)
+    expect(mentor_slot.value.value).to be_a(Lutaml::Native::GraphValue)
+    expect(mentor_slot.value.value.kind).to eq(:node)
+    expect(mentor_slot.value.value.node_id).to eq(7)
+    expect(mentor_slot.to_h).to eq(
+      'key' => { 'model_id' => 'Person@default', 'attribute_id' => 'mentor' },
+      'name' => { 'local_name' => 'mentor' },
+      'value' => {
+        'kind' => 'single',
+        'value' => { 'kind' => 'node', 'node' => 7 }
+      }
     )
-    expect(graph.get_path('address.city')['value']['kind']).to eq('absent')
+    address_slot = graph.get_path('address.city')
+    expect(address_slot).to be_a(Lutaml::Native::Slot)
+    expect(address_slot.value.kind).to eq(:absent)
+    expect(address_slot.value.absent?).to be(true)
 
     graph.remove_path('tags')
-    expect(root.attribute('name')['value']).to eq(
-      'kind' => 'single',
-      'value' => { 'kind' => 'text', 'builtin' => 'string', 'value' => 'Alice' }
+    name_slot = root.attribute('name')
+    expect(name_slot.value.kind).to eq(:single)
+    name_value = name_slot.value.value
+    expect(name_value).to be_a(Lutaml::Native::GraphValue)
+    expect(name_value.kind).to eq(:text)
+    expect(name_value.builtin).to eq('string')
+    expect(name_value.value).to eq('Alice')
+    expect(name_value.to_ruby).to eq('Alice')
+    expect(name_slot.to_h).to eq(
+      'key' => { 'model_id' => 'Person@default', 'attribute_id' => 'name' },
+      'name' => { 'local_name' => 'name' },
+      'value' => {
+        'kind' => 'single',
+        'value' => { 'kind' => 'text', 'builtin' => 'string', 'value' => 'Alice' }
+      }
     )
 
     removable = graph.create('Person@default')
@@ -139,16 +174,27 @@ RSpec.describe 'Lutaml::Native graph host bindings' do
     expect(graph.children(root).map(&:handle)).to eq([6])
     expect(root.children.first.handle).to eq(6)
     expect(child.children).to eq([])
-    expect(root.residue).to eq(
-      [{ 'kind' => 'comment', 'payload' => 'hello', 'position' => 0 }]
+    token = root.residue.first
+    expect(token).to be_a(Lutaml::Native::ResidueToken)
+    expect(token.kind).to eq('comment')
+    expect(token.payload).to eq('hello')
+    expect(token.position).to eq(0)
+    expect(token.to_h).to eq(
+      'kind' => 'comment', 'payload' => 'hello', 'position' => 0
     )
-    expect(root.links).to eq(
-      [{ 'from' => 1, 'to' => 4, 'label' => { 'local_name' => 'knows' } }]
+    link = root.links.first
+    expect(link).to be_a(Lutaml::Native::Link)
+    expect(link.from).to eq(1)
+    expect(link.to).to eq(4)
+    expect(link.label).to be_a(Lutaml::Native::QualifiedName)
+    expect(link.label.local_name).to eq('knows')
+    expect(link.to_h).to eq(
+      'from' => 1, 'to' => 4, 'label' => { 'local_name' => 'knows' }
     )
     expect(graph.nodes.first.handle).to eq(1)
     friend_slot = graph.get_path('friends[0].name')
-    expect(friend_slot).to be_a(Hash)
-    expect(friend_slot.dig('value', 'value', 'value')).to eq('Bob')
+    expect(friend_slot).to be_a(Lutaml::Native::Slot)
+    expect(friend_slot.value.value.value).to eq('Bob')
   end
 
   it 'materializes dirty sets, mutation log, and neutral value maps' do
@@ -159,7 +205,11 @@ RSpec.describe 'Lutaml::Native graph host bindings' do
       entry['node'] == 1 &&
         entry['attributes'].any? { |key| key['attribute_id'] == 'name' }
     end).to be(true)
-    expect(graph.mutation_log.length).to eq(JSON.parse(graph.snapshot_json)['revision'])
+    log = graph.mutation_log
+    expect(log.length).to eq(JSON.parse(graph.snapshot_json)['revision'])
+    expect(log.first).to be_a(Lutaml::Native::MutationRecord)
+    expect(log.first.seq).to eq(1)
+    expect(log.first.to_h).to include('seq' => 1, 'op' => 'create')
     graph.clear_dirty
     expect(graph.dirty).to eq('nodes' => [])
 
@@ -174,7 +224,20 @@ RSpec.describe 'Lutaml::Native graph host bindings' do
     expect(graph.revision).to eq(JSON.parse(fixture.fetch('snapshot'))['revision'])
     node = graph.node(1)
     expect(node.handle).to eq(1)
-    expect(node.attribute('name').dig('value', 'value', 'value')).to eq('Alicia')
+    name_slot = node.attribute('name')
+    expect(name_slot).to be_a(Lutaml::Native::Slot)
+    expect(name_slot.value.value.value).to eq('Alicia')
+    typed_node = node.node
+    expect(typed_node).to be_a(Lutaml::Native::Node)
+    expect(typed_node.id).to eq(1)
+    expect(typed_node.model_id).to eq('Person@default')
+    expect(typed_node.name).to be_a(Lutaml::Native::QualifiedName)
+    expect(typed_node.name.local_name).to eq('person')
+    expect(typed_node.slots.map(&:to_h)).to include(name_slot.to_h)
+    expect(typed_node.children).to eq([6])
+    expect(typed_node.to_h).to include(
+      'id' => 1, 'model_id' => 'Person@default'
+    )
     expect(graph.schema_json).to eq(Lutaml::Native::Graph.new(schema).schema_json)
 
     error = expect_graph_error(:invalid_wire) do
@@ -202,4 +265,62 @@ RSpec.describe 'Lutaml::Native graph host bindings' do
     expect(root).not_to eq(graph.create('Person@default'))
     expect(root.compile_path('')['kind']).to eq('node')
   end
+
+  it 'round-trips typed graph values and records typed inputs' do
+    graph = Lutaml::Native::Graph.new(schema)
+    root = graph.create('Person@default')
+    root.set_attribute('tags', %w[a b])
+    entry = root.get_entry('tags', 1)
+    expect(entry).to be_a(Lutaml::Native::GraphValue)
+    expect(entry.kind).to eq(:text)
+    expect(entry.value).to eq('b')
+    expect(entry.to_ruby).to eq('b')
+    slot = root.attribute('tags')
+    expect(slot.value.kind).to eq(:collection)
+    expect(slot.value.items.map(&:value)).to eq(%w[a b])
+
+    graph.add_residue(root, 'kind' => 'note', 'payload' => { 'k' => 'v' })
+    added = root.residue.first
+    expect(added).to be_a(Lutaml::Native::ResidueToken)
+    expect(added.to_h).to eq('kind' => 'note', 'payload' => { 'k' => 'v' })
+    expect(added.payload).to eq('k' => 'v')
+    graph.add_residue(root, added)
+    expect(root.residue.length).to eq(2)
+
+    root.set_attribute('name', entry)
+    expect(root.attribute('name').value.value.value).to eq('b')
+  end
+
+
+  it 'exposes equality, hashing, and inspect on graph value objects' do
+    graph = Lutaml::Native::Graph.new(schema)
+    root = graph.create('Person@default')
+    root.set_attribute('name', 'Alicia')
+    slot = root.attribute('name')
+    expect(slot).to eq(root.attribute('name'))
+    expect(slot.hash).to eq(root.attribute('name').hash)
+    expect(slot.inspect).to include('Lutaml::Native::Slot')
+    expect(slot.value).to eq(root.attribute('name').value)
+    expect(slot.value.inspect).to include('Lutaml::Native::SlotValue')
+    value = slot.value.value
+    expect(value).to eq(root.attribute('name').value.value)
+    expect(value.hash).to eq(root.attribute('name').value.value.hash)
+    expect(value.to_h).to eq(
+      'kind' => 'text', 'builtin' => 'string', 'value' => 'Alicia'
+    )
+    expect(value.inspect).to include('Lutaml::Native::GraphValue')
+    expect(root.name).to eq(graph.node(1).name)
+    expect(root.name.hash).to eq(graph.node(1).name.hash)
+    expect(root.name.inspect).to include('Lutaml::Native::QualifiedName')
+    graph.add_residue(root, 'kind' => 'note', 'payload' => 'x')
+    token = root.residue.first
+    expect(token).to eq(root.residue.first)
+    expect(token.hash).to eq(root.residue.first.hash)
+    expect(token.inspect).to include('Lutaml::Native::ResidueToken')
+    node = root.node
+    expect(node).to eq(root.node)
+    expect(node.hash).to eq(root.node.hash)
+    expect(node.inspect).to include('Lutaml::Native::Node')
+  end
+
 end
