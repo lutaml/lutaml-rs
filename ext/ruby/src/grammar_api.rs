@@ -17,8 +17,8 @@ use lutaml_rs::grammar::{ArtifactError, GrammarArtifact, GrammarLens as NativeLe
 use lutaml_rs::lml::bounds::{BoundKind, LmlSecurityBounds};
 use lutaml_rs::lml::parser::{Diagnostic, LmlParser, LML_ENTRY};
 use magnus::{
-    function, method, prelude::*, r_hash::ForEach, typed_data::Obj, Error, Integer, Module, RHash,
-    RModule, Ruby, Value,
+    function, method, prelude::*, r_hash::ForEach, typed_data::Obj, Error, Integer, Module, RArray,
+    RHash, RModule, Ruby, Value,
 };
 
 use crate::convert::{
@@ -88,21 +88,90 @@ fn lens_error(ruby: &Ruby, error: &LensError) -> Error {
     }
 }
 
-fn bounds_to_ruby(ruby: &Ruby, bounds: &LmlSecurityBounds) -> Result<RHash, Error> {
-    let hash = ruby.hash_new();
-    for (key, value) in bounds.all_entries() {
-        let integer = ruby.integer_from_u64(value as u64);
-        hash.aset(ruby.to_symbol(key), integer)?;
+#[magnus::wrap(class = "Lutaml::Native::SecurityBounds", free_immediately)]
+pub(crate) struct SecurityBoundsHandle {
+    bounds: LmlSecurityBounds,
+}
+
+impl SecurityBoundsHandle {
+    fn max_input_bytes(&self) -> u64 {
+        self.bounds.max_input_bytes as u64
     }
-    Ok(hash)
+
+    fn max_tree_depth(&self) -> u64 {
+        self.bounds.max_tree_depth as u64
+    }
+
+    fn max_collection_length(&self) -> u64 {
+        self.bounds.max_collection_length as u64
+    }
+
+    fn max_recursion_depth(&self) -> u64 {
+        self.bounds.max_recursion_depth as u64
+    }
+
+    fn max_nodes(&self) -> u64 {
+        self.bounds.max_nodes as u64
+    }
+
+    fn eq(&self, other: Value) -> bool {
+        match Obj::<Self>::try_convert(other) {
+            Ok(other) => self.bounds == other.bounds,
+            Err(_) => false,
+        }
+    }
+
+    fn hash_value(ruby: &Ruby, this: &Self) -> Result<Integer, Error> {
+        let fields = ruby.ary_new_capa(6);
+        fields.push(ruby.to_symbol("SecurityBounds"))?;
+        for value in [
+            this.max_input_bytes(),
+            this.max_tree_depth(),
+            this.max_collection_length(),
+            this.max_recursion_depth(),
+            this.max_nodes(),
+        ] {
+            fields.push(ruby.integer_from_u64(value))?;
+        }
+        fields.funcall("hash", ())
+    }
+
+    fn to_h(ruby: &Ruby, this: &Self) -> Result<RHash, Error> {
+        let hash = ruby.hash_new();
+        for (key, value) in this.bounds.all_entries() {
+            let integer = ruby.integer_from_u64(value as u64);
+            hash.aset(ruby.to_symbol(key), integer)?;
+        }
+        Ok(hash)
+    }
+
+    fn inspect(&self) -> String {
+        format!(
+            "#<Lutaml::Native::SecurityBounds max_input_bytes={} max_tree_depth={} max_collection_length={} max_recursion_depth={} max_nodes={}>",
+            self.max_input_bytes(),
+            self.max_tree_depth(),
+            self.max_collection_length(),
+            self.max_recursion_depth(),
+            self.max_nodes()
+        )
+    }
+}
+
+fn bounds_to_ruby(ruby: &Ruby, bounds: &LmlSecurityBounds) -> Obj<SecurityBoundsHandle> {
+    ruby.obj_wrap(SecurityBoundsHandle {
+        bounds: bounds.clone(),
+    })
 }
 
 fn ruby_bounds(ruby: &Ruby, value: Option<Value>) -> Result<Option<LmlSecurityBounds>, Error> {
     let Some(value) = value.filter(|value| !value.is_nil()) else {
         return Ok(None);
     };
+    if let Ok(bounds) = Obj::<SecurityBoundsHandle>::try_convert(value) {
+        return Ok(Some(bounds.bounds.clone()));
+    }
     let Some(hash) = RHash::from_value(value) else {
-        return Err(argument(ruby, "bounds must be a Hash"));
+        return Err(argument(ruby, "bounds must be a SecurityBounds or Hash"));
     };
     let mut bounds = LmlSecurityBounds::default();
     hash.foreach(|key: Value, item: Value| -> Result<ForEach, Error> {
@@ -132,45 +201,182 @@ fn optional_string(ruby: &Ruby, value: Option<&str>) -> Value {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OwnedArtifactIdentity {
+    source_hash: String,
+    semantics_hash: String,
+    checksum: Option<String>,
+    grammar_name: Option<String>,
+    version: Option<String>,
+    entry_names: Vec<String>,
+    packed: bool,
+    entry: Option<String>,
+    path: Option<String>,
+    detailed: bool,
+}
+
+impl OwnedArtifactIdentity {
+    fn core_eq(&self, other: &Self) -> bool {
+        self.source_hash == other.source_hash
+            && self.semantics_hash == other.semantics_hash
+            && self.checksum == other.checksum
+    }
+}
+
+#[magnus::wrap(class = "Lutaml::Native::ArtifactIdentity", free_immediately)]
+pub(crate) struct ArtifactIdentityHandle {
+    identity: OwnedArtifactIdentity,
+}
+
+impl ArtifactIdentityHandle {
+    fn source_hash(&self) -> &str {
+        &self.identity.source_hash
+    }
+
+    fn semantics_hash(&self) -> &str {
+        &self.identity.semantics_hash
+    }
+
+    fn checksum(ruby: &Ruby, this: &Self) -> Value {
+        optional_string(ruby, this.identity.checksum.as_deref())
+    }
+
+    fn grammar_name(ruby: &Ruby, this: &Self) -> Value {
+        optional_string(ruby, this.identity.grammar_name.as_deref())
+    }
+
+    fn version(ruby: &Ruby, this: &Self) -> Value {
+        optional_string(ruby, this.identity.version.as_deref())
+    }
+
+    fn entry_names(ruby: &Ruby, this: &Self) -> Result<RArray, Error> {
+        let names = ruby.ary_new_capa(this.identity.entry_names.len());
+        for name in &this.identity.entry_names {
+            names.push(ruby.str_new(name))?;
+        }
+        Ok(names)
+    }
+
+    fn packed(&self) -> bool {
+        self.identity.packed
+    }
+
+    fn entry(ruby: &Ruby, this: &Self) -> Value {
+        optional_string(ruby, this.identity.entry.as_deref())
+    }
+
+    fn path(ruby: &Ruby, this: &Self) -> Value {
+        optional_string(ruby, this.identity.path.as_deref())
+    }
+
+    fn eq(&self, other: Value) -> bool {
+        match Obj::<Self>::try_convert(other) {
+            Ok(other) => self.identity.core_eq(&other.identity),
+            Err(_) => false,
+        }
+    }
+
+    fn hash_value(ruby: &Ruby, this: &Self) -> Result<Integer, Error> {
+        let fields = ruby.ary_new_capa(4);
+        fields.push(ruby.to_symbol("ArtifactIdentity"))?;
+        fields.push(this.source_hash())?;
+        fields.push(this.semantics_hash())?;
+        fields.push(Self::checksum(ruby, this))?;
+        fields.funcall("hash", ())
+    }
+
+    fn to_h(ruby: &Ruby, this: &Self) -> Result<RHash, Error> {
+        let identity = ruby.hash_new();
+        identity.aset(ruby.to_symbol("source_hash"), this.source_hash())?;
+        identity.aset(ruby.to_symbol("semantics_hash"), this.semantics_hash())?;
+        identity.aset(ruby.to_symbol("checksum"), Self::checksum(ruby, this))?;
+        if this.identity.detailed {
+            identity.aset(
+                ruby.to_symbol("grammar_name"),
+                Self::grammar_name(ruby, this),
+            )?;
+            identity.aset(ruby.to_symbol("version"), Self::version(ruby, this))?;
+            identity.aset(
+                ruby.to_symbol("entry_names"),
+                Self::entry_names(ruby, this)?,
+            )?;
+            identity.aset(ruby.to_symbol("packed"), this.identity.packed)?;
+            if let Some(entry) = &this.identity.entry {
+                identity.aset(ruby.to_symbol("entry"), entry.as_str())?;
+            }
+            if let Some(path) = &this.identity.path {
+                identity.aset(ruby.to_symbol("path"), path.as_str())?;
+            }
+        }
+        Ok(identity)
+    }
+
+    fn inspect(&self) -> String {
+        let identity = &self.identity;
+        if identity.detailed {
+            format!(
+                "#<Lutaml::Native::ArtifactIdentity source_hash={:?} semantics_hash={:?} checksum={:?} grammar_name={:?} version={:?} entries={:?} packed={}>",
+                identity.source_hash,
+                identity.semantics_hash,
+                identity.checksum,
+                identity.grammar_name,
+                identity.version,
+                identity.entry_names,
+                identity.packed
+            )
+        } else {
+            format!(
+                "#<Lutaml::Native::ArtifactIdentity source_hash={:?} semantics_hash={:?} checksum={:?}>",
+                identity.source_hash, identity.semantics_hash, identity.checksum
+            )
+        }
+    }
+}
+
 fn artifact_identity(
     ruby: &Ruby,
     artifact: &GrammarArtifact,
     entry: Option<&str>,
-) -> Result<RHash, Error> {
-    let identity = ruby.hash_new();
-    identity.aset(
-        ruby.to_symbol("source_hash"),
-        ruby.str_new(artifact.source_hash()),
-    )?;
-    identity.aset(
-        ruby.to_symbol("semantics_hash"),
-        ruby.str_new(artifact.semantics_hash()),
-    )?;
-    identity.aset(
-        ruby.to_symbol("checksum"),
-        optional_string(ruby, artifact.checksum()),
-    )?;
-    identity.aset(
-        ruby.to_symbol("grammar_name"),
-        optional_string(ruby, artifact.grammar_name()),
-    )?;
-    identity.aset(
-        ruby.to_symbol("version"),
-        optional_string(ruby, artifact.version()),
-    )?;
-    let names = ruby.ary_new_capa(artifact.entry_names().len());
-    for name in artifact.entry_names() {
-        names.push(ruby.str_new(name))?;
-    }
-    identity.aset(ruby.to_symbol("entry_names"), names)?;
-    identity.aset(ruby.to_symbol("packed"), artifact.is_packed())?;
-    if let Some(entry) = entry {
-        identity.aset(ruby.to_symbol("entry"), entry)?;
-    }
-    if let Some(path) = artifact.path() {
-        identity.aset(ruby.to_symbol("path"), path.to_string_lossy().into_owned())?;
-    }
-    Ok(identity)
+) -> Obj<ArtifactIdentityHandle> {
+    let identity = OwnedArtifactIdentity {
+        source_hash: artifact.source_hash().to_owned(),
+        semantics_hash: artifact.semantics_hash().to_owned(),
+        checksum: artifact.checksum().map(str::to_owned),
+        grammar_name: artifact.grammar_name().map(str::to_owned),
+        version: artifact.version().map(str::to_owned),
+        entry_names: artifact
+            .entry_names()
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        packed: artifact.is_packed(),
+        entry: entry.map(str::to_owned),
+        path: artifact
+            .path()
+            .map(|path| path.to_string_lossy().into_owned()),
+        detailed: true,
+    };
+    ruby.obj_wrap(ArtifactIdentityHandle { identity })
+}
+
+fn constrained_identity_handle(
+    ruby: &Ruby,
+    identity: &ArtifactIdentity,
+) -> Obj<ArtifactIdentityHandle> {
+    ruby.obj_wrap(ArtifactIdentityHandle {
+        identity: OwnedArtifactIdentity {
+            source_hash: identity.source_hash.clone(),
+            semantics_hash: identity.semantics_hash.clone(),
+            checksum: identity.checksum.clone(),
+            grammar_name: None,
+            version: None,
+            entry_names: Vec::new(),
+            packed: false,
+            entry: None,
+            path: None,
+            detailed: false,
+        },
+    })
 }
 
 /// `Lutaml::Native::GrammarLens` — a verified artifact + entry + templates.
@@ -268,8 +474,8 @@ impl GrammarLensHandle {
         self.lens.writer_available()
     }
 
-    pub(crate) fn bounds(ruby: &Ruby, this: &Self) -> Result<RHash, Error> {
-        bounds_to_ruby(ruby, this.lens.bounds())
+    pub(crate) fn bounds(ruby: &Ruby, this: &Self) -> Value {
+        bounds_to_ruby(ruby, this.lens.bounds()).as_value()
     }
 }
 
@@ -318,14 +524,14 @@ fn load_lens_handle(ruby: &Ruby, args: &[Value]) -> Result<Obj<GrammarLensHandle
     build_lens(ruby, path_value, entry_value, templates, format, bounds)
 }
 
-pub(crate) fn verify_artifact(ruby: &Ruby, path_value: Value) -> Result<RHash, Error> {
+pub(crate) fn verify_artifact(ruby: &Ruby, path_value: Value) -> Result<Value, Error> {
     let path = ruby_string(ruby, path_value, "artifact path")?;
     let artifact = crate::run_pure(|| ArtifactCache::global().load_path(&path))
         .map_err(|error| artifact_error(ruby, &error))?;
-    artifact_identity(ruby, &artifact, None)
+    Ok(artifact_identity(ruby, &artifact, None).as_value())
 }
 
-pub(crate) fn load_lml_artifact(ruby: &Ruby, args: &[Value]) -> Result<RHash, Error> {
+pub(crate) fn load_lml_artifact(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
     check_arity(ruby, args, 1, 2, "load_lml_artifact")?;
     let path_value = required_arg(ruby, args, 0, "artifact path")?;
     let path = ruby_string(ruby, path_value, "artifact path")?;
@@ -353,7 +559,7 @@ pub(crate) fn load_lml_artifact(ruby: &Ruby, args: &[Value]) -> Result<RHash, Er
             entry: entry.clone(),
         });
     }
-    artifact_identity(ruby, &artifact, Some(&entry))
+    Ok(artifact_identity(ruby, &artifact, Some(&entry)).as_value())
 }
 
 pub(crate) fn parse_lml(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
@@ -489,23 +695,6 @@ fn required_cap(ruby: &Ruby, value: Value) -> Result<usize, Error> {
     usize::try_from(raw).map_err(|_| argument(ruby, "cap must be non-negative"))
 }
 
-fn constrained_identity_hash(ruby: &Ruby, identity: &ArtifactIdentity) -> Result<RHash, Error> {
-    let hash = ruby.hash_new();
-    hash.aset(
-        ruby.to_symbol("source_hash"),
-        ruby.str_new(&identity.source_hash),
-    )?;
-    hash.aset(
-        ruby.to_symbol("semantics_hash"),
-        ruby.str_new(&identity.semantics_hash),
-    )?;
-    hash.aset(
-        ruby.to_symbol("checksum"),
-        optional_string(ruby, identity.checksum.as_deref()),
-    )?;
-    Ok(hash)
-}
-
 /// `Lutaml::Native::ConstrainedDecoder` — grammar-constrained generation
 /// over one verified PARG artifact entry.
 #[magnus::wrap(class = "Lutaml::Native::ConstrainedDecoder", free_immediately)]
@@ -526,13 +715,22 @@ impl ConstrainedDecoderHandle {
             .map_err(|error| artifact_error(ruby, &error))?;
         let decoder = match optional_arg(args, 2) {
             Some(value) => {
-                let json = ruby_to_json(ruby, value)?;
-                let identity: ArtifactIdentity = serde_json::from_value(json).map_err(|_| {
-                    argument(
-                        ruby,
-                        "expected identity must be a Hash with source_hash and semantics_hash",
-                    )
-                })?;
+                let identity = match Obj::<ArtifactIdentityHandle>::try_convert(value) {
+                    Ok(identity) => ArtifactIdentity {
+                        source_hash: identity.identity.source_hash.clone(),
+                        semantics_hash: identity.identity.semantics_hash.clone(),
+                        checksum: identity.identity.checksum.clone(),
+                    },
+                    Err(_) => {
+                        let json = ruby_to_json(ruby, value)?;
+                        serde_json::from_value(json).map_err(|_| {
+                            argument(
+                                ruby,
+                                "expected identity must be an ArtifactIdentity or a Hash with source_hash and semantics_hash",
+                            )
+                        })?
+                    }
+                };
                 crate::run_pure(|| {
                     NativeConstrainedDecoder::with_identity(artifact, &entry, &identity)
                 })
@@ -606,16 +804,73 @@ impl ConstrainedDecoderHandle {
         self.decoder.descriptor().semantics_hash.clone()
     }
 
-    pub(crate) fn identity(ruby: &Ruby, this: &Self) -> Result<RHash, Error> {
-        constrained_identity_hash(ruby, &this.decoder.identity())
+    pub(crate) fn identity(ruby: &Ruby, this: &Self) -> Value {
+        constrained_identity_handle(ruby, &this.decoder.identity()).as_value()
     }
 }
 
-fn default_security_bounds(ruby: &Ruby) -> Result<RHash, Error> {
-    bounds_to_ruby(ruby, &LmlSecurityBounds::default())
+fn default_security_bounds(ruby: &Ruby) -> Value {
+    bounds_to_ruby(ruby, &LmlSecurityBounds::default()).as_value()
 }
 
 pub(crate) fn init(ruby: &Ruby, native: RModule) -> Result<(), Error> {
+    let bounds = native.define_class("SecurityBounds", ruby.class_object())?;
+    bounds.undef_default_alloc_func();
+    bounds.define_method(
+        "max_input_bytes",
+        method!(SecurityBoundsHandle::max_input_bytes, 0),
+    )?;
+    bounds.define_method(
+        "max_tree_depth",
+        method!(SecurityBoundsHandle::max_tree_depth, 0),
+    )?;
+    bounds.define_method(
+        "max_collection_length",
+        method!(SecurityBoundsHandle::max_collection_length, 0),
+    )?;
+    bounds.define_method(
+        "max_recursion_depth",
+        method!(SecurityBoundsHandle::max_recursion_depth, 0),
+    )?;
+    bounds.define_method("max_nodes", method!(SecurityBoundsHandle::max_nodes, 0))?;
+    bounds.define_method("==", method!(SecurityBoundsHandle::eq, 1))?;
+    bounds.define_method("eql?", method!(SecurityBoundsHandle::eq, 1))?;
+    bounds.define_method("hash", method!(SecurityBoundsHandle::hash_value, 0))?;
+    bounds.define_method("to_h", method!(SecurityBoundsHandle::to_h, 0))?;
+    bounds.define_method("to_s", method!(SecurityBoundsHandle::inspect, 0))?;
+    bounds.define_method("inspect", method!(SecurityBoundsHandle::inspect, 0))?;
+
+    let identity = native.define_class("ArtifactIdentity", ruby.class_object())?;
+    identity.undef_default_alloc_func();
+    identity.define_method(
+        "source_hash",
+        method!(ArtifactIdentityHandle::source_hash, 0),
+    )?;
+    identity.define_method(
+        "semantics_hash",
+        method!(ArtifactIdentityHandle::semantics_hash, 0),
+    )?;
+    identity.define_method("checksum", method!(ArtifactIdentityHandle::checksum, 0))?;
+    identity.define_method(
+        "grammar_name",
+        method!(ArtifactIdentityHandle::grammar_name, 0),
+    )?;
+    identity.define_method("version", method!(ArtifactIdentityHandle::version, 0))?;
+    identity.define_method(
+        "entry_names",
+        method!(ArtifactIdentityHandle::entry_names, 0),
+    )?;
+    identity.define_method("packed?", method!(ArtifactIdentityHandle::packed, 0))?;
+    identity.define_method("packed", method!(ArtifactIdentityHandle::packed, 0))?;
+    identity.define_method("entry", method!(ArtifactIdentityHandle::entry, 0))?;
+    identity.define_method("path", method!(ArtifactIdentityHandle::path, 0))?;
+    identity.define_method("==", method!(ArtifactIdentityHandle::eq, 1))?;
+    identity.define_method("eql?", method!(ArtifactIdentityHandle::eq, 1))?;
+    identity.define_method("hash", method!(ArtifactIdentityHandle::hash_value, 0))?;
+    identity.define_method("to_h", method!(ArtifactIdentityHandle::to_h, 0))?;
+    identity.define_method("to_s", method!(ArtifactIdentityHandle::inspect, 0))?;
+    identity.define_method("inspect", method!(ArtifactIdentityHandle::inspect, 0))?;
+
     native.define_singleton_method("verify_artifact", function!(verify_artifact, 1))?;
     native.define_singleton_method(
         "default_security_bounds",

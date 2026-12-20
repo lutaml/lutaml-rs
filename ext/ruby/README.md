@@ -8,8 +8,9 @@ copy of `ext/ruby` builds with `gem build lutaml-rs.gemspec` without the
 repository root.
 
 `require "lutaml_rs"` loads the native extension. Use
-`LutamlRs.validate_bundle` to report the compiled bundle's identity as a hash
-with `:id` (its root model ID), `:version`, and `:checksum`. Use
+`LutamlRs.validate_bundle` to report the compiled bundle's identity as a
+typed `LutamlRs::BundleIdentity` with `#id` (its root model ID), `#version`,
+and `#checksum` accessors (`#to_h` returns the legacy hash shape). Use
 `LutamlRs::Record.parse(instance_json).serialize` to round-trip a record in
 portable JSON. Parsing runs the generated model's validation and raises
 `ArgumentError` for invalid instances.
@@ -40,7 +41,11 @@ unchanged for existing callers).
   retired handles (`plan_cache_size` reports the current size).
 - `Lutaml::Native.hydrate_kv(handle, json_string_or_hash, model_class = nil,
   register = nil)` — hydrate through the plan. With no model class it returns
-  nested Ruby Hashes/Arrays/scalars keyed by attribute Symbols. Explicit
+  a typed `Lutaml::Native::ModelValue` tree: attribute values are readable as
+  methods (`value.name`, `value.children`) or through `[attribute]`/`#attribute`,
+  nested models are `ModelValue` instances, and `#to_h`/`#to_hash` return the
+  legacy attribute-keyed Hash shape (`#==` also accepts that Hash for
+  compatibility). Explicit
   `nil` fields are present (`key => nil`); absent (`skip`) fields are
   omitted. Integers become exact Ruby Integers, Floats Ruby Floats (signed
   zero preserved), Decimal becomes `BigDecimal`, Rational becomes `Rational`,
@@ -117,9 +122,9 @@ LUTAML_RS_NATIVE_FEATURES=grammar bundle exec rake compile:dev spec
 With it, `Lutaml::Native` also exposes:
 
 - `verify_artifact(path)` — load/verify a `.parg`, sealed JSON, or packed
-  `PARGBIN1` artifact and return its identity Hash (`:source_hash`,
-  `:semantics_hash`, `:checksum`, `:grammar_name`, `:version`,
-  `:entry_names`, `:packed`).
+  `PARGBIN1` artifact and return its typed `Lutaml::Native::ArtifactIdentity`
+  (`source_hash`, `semantics_hash`, `checksum`, `grammar_name`, `version`,
+  `entry_names`, `packed?`).
 - `Lutaml::Native::GrammarLens.load(path, entry, templates = {},
   format = nil)` and `load_lens(...)` — a `GrammarLens` handling
   `#parse_and_bind`, `#parse_shape`, `#write`, `#render`, `#derive`, plus
@@ -127,7 +132,7 @@ With it, `Lutaml::Native` also exposes:
   input)`, `lens_write(path, entry, values, templates = {})`, and
   `lens_render(path, entry, input, variant)`.
 - `load_lml_artifact(path, entry = nil)` — verify an LML artifact and set the
-  default LML parser; returns its identity Hash.
+  default LML parser; returns its `Lutaml::Native::ArtifactIdentity`.
 - `parse_lml(source_or_path, artifact_path = nil, entry = nil)` — parse LML
   text or an existing LML file path through the native parser and return
   Ruby Hash/Array values directly; failures raise `ParseError` carrying the
@@ -155,8 +160,9 @@ LUTAML_RS_NATIVE_FEATURES=canon bundle exec rake compile:dev spec
 With it, `Lutaml::Native` exposes `canonical_form(format, input)`,
 `canonical_digest(format, input)`, `canonical_equivalent(format, first,
 second)`, `canonical_equivalent_with_profile(format, first, second, profile)`,
-and `canonical_diff(format, first, second, profile = nil)` (a Hash with
-`:format`, `:profile`, `:equivalent`, and `:differences`), and
+and `canonical_diff(format, first, second, profile = nil)` (a typed
+`Lutaml::Native::CanonicalDiff` with `format`, `profile`, `equivalent?`, and
+`differences`; `#to_h` keeps the legacy Hash shape), and
 `capabilities` includes `:canonical_equivalence`.
 
 ### GVL release
@@ -189,7 +195,10 @@ reimplemented in the extension):
   options Hash `{parent:, attribute:, name:, namespace_prefix:, index:}`),
   attribute/collection/entry methods, children methods, `link`/`unlink`,
   residue methods, `clear_node`/`remove_node`/`set_root`, path methods,
-  `dirty`, `clear_dirty`, and `mutation_log`.
+  `dirty`, `clear_dirty`, and `mutation_log`. Accessor results are typed
+  (`Node`, `Slot`, `SlotValue`, `GraphValue`, `Link`, `ResidueToken`,
+  `MutationRecord`, `QualifiedName`, `AttributeKey`); each exposes `#to_h`
+  with the legacy Hash shape and `#==`/`#inspect`.
 - Selectors accept an attribute id String/Symbol or selector Hash
   (`{"by"=>"id"|"key"|"name", ...}`). Values accept Ruby scalars/Hashes/Arrays,
   `NodeView` handles, or tagged input maps.

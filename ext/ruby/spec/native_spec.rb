@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'json'
-require 'lutaml_rs'
+require_relative '../lib/lutaml_rs'
 
 # Fixture builders for the Lutaml::Native specs. Each call returns fresh real
 # Ruby objects (Hashes/Arrays) — no test doubles.
@@ -375,6 +375,41 @@ RSpec.describe Lutaml::Native do
       )
     end
 
+    it 'returns typed model values with attribute readers and legacy hash access' do
+      handle = register_node
+      hydrated = described_class.hydrate_kv(
+        handle,
+        JSON.generate(
+          'name' => 'root',
+          'child' => { 'name' => 'c' },
+          'children' => [{ 'name' => 'a' }, { 'name' => 'b' }]
+        )
+      )
+      expect(hydrated).to be_a(Lutaml::Native::ModelValue)
+      expect(hydrated.model).to eq('Node')
+      expect(hydrated.name).to eq('root')
+      expect(hydrated.child).to be_a(Lutaml::Native::ModelValue)
+      expect(hydrated.child.name).to eq('c')
+      expect(hydrated.children.map(&:name)).to eq(%w[a b])
+      expect(hydrated.attribute_names).to include(:name, :child, :children)
+      expect(hydrated.key?(:name)).to be(true)
+      expect(hydrated[:name]).to eq('root')
+      expect(hydrated.to_h).to eq(
+        name: 'root',
+        child: { name: 'c', child: nil, children: [] },
+        children: [
+          { name: 'a', child: nil, children: [] },
+          { name: 'b', child: nil, children: [] }
+        ]
+      )
+      expect(hydrated).to eq(hydrated.to_h)
+      expect(hydrated.to_hash).to eq(hydrated.to_h)
+      expect(hydrated.inspect).to include('Lutaml::Native::ModelValue')
+      expect(hydrated).to respond_to(:name)
+      expect(hydrated).not_to respond_to(:missing)
+      expect { hydrated.missing }.to raise_error(NoMethodError)
+    end
+
     it 'hydrates a Ruby Hash input identically to JSON' do
       handle = described_class.register_plan(
         'Policy', :json, nil, 1, NativeSpecFixtures.policy_plan
@@ -678,11 +713,44 @@ RSpec.describe Lutaml::Native do
 
       it 'verifies a PARG artifact and reports its identity' do
         identity = described_class.verify_artifact(ini)
-        expect(identity[:source_hash]).to match(/\A[0-9a-f]{64}\z/)
-        expect(identity[:semantics_hash]).to start_with('sha256:')
-        expect(identity[:grammar_name]).to eq('IniBound')
-        expect(identity[:entry_names]).to eq(['main'])
-        expect(identity[:packed]).to be(false)
+        expect(identity).to be_a(Lutaml::Native::ArtifactIdentity)
+        expect(identity.source_hash).to match(/\A[0-9a-f]{64}\z/)
+        expect(identity.semantics_hash).to start_with('sha256:')
+        expect(identity.grammar_name).to eq('IniBound')
+        expect(identity.entry_names).to eq(['main'])
+        expect(identity.packed?).to be(false)
+        expect(identity.to_h).to include(
+          source_hash: identity.source_hash,
+          semantics_hash: identity.semantics_hash,
+          grammar_name: 'IniBound',
+          entry_names: ['main'],
+          packed: false
+        )
+        expect(identity.inspect).to include('Lutaml::Native::ArtifactIdentity')
+      end
+
+      it 'reports default and lens security bounds as typed objects' do
+        bounds = described_class.default_security_bounds
+        expect(bounds).to be_a(Lutaml::Native::SecurityBounds)
+        expect(bounds.max_input_bytes).to eq(16 * 1024 * 1024)
+        expect(bounds.max_tree_depth).to eq(65_536)
+        expect(bounds.to_h).to include(max_nodes: 1_000_000)
+        lens = Lutaml::Native::GrammarLens.load(ini, 'main', {}, nil, bounds)
+        expect(lens.bounds).to be_a(Lutaml::Native::SecurityBounds)
+        expect(lens.bounds).to eq(bounds)
+        expect(lens.bounds.max_nodes).to eq(1_000_000)
+        lml_artifact = NativeSpecFixtures.grammar_fixture('lml.artifact.json')
+        described_class.load_lml_artifact(lml_artifact)
+        source = <<~LML
+          lml "1.0"
+          models Ini {
+            class Setting {
+              attribute key, String { cardinality 1 }
+            }
+          }
+        LML
+        expect(described_class.parse_lml(source, lml_artifact, nil, bounds))
+          .to be_a(Hash)
       end
 
       it 'maps artifact load failures to ArtifactError' do
@@ -737,8 +805,10 @@ RSpec.describe Lutaml::Native do
       it 'parses LML text and paths through the native parser' do
         lml_artifact = NativeSpecFixtures.grammar_fixture('lml.artifact.json')
         identity = described_class.load_lml_artifact(lml_artifact)
-        expect(identity[:entry]).to eq('diagram')
-        expect(identity[:entry_names]).to include('diagram')
+        expect(identity).to be_a(Lutaml::Native::ArtifactIdentity)
+        expect(identity.entry).to eq('diagram')
+        expect(identity.entry_names).to include('diagram')
+        expect(identity.to_h[:entry]).to eq('diagram')
 
         source = <<~LML
           lml "1.0"
@@ -798,7 +868,12 @@ RSpec.describe Lutaml::Native do
           expect(descriptor['terminals'].length).to eq(pin['terminal_count'])
           expect(descriptor['bindings'].length).to eq(pin['binding_count'])
           expect(descriptor['descriptor_sha256']).to eq(pin['descriptor_sha256'])
-          expect(decoder.identity).to eq(
+          identity = decoder.identity
+          expect(identity).to be_a(Lutaml::Native::ArtifactIdentity)
+          expect(identity.source_hash).to eq(pin['source_hash'])
+          expect(identity.semantics_hash).to eq(pin['semantics_hash'])
+          expect(identity.checksum).to eq(pin['checksum'])
+          expect(identity.to_h).to eq(
             source_hash: pin['source_hash'],
             semantics_hash: pin['semantics_hash'],
             checksum: pin['checksum']
@@ -883,8 +958,24 @@ RSpec.describe Lutaml::Native do
           )
         ).to be(false)
         diff = described_class.canonical_diff('json', '{"a":1}', '{"a":2}')
-        expect(diff[:equivalent]).to be(false)
-        expect(diff[:differences].first[:path]).to eq('a')
+        expect(diff).to be_a(Lutaml::Native::CanonicalDiff)
+        expect(diff.equivalent?).to be(false)
+        expect(diff.format).to eq('json')
+        expect(diff.profile).to eq('default')
+        difference = diff.differences.first
+        expect(difference).to be_a(Lutaml::Native::CanonicalDifference)
+        expect(difference.path).to eq('a')
+        expect(difference.dimension).not_to be_empty
+        expect(difference.code).not_to be_empty
+        expect(difference.reason).not_to be_empty
+        expect([true, false]).to include(difference.normative?)
+        expect(diff.to_h).to include(
+          format: 'json', profile: 'default', equivalent: false
+        )
+        expect(diff).to eq(
+          described_class.canonical_diff('json', '{"a":1}', '{"a":2}')
+        )
+        expect(diff.inspect).to include('Lutaml::Native::CanonicalDiff')
         expect { described_class.canonical_form('toml', 'a = 1') }
           .to raise_error(ArgumentError, /unsupported canonical format/)
       end

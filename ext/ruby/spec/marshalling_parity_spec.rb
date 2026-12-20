@@ -6,7 +6,7 @@ require 'json'
 require 'time'
 require 'yaml'
 require 'lutaml/model'
-require 'lutaml_rs'
+require_relative '../lib/lutaml_rs'
 
 # Real models and plan fixtures for host-marshalling parity and deep-document
 # safety. No doubles: every value is a real Ruby object.
@@ -204,10 +204,10 @@ RSpec.describe 'Ruby host marshalling parity' do
     native.register_plan(model, format, register, generation, plan)
   end
 
-  def deep_hash_hops(hash)
+  def deep_hash_hops(value)
     hops = 0
-    current = hash
-    while current.is_a?(Hash)
+    current = value
+    while current.is_a?(Hash) || current.is_a?(Lutaml::Native::ModelValue)
       child = current[:child] || current['child']
       break unless child
 

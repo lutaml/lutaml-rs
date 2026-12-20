@@ -4,7 +4,7 @@ require 'bigdecimal'
 require 'json'
 require 'lutaml/model'
 require 'lutaml/model/lml'
-require 'lutaml_rs'
+require_relative '../lib/lutaml_rs'
 
 module Interop
   # Ruby declaration for the fixture’s nested model.
@@ -58,9 +58,16 @@ RSpec.describe LutamlRs do
       value_types: wire.fetch('value_types'), capabilities: wire.fetch('capabilities')
     )
 
-    expect(described_class.validate_bundle).to eq(
+    identity = described_class.validate_bundle
+    expect(identity).to be_a(LutamlRs::BundleIdentity)
+    expect(identity.id).to eq(wire.fetch('roots').first)
+    expect(identity.version).to eq(wire.fetch('lml_bundle'))
+    expect(identity.checksum).to eq(bundle.checksum)
+    expect(identity.to_h).to eq(
       id: wire.fetch('roots').first, version: wire.fetch('lml_bundle'), checksum: bundle.checksum
     )
+    expect(identity).to eq(described_class.validate_bundle)
+    expect(identity.inspect).to include('LutamlRs::BundleIdentity')
   end
 
   it 'takes no runtime bundle input' do

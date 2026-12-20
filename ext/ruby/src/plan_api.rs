@@ -17,9 +17,12 @@ use lutaml_rs::executor::{
 };
 use lutaml_rs::plan::{ChildMapPath, KvRow, PlanFormat, PlanGraph, PolymorphicMap};
 use lutaml_rs::value::{ObjectMap, Value as Neutral};
-use magnus::{prelude::*, typed_data::Obj, Error, Integer, RArray, RHash, Ruby, Symbol, Value};
+use magnus::{
+    method, prelude::*, typed_data::Obj, Error, Integer, Module, RArray, RHash, RModule, Ruby,
+    Symbol, Value,
+};
 
-use crate::convert::{neutral_to_ruby, ruby_string, ruby_to_neutral};
+use crate::convert::{neutral_to_ruby, ruby_key_to_string, ruby_string, ruby_to_neutral};
 use crate::errors::{argument, native_error, unsupported_plan_shape};
 
 /// The cache key for a registered plan handle.
@@ -913,6 +916,212 @@ fn model_to_ruby(ruby: &Ruby, document: &HydratedDocument, node: usize) -> Resul
     results.entry(0)
 }
 
+enum ModelValueAction<'a> {
+    Visit(&'a HydratedValue),
+    BuildArray(usize),
+}
+
+fn model_value_to_ruby(
+    ruby: &Ruby,
+    document: &Arc<HydratedDocument>,
+    value: &HydratedValue,
+) -> Result<Value, Error> {
+    let results = ruby.ary_new();
+    let mut actions: Vec<ModelValueAction<'_>> = vec![ModelValueAction::Visit(value)];
+    while let Some(action) = actions.pop() {
+        match action {
+            ModelValueAction::Visit(value) => match value {
+                HydratedValue::Null => results.push(ruby.qnil().as_value())?,
+                HydratedValue::Scalar(ScalarValue::Boolean(flag)) => {
+                    results.push(if *flag {
+                        ruby.qtrue().as_value()
+                    } else {
+                        ruby.qfalse().as_value()
+                    })?;
+                }
+                HydratedValue::Scalar(ScalarValue::Text { builtin, value }) => {
+                    let converted = crate::convert::scalar_text_to_ruby(ruby, builtin, value)?;
+                    results.push(converted)?;
+                }
+                HydratedValue::Array(items) => {
+                    actions.push(ModelValueAction::BuildArray(items.len()));
+                    for item in items.iter().rev() {
+                        actions.push(ModelValueAction::Visit(item));
+                    }
+                }
+                HydratedValue::Raw(value) => {
+                    let converted = neutral_to_ruby(ruby, value)?;
+                    results.push(converted)?;
+                }
+                HydratedValue::Model(child) => {
+                    results.push(
+                        ruby.obj_wrap(ModelValueHandle {
+                            document: Arc::clone(document),
+                            node: *child,
+                        })
+                        .as_value(),
+                    )?;
+                }
+            },
+            ModelValueAction::BuildArray(len) => {
+                let start = results.len() - len;
+                let array = ruby.ary_new_capa(len);
+                for index in start..results.len() {
+                    let item: Value = results.entry(index as isize)?;
+                    array.push(item)?;
+                }
+                results.resize(start)?;
+                results.push(array.as_value())?;
+            }
+        }
+    }
+    results.entry(0)
+}
+
+/// `Lutaml::Native::ModelValue` — a typed hydrated model produced by
+/// `hydrate_kv` when no model class is given. Attribute values can be read
+/// through methods (`value.name`), through `attribute`/`[]`, or converted
+/// to the legacy attribute-keyed Hash with `#to_h`.
+#[magnus::wrap(class = "Lutaml::Native::ModelValue", free_immediately)]
+pub(crate) struct ModelValueHandle {
+    document: Arc<HydratedDocument>,
+    node: usize,
+}
+
+impl ModelValueHandle {
+    fn field(&self, name: &str) -> Option<&FieldValue> {
+        self.document
+            .node(self.node)
+            .fields
+            .iter()
+            .find(|(attribute, _)| attribute == name)
+            .map(|(_, field)| field)
+    }
+
+    fn field_value<'a>(&self, field: &'a FieldValue) -> Option<&'a HydratedValue> {
+        match field {
+            FieldValue::Absent | FieldValue::Null => None,
+            FieldValue::Value(value) => Some(value),
+        }
+    }
+
+    fn model(&self) -> &str {
+        &self.document.node(self.node).model
+    }
+
+    fn attribute_names(ruby: &Ruby, this: &Self) -> Result<RArray, Error> {
+        let fields = &this.document.node(this.node).fields;
+        let array = ruby.ary_new_capa(fields.len());
+        for (attribute, field) in fields {
+            if !field.is_absent() {
+                array.push(ruby.to_symbol(attribute))?;
+            }
+        }
+        Ok(array)
+    }
+
+    fn key_present(ruby: &Ruby, this: &Self, key: Value) -> Result<bool, Error> {
+        let name = ruby_key_to_string(ruby, key)?;
+        Ok(matches!(this.field(&name), Some(field) if !field.is_absent()))
+    }
+
+    fn get(ruby: &Ruby, this: &Self, key: Value) -> Result<Value, Error> {
+        let name = ruby_key_to_string(ruby, key)?;
+        let Some(field) = this.field(&name) else {
+            return Ok(ruby.qnil().as_value());
+        };
+        let Some(value) = this.field_value(field) else {
+            return Ok(ruby.qnil().as_value());
+        };
+        model_value_to_ruby(ruby, &this.document, value)
+    }
+
+    fn to_h(ruby: &Ruby, this: &Self) -> Result<Value, Error> {
+        model_to_ruby(ruby, this.document.as_ref(), this.node)
+    }
+
+    fn eq(ruby: &Ruby, this: &Self, other: Value) -> Result<bool, Error> {
+        let hash = Self::to_h(ruby, this)?;
+        if let Ok(other) = Obj::<Self>::try_convert(other) {
+            let other_hash = Self::to_h(ruby, &other)?;
+            return hash.funcall("==", (other_hash,));
+        }
+        hash.funcall("==", (other,))
+    }
+
+    fn hash_value(ruby: &Ruby, this: &Self) -> Result<Integer, Error> {
+        Self::to_h(ruby, this)?.funcall("hash", ())
+    }
+
+    fn inspect(ruby: &Ruby, this: &Self) -> Result<String, Error> {
+        let hash = Self::to_h(ruby, this)?;
+        let text: String = hash.funcall("inspect", ())?;
+        Ok(format!(
+            "#<Lutaml::Native::ModelValue model={:?} {text}>",
+            this.model()
+        ))
+    }
+
+    fn method_missing(ruby: &Ruby, this: &Self, args: &[Value]) -> Result<Value, Error> {
+        let Some(name_value) = args.first().copied() else {
+            return Err(argument(ruby, "method name is required"));
+        };
+        let name = ruby_key_to_string(ruby, name_value)?;
+        match this.field(&name) {
+            Some(field) => match this.field_value(field) {
+                None => Ok(ruby.qnil().as_value()),
+                Some(value) => model_value_to_ruby(ruby, &this.document, value),
+            },
+            None => Err(Error::new(
+                ruby.exception_no_method_error(),
+                format!(
+                    "undefined method `{name}` for #<Lutaml::Native::ModelValue model={:?}>",
+                    this.model()
+                ),
+            )),
+        }
+    }
+
+    fn respond_to_missing(ruby: &Ruby, this: &Self, args: &[Value]) -> Result<bool, Error> {
+        let Some(name_value) = args.first().copied() else {
+            return Ok(false);
+        };
+        let name = ruby_key_to_string(ruby, name_value)?;
+        Ok(this.field(&name).is_some())
+    }
+}
+
+pub(crate) fn init(ruby: &Ruby, native: RModule) -> Result<(), Error> {
+    let class = native.define_class("ModelValue", ruby.class_object())?;
+    class.undef_default_alloc_func();
+    class.define_method("model", method!(ModelValueHandle::model, 0))?;
+    class.define_method(
+        "attribute_names",
+        method!(ModelValueHandle::attribute_names, 0),
+    )?;
+    class.define_method("keys", method!(ModelValueHandle::attribute_names, 0))?;
+    class.define_method("key?", method!(ModelValueHandle::key_present, 1))?;
+    class.define_method("include?", method!(ModelValueHandle::key_present, 1))?;
+    class.define_method("[]", method!(ModelValueHandle::get, 1))?;
+    class.define_method("attribute", method!(ModelValueHandle::get, 1))?;
+    class.define_method("to_h", method!(ModelValueHandle::to_h, 0))?;
+    class.define_method("to_hash", method!(ModelValueHandle::to_h, 0))?;
+    class.define_method("==", method!(ModelValueHandle::eq, 1))?;
+    class.define_method("eql?", method!(ModelValueHandle::eq, 1))?;
+    class.define_method("hash", method!(ModelValueHandle::hash_value, 0))?;
+    class.define_method("inspect", method!(ModelValueHandle::inspect, 0))?;
+    class.define_method("to_s", method!(ModelValueHandle::inspect, 0))?;
+    class.define_method(
+        "method_missing",
+        method!(ModelValueHandle::method_missing, -1),
+    )?;
+    class.define_method(
+        "respond_to_missing?",
+        method!(ModelValueHandle::respond_to_missing, -1),
+    )?;
+    Ok(())
+}
+
 fn hydrate_document(
     ruby: &Ruby,
     entry: &PlanEntry,
@@ -1038,7 +1247,14 @@ pub(crate) fn hydrate_kv(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
             raw.as_ref(),
         )
     } else {
-        model_to_ruby(ruby, &hydrated, hydrated.root)
+        let document = Arc::new(hydrated);
+        let root = document.root;
+        Ok(ruby
+            .obj_wrap(ModelValueHandle {
+                document,
+                node: root,
+            })
+            .as_value())
     }
 }
 

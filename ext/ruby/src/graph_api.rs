@@ -12,8 +12,8 @@ use lutaml_rs::contracts::BuiltinType;
 use lutaml_rs::executor::ScalarValue;
 use lutaml_rs::graph::{
     Address, AttributeSelector, GetResult, GraphError as KernelGraphError, GraphPath, GraphValue,
-    InputValue, InstanceGraph, LensKind, Link, Node, NodeId, OpResult, Operation, QualifiedName,
-    ResidueToken, Slot, SlotValue,
+    InputValue, InstanceGraph, LensKind, Link, MutationRecord, Node, NodeId, OpResult, Operation,
+    QualifiedName, ResidueToken, Slot, SlotValue,
 };
 use lutaml_rs::value::Value as Neutral;
 use magnus::{
@@ -222,13 +222,68 @@ fn builtin_name(builtin: &BuiltinType) -> &'static str {
     }
 }
 
-fn qualified_name_hash(ruby: &Ruby, name: &QualifiedName) -> Result<Value, Error> {
+fn optional_str(ruby: &Ruby, value: Option<&str>) -> Value {
+    match value {
+        Some(text) => ruby.str_new(text).as_value(),
+        None => ruby.qnil().as_value(),
+    }
+}
+
+#[magnus::wrap(class = "Lutaml::Native::QualifiedName", free_immediately)]
+pub(crate) struct QualifiedNameHandle {
+    name: QualifiedName,
+}
+
+impl QualifiedNameHandle {
+    fn namespace_uri(ruby: &Ruby, this: &Self) -> Value {
+        optional_str(ruby, this.name.namespace_uri.as_deref())
+    }
+
+    fn local_name(&self) -> &str {
+        &self.name.local_name
+    }
+
+    fn to_h(ruby: &Ruby, this: &Self) -> Result<RHash, Error> {
+        qualified_name_hash(ruby, &this.name)
+    }
+
+    fn eq(&self, other: Value) -> bool {
+        match Obj::<Self>::try_convert(other) {
+            Ok(other) => self.name == other.name,
+            Err(_) => false,
+        }
+    }
+
+    fn hash_value(ruby: &Ruby, this: &Self) -> Result<Integer, Error> {
+        Self::to_h(ruby, this)?.funcall("hash", ())
+    }
+
+    fn inspect(&self) -> String {
+        match &self.name.namespace_uri {
+            Some(uri) => format!(
+                "#<Lutaml::Native::QualifiedName namespace_uri={:?} local_name={:?}>",
+                uri, self.name.local_name
+            ),
+            None => format!(
+                "#<Lutaml::Native::QualifiedName local_name={:?}>",
+                self.name.local_name
+            ),
+        }
+    }
+}
+
+fn qualified_name_to_ruby(ruby: &Ruby, name: &QualifiedName) -> Value {
+    ruby.obj_wrap(QualifiedNameHandle { name: name.clone() })
+        .as_value()
+}
+
+fn qualified_name_hash(ruby: &Ruby, name: &QualifiedName) -> Result<RHash, Error> {
     let hash = ruby.hash_new();
     if let Some(uri) = &name.namespace_uri {
         hash.aset("namespace_uri", ruby.str_new(uri))?;
     }
     hash.aset("local_name", ruby.str_new(&name.local_name))?;
-    Ok(hash.as_value())
+    Ok(hash)
 }
 
 fn selector_from_ruby(ruby: &Ruby, value: Value) -> Result<AttributeSelector, Error> {
@@ -278,6 +333,9 @@ fn selector_from_ruby(ruby: &Ruby, value: Value) -> Result<AttributeSelector, Er
 }
 
 fn qualified_name_from_ruby(ruby: &Ruby, value: Value) -> Result<QualifiedName, Error> {
+    if let Ok(name) = Obj::<QualifiedNameHandle>::try_convert(value) {
+        return Ok(name.name.clone());
+    }
     if let Some(text) = RString::from_value(value) {
         return text
             .to_string()
@@ -325,6 +383,9 @@ fn required_usize(ruby: &Ruby, value: Value, label: &str) -> Result<usize, Error
 }
 
 fn residue_token_from_ruby(ruby: &Ruby, value: Value) -> Result<ResidueToken, Error> {
+    if let Ok(token) = Obj::<ResidueTokenHandle>::try_convert(value) {
+        return Ok(token.token.clone());
+    }
     if let Some(name) = RString::from_value(value) {
         let kind = name
             .to_string()
@@ -352,6 +413,9 @@ fn residue_token_from_ruby(ruby: &Ruby, value: Value) -> Result<ResidueToken, Er
 fn node_id_from_ruby(ruby: &Ruby, value: Value) -> Result<NodeId, Error> {
     if let Ok(view) = Obj::<NodeViewHandle>::try_convert(value) {
         return Ok(view.handle);
+    }
+    if let Ok(node) = Obj::<NodeHandle>::try_convert(value) {
+        return Ok(node.node.id);
     }
     let integer = Integer::from_value(value)
         .ok_or_else(|| argument(ruby, "node must be an Integer handle or NodeView"))?;
@@ -449,9 +513,23 @@ fn input_from_hash(ruby: &Ruby, hash: RHash) -> Result<Option<InputValue>, Error
     }
 }
 
+fn graph_value_to_input(value: &GraphValue) -> InputValue {
+    match value {
+        GraphValue::Null => InputValue::Null,
+        GraphValue::Node(node) => InputValue::Node(*node),
+        other => match other.to_neutral() {
+            Some(neutral) => InputValue::Value(neutral),
+            None => InputValue::Null,
+        },
+    }
+}
+
 fn ruby_to_input_element(ruby: &Ruby, value: Value) -> Result<InputValue, Error> {
     if let Ok(view) = Obj::<NodeViewHandle>::try_convert(value) {
         return Ok(InputValue::Node(view.handle));
+    }
+    if let Ok(graph_value) = Obj::<GraphValueHandle>::try_convert(value) {
+        return Ok(graph_value_to_input(&graph_value.value));
     }
     if let Some(hash) = RHash::from_value(value) {
         if let Some(input) = input_from_hash(ruby, hash)? {
@@ -468,6 +546,9 @@ fn ruby_to_input_element(ruby: &Ruby, value: Value) -> Result<InputValue, Error>
 fn ruby_to_input(ruby: &Ruby, value: Value, collection: bool) -> Result<InputValue, Error> {
     if let Ok(view) = Obj::<NodeViewHandle>::try_convert(value) {
         return Ok(InputValue::Node(view.handle));
+    }
+    if let Ok(graph_value) = Obj::<GraphValueHandle>::try_convert(value) {
+        return Ok(graph_value_to_input(&graph_value.value));
     }
     if let Some(hash) = RHash::from_value(value) {
         if let Some(input) = input_from_hash(ruby, hash)? {
@@ -487,123 +568,598 @@ fn ruby_to_input(ruby: &Ruby, value: Value, collection: bool) -> Result<InputVal
     Ok(InputValue::from_neutral(neutral, collection))
 }
 
-fn graph_value_hash(ruby: &Ruby, value: &GraphValue) -> Result<Value, Error> {
-    let hash = ruby.hash_new();
-    match value {
-        GraphValue::Null => {
-            hash.aset("kind", "null")?;
-        }
-        GraphValue::Scalar(ScalarValue::Boolean(flag)) => {
-            hash.aset("kind", "boolean")?;
-            hash.aset("value", *flag)?;
-        }
-        GraphValue::Scalar(ScalarValue::Text { builtin, value }) => {
-            hash.aset("kind", "text")?;
-            hash.aset("builtin", builtin_name(builtin))?;
-            hash.aset("value", ruby.str_new(value))?;
-        }
-        GraphValue::Raw(value) => {
-            hash.aset("kind", "raw")?;
-            hash.aset("value", neutral_to_ruby(ruby, value)?)?;
-        }
-        GraphValue::Node(node) => {
-            hash.aset("kind", "node")?;
-            hash.aset("node", ruby.integer_from_u64(node.raw()))?;
-        }
-    }
-    Ok(hash.as_value())
+#[magnus::wrap(class = "Lutaml::Native::GraphValue", free_immediately)]
+pub(crate) struct GraphValueHandle {
+    value: GraphValue,
 }
 
-fn slot_value_hash(ruby: &Ruby, value: &SlotValue) -> Result<Value, Error> {
-    let hash = ruby.hash_new();
+fn graph_value_kind_name(value: &GraphValue) -> &'static str {
     match value {
-        SlotValue::Absent => {
-            hash.aset("kind", "absent")?;
-        }
-        SlotValue::Single { value } => {
-            hash.aset("kind", "single")?;
-            hash.aset("value", graph_value_hash(ruby, value)?)?;
-        }
-        SlotValue::Collection { items } => {
-            hash.aset("kind", "collection")?;
-            let array = ruby.ary_new_capa(items.len());
-            for item in items {
-                array.push(graph_value_hash(ruby, item)?)?;
+        GraphValue::Null => "null",
+        GraphValue::Scalar(ScalarValue::Boolean(_)) => "boolean",
+        GraphValue::Scalar(ScalarValue::Text { .. }) => "text",
+        GraphValue::Raw(_) => "raw",
+        GraphValue::Node(_) => "node",
+    }
+}
+
+impl GraphValueHandle {
+    fn kind(ruby: &Ruby, this: &Self) -> Symbol {
+        ruby.to_symbol(graph_value_kind_name(&this.value))
+    }
+
+    fn null(&self) -> bool {
+        matches!(self.value, GraphValue::Null)
+    }
+
+    fn scalar(&self) -> bool {
+        matches!(self.value, GraphValue::Scalar(_))
+    }
+
+    fn boolean(&self) -> bool {
+        matches!(self.value, GraphValue::Scalar(ScalarValue::Boolean(_)))
+    }
+
+    fn text(&self) -> bool {
+        matches!(self.value, GraphValue::Scalar(ScalarValue::Text { .. }))
+    }
+
+    fn raw(&self) -> bool {
+        matches!(self.value, GraphValue::Raw(_))
+    }
+
+    fn node(&self) -> bool {
+        matches!(self.value, GraphValue::Node(_))
+    }
+
+    fn value(ruby: &Ruby, this: &Self) -> Result<Value, Error> {
+        match &this.value {
+            GraphValue::Null => Ok(ruby.qnil().as_value()),
+            GraphValue::Scalar(ScalarValue::Boolean(flag)) => Ok(if *flag {
+                ruby.qtrue().as_value()
+            } else {
+                ruby.qfalse().as_value()
+            }),
+            GraphValue::Scalar(ScalarValue::Text { value, .. }) => {
+                Ok(ruby.str_new(value).as_value())
             }
-            hash.aset("items", array)?;
+            GraphValue::Raw(value) => neutral_to_ruby(ruby, value),
+            GraphValue::Node(node) => Ok(ruby.integer_from_u64(node.raw()).as_value()),
         }
     }
-    Ok(hash.as_value())
+
+    fn to_ruby(ruby: &Ruby, this: &Self) -> Result<Value, Error> {
+        match &this.value {
+            GraphValue::Scalar(ScalarValue::Text { builtin, value }) => {
+                scalar_text_to_ruby(ruby, builtin, value)
+            }
+            _ => Self::value(ruby, this),
+        }
+    }
+
+    fn builtin(ruby: &Ruby, this: &Self) -> Value {
+        match &this.value {
+            GraphValue::Scalar(ScalarValue::Text { builtin, .. }) => {
+                ruby.str_new(builtin_name(builtin)).as_value()
+            }
+            _ => ruby.qnil().as_value(),
+        }
+    }
+
+    fn node_id(ruby: &Ruby, this: &Self) -> Value {
+        match &this.value {
+            GraphValue::Node(node) => ruby.integer_from_u64(node.raw()).as_value(),
+            _ => ruby.qnil().as_value(),
+        }
+    }
+
+    fn to_h(ruby: &Ruby, this: &Self) -> Result<RHash, Error> {
+        let hash = ruby.hash_new();
+        match &this.value {
+            GraphValue::Null => {
+                hash.aset("kind", "null")?;
+            }
+            GraphValue::Scalar(ScalarValue::Boolean(flag)) => {
+                hash.aset("kind", "boolean")?;
+                hash.aset("value", *flag)?;
+            }
+            GraphValue::Scalar(ScalarValue::Text { builtin, value }) => {
+                hash.aset("kind", "text")?;
+                hash.aset("builtin", builtin_name(builtin))?;
+                hash.aset("value", ruby.str_new(value))?;
+            }
+            GraphValue::Raw(value) => {
+                hash.aset("kind", "raw")?;
+                hash.aset("value", neutral_to_ruby(ruby, value)?)?;
+            }
+            GraphValue::Node(node) => {
+                hash.aset("kind", "node")?;
+                hash.aset("node", ruby.integer_from_u64(node.raw()))?;
+            }
+        }
+        Ok(hash)
+    }
+
+    fn eq(&self, other: Value) -> bool {
+        match Obj::<Self>::try_convert(other) {
+            Ok(other) => self.value == other.value,
+            Err(_) => false,
+        }
+    }
+
+    fn hash_value(ruby: &Ruby, this: &Self) -> Result<Integer, Error> {
+        Self::to_h(ruby, this)?.funcall("hash", ())
+    }
+
+    fn inspect(&self) -> String {
+        match &self.value {
+            GraphValue::Null => "#<Lutaml::Native::GraphValue kind=:null>".to_string(),
+            GraphValue::Scalar(ScalarValue::Boolean(flag)) => {
+                format!("#<Lutaml::Native::GraphValue kind=:boolean value={flag}>")
+            }
+            GraphValue::Scalar(ScalarValue::Text { builtin, value }) => format!(
+                "#<Lutaml::Native::GraphValue kind=:text builtin={} value={value:?}>",
+                builtin_name(builtin)
+            ),
+            GraphValue::Raw(_) => "#<Lutaml::Native::GraphValue kind=:raw>".to_string(),
+            GraphValue::Node(node) => format!(
+                "#<Lutaml::Native::GraphValue kind=:node node={}>",
+                node.raw()
+            ),
+        }
+    }
+}
+
+fn graph_value_to_ruby(ruby: &Ruby, value: &GraphValue) -> Value {
+    ruby.obj_wrap(GraphValueHandle {
+        value: value.clone(),
+    })
+    .as_value()
+}
+
+fn graph_value_to_hash(ruby: &Ruby, value: &GraphValue) -> Result<RHash, Error> {
+    GraphValueHandle::to_h(
+        ruby,
+        &GraphValueHandle {
+            value: value.clone(),
+        },
+    )
+}
+
+fn slot_value_to_hash(ruby: &Ruby, value: &SlotValue) -> Result<RHash, Error> {
+    SlotValueHandle::to_h(
+        ruby,
+        &SlotValueHandle {
+            value: value.clone(),
+        },
+    )
+}
+
+#[magnus::wrap(class = "Lutaml::Native::SlotValue", free_immediately)]
+pub(crate) struct SlotValueHandle {
+    value: SlotValue,
+}
+
+impl SlotValueHandle {
+    fn kind(ruby: &Ruby, this: &Self) -> Symbol {
+        ruby.to_symbol(match &this.value {
+            SlotValue::Absent => "absent",
+            SlotValue::Single { .. } => "single",
+            SlotValue::Collection { .. } => "collection",
+        })
+    }
+
+    fn absent(&self) -> bool {
+        matches!(self.value, SlotValue::Absent)
+    }
+
+    fn single(&self) -> bool {
+        matches!(self.value, SlotValue::Single { .. })
+    }
+
+    fn collection(&self) -> bool {
+        matches!(self.value, SlotValue::Collection { .. })
+    }
+
+    fn value(ruby: &Ruby, this: &Self) -> Value {
+        match &this.value {
+            SlotValue::Single { value } => graph_value_to_ruby(ruby, value),
+            _ => ruby.qnil().as_value(),
+        }
+    }
+
+    fn items(ruby: &Ruby, this: &Self) -> Result<RArray, Error> {
+        let array = ruby.ary_new_capa(match &this.value {
+            SlotValue::Collection { items } => items.len(),
+            _ => 0,
+        });
+        if let SlotValue::Collection { items } = &this.value {
+            for item in items {
+                array.push(graph_value_to_ruby(ruby, item))?;
+            }
+        }
+        Ok(array)
+    }
+
+    fn to_h(ruby: &Ruby, this: &Self) -> Result<RHash, Error> {
+        let hash = ruby.hash_new();
+        match &this.value {
+            SlotValue::Absent => {
+                hash.aset("kind", "absent")?;
+            }
+            SlotValue::Single { value } => {
+                hash.aset("kind", "single")?;
+                hash.aset("value", graph_value_to_hash(ruby, value)?)?;
+            }
+            SlotValue::Collection { items } => {
+                hash.aset("kind", "collection")?;
+                let array = ruby.ary_new_capa(items.len());
+                for item in items {
+                    array.push(graph_value_to_hash(ruby, item)?)?;
+                }
+                hash.aset("items", array)?;
+            }
+        }
+        Ok(hash)
+    }
+
+    fn eq(&self, other: Value) -> bool {
+        match Obj::<Self>::try_convert(other) {
+            Ok(other) => self.value == other.value,
+            Err(_) => false,
+        }
+    }
+
+    fn hash_value(ruby: &Ruby, this: &Self) -> Result<Integer, Error> {
+        Self::to_h(ruby, this)?.funcall("hash", ())
+    }
+
+    fn inspect(&self) -> String {
+        let kind = match &self.value {
+            SlotValue::Absent => "absent",
+            SlotValue::Single { .. } => "single",
+            SlotValue::Collection { .. } => "collection",
+        };
+        format!("#<Lutaml::Native::SlotValue kind=:{kind}>")
+    }
+}
+
+#[magnus::wrap(class = "Lutaml::Native::AttributeKey", free_immediately)]
+pub(crate) struct AttributeKeyHandle {
+    key: lutaml_rs::graph::AttributeKey,
+}
+
+impl AttributeKeyHandle {
+    fn model_id(&self) -> &str {
+        &self.key.model_id
+    }
+
+    fn attribute_id(&self) -> &str {
+        &self.key.attribute_id
+    }
+
+    fn to_h(ruby: &Ruby, this: &Self) -> Result<RHash, Error> {
+        let hash = ruby.hash_new();
+        hash.aset("model_id", this.model_id())?;
+        hash.aset("attribute_id", this.attribute_id())?;
+        Ok(hash)
+    }
+
+    fn eq(&self, other: Value) -> bool {
+        match Obj::<Self>::try_convert(other) {
+            Ok(other) => self.key == other.key,
+            Err(_) => false,
+        }
+    }
+
+    fn hash_value(ruby: &Ruby, this: &Self) -> Result<Integer, Error> {
+        Self::to_h(ruby, this)?.funcall("hash", ())
+    }
+
+    fn inspect(&self) -> String {
+        format!(
+            "#<Lutaml::Native::AttributeKey model_id={:?} attribute_id={:?}>",
+            self.key.model_id, self.key.attribute_id
+        )
+    }
+}
+
+#[magnus::wrap(class = "Lutaml::Native::Slot", free_immediately)]
+pub(crate) struct SlotHandle {
+    slot: Slot,
+}
+
+impl SlotHandle {
+    fn key(ruby: &Ruby, this: &Self) -> Value {
+        ruby.obj_wrap(AttributeKeyHandle {
+            key: this.slot.key.clone(),
+        })
+        .as_value()
+    }
+
+    fn name(ruby: &Ruby, this: &Self) -> Value {
+        qualified_name_to_ruby(ruby, &this.slot.name)
+    }
+
+    fn value(ruby: &Ruby, this: &Self) -> Value {
+        ruby.obj_wrap(SlotValueHandle {
+            value: this.slot.value.clone(),
+        })
+        .as_value()
+    }
+
+    fn to_h(ruby: &Ruby, this: &Self) -> Result<RHash, Error> {
+        let hash = ruby.hash_new();
+        let key = ruby.hash_new();
+        key.aset("model_id", this.slot.key.model_id.as_str())?;
+        key.aset("attribute_id", this.slot.key.attribute_id.as_str())?;
+        hash.aset("key", key)?;
+        hash.aset("name", qualified_name_hash(ruby, &this.slot.name)?)?;
+        hash.aset("value", slot_value_to_hash(ruby, &this.slot.value)?)?;
+        Ok(hash)
+    }
+
+    fn eq(&self, other: Value) -> bool {
+        match Obj::<Self>::try_convert(other) {
+            Ok(other) => self.slot == other.slot,
+            Err(_) => false,
+        }
+    }
+
+    fn hash_value(ruby: &Ruby, this: &Self) -> Result<Integer, Error> {
+        Self::to_h(ruby, this)?.funcall("hash", ())
+    }
+
+    fn inspect(&self) -> String {
+        format!(
+            "#<Lutaml::Native::Slot model_id={:?} attribute_id={:?}>",
+            self.slot.key.model_id, self.slot.key.attribute_id
+        )
+    }
 }
 
 fn slot_to_ruby(ruby: &Ruby, slot: &Slot) -> Result<Value, Error> {
-    let hash = ruby.hash_new();
-    let key = ruby.hash_new();
-    key.aset("model_id", ruby.str_new(&slot.key.model_id))?;
-    key.aset("attribute_id", ruby.str_new(&slot.key.attribute_id))?;
-    hash.aset("key", key)?;
-    hash.aset("name", qualified_name_hash(ruby, &slot.name)?)?;
-    hash.aset("value", slot_value_hash(ruby, &slot.value)?)?;
-    Ok(hash.as_value())
+    Ok(ruby.obj_wrap(SlotHandle { slot: slot.clone() }).as_value())
 }
 
-fn link_hash(ruby: &Ruby, link: &Link) -> Result<Value, Error> {
-    let hash = ruby.hash_new();
-    hash.aset("from", ruby.integer_from_u64(link.from.raw()))?;
-    hash.aset("to", ruby.integer_from_u64(link.to.raw()))?;
-    if let Some(label) = &link.label {
-        hash.aset("label", qualified_name_hash(ruby, label)?)?;
-    }
-    Ok(hash.as_value())
+#[magnus::wrap(class = "Lutaml::Native::Link", free_immediately)]
+pub(crate) struct LinkHandle {
+    link: Link,
 }
 
-fn residue_hash(ruby: &Ruby, token: &ResidueToken) -> Result<Value, Error> {
-    let hash = ruby.hash_new();
-    hash.aset("kind", ruby.str_new(&token.kind))?;
-    if let Some(name) = &token.name {
-        hash.aset("name", qualified_name_hash(ruby, name)?)?;
+impl LinkHandle {
+    fn from(&self) -> u64 {
+        self.link.from.raw()
     }
-    hash.aset("payload", neutral_to_ruby(ruby, &token.payload)?)?;
-    if let Some(position) = token.position {
-        hash.aset("position", ruby.integer_from_u64(position as u64))?;
+
+    fn to(&self) -> u64 {
+        self.link.to.raw()
     }
-    Ok(hash.as_value())
+
+    fn label(ruby: &Ruby, this: &Self) -> Value {
+        match &this.link.label {
+            Some(label) => qualified_name_to_ruby(ruby, label),
+            None => ruby.qnil().as_value(),
+        }
+    }
+
+    fn to_h(ruby: &Ruby, this: &Self) -> Result<RHash, Error> {
+        let hash = ruby.hash_new();
+        hash.aset("from", ruby.integer_from_u64(this.link.from.raw()))?;
+        hash.aset("to", ruby.integer_from_u64(this.link.to.raw()))?;
+        if let Some(label) = &this.link.label {
+            hash.aset("label", qualified_name_hash(ruby, label)?)?;
+        }
+        Ok(hash)
+    }
+
+    fn eq(&self, other: Value) -> bool {
+        match Obj::<Self>::try_convert(other) {
+            Ok(other) => self.link == other.link,
+            Err(_) => false,
+        }
+    }
+
+    fn hash_value(ruby: &Ruby, this: &Self) -> Result<Integer, Error> {
+        Self::to_h(ruby, this)?.funcall("hash", ())
+    }
+
+    fn inspect(&self) -> String {
+        format!(
+            "#<Lutaml::Native::Link from={} to={}>",
+            self.link.from.raw(),
+            self.link.to.raw()
+        )
+    }
+}
+
+fn link_to_ruby(ruby: &Ruby, link: &Link) -> Value {
+    ruby.obj_wrap(LinkHandle { link: link.clone() }).as_value()
+}
+
+#[magnus::wrap(class = "Lutaml::Native::ResidueToken", free_immediately)]
+pub(crate) struct ResidueTokenHandle {
+    token: ResidueToken,
+}
+
+impl ResidueTokenHandle {
+    fn kind(&self) -> &str {
+        &self.token.kind
+    }
+
+    fn name(ruby: &Ruby, this: &Self) -> Value {
+        match &this.token.name {
+            Some(name) => qualified_name_to_ruby(ruby, name),
+            None => ruby.qnil().as_value(),
+        }
+    }
+
+    fn payload(ruby: &Ruby, this: &Self) -> Result<Value, Error> {
+        neutral_to_ruby(ruby, &this.token.payload)
+    }
+
+    fn position(ruby: &Ruby, this: &Self) -> Value {
+        match this.token.position {
+            Some(position) => ruby.integer_from_u64(position as u64).as_value(),
+            None => ruby.qnil().as_value(),
+        }
+    }
+
+    fn to_h(ruby: &Ruby, this: &Self) -> Result<RHash, Error> {
+        let hash = ruby.hash_new();
+        hash.aset("kind", ruby.str_new(&this.token.kind))?;
+        if let Some(name) = &this.token.name {
+            hash.aset("name", qualified_name_hash(ruby, name)?)?;
+        }
+        hash.aset("payload", neutral_to_ruby(ruby, &this.token.payload)?)?;
+        if let Some(position) = this.token.position {
+            hash.aset("position", ruby.integer_from_u64(position as u64))?;
+        }
+        Ok(hash)
+    }
+
+    fn eq(&self, other: Value) -> bool {
+        match Obj::<Self>::try_convert(other) {
+            Ok(other) => self.token == other.token,
+            Err(_) => false,
+        }
+    }
+
+    fn hash_value(ruby: &Ruby, this: &Self) -> Result<Integer, Error> {
+        Self::to_h(ruby, this)?.funcall("hash", ())
+    }
+
+    fn inspect(&self) -> String {
+        format!("#<Lutaml::Native::ResidueToken kind={:?}>", self.token.kind)
+    }
+}
+
+fn residue_to_ruby(ruby: &Ruby, token: &ResidueToken) -> Value {
+    ruby.obj_wrap(ResidueTokenHandle {
+        token: token.clone(),
+    })
+    .as_value()
+}
+
+#[magnus::wrap(class = "Lutaml::Native::Node", free_immediately)]
+pub(crate) struct NodeHandle {
+    node: Node,
+}
+
+impl NodeHandle {
+    fn id(&self) -> u64 {
+        self.node.id.raw()
+    }
+
+    fn model_id(&self) -> &str {
+        &self.node.model_id
+    }
+
+    fn name(ruby: &Ruby, this: &Self) -> Value {
+        qualified_name_to_ruby(ruby, &this.node.name)
+    }
+
+    fn namespace_prefix(ruby: &Ruby, this: &Self) -> Value {
+        optional_str(ruby, this.node.namespace_prefix.as_deref())
+    }
+
+    fn slots(ruby: &Ruby, this: &Self) -> Result<RArray, Error> {
+        let array = ruby.ary_new_capa(this.node.slots.len());
+        for slot in &this.node.slots {
+            array.push(slot_to_ruby(ruby, slot)?)?;
+        }
+        Ok(array)
+    }
+
+    fn children(ruby: &Ruby, this: &Self) -> Result<RArray, Error> {
+        let array = ruby.ary_new_capa(this.node.children.len());
+        for child in &this.node.children {
+            array.push(ruby.integer_from_u64(child.raw()))?;
+        }
+        Ok(array)
+    }
+
+    fn links(ruby: &Ruby, this: &Self) -> Result<RArray, Error> {
+        let array = ruby.ary_new_capa(this.node.links.len());
+        for edge in &this.node.links {
+            let link = Link::new(this.node.id, edge.to, edge.label.clone());
+            array.push(link_to_ruby(ruby, &link))?;
+        }
+        Ok(array)
+    }
+
+    fn residue(ruby: &Ruby, this: &Self) -> Result<RArray, Error> {
+        let array = ruby.ary_new_capa(this.node.residue.len());
+        for token in &this.node.residue {
+            array.push(residue_to_ruby(ruby, token))?;
+        }
+        Ok(array)
+    }
+
+    fn to_h(ruby: &Ruby, this: &Self) -> Result<RHash, Error> {
+        let hash = ruby.hash_new();
+        hash.aset("id", ruby.integer_from_u64(this.node.id.raw()))?;
+        hash.aset("model_id", ruby.str_new(&this.node.model_id))?;
+        hash.aset("name", qualified_name_hash(ruby, &this.node.name)?)?;
+        if let Some(prefix) = &this.node.namespace_prefix {
+            hash.aset("namespace_prefix", ruby.str_new(prefix))?;
+        }
+        let slots = ruby.ary_new_capa(this.node.slots.len());
+        for slot in &this.node.slots {
+            slots.push(SlotHandle::to_h(ruby, &SlotHandle { slot: slot.clone() })?)?;
+        }
+        hash.aset("slots", slots)?;
+        let children = ruby.ary_new_capa(this.node.children.len());
+        for child in &this.node.children {
+            children.push(ruby.integer_from_u64(child.raw()))?;
+        }
+        hash.aset("children", children)?;
+        let links = ruby.ary_new_capa(this.node.links.len());
+        for edge in &this.node.links {
+            let link = ruby.hash_new();
+            link.aset("to", ruby.integer_from_u64(edge.to.raw()))?;
+            if let Some(label) = &edge.label {
+                link.aset("label", qualified_name_hash(ruby, label)?)?;
+            }
+            links.push(link)?;
+        }
+        hash.aset("links", links)?;
+        let residue = ruby.ary_new_capa(this.node.residue.len());
+        for token in &this.node.residue {
+            residue.push(ResidueTokenHandle::to_h(
+                ruby,
+                &ResidueTokenHandle {
+                    token: token.clone(),
+                },
+            )?)?;
+        }
+        hash.aset("residue", residue)?;
+        Ok(hash)
+    }
+
+    fn eq(&self, other: Value) -> bool {
+        match Obj::<Self>::try_convert(other) {
+            Ok(other) => self.node == other.node,
+            Err(_) => false,
+        }
+    }
+
+    fn hash_value(ruby: &Ruby, this: &Self) -> Result<Integer, Error> {
+        Self::to_h(ruby, this)?.funcall("hash", ())
+    }
+
+    fn inspect(&self) -> String {
+        format!(
+            "#<Lutaml::Native::Node id={} model_id={:?} local_name={:?}>",
+            self.node.id.raw(),
+            self.node.model_id,
+            self.node.name.local_name
+        )
+    }
 }
 
 fn node_to_ruby(ruby: &Ruby, node: &Node) -> Result<Value, Error> {
-    let hash = ruby.hash_new();
-    hash.aset("id", ruby.integer_from_u64(node.id.raw()))?;
-    hash.aset("model_id", ruby.str_new(&node.model_id))?;
-    hash.aset("name", qualified_name_hash(ruby, &node.name)?)?;
-    if let Some(prefix) = &node.namespace_prefix {
-        hash.aset("namespace_prefix", ruby.str_new(prefix))?;
-    }
-    let slots = ruby.ary_new_capa(node.slots.len());
-    for slot in &node.slots {
-        slots.push(slot_to_ruby(ruby, slot)?)?;
-    }
-    hash.aset("slots", slots)?;
-    let children = ruby.ary_new_capa(node.children.len());
-    for child in &node.children {
-        children.push(ruby.integer_from_u64(child.raw()))?;
-    }
-    hash.aset("children", children)?;
-    let links = ruby.ary_new_capa(node.links.len());
-    for edge in &node.links {
-        let link = ruby.hash_new();
-        link.aset("to", ruby.integer_from_u64(edge.to.raw()))?;
-        if let Some(label) = &edge.label {
-            link.aset("label", qualified_name_hash(ruby, label)?)?;
-        }
-        links.push(link)?;
-    }
-    hash.aset("links", links)?;
-    let residue = ruby.ary_new_capa(node.residue.len());
-    for token in &node.residue {
-        residue.push(residue_hash(ruby, token)?)?;
-    }
-    hash.aset("residue", residue)?;
-    Ok(hash.as_value())
+    Ok(ruby.obj_wrap(NodeHandle { node: node.clone() }).as_value())
 }
 
 fn value_to_ruby(ruby: &Ruby, state: &Arc<GraphState>, value: &GraphValue) -> Result<Value, Error> {
@@ -655,14 +1211,14 @@ fn get_result_to_ruby(
         GetResult::Links { links } => {
             let array = ruby.ary_new_capa(links.len());
             for link in links {
-                array.push(link_hash(ruby, link)?)?;
+                array.push(link_to_ruby(ruby, link))?;
             }
             Ok(array.as_value())
         }
         GetResult::Residue { tokens } => {
             let array = ruby.ary_new_capa(tokens.len());
             for token in tokens {
-                array.push(residue_hash(ruby, token)?)?;
+                array.push(residue_to_ruby(ruby, token))?;
             }
             Ok(array.as_value())
         }
@@ -997,7 +1553,7 @@ impl GraphHandle {
         let value = this
             .state
             .with_graph(ruby, |graph| graph.get_entry(node, &selector, index))?;
-        value_to_ruby(ruby, &this.state, &value)
+        Ok(graph_value_to_ruby(ruby, &value))
     }
 
     pub(crate) fn set_entry(
@@ -1177,7 +1733,7 @@ impl GraphHandle {
         let links = this.state.with_graph(ruby, |graph| graph.links_of(node))?;
         let array = ruby.ary_new_capa(links.len());
         for link in &links {
-            array.push(link_hash(ruby, link)?)?;
+            array.push(link_to_ruby(ruby, link))?;
         }
         Ok(array.as_value())
     }
@@ -1210,7 +1766,7 @@ impl GraphHandle {
             .with_graph(ruby, |graph| Ok(graph.residue_of(node)?.to_vec()))?;
         let array = ruby.ary_new_capa(tokens.len());
         for token in &tokens {
-            array.push(residue_hash(ruby, token)?)?;
+            array.push(residue_to_ruby(ruby, token))?;
         }
         Ok(array.as_value())
     }
@@ -1377,7 +1933,14 @@ impl GraphHandle {
         let value = this
             .state
             .with_graph(ruby, |graph| graph.mutation_log_value())?;
-        neutral_to_ruby(ruby, &value)
+        let json: serde_json::Value = value.into();
+        let records: Vec<MutationRecord> = serde_json::from_value(json)
+            .map_err(|error| argument(ruby, format!("invalid mutation log: {error}")))?;
+        let array = ruby.ary_new_capa(records.len());
+        for record in records {
+            array.push(ruby.obj_wrap(MutationRecordHandle { record }))?;
+        }
+        Ok(array.as_value())
     }
 
     pub(crate) fn clear_dirty(&self) {
@@ -1407,7 +1970,7 @@ impl NodeViewHandle {
         let name = this.state.with_graph(ruby, |graph| {
             Ok(graph.require_node(this.handle)?.name.clone())
         })?;
-        qualified_name_hash(ruby, &name)
+        Ok(qualified_name_to_ruby(ruby, &name))
     }
 
     pub(crate) fn namespace_prefix(ruby: &Ruby, this: &NodeViewHandle) -> Result<Value, Error> {
@@ -1539,7 +2102,7 @@ impl NodeViewHandle {
         let value = this
             .state
             .with_graph(ruby, |graph| graph.get_entry(this.handle, &selector, index))?;
-        value_to_ruby(ruby, &this.state, &value)
+        Ok(graph_value_to_ruby(ruby, &value))
     }
 
     pub(crate) fn set_entry(
@@ -1617,7 +2180,7 @@ impl NodeViewHandle {
             .with_graph(ruby, |graph| graph.links_of(this.handle))?;
         let array = ruby.ary_new_capa(links.len());
         for link in &links {
-            array.push(link_hash(ruby, link)?)?;
+            array.push(link_to_ruby(ruby, link))?;
         }
         Ok(array.as_value())
     }
@@ -1628,7 +2191,7 @@ impl NodeViewHandle {
             .with_graph(ruby, |graph| Ok(graph.residue_of(this.handle)?.to_vec()))?;
         let array = ruby.ary_new_capa(tokens.len());
         for token in &tokens {
-            array.push(residue_hash(ruby, token)?)?;
+            array.push(residue_to_ruby(ruby, token))?;
         }
         Ok(array.as_value())
     }
@@ -1685,6 +2248,80 @@ impl NodeViewHandle {
     }
 }
 
+#[magnus::wrap(class = "Lutaml::Native::MutationRecord", free_immediately)]
+pub(crate) struct MutationRecordHandle {
+    record: MutationRecord,
+}
+
+impl MutationRecordHandle {
+    fn seq(&self) -> u64 {
+        self.record.seq
+    }
+
+    fn op(&self) -> &str {
+        &self.record.op
+    }
+
+    fn node(ruby: &Ruby, this: &Self) -> Value {
+        match this.record.node {
+            Some(node) => ruby.integer_from_u64(node.raw()).as_value(),
+            None => ruby.qnil().as_value(),
+        }
+    }
+
+    fn attribute(ruby: &Ruby, this: &Self) -> Value {
+        optional_str(ruby, this.record.attribute.as_deref())
+    }
+
+    fn index(ruby: &Ruby, this: &Self) -> Value {
+        match this.record.index {
+            Some(index) => ruby.integer_from_u64(index as u64).as_value(),
+            None => ruby.qnil().as_value(),
+        }
+    }
+
+    fn path(ruby: &Ruby, this: &Self) -> Value {
+        optional_str(ruby, this.record.path.as_deref())
+    }
+
+    fn to_h(ruby: &Ruby, this: &Self) -> Result<RHash, Error> {
+        let hash = ruby.hash_new();
+        hash.aset("seq", ruby.integer_from_u64(this.record.seq))?;
+        hash.aset("op", ruby.str_new(&this.record.op))?;
+        if let Some(node) = this.record.node {
+            hash.aset("node", ruby.integer_from_u64(node.raw()))?;
+        }
+        if let Some(attribute) = &this.record.attribute {
+            hash.aset("attribute", ruby.str_new(attribute))?;
+        }
+        if let Some(index) = this.record.index {
+            hash.aset("index", ruby.integer_from_u64(index as u64))?;
+        }
+        if let Some(path) = &this.record.path {
+            hash.aset("path", ruby.str_new(path))?;
+        }
+        Ok(hash)
+    }
+
+    fn eq(&self, other: Value) -> bool {
+        match Obj::<Self>::try_convert(other) {
+            Ok(other) => self.record == other.record,
+            Err(_) => false,
+        }
+    }
+
+    fn hash_value(ruby: &Ruby, this: &Self) -> Result<Integer, Error> {
+        Self::to_h(ruby, this)?.funcall("hash", ())
+    }
+
+    fn inspect(&self) -> String {
+        format!(
+            "#<Lutaml::Native::MutationRecord seq={} op={:?}>",
+            self.record.seq, self.record.op
+        )
+    }
+}
+
 // ---- Module/class registration --------------------------------------------
 
 pub(crate) fn init(ruby: &Ruby, native: magnus::RModule) -> Result<(), Error> {
@@ -1694,6 +2331,135 @@ pub(crate) fn init(ruby: &Ruby, native: magnus::RModule) -> Result<(), Error> {
     graph_error_class.define_method("node", method!(graph_error_node, 0))?;
     graph_error_class.define_method("attribute", method!(graph_error_attribute, 0))?;
     graph_error_class.define_method("path", method!(graph_error_path, 0))?;
+
+    let qualified_name = native.define_class("QualifiedName", ruby.class_object())?;
+    qualified_name.undef_default_alloc_func();
+    qualified_name.define_method(
+        "namespace_uri",
+        method!(QualifiedNameHandle::namespace_uri, 0),
+    )?;
+    qualified_name.define_method("local_name", method!(QualifiedNameHandle::local_name, 0))?;
+    qualified_name.define_method("to_h", method!(QualifiedNameHandle::to_h, 0))?;
+    qualified_name.define_method("==", method!(QualifiedNameHandle::eq, 1))?;
+    qualified_name.define_method("eql?", method!(QualifiedNameHandle::eq, 1))?;
+    qualified_name.define_method("hash", method!(QualifiedNameHandle::hash_value, 0))?;
+    qualified_name.define_method("to_s", method!(QualifiedNameHandle::inspect, 0))?;
+    qualified_name.define_method("inspect", method!(QualifiedNameHandle::inspect, 0))?;
+
+    let attribute_key = native.define_class("AttributeKey", ruby.class_object())?;
+    attribute_key.undef_default_alloc_func();
+    attribute_key.define_method("model_id", method!(AttributeKeyHandle::model_id, 0))?;
+    attribute_key.define_method("attribute_id", method!(AttributeKeyHandle::attribute_id, 0))?;
+    attribute_key.define_method("to_h", method!(AttributeKeyHandle::to_h, 0))?;
+    attribute_key.define_method("==", method!(AttributeKeyHandle::eq, 1))?;
+    attribute_key.define_method("eql?", method!(AttributeKeyHandle::eq, 1))?;
+    attribute_key.define_method("hash", method!(AttributeKeyHandle::hash_value, 0))?;
+    attribute_key.define_method("to_s", method!(AttributeKeyHandle::inspect, 0))?;
+    attribute_key.define_method("inspect", method!(AttributeKeyHandle::inspect, 0))?;
+
+    let graph_value = native.define_class("GraphValue", ruby.class_object())?;
+    graph_value.undef_default_alloc_func();
+    graph_value.define_method("kind", method!(GraphValueHandle::kind, 0))?;
+    graph_value.define_method("null?", method!(GraphValueHandle::null, 0))?;
+    graph_value.define_method("scalar?", method!(GraphValueHandle::scalar, 0))?;
+    graph_value.define_method("boolean?", method!(GraphValueHandle::boolean, 0))?;
+    graph_value.define_method("text?", method!(GraphValueHandle::text, 0))?;
+    graph_value.define_method("raw?", method!(GraphValueHandle::raw, 0))?;
+    graph_value.define_method("node?", method!(GraphValueHandle::node, 0))?;
+    graph_value.define_method("value", method!(GraphValueHandle::value, 0))?;
+    graph_value.define_method("to_ruby", method!(GraphValueHandle::to_ruby, 0))?;
+    graph_value.define_method("builtin", method!(GraphValueHandle::builtin, 0))?;
+    graph_value.define_method("node_id", method!(GraphValueHandle::node_id, 0))?;
+    graph_value.define_method("to_h", method!(GraphValueHandle::to_h, 0))?;
+    graph_value.define_method("==", method!(GraphValueHandle::eq, 1))?;
+    graph_value.define_method("eql?", method!(GraphValueHandle::eq, 1))?;
+    graph_value.define_method("hash", method!(GraphValueHandle::hash_value, 0))?;
+    graph_value.define_method("to_s", method!(GraphValueHandle::inspect, 0))?;
+    graph_value.define_method("inspect", method!(GraphValueHandle::inspect, 0))?;
+
+    let slot_value = native.define_class("SlotValue", ruby.class_object())?;
+    slot_value.undef_default_alloc_func();
+    slot_value.define_method("kind", method!(SlotValueHandle::kind, 0))?;
+    slot_value.define_method("absent?", method!(SlotValueHandle::absent, 0))?;
+    slot_value.define_method("single?", method!(SlotValueHandle::single, 0))?;
+    slot_value.define_method("collection?", method!(SlotValueHandle::collection, 0))?;
+    slot_value.define_method("value", method!(SlotValueHandle::value, 0))?;
+    slot_value.define_method("items", method!(SlotValueHandle::items, 0))?;
+    slot_value.define_method("to_h", method!(SlotValueHandle::to_h, 0))?;
+    slot_value.define_method("==", method!(SlotValueHandle::eq, 1))?;
+    slot_value.define_method("eql?", method!(SlotValueHandle::eq, 1))?;
+    slot_value.define_method("hash", method!(SlotValueHandle::hash_value, 0))?;
+    slot_value.define_method("to_s", method!(SlotValueHandle::inspect, 0))?;
+    slot_value.define_method("inspect", method!(SlotValueHandle::inspect, 0))?;
+
+    let slot = native.define_class("Slot", ruby.class_object())?;
+    slot.undef_default_alloc_func();
+    slot.define_method("key", method!(SlotHandle::key, 0))?;
+    slot.define_method("name", method!(SlotHandle::name, 0))?;
+    slot.define_method("value", method!(SlotHandle::value, 0))?;
+    slot.define_method("to_h", method!(SlotHandle::to_h, 0))?;
+    slot.define_method("==", method!(SlotHandle::eq, 1))?;
+    slot.define_method("eql?", method!(SlotHandle::eq, 1))?;
+    slot.define_method("hash", method!(SlotHandle::hash_value, 0))?;
+    slot.define_method("to_s", method!(SlotHandle::inspect, 0))?;
+    slot.define_method("inspect", method!(SlotHandle::inspect, 0))?;
+
+    let link = native.define_class("Link", ruby.class_object())?;
+    link.undef_default_alloc_func();
+    link.define_method("from", method!(LinkHandle::from, 0))?;
+    link.define_method("to", method!(LinkHandle::to, 0))?;
+    link.define_method("label", method!(LinkHandle::label, 0))?;
+    link.define_method("to_h", method!(LinkHandle::to_h, 0))?;
+    link.define_method("==", method!(LinkHandle::eq, 1))?;
+    link.define_method("eql?", method!(LinkHandle::eq, 1))?;
+    link.define_method("hash", method!(LinkHandle::hash_value, 0))?;
+    link.define_method("to_s", method!(LinkHandle::inspect, 0))?;
+    link.define_method("inspect", method!(LinkHandle::inspect, 0))?;
+
+    let residue_token = native.define_class("ResidueToken", ruby.class_object())?;
+    residue_token.undef_default_alloc_func();
+    residue_token.define_method("kind", method!(ResidueTokenHandle::kind, 0))?;
+    residue_token.define_method("name", method!(ResidueTokenHandle::name, 0))?;
+    residue_token.define_method("payload", method!(ResidueTokenHandle::payload, 0))?;
+    residue_token.define_method("position", method!(ResidueTokenHandle::position, 0))?;
+    residue_token.define_method("to_h", method!(ResidueTokenHandle::to_h, 0))?;
+    residue_token.define_method("==", method!(ResidueTokenHandle::eq, 1))?;
+    residue_token.define_method("eql?", method!(ResidueTokenHandle::eq, 1))?;
+    residue_token.define_method("hash", method!(ResidueTokenHandle::hash_value, 0))?;
+    residue_token.define_method("to_s", method!(ResidueTokenHandle::inspect, 0))?;
+    residue_token.define_method("inspect", method!(ResidueTokenHandle::inspect, 0))?;
+
+    let node = native.define_class("Node", ruby.class_object())?;
+    node.undef_default_alloc_func();
+    node.define_method("id", method!(NodeHandle::id, 0))?;
+    node.define_method("model_id", method!(NodeHandle::model_id, 0))?;
+    node.define_method("name", method!(NodeHandle::name, 0))?;
+    node.define_method("namespace_prefix", method!(NodeHandle::namespace_prefix, 0))?;
+    node.define_method("slots", method!(NodeHandle::slots, 0))?;
+    node.define_method("children", method!(NodeHandle::children, 0))?;
+    node.define_method("links", method!(NodeHandle::links, 0))?;
+    node.define_method("residue", method!(NodeHandle::residue, 0))?;
+    node.define_method("to_h", method!(NodeHandle::to_h, 0))?;
+    node.define_method("==", method!(NodeHandle::eq, 1))?;
+    node.define_method("eql?", method!(NodeHandle::eq, 1))?;
+    node.define_method("hash", method!(NodeHandle::hash_value, 0))?;
+    node.define_method("to_s", method!(NodeHandle::inspect, 0))?;
+    node.define_method("inspect", method!(NodeHandle::inspect, 0))?;
+
+    let mutation_record = native.define_class("MutationRecord", ruby.class_object())?;
+    mutation_record.undef_default_alloc_func();
+    mutation_record.define_method("seq", method!(MutationRecordHandle::seq, 0))?;
+    mutation_record.define_method("op", method!(MutationRecordHandle::op, 0))?;
+    mutation_record.define_method("node", method!(MutationRecordHandle::node, 0))?;
+    mutation_record.define_method("attribute", method!(MutationRecordHandle::attribute, 0))?;
+    mutation_record.define_method("index", method!(MutationRecordHandle::index, 0))?;
+    mutation_record.define_method("path", method!(MutationRecordHandle::path, 0))?;
+    mutation_record.define_method("to_h", method!(MutationRecordHandle::to_h, 0))?;
+    mutation_record.define_method("==", method!(MutationRecordHandle::eq, 1))?;
+    mutation_record.define_method("eql?", method!(MutationRecordHandle::eq, 1))?;
+    mutation_record.define_method("hash", method!(MutationRecordHandle::hash_value, 0))?;
+    mutation_record.define_method("to_s", method!(MutationRecordHandle::inspect, 0))?;
+    mutation_record.define_method("inspect", method!(MutationRecordHandle::inspect, 0))?;
 
     let node_view = native.define_class("NodeView", ruby.class_object())?;
     node_view.undef_default_alloc_func();
