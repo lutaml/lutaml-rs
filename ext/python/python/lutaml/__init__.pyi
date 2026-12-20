@@ -33,6 +33,39 @@ def canonical_diff(
     format: str, first: str, second: str, profile: Optional[str] = None
 ) -> str: ...
 def registry_detect_json(request: str) -> str: ...
+
+def grammar_values(artifact_json: str, format: str, entry: str, input: str) -> str: ...
+def grammar_values_with_bounds(
+    artifact_json: str,
+    format: str,
+    entry: str,
+    input: str,
+    bounds_json: str,
+) -> str: ...
+def grammar_render(
+    artifact_json: str,
+    format: str,
+    entry: str,
+    input: str,
+    variant: str,
+) -> str: ...
+def grammar_canonical_sha256(
+    artifact_json: str, format: str, entry: str, input: str
+) -> str: ...
+def grammar_constrained_descriptor(
+    artifact_json: str, entry: str, expected_identity_json: Optional[str] = None
+) -> str: ...
+def grammar_constrained_state(artifact_json: str, entry: str, prefix: str) -> str: ...
+def grammar_constrained_allowed_tokens(
+    artifact_json: str, entry: str, prefix: str, vocabulary_json: str
+) -> str: ...
+def grammar_constrained_generate(
+    artifact_json: str,
+    entry: str,
+    prefix: str,
+    vocabulary_json: str,
+    cap: int,
+) -> str: ...
 class LmlMetadata(Mapping[str, Any]):
     def __getattr__(self, name: str) -> Any: ...
     def to_dict(self) -> Dict[str, Any]: ...

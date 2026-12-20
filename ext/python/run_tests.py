@@ -29,7 +29,7 @@ def main() -> int:
         os.environ.get("CARGO_TARGET_DIR", HERE / "target")
     )
     subprocess.run(
-        ["cargo", "build"],
+        ["cargo", "build", *sys.argv[1:]],
         cwd=HERE,
         check=True,
         env=os.environ.copy(),
