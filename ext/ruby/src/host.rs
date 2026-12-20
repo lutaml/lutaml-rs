@@ -106,7 +106,8 @@ struct HostCache {
     anchors: RArray,
     ids: HashMap<String, Id>,
     custom_new: HashMap<u64, bool>,
-    register: HashMap<(u64, Option<String>), usize>,
+    walk_fast: HashMap<u64, Vec<(Option<String>, bool)>>,
+    register: HashMap<u64, Vec<(Option<String>, usize)>>,
     attribute_type: HashMap<(u64, Option<String>, String), Option<usize>>,
     constants: HashMap<String, Option<usize>>,
 }
@@ -117,6 +118,7 @@ impl HostCache {
             anchors: ruby.ary_new(),
             ids: HashMap::new(),
             custom_new: HashMap::new(),
+            walk_fast: HashMap::new(),
             register: HashMap::new(),
             attribute_type: HashMap::new(),
             constants: HashMap::new(),
@@ -157,6 +159,65 @@ fn cached_custom_new(
     Ok(computed)
 }
 
+fn cached_walk_fast(
+    ruby: &Ruby,
+    class_value: Value,
+    class_id: u64,
+    register_key: Option<&str>,
+    effective_register: Value,
+    walk_owner: Option<Value>,
+    cache: &mut HostCache,
+) -> Result<bool, Error> {
+    if let Some(entries) = cache.walk_fast.get(&class_id) {
+        if let Some(&(_, fast)) = entries
+            .iter()
+            .find(|(registered, _)| registered.as_deref() == register_key)
+        {
+            return Ok(fast);
+        }
+    }
+    let through_initialize =
+        match class_value.check_funcall::<_, _, bool>("constructs_through_initialize?", ()) {
+            Some(result) => result?,
+            None => true,
+        };
+    let overrides_walk = match walk_owner {
+        Some(owner) => match class_value
+            .check_funcall::<_, _, Value>("method", (ruby.to_symbol("allocate_for_walk"),))
+        {
+            Some(method_result) => {
+                let method = method_result?;
+                let method_owner: Value = method.funcall("owner", ())?;
+                !method_owner.equal(owner)?
+            }
+            None => true,
+        },
+        None => true,
+    };
+    let mut fast = !through_initialize && !overrides_walk;
+    if fast {
+        let finalized = match class_value.check_funcall::<_, _, bool>("finalized?", ()) {
+            Some(result) => result?,
+            None => false,
+        };
+        if finalized {
+            fast = match class_value
+                .check_funcall::<_, _, bool>("deferred_imports_pending?", (effective_register,))
+            {
+                Some(result) => !result?,
+                None => false,
+            };
+        }
+    }
+    cache
+        .walk_fast
+        .entry(class_id)
+        .or_default()
+        .push((register_key.map(str::to_owned), fast));
+    let _ = ruby;
+    Ok(fast)
+}
+
 fn cached_resolve_register(
     ruby: &Ruby,
     class_value: Value,
@@ -164,13 +225,21 @@ fn cached_resolve_register(
     raw: Option<&str>,
     cache: &mut HostCache,
 ) -> Result<Value, Error> {
-    let key = (class_id, raw.map(str::to_owned));
-    if let Some(&index) = cache.register.get(&key) {
-        return cache.value(index);
+    if let Some(entries) = cache.register.get(&class_id) {
+        if let Some(&(_, index)) = entries
+            .iter()
+            .find(|(registered, _)| registered.as_deref() == raw)
+        {
+            return cache.value(index);
+        }
     }
     let resolved = resolve_register(ruby, class_value, register_value(ruby, raw))?;
     let index = cache.anchor(resolved)?;
-    cache.register.insert(key, index);
+    cache
+        .register
+        .entry(class_id)
+        .or_default()
+        .push((raw.map(str::to_owned), index));
     Ok(resolved)
 }
 
@@ -291,14 +360,8 @@ fn attribute_type(
     }
 }
 
-fn model_children(node: &HydratedModel) -> Vec<NodeId> {
-    let mut out = Vec::new();
-    let mut stack: Vec<&HydratedValue> = Vec::new();
-    for (_, field) in &node.fields {
-        if let FieldValue::Value(value) = field {
-            stack.push(value);
-        }
-    }
+fn collect_field_model_ids_into(value: &HydratedValue, out: &mut Vec<NodeId>) {
+    let mut stack = vec![value];
     while let Some(value) = stack.pop() {
         match value {
             HydratedValue::Model(id) => out.push(*id),
@@ -306,25 +369,42 @@ fn model_children(node: &HydratedModel) -> Vec<NodeId> {
             _ => {}
         }
     }
-    out.reverse();
-    out
 }
 
-fn postorder(document: &HydratedDocument) -> Vec<NodeId> {
+fn build_children(document: &HydratedDocument) -> Vec<Vec<NodeId>> {
+    let mut children = vec![Vec::new(); document.nodes.len()];
+    for (node_id, node) in document.nodes.iter().enumerate() {
+        let out = &mut children[node_id];
+        for (_, field) in &node.fields {
+            if let FieldValue::Value(value) = field {
+                match value {
+                    HydratedValue::Model(_) | HydratedValue::Array(_) => {
+                        collect_field_model_ids_into(value, out)
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    children
+}
+
+fn postorder(document: &HydratedDocument, children: &[Vec<NodeId>]) -> Vec<NodeId> {
     let mut order = Vec::with_capacity(document.nodes.len());
-    let mut visited: HashSet<NodeId> = HashSet::new();
+    let mut visited = vec![false; document.nodes.len()];
     let mut stack = vec![(document.root, false)];
     while let Some((node, expanded)) = stack.pop() {
         if expanded {
             order.push(node);
             continue;
         }
-        if !visited.insert(node) {
+        if visited[node] {
             continue;
         }
+        visited[node] = true;
         stack.push((node, true));
-        for child in model_children(document.node(node)) {
-            if !visited.contains(&child) {
+        for &child in &children[node] {
+            if !visited[child] {
                 stack.push((child, false));
             }
         }
@@ -340,80 +420,109 @@ fn hydrated_value_to_host(
     scratch: RArray,
     value: &HydratedValue,
 ) -> Result<Value, Error> {
-    enum Action<'a> {
-        Visit(&'a HydratedValue),
-        BuildArray(usize),
-    }
-    let base = scratch.len();
-    let mut actions = vec![Action::Visit(value)];
-    while let Some(action) = actions.pop() {
-        match action {
-            Action::Visit(value) => match value {
-                HydratedValue::Null => scratch.push(ruby.qnil().as_value())?,
-                HydratedValue::Scalar(ScalarValue::Boolean(flag)) => {
-                    scratch.push(if *flag {
-                        ruby.qtrue().as_value()
-                    } else {
-                        ruby.qfalse().as_value()
-                    })?;
-                }
-                HydratedValue::Scalar(ScalarValue::Text { builtin, value }) => {
-                    let converted = scalar_text_to_ruby(ruby, builtin, value)?;
-                    scratch.push(converted)?;
-                }
-                HydratedValue::Array(items) => {
-                    actions.push(Action::BuildArray(items.len()));
-                    for item in items.iter().rev() {
-                        actions.push(Action::Visit(item));
-                    }
-                }
-                HydratedValue::Raw(value) => {
-                    let converted = neutral_to_ruby(ruby, value)?;
-                    scratch.push(converted)?;
-                }
-                HydratedValue::Model(id) => {
-                    let value = built.entry::<Value>(*id as isize)?;
-                    if value.is_nil() {
-                        return Err(argument(ruby, "hydrated child was not constructed"));
-                    }
-                    scratch.push(value)?;
-                }
-            },
-            Action::BuildArray(len) => {
-                let start = scratch.len() - len;
-                let array = ruby.ary_new_capa(len);
-                for index in start..scratch.len() {
-                    let item: Value = scratch.entry(index as isize)?;
-                    array.push(item)?;
-                }
-                scratch.resize(start)?;
-                scratch.push(array.as_value())?;
+    match value {
+        HydratedValue::Null => Ok(ruby.qnil().as_value()),
+        HydratedValue::Scalar(ScalarValue::Boolean(flag)) => Ok(if *flag {
+            ruby.qtrue().as_value()
+        } else {
+            ruby.qfalse().as_value()
+        }),
+        HydratedValue::Scalar(ScalarValue::Text { builtin, value }) => {
+            scalar_text_to_ruby(ruby, builtin, value)
+        }
+        HydratedValue::Raw(value) => neutral_to_ruby(ruby, value),
+        HydratedValue::Model(id) => {
+            let value = built.entry::<Value>(*id as isize)?;
+            if value.is_nil() {
+                return Err(argument(ruby, "hydrated child was not constructed"));
             }
+            Ok(value)
+        }
+        HydratedValue::Array(items) => {
+            enum Action<'a> {
+                Visit(&'a HydratedValue),
+                BuildArray(usize),
+            }
+            let base = scratch.len();
+            let mut actions = Vec::with_capacity(items.len() + 2);
+            actions.push(Action::BuildArray(items.len()));
+            for item in items.iter().rev() {
+                actions.push(Action::Visit(item));
+            }
+            while let Some(action) = actions.pop() {
+                match action {
+                    Action::Visit(value) => match value {
+                        HydratedValue::Null => scratch.push(ruby.qnil().as_value())?,
+                        HydratedValue::Scalar(ScalarValue::Boolean(flag)) => {
+                            scratch.push(if *flag {
+                                ruby.qtrue().as_value()
+                            } else {
+                                ruby.qfalse().as_value()
+                            })?;
+                        }
+                        HydratedValue::Scalar(ScalarValue::Text { builtin, value }) => {
+                            let converted = scalar_text_to_ruby(ruby, builtin, value)?;
+                            scratch.push(converted)?;
+                        }
+                        HydratedValue::Array(inner) => {
+                            actions.push(Action::BuildArray(inner.len()));
+                            for item in inner.iter().rev() {
+                                actions.push(Action::Visit(item));
+                            }
+                        }
+                        HydratedValue::Raw(value) => {
+                            let converted = neutral_to_ruby(ruby, value)?;
+                            scratch.push(converted)?;
+                        }
+                        HydratedValue::Model(id) => {
+                            let value = built.entry::<Value>(*id as isize)?;
+                            if value.is_nil() {
+                                return Err(argument(ruby, "hydrated child was not constructed"));
+                            }
+                            scratch.push(value)?;
+                        }
+                    },
+                    Action::BuildArray(len) => {
+                        let start = scratch.len() - len;
+                        let array = ruby.ary_new_capa(len);
+                        for index in start..scratch.len() {
+                            let item: Value = scratch.entry(index as isize)?;
+                            array.push(item)?;
+                        }
+                        scratch.resize(start)?;
+                        scratch.push(array.as_value())?;
+                    }
+                }
+            }
+            let result = scratch.entry(base as isize)?;
+            scratch.resize(base)?;
+            Ok(result)
         }
     }
-    scratch.entry(base as isize)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn wire_child_links(
     ruby: &Ruby,
     built: RArray,
-    node: &HydratedModel,
+    children: &[NodeId],
     instance: Value,
     root: Value,
-    serialize_module: Option<RModule>,
+    child_serialize: &[bool],
+    child_maybe_frozen: &[bool],
     parent_ivar_id: Id,
     root_ivar_id: Id,
 ) -> Result<(), Error> {
     let _ = ruby;
-    for child_id in model_children(node) {
+    for &child_id in children {
         let child = built.entry::<Value>(child_id as isize)?;
         if child.is_nil() {
             continue;
         }
-        if child.is_frozen() {
+        if child_maybe_frozen[child_id] && child.is_frozen() {
             continue;
         }
-        if serialize_module.is_some_and(|module| child.is_kind_of(module)) {
+        if child_serialize[child_id] {
             if let Some(object) = RObject::from_value(child) {
                 object.ivar_set(parent_ivar_id, instance)?;
                 let current_root: Value = object
@@ -480,9 +589,9 @@ pub(crate) fn hydrate_models(
         .clone()
         .or_else(|| register.map(str::to_owned));
     visited[document.root] = true;
-    let mut plan_classes: HashMap<String, (Value, u64)> = HashMap::new();
+    let mut plan_classes: HashMap<&str, (Value, u64)> = HashMap::new();
     plan_classes.insert(
-        document.node(document.root).plan_id.clone(),
+        document.node(document.root).plan_id.as_str(),
         (root_class.as_value(), class_ids[document.root].unwrap()),
     );
 
@@ -509,17 +618,13 @@ pub(crate) fn hydrate_models(
                 format!("model class for node {node_id} was not resolved"),
             )
         })?;
-        let node_register = registers[node_id]
-            .clone()
-            .or_else(|| entry.key.register.clone())
-            .or_else(|| register.map(str::to_owned));
-        let register_val = cached_resolve_register(
-            ruby,
-            class_value,
-            class_id,
-            node_register.as_deref(),
-            &mut cache,
-        )?;
+        let node_register_owned = registers[node_id].clone();
+        let node_register: Option<&str> = node_register_owned
+            .as_deref()
+            .or(entry.key.register.as_deref())
+            .or(register);
+        let register_val =
+            cached_resolve_register(ruby, class_value, class_id, node_register, &mut cache)?;
         let Some(plan) = entry.graph.plan(&node.plan_id) else {
             return Err(argument(
                 ruby,
@@ -529,15 +634,22 @@ pub(crate) fn hydrate_models(
         if plan.kv_rows().is_none() {
             return Err(argument(ruby, "plan has no key-value rows"));
         }
+        let mut child_ids = Vec::new();
         for (attribute, field) in &node.fields {
             let FieldValue::Value(value) = field else {
                 continue;
             };
+            match value {
+                HydratedValue::Model(_) | HydratedValue::Array(_) => {}
+                _ => continue,
+            }
+            child_ids.clear();
+            collect_field_model_ids_into(value, &mut child_ids);
             let row = row_maps
                 .get(node.plan_id.as_str())
                 .and_then(|map| map.get(attribute.as_str()))
                 .copied();
-            for child_id in collect_field_model_ids(value) {
+            for &child_id in &child_ids {
                 if visited[child_id] {
                     continue;
                 }
@@ -551,8 +663,8 @@ pub(crate) fn hydrate_models(
                         ),
                     ));
                 };
-                let child_plan_id = child_node.plan_id.clone();
-                if let Some(&(cached_class, cached_id)) = plan_classes.get(&child_plan_id) {
+                let child_plan_id = child_node.plan_id.as_str();
+                if let Some(&(cached_class, cached_id)) = plan_classes.get(child_plan_id) {
                     classes.store(child_id as isize, cached_class)?;
                     class_ids[child_id] = Some(cached_id);
                     registers[child_id] = match row {
@@ -570,7 +682,7 @@ pub(crate) fn hydrate_models(
                     }) => cached_resolve_class_for_plan(
                         ruby,
                         None,
-                        node_register.as_deref(),
+                        node_register,
                         register_val,
                         None,
                         &child_plan.model,
@@ -579,7 +691,7 @@ pub(crate) fn hydrate_models(
                     _ => cached_resolve_class_for_plan(
                         ruby,
                         Some((class_value, class_id)),
-                        node_register.as_deref(),
+                        node_register,
                         register_val,
                         Some(attribute.as_str()),
                         &child_plan.model,
@@ -636,10 +748,22 @@ pub(crate) fn hydrate_models(
         .map(|attribute| (attribute.as_str(), ruby.to_symbol(attribute)))
         .collect();
     let allocate_id = cache.id(ruby, "allocate_for_walk");
+    let allocate_plain_id = cache.id(ruby, "allocate");
+    let init_walk_state_id = cache.id(ruby, "init_walk_state");
     let using_default_id = cache.id(ruby, "using_default?");
     let new_id = cache.id(ruby, "new");
     let lutaml_register_symbol = ruby.to_symbol("lutaml_register");
-    let order = postorder(document);
+    let serialize_module = model_serialize_module(ruby);
+    let walk_owner = nested_constant(ruby, &["Lutaml", "Model", "Serialize", "Initialization"]);
+    let has_fast_walk = root_class
+        .check_funcall::<_, _, bool>("respond_to?", (ruby.to_symbol("allocate_for_walk_fast"),))
+        .transpose()?
+        .unwrap_or(false);
+    let mut class_serialize: HashMap<u64, bool> = HashMap::new();
+    let mut node_serialize = vec![false; node_count];
+    let mut node_maybe_frozen = vec![true; node_count];
+    let children = build_children(document);
+    let order = postorder(document, &children);
 
     for &node_id in &order {
         let node = document.node(node_id);
@@ -657,23 +781,22 @@ pub(crate) fn hydrate_models(
             ));
         };
         let unmapped_target = plan.unmapped_row().map(|row| row.target);
-        let node_register = registers[node_id]
-            .clone()
-            .or_else(|| entry.key.register.clone())
-            .or_else(|| register.map(str::to_owned));
+        let node_register: Option<&str> = registers[node_id]
+            .as_deref()
+            .or(entry.key.register.as_deref())
+            .or(register);
         let class_id = class_ids[node_id].ok_or_else(|| {
             argument(
                 ruby,
                 format!("model class id for node {node_id} was not resolved"),
             )
         })?;
-        let effective_register = cached_resolve_register(
-            ruby,
-            class_value,
-            class_id,
-            node_register.as_deref(),
-            &mut cache,
-        )?;
+        let is_serialize = *class_serialize.entry(class_id).or_insert_with(|| {
+            serialize_module.is_some_and(|module| class_value.is_kind_of(module))
+        });
+        node_serialize[node_id] = is_serialize;
+        let effective_register =
+            cached_resolve_register(ruby, class_value, class_id, node_register, &mut cache)?;
         let custom_new = cached_custom_new(ruby, class_value, class_id, &mut cache)?;
 
         let instance = if custom_new {
@@ -687,7 +810,6 @@ pub(crate) fn hydrate_models(
                     // Absent rows are constructor-owned on the custom-new seam.
                     continue;
                 }
-                let base = scratch.len();
                 let converted = match field {
                     FieldValue::Absent => continue,
                     FieldValue::Null => ruby.qnil().as_value(),
@@ -702,14 +824,36 @@ pub(crate) fn hydrate_models(
                         .unwrap_or_else(|| ruby.to_symbol(attribute)),
                     converted,
                 )?;
-                scratch.resize(base)?;
             }
             if !effective_register.is_nil() {
                 attrs.aset(lutaml_register_symbol, effective_register)?;
             }
             class_value.funcall::<_, _, Value>(new_id, (KwArgs(attrs),))?
         } else {
-            let instance: Value = class_value.funcall(allocate_id, (effective_register,))?;
+            let fast_allocate = cached_walk_fast(
+                ruby,
+                class_value,
+                class_id,
+                node_register,
+                effective_register,
+                walk_owner,
+                &mut cache,
+            )?;
+            let instance: Value = if fast_allocate && has_fast_walk {
+                class_value.funcall(
+                    cache.id(ruby, "allocate_for_walk_fast"),
+                    (effective_register,),
+                )?
+            } else if fast_allocate {
+                let allocated: Value = class_value.funcall(allocate_plain_id, ())?;
+                allocated.funcall::<_, _, Value>(init_walk_state_id, (effective_register,))?;
+                allocated
+            } else {
+                class_value.funcall(allocate_id, (effective_register,))?
+            };
+            if fast_allocate {
+                node_maybe_frozen[node_id] = false;
+            }
             for (attribute, field) in &node.fields {
                 if matches!(field, FieldValue::Absent) {
                     continue;
@@ -733,7 +877,6 @@ pub(crate) fn hydrate_models(
                         continue;
                     }
                 }
-                let base = scratch.len();
                 let converted = match field {
                     FieldValue::Absent => continue,
                     FieldValue::Null => ruby.qnil().as_value(),
@@ -746,7 +889,6 @@ pub(crate) fn hydrate_models(
                     .copied()
                     .unwrap_or_else(|| ruby.intern(&format!("{attribute}=")));
                 instance.funcall::<_, _, Value>(setter_id, (converted,))?;
-                scratch.resize(base)?;
             }
             instance
         };
@@ -761,11 +903,9 @@ pub(crate) fn hydrate_models(
     // Wire parent/root links after every instance exists so a deep chain's
     // descendants all receive the document root rather than the intermediate
     // ancestor that happened to be constructed first in post-order.
-    let serialize_module = model_serialize_module(ruby);
     let parent_ivar_id = ruby.intern("@lutaml_parent");
     let root_ivar_id = ruby.intern("@lutaml_root");
     for &node_id in &order {
-        let node = document.node(node_id);
         let instance = built.entry::<Value>(node_id as isize)?;
         if instance.is_nil() {
             continue;
@@ -773,10 +913,11 @@ pub(crate) fn hydrate_models(
         wire_child_links(
             ruby,
             built,
-            node,
+            &children[node_id],
             instance,
             root,
-            serialize_module,
+            &node_serialize,
+            &node_maybe_frozen,
             parent_ivar_id,
             root_ivar_id,
         )?;
@@ -786,19 +927,6 @@ pub(crate) fn hydrate_models(
         attach_complements(ruby, entry, document, built, raw, assign_id)?;
     }
     Ok(root)
-}
-
-fn collect_field_model_ids(value: &HydratedValue) -> Vec<NodeId> {
-    let mut out = Vec::new();
-    let mut stack = vec![value];
-    while let Some(value) = stack.pop() {
-        match value {
-            HydratedValue::Model(id) => out.push(*id),
-            HydratedValue::Array(items) => stack.extend(items.iter().rev()),
-            _ => {}
-        }
-    }
-    out
 }
 
 fn attach_complements(
@@ -827,87 +955,69 @@ fn attach_complements(
         .unwrap_or("json");
     let format_symbol = ruby.to_symbol(format);
 
-    let mut row_maps: HashMap<&str, HashMap<&str, &KvRow>> = HashMap::new();
-    let mut claimed_keys: HashMap<&str, HashSet<&str>> = HashMap::new();
-    for (plan_id, plan) in &entry.graph.plans {
-        if let Some(rows) = plan.kv_rows() {
-            let mut map = HashMap::with_capacity(rows.len());
-            let mut claimed = HashSet::new();
-            for row in rows {
-                if let Some(attribute) = row.attribute() {
-                    map.entry(attribute).or_insert(row);
-                }
-                if let Some(wire) = row.wire() {
-                    claimed.insert(wire);
-                }
-            }
-            row_maps.insert(plan_id.as_str(), map);
-            claimed_keys.insert(plan_id.as_str(), claimed);
-        }
-    }
-
     let mut stack: Vec<(NodeId, &Neutral)> = vec![(document.root, raw)];
     while let Some((node_id, raw_slice)) = stack.pop() {
         let node = document.node(node_id);
-        let instance = built.entry::<Value>(node_id as isize)?;
-        if instance.is_nil() {
-            continue;
-        }
-        let Some(plan) = entry.graph.plan(&node.plan_id) else {
-            continue;
-        };
-        if plan.unmapped_row().is_none() && instance.is_kind_of(complementable) {
+        if !entry.unmapped_plans.contains(node.plan_id.as_str()) {
             if let Some(object) = raw_slice.as_object() {
-                let claimed = claimed_keys.get(node.plan_id.as_str());
-                let mut unknown: Vec<(&str, &Neutral)> = Vec::new();
-                for (key, value) in object.entries() {
-                    if !claimed.is_some_and(|set| set.contains(key.as_str())) {
-                        unknown.push((key.as_str(), value));
+                let claimed = entry.claimed_keys.get(node.plan_id.as_str());
+                let has_unknown = object
+                    .entries()
+                    .iter()
+                    .any(|(key, _)| !claimed.is_some_and(|set| set.contains(key.as_str())));
+                if has_unknown {
+                    let instance = built.entry::<Value>(node_id as isize)?;
+                    if !instance.is_nil() && instance.is_kind_of(complementable) {
+                        let unknown: Vec<(&str, &Neutral)> = object
+                            .entries()
+                            .iter()
+                            .filter(|(key, _)| {
+                                !claimed.is_some_and(|set| set.contains(key.as_str()))
+                            })
+                            .map(|(key, value)| (key.as_str(), value))
+                            .collect();
+                        let data = ruby.hash_new();
+                        for (key, value) in unknown {
+                            let converted = neutral_to_ruby(ruby, value)?;
+                            data.aset(key, converted)?;
+                        }
+                        let empty_claimed = ruby.hash_new();
+                        support.funcall::<_, _, Value>(
+                            assign_id,
+                            (instance, data, empty_claimed, format_symbol),
+                        )?;
                     }
-                }
-                if !unknown.is_empty() {
-                    let data = ruby.hash_new();
-                    for (key, value) in unknown {
-                        let converted = neutral_to_ruby(ruby, value)?;
-                        data.aset(key, converted)?;
-                    }
-                    let empty_claimed = ruby.hash_new();
-                    support.funcall::<_, _, Value>(
-                        assign_id,
-                        (instance, data, empty_claimed, format_symbol),
-                    )?;
                 }
             }
         }
-        let row_map = row_maps.get(node.plan_id.as_str());
-        for (attribute, field) in &node.fields {
-            let FieldValue::Value(value) = field else {
-                continue;
-            };
-            let Some(row) = row_map.and_then(|map| map.get(attribute.as_str())).copied() else {
-                continue;
-            };
-            let KvRow::Model {
-                wire, collection, ..
-            } = row
-            else {
-                continue;
-            };
-            let Some(raw_wire) = raw_slice.as_object().and_then(|object| object.get(wire)) else {
-                continue;
-            };
-            if *collection {
-                let (HydratedValue::Array(items), Neutral::Array(raw_items)) = (value, raw_wire)
-                else {
+        if let Some(children) = entry.model_rows.get(node.plan_id.as_str()) {
+            let object = raw_slice.as_object();
+            for (attribute, wire, collection) in children {
+                let field = node
+                    .fields
+                    .iter()
+                    .find(|(name, _)| name == attribute)
+                    .map(|(_, field)| field);
+                let Some(FieldValue::Value(value)) = field else {
                     continue;
                 };
-                for (item, raw_item) in items.iter().zip(raw_items.iter()) {
-                    if let HydratedValue::Model(child_id) = item {
-                        stack.push((*child_id, raw_item));
+                let Some(raw_wire) = object.and_then(|object| object.get(wire)) else {
+                    continue;
+                };
+                if *collection {
+                    let (HydratedValue::Array(items), Neutral::Array(raw_items)) =
+                        (value, raw_wire)
+                    else {
+                        continue;
+                    };
+                    for (item, raw_item) in items.iter().zip(raw_items.iter()) {
+                        if let HydratedValue::Model(child_id) = item {
+                            stack.push((*child_id, raw_item));
+                        }
                     }
+                } else if let HydratedValue::Model(child_id) = value {
+                    stack.push((*child_id, raw_wire));
                 }
-            } else if let HydratedValue::Model(child_id) = value {
-                stack.push((*child_id, raw_wire));
             }
         }
     }
