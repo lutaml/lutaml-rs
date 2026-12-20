@@ -83,7 +83,7 @@ serde-wasm-bindgen = { version = "=0.6.5", optional = true }
 unsafe-libyaml = { version = "=0.2.11", optional = true }
 moxml = { version = "=0.1.10", optional = true }
 teptris = { version = "=0.3.35", optional = true, default-features = false }
-yeptris = { version = "=0.6.109", optional = true }
-leptris = { version = "=1.10.0", optional = true }
+yeptris = { version = "=0.6.113", optional = true }
+leptris = { version = "=1.11.1", optional = true }
 parsanol = { version = "=1.8.14", optional = true, default-features = false }
-canon-rs = { version = "=0.1.0", optional = true }
+canon-rs = { version = "=0.1.1", optional = true }

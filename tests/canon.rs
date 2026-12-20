@@ -15,7 +15,7 @@ fn is_sha256_hex(text: &str) -> bool {
 
 #[test]
 fn format_and_profile_mapping_is_shared_with_plan_formats() {
-    assert_eq!(Format::ALL.len(), 3);
+    assert_eq!(Format::ALL.len(), 7);
     for format in Format::ALL {
         assert_eq!(Format::from_name(format.as_str()).unwrap(), format);
         assert_eq!(Format::from_canon(format.to_canon()), format);
@@ -321,4 +321,154 @@ fn diff_json_renders_the_shared_binding_comparison_shape() {
     assert_eq!(parsed["equivalent"], true);
     assert_eq!(parsed["differences"][0]["dimension"], "comments");
     assert_eq!(parsed["differences"][0]["normative"], false);
+}
+
+fn canon_fixture(relative: &str) -> serde_json::Value {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/canon")
+        .join(relative);
+    let raw = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
+    serde_json::from_str(&raw).expect("valid JSON corpus")
+}
+
+/// The shared canon-rs conformance corpus, asserted through the same
+/// `lutaml_rs::canon` functions the Ruby (magnus), Python and WASM
+/// binding surfaces call: every canonical byte string, digest and
+/// equivalence answer must agree with the Ruby-gem goldens.
+#[test]
+fn shared_conformance_corpus_answers_match_through_the_binding_surface() {
+    let gold = canon_fixture("conformance.json");
+
+    for (name, case) in gold["xml_c14n"].as_object().unwrap() {
+        let input = case["input"].as_str().unwrap();
+        let with_comments = case["with_comments"].as_bool().unwrap_or(false);
+        let options = canon::CanonicalizeOptions { with_comments };
+        if case.get("error").is_some() || case["canonical"].is_object() {
+            canon::canonical_form_with(Format::Xml, input, &options)
+                .expect_err(&format!("{name}: expected canonicalization error"));
+            continue;
+        }
+        let actual = canon::canonical_form_with(Format::Xml, input, &options)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(
+            actual,
+            case["canonical"].as_str().unwrap(),
+            "{name}: canonical form"
+        );
+        if let Some(digest) = case["digest"].as_str() {
+            assert_eq!(
+                canon::canonical_digest(Format::Xml, input).unwrap(),
+                digest,
+                "{name}: digest"
+            );
+        }
+    }
+
+    for (name, case) in gold["yaml_canon"].as_object().unwrap() {
+        let input = case["input"].as_str().unwrap();
+        if case.get("error").is_some() || case["form"].is_object() {
+            canon::canonical_form(Format::Yaml, input)
+                .expect_err(&format!("{name}: expected YAML error"));
+            continue;
+        }
+        let actual = canon::canonical_form(Format::Yaml, input)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(actual, case["form"].as_str().unwrap(), "{name}: YAML form");
+        if let Some(digest) = case["digest"].as_str() {
+            assert_eq!(
+                canon::canonical_digest(Format::Yaml, input).unwrap(),
+                digest,
+                "{name}: YAML digest"
+            );
+        }
+    }
+
+    for (format_name, case) in gold["digest_stability"].as_object().unwrap() {
+        let doc = case["doc"].as_str().unwrap();
+        let digest = case["digest"].as_str().unwrap();
+        let actual = match format_name.as_str() {
+            "xml" => canon::canonical_digest(Format::Xml, doc).unwrap(),
+            "yaml" => canon::canonical_digest(Format::Yaml, doc).unwrap(),
+            "json" => canon::ruby_canonical_digest(Format::Json, doc).unwrap(),
+            other => panic!("unexpected format {other}"),
+        };
+        assert_eq!(actual, digest, "digest_stability/{format_name}");
+    }
+
+    for (name, case) in gold["json_formatter"].as_object().unwrap() {
+        let input = case["input"].as_str().unwrap();
+        if let Some(form) = case["form"].as_str() {
+            assert_eq!(
+                canon::ruby_canonical_form(Format::Json, input).unwrap(),
+                form,
+                "json_formatter/{name}"
+            );
+        }
+    }
+
+    for (name, case) in gold["jcs"].as_object().unwrap() {
+        let input = case["input"].as_str().unwrap();
+        if let Some(expected) = case["canonical"].as_str() {
+            assert_eq!(
+                canon::canon_rs::jcs_canonicalize(input).unwrap(),
+                expected,
+                "jcs/{name}"
+            );
+        } else {
+            canon::canon_rs::jcs_canonicalize(input).expect_err(&format!("jcs/{name}"));
+        }
+    }
+
+    for (section, format) in [
+        ("xml_equivalence", Format::Xml),
+        ("yaml_equivalence", Format::Yaml),
+        ("json_equivalence", Format::Json),
+    ] {
+        for (name, case) in gold[section].as_object().unwrap() {
+            let first = case["a"].as_str().unwrap();
+            let second = case["b"].as_str().unwrap();
+            for (profile_name, expected) in case["results"].as_object().unwrap() {
+                let profile = canon::parse_profile(profile_name).unwrap();
+                let actual = canon::equivalent_with_profile(format, first, second, profile);
+                if let Some(want) = expected.as_bool() {
+                    assert_eq!(
+                        actual.unwrap_or_else(|error| panic!(
+                            "{section}/{name}/{profile_name}: {error}"
+                        )),
+                        want,
+                        "{section}/{name}/{profile_name}"
+                    );
+                } else {
+                    actual.expect_err(&format!("{section}/{name}/{profile_name}: expected error"));
+                }
+            }
+        }
+    }
+
+    let html = canon_fixture("html_conformance.json");
+    for (name, case) in html["html_canon"].as_object().unwrap() {
+        assert_eq!(
+            canon::canonical_form(Format::Html, case["input"].as_str().unwrap()).unwrap(),
+            case["form"].as_str().unwrap(),
+            "html_canon/{name}"
+        );
+    }
+    for (name, case) in html["html_equivalence"].as_object().unwrap() {
+        let first = case["a"].as_str().unwrap();
+        let second = case["b"].as_str().unwrap();
+        for (profile_name, expected) in case["results"].as_object().unwrap() {
+            let profile = canon::parse_profile(profile_name).unwrap();
+            let actual = canon::equivalent_with_profile(Format::Html, first, second, profile);
+            if let Some(want) = expected.as_bool() {
+                assert_eq!(actual.unwrap(), want, "html/{name}/{profile_name}");
+            } else {
+                actual.expect_err(&format!("html/{name}/{profile_name}: expected error"));
+            }
+        }
+    }
+
+    // String format: comparison-only equality.
+    assert!(canon::equivalent(Format::String, "a", "a").unwrap());
+    assert!(!canon::equivalent(Format::String, "a", "b").unwrap());
 }

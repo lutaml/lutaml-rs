@@ -36,18 +36,40 @@ pub enum Format {
     Json,
     /// YAML — deterministic key-sorted YAML.
     Yaml,
+    /// String — comparison-only plain-text format (no canonical form).
+    String,
+    /// HTML — HTML canonical form (attribute sort, whitespace
+    /// normalization, block-element spacing; XHTML takes the XML branch).
+    Html,
+    /// HTML4 — HTML4 formatter/comparison flavour.
+    Html4,
+    /// HTML5 — HTML5 formatter/comparison flavour.
+    Html5,
 }
 
 impl Format {
     /// Every canon-supported format in canonical order.
-    pub const ALL: [Self; 3] = [Format::Xml, Format::Json, Format::Yaml];
+    pub const ALL: [Self; 7] = [
+        Format::Xml,
+        Format::Json,
+        Format::Yaml,
+        Format::String,
+        Format::Html,
+        Format::Html4,
+        Format::Html5,
+    ];
 
-    /// Lowercase format name (`"xml"`, `"json"`, `"yaml"`).
+    /// Lowercase format name (`"xml"`, `"json"`, `"yaml"`, `"string"`,
+    /// `"html"`, `"html4"`, `"html5"`).
     pub const fn as_str(self) -> &'static str {
         match self {
             Format::Xml => "xml",
             Format::Json => "json",
             Format::Yaml => "yaml",
+            Format::String => "string",
+            Format::Html => "html",
+            Format::Html4 => "html4",
+            Format::Html5 => "html5",
         }
     }
 
@@ -57,6 +79,10 @@ impl Format {
             Format::Xml => canon_rs::Format::Xml,
             Format::Json => canon_rs::Format::Json,
             Format::Yaml => canon_rs::Format::Yaml,
+            Format::String => canon_rs::Format::String,
+            Format::Html => canon_rs::Format::Html,
+            Format::Html4 => canon_rs::Format::Html4,
+            Format::Html5 => canon_rs::Format::Html5,
         }
     }
 
@@ -66,16 +92,24 @@ impl Format {
             canon_rs::Format::Xml => Format::Xml,
             canon_rs::Format::Json => Format::Json,
             canon_rs::Format::Yaml => Format::Yaml,
+            canon_rs::Format::String => Format::String,
+            canon_rs::Format::Html => Format::Html,
+            canon_rs::Format::Html4 => Format::Html4,
+            canon_rs::Format::Html5 => Format::Html5,
         }
     }
 
-    /// Parse a format name (`"xml"`, `"json"`, `"yaml"`/`"yml"`), ignoring
-    /// case.
+    /// Parse a format name (`"xml"`, `"json"`, `"yaml"`/`"yml"`,
+    /// `"string"`, `"html"`, `"html4"`, `"html5"`), ignoring case.
     pub fn from_name(name: &str) -> Result<Self, CanonError> {
         match name.to_ascii_lowercase().as_str() {
             "xml" => Ok(Format::Xml),
             "json" => Ok(Format::Json),
             "yaml" | "yml" => Ok(Format::Yaml),
+            "string" => Ok(Format::String),
+            "html" => Ok(Format::Html),
+            "html4" => Ok(Format::Html4),
+            "html5" => Ok(Format::Html5),
             other => Err(CanonError::new(
                 CanonErrorKind::UnsupportedFormat,
                 None,
@@ -157,6 +191,8 @@ pub fn parse_profile(name: &str) -> Result<Profile, CanonError> {
         "rendered" => Ok(Profile::Rendered),
         "spec_friendly" => Ok(Profile::SpecFriendly),
         "content_only" => Ok(Profile::ContentOnly),
+        "html4" => Ok(Profile::Html4),
+        "html5" => Ok(Profile::Html5),
         other => Err(CanonError::new(
             CanonErrorKind::UnsupportedProfile,
             None,
@@ -227,6 +263,7 @@ impl From<canon_rs::Error> for CanonError {
     fn from(error: canon_rs::Error) -> Self {
         let kind = match &error {
             canon_rs::Error::XmlParse(_)
+            | canon_rs::Error::HtmlParse(_)
             | canon_rs::Error::JsonParse(_)
             | canon_rs::Error::YamlParse(_) => CanonErrorKind::Parse,
             canon_rs::Error::C14n(_)

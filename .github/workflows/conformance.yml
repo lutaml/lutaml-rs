@@ -77,6 +77,58 @@ jobs:
               fcntl.flock(lock, fcntl.LOCK_EX)
               subprocess.run(['rustup', 'toolchain', 'install', '1.85.0', '--profile', 'minimal', '--component', 'rustfmt', '--component', 'clippy'], check=True)
           PY
+      # canon-rs 0.1.1 links the native leptris (XML/HTML) and yeptris
+      # (YAML/JSON) engines, like the Ruby canon gem.
+      - name: Checkout leptris engine
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: leptris/leptris
+          ref: main
+          path: engine-leptris
+      - name: Checkout yeptris engine
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: leptris/yeptris
+          ref: main
+          path: engine-yeptris
+      - name: Install utf8proc
+        shell: bash
+        run: sudo apt-get update && sudo apt-get install -y libutf8proc-dev
+      - name: Build libleptris shared library
+        shell: bash
+        run: |
+          cmake -B engine-leptris/build-shared -S engine-leptris \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLEPTRIS_BUILD_SHARED=ON -DLEPTRIS_BUILD_STATIC=OFF \
+            -DBUILD_TESTING=OFF -DLEPTRIS_BUILD_CLI=OFF \
+            -DLEPTRIS_BUILD_BENCHMARKS=OFF \
+            -DLEPTRIS_ENABLE_UTF8PROC=ON
+          cmake --build engine-leptris/build-shared --config Release
+          LIB=$(find engine-leptris/build-shared -type f -o -type l 2>/dev/null | grep -iE '(lib)?leptris\.(dylib|so)$' | head -1)
+          if [ -z "$LIB" ]; then
+            echo "ERROR: libleptris shared library not found"
+            exit 1
+          fi
+          LIBDIR=$(cd "$(dirname "$LIB")" && pwd)
+          echo "LEPTRIS_LIB_PATH=$LIBDIR" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$LIBDIR" >> "$GITHUB_ENV"
+      - name: Build libyeptris shared library
+        shell: bash
+        run: |
+          cmake -B engine-yeptris/build-shared -S engine-yeptris \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DYEPTRIS_BUILD_SHARED=ON -DYEPTRIS_BUILD_STATIC=OFF \
+            -DBUILD_TESTING=OFF -DYEPTRIS_BUILD_CLI=OFF \
+            -DYEPTRIS_BUILD_BENCHMARKS=OFF
+          cmake --build engine-yeptris/build-shared --config Release
+          LIB=$(find engine-yeptris/build-shared -type f -o -type l 2>/dev/null | grep -iE '(lib)?yeptris\.(dylib|so)$' | head -1)
+          if [ -z "$LIB" ]; then
+            echo "ERROR: libyeptris shared library not found"
+            exit 1
+          fi
+          LIBDIR=$(cd "$(dirname "$LIB")" && pwd)
+          echo "YEPTRIS_LIB_PATH=$LIBDIR" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$LIBDIR:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
       - name: Locked canon conformance and Rust-native lens laws
         shell: bash
         run: |
