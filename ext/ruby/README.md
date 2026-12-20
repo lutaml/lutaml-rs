@@ -26,7 +26,7 @@ unchanged for existing callers).
 
 - `Lutaml::Native.version` — crate version string (`Lutaml::Native::VERSION`).
 - `Lutaml::Native.capabilities` — Symbols for the implemented lanes:
-  `:kv_hydrate`, `:kv_emit`, `:graph`, `:registry`, plus `:lml_parse`,
+  `:kv_hydrate`, `:kv_emit`, `:kv_fused`, `:graph`, `:registry`, plus `:lml_parse`,
   `:grammar_lens`, `:constrained_decoding` (grammar feature), and
   `:canonical_equivalence` (canon feature). XML lanes are intentionally not
   claimed. `Lutaml::Native.contract_version` returns the companion contract
@@ -74,6 +74,16 @@ unchanged for existing callers).
   policies, raising `JSON::GeneratorError` for non-finite Floats and invalid
   UTF-8 (`#1592`); a model graph reaching an instance from itself raises
   `Lutaml::Native::CyclicModelError` (`#1303`). `emit_models` is the alias.
+- `Lutaml::Native.emit_model_wire(handle, instance, format = nil,
+  explicit_complement_fields = nil)` — fused Ruby wire emission: reads the
+  real model instance inside Rust, applies the plan emission and complement
+  merge (instance complements and the optional explicit `unknown_fields`
+  Hash at every model node), and returns Ruby-format wire values (typed
+  numbers/booleans/symbols, temporal casts, frozen shared keys, empty-model
+  pruning). `emit_model_json(handle, instance, format = nil,
+  explicit_complement_fields = nil)` returns the exact JSON text directly
+  without materializing an intermediate Ruby Hash. Both advertise the
+  `:kv_fused` capability.
 
 ### Plan keying and handle lifetime
 

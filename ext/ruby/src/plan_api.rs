@@ -1126,18 +1126,30 @@ fn hydrate_document(
     ruby: &Ruby,
     entry: &PlanEntry,
     input: Value,
-) -> Result<HydratedDocument, Error> {
+) -> Result<(HydratedDocument, Option<Neutral>), Error> {
     let executor = Executor::new();
     if let Some(text) = magnus::RString::from_value(input) {
         let text = text
             .to_string()
             .map_err(|_| argument(ruby, "hydrate input JSON is not valid UTF-8"))?;
-        crate::run_pure(|| executor.hydrate_json(&entry.graph, &entry.root_plan_id, &text))
+        crate::run_pure(
+            || -> Result<(HydratedDocument, Option<Neutral>), ExecutionError> {
+                let value =
+                    Neutral::parse_json(&text).map_err(|error| ExecutionError::InvalidInput {
+                        detail: error.to_string(),
+                    })?;
+                let document = executor.hydrate(&entry.graph, &entry.root_plan_id, &value)?;
+                Ok((document, Some(value)))
+            },
+        )
+        .map_err(|error| execution_error(ruby, &error))
     } else {
         let neutral = ruby_to_neutral(ruby, input)?;
-        crate::run_pure(|| executor.hydrate(&entry.graph, &entry.root_plan_id, &neutral))
+        let document =
+            crate::run_pure(|| executor.hydrate(&entry.graph, &entry.root_plan_id, &neutral))
+                .map_err(|error| execution_error(ruby, &error))?;
+        Ok((document, Some(neutral)))
     }
-    .map_err(|error| execution_error(ruby, &error))
 }
 
 fn check_arity(
@@ -1224,7 +1236,7 @@ pub(crate) fn hydrate_kv(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
     let handle = Obj::<PlanHandle>::try_convert(args[0])?;
     let input = args[1];
     let (model_class, register) = model_class_and_register(ruby, args)?;
-    let hydrated = hydrate_document(ruby, &handle.entry, input)?;
+    let (hydrated, raw) = hydrate_document(ruby, &handle.entry, input)?;
     if let Some(model_class) = model_class {
         crate::host::hydrate_models(
             ruby,
@@ -1232,6 +1244,7 @@ pub(crate) fn hydrate_kv(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
             &hydrated,
             model_class,
             register.as_deref(),
+            raw.as_ref(),
         )
     } else {
         let document = Arc::new(hydrated);
@@ -1342,6 +1355,62 @@ pub(crate) fn emit_kv_json(ruby: &Ruby, args: &[Value]) -> Result<String, Error>
 /// Explicit alias for the host-object emission entry.
 pub(crate) fn emit_models(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
     emit_kv(ruby, args)
+}
+
+fn model_emit_arguments(
+    ruby: &Ruby,
+    args: &[Value],
+    name: &str,
+) -> Result<(Obj<PlanHandle>, Value, PlanFormat, Vec<(String, Neutral)>), Error> {
+    check_arity(ruby, args, 2, 4, name)?;
+    let handle = Obj::<PlanHandle>::try_convert(args[0])?;
+    let instance = args[1];
+    let format = match args.get(2).copied() {
+        Some(value) if !value.is_nil() => parse_format(ruby, value)?,
+        _ => handle.entry.key.format,
+    };
+    let explicit = match args.get(3).copied() {
+        Some(value) if !value.is_nil() => {
+            let raw = match value.check_funcall::<_, _, Value>("unknown_fields", ()) {
+                Some(result) => result?,
+                None => value,
+            };
+            match ruby_to_neutral(ruby, raw)? {
+                Neutral::Object(map) => map.into_entries(),
+                _ => return Err(argument(ruby, "explicit complement fields must be a Hash")),
+            }
+        }
+        _ => Vec::new(),
+    };
+    Ok((handle, instance, format, explicit))
+}
+
+/// Emit a real Ruby model instance through the plan and return the
+/// Ruby-format wire Hash (typed integers/floats/booleans/symbols, nested
+/// model pruning, and complement merge).
+pub(crate) fn emit_model_wire(ruby: &Ruby, args: &[Value]) -> Result<Value, Error> {
+    let (handle, instance, format, explicit) = model_emit_arguments(ruby, args, "emit_model_wire")?;
+    if !crate::host::is_model_instance(ruby, instance) {
+        return Err(argument(
+            ruby,
+            "emit_model_wire expects a Lutaml::Model::Serialize instance",
+        ));
+    }
+    crate::host::emit_model_wire_ruby(ruby, &handle.entry, instance, format, &explicit)
+}
+
+/// Emit a real Ruby model instance through the plan and return exact JSON
+/// text with Ruby-compatible scalar typing (numbers unquoted, symbol
+/// spelling, complement merge).
+pub(crate) fn emit_model_json(ruby: &Ruby, args: &[Value]) -> Result<String, Error> {
+    let (handle, instance, format, explicit) = model_emit_arguments(ruby, args, "emit_model_json")?;
+    if !crate::host::is_model_instance(ruby, instance) {
+        return Err(argument(
+            ruby,
+            "emit_model_json expects a Lutaml::Model::Serialize instance",
+        ));
+    }
+    crate::host::emit_model_json_text(ruby, &handle.entry, instance, format, &explicit)
 }
 
 #[cfg(test)]

@@ -272,9 +272,9 @@ RSpec.describe Lutaml::Native do
     it 'claims only implemented lanes as symbols' do
       capabilities = described_class.capabilities
       expect(capabilities).to all(be_a(Symbol))
-      expect(capabilities).to include(:kv_hydrate, :kv_emit, :graph, :registry)
+      expect(capabilities).to include(:kv_hydrate, :kv_emit, :kv_fused, :graph, :registry)
       expect(capabilities).not_to include(:xml_hydrate, :xml_emit)
-      expect(capabilities - %i[kv_hydrate kv_emit graph registry lml_parse grammar_lens constrained_decoding canonical_equivalence])
+      expect(capabilities - %i[kv_hydrate kv_emit kv_fused graph registry lml_parse grammar_lens constrained_decoding canonical_equivalence])
         .to be_empty
     end
 

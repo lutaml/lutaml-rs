@@ -15,20 +15,22 @@
 //! emitter runs (`#1303`), and surfaces non-finite Floats / invalid UTF-8 as
 //! `JSON::GeneratorError` on JSON emission (`#1592`).
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use lutaml_rs::contracts::BuiltinType;
 use lutaml_rs::executor::{
     Executor, FieldValue, HydratedDocument, HydratedModel, HydratedValue, NodeId, ScalarValue,
 };
 use lutaml_rs::plan::{KvRow, PlanFormat, PlanGraph};
-use lutaml_rs::value::Value as Neutral;
+use lutaml_rs::value::{ObjectMap, Value as Neutral};
 use magnus::{
-    prelude::*, Error, Float, Integer, KwArgs, RArray, RClass, RHash, RModule, RString, Ruby,
-    Symbol, Value,
+    prelude::*, r_hash::ForEach, value::Id, Error, Float, Integer, KwArgs, RArray, RClass, RHash,
+    RModule, RObject, RString, Ruby, Symbol, Value,
 };
 
-use crate::convert::{neutral_to_ruby, ruby_string, ruby_wire_to_neutral, scalar_text_to_ruby};
+use crate::convert::{
+    neutral_to_ruby, ruby_key_to_string, ruby_string, ruby_wire_to_neutral, scalar_text_to_ruby,
+};
 use crate::errors::{argument, json_generator_error, native_error};
 use crate::plan_api::PlanEntry;
 
@@ -77,9 +79,9 @@ fn class_name_of(_ruby: &Ruby, value: Value) -> String {
         .unwrap_or_else(|| "Object".to_owned())
 }
 
-fn object_identity(ruby: &Ruby, value: Value) -> Result<u64, Error> {
-    let id: Value = value.funcall("object_id", ())?;
-    let integer = Integer::from_value(id)
+fn object_identity_with(ruby: &Ruby, value: Value, id: Id) -> Result<u64, Error> {
+    let value_id: Value = value.funcall(id, ())?;
+    let integer = Integer::from_value(value_id)
         .ok_or_else(|| argument(ruby, "object_id did not return an Integer"))?;
     integer.to_u64()
 }
@@ -98,6 +100,148 @@ fn register_value(ruby: &Ruby, register: Option<&str>) -> Value {
         Some(name) => ruby.to_symbol(name).as_value(),
         None => ruby.qnil().as_value(),
     }
+}
+
+struct HostCache {
+    anchors: RArray,
+    ids: HashMap<String, Id>,
+    custom_new: HashMap<u64, bool>,
+    register: HashMap<(u64, Option<String>), usize>,
+    attribute_type: HashMap<(u64, Option<String>, String), Option<usize>>,
+    constants: HashMap<String, Option<usize>>,
+}
+
+impl HostCache {
+    fn new(ruby: &Ruby) -> Self {
+        Self {
+            anchors: ruby.ary_new(),
+            ids: HashMap::new(),
+            custom_new: HashMap::new(),
+            register: HashMap::new(),
+            attribute_type: HashMap::new(),
+            constants: HashMap::new(),
+        }
+    }
+
+    fn anchor(&mut self, value: Value) -> Result<usize, Error> {
+        let index = self.anchors.len();
+        self.anchors.push(value)?;
+        Ok(index)
+    }
+
+    fn value(&self, index: usize) -> Result<Value, Error> {
+        self.anchors.entry(index as isize)
+    }
+
+    fn id(&mut self, ruby: &Ruby, name: &str) -> Id {
+        if let Some(&id) = self.ids.get(name) {
+            return id;
+        }
+        let id = ruby.intern(name);
+        self.ids.insert(name.to_owned(), id);
+        id
+    }
+}
+
+fn cached_custom_new(
+    ruby: &Ruby,
+    class_value: Value,
+    class_id: u64,
+    cache: &mut HostCache,
+) -> Result<bool, Error> {
+    if let Some(&cached) = cache.custom_new.get(&class_id) {
+        return Ok(cached);
+    }
+    let computed = constructs_through_custom_new(ruby, class_value)?;
+    cache.custom_new.insert(class_id, computed);
+    Ok(computed)
+}
+
+fn cached_resolve_register(
+    ruby: &Ruby,
+    class_value: Value,
+    class_id: u64,
+    raw: Option<&str>,
+    cache: &mut HostCache,
+) -> Result<Value, Error> {
+    let key = (class_id, raw.map(str::to_owned));
+    if let Some(&index) = cache.register.get(&key) {
+        return cache.value(index);
+    }
+    let resolved = resolve_register(ruby, class_value, register_value(ruby, raw))?;
+    let index = cache.anchor(resolved)?;
+    cache.register.insert(key, index);
+    Ok(resolved)
+}
+
+fn cached_attribute_type(
+    ruby: &Ruby,
+    class_value: Value,
+    class_id: u64,
+    register_key: Option<&str>,
+    register: Value,
+    attribute: &str,
+    cache: &mut HostCache,
+) -> Result<Option<Value>, Error> {
+    let key = (
+        class_id,
+        register_key.map(str::to_owned),
+        attribute.to_owned(),
+    );
+    if let Some(cached) = cache.attribute_type.get(&key) {
+        return match cached {
+            Some(index) => Ok(Some(cache.value(*index)?)),
+            None => Ok(None),
+        };
+    }
+    let result = attribute_type(ruby, class_value, register, attribute)?;
+    let stored = match result {
+        Some(value) => Some(cache.anchor(value)?),
+        None => None,
+    };
+    cache.attribute_type.insert(key, stored);
+    Ok(result)
+}
+
+fn cached_constant(ruby: &Ruby, name: &str, cache: &mut HostCache) -> Result<Option<Value>, Error> {
+    if let Some(cached) = cache.constants.get(name) {
+        return match cached {
+            Some(index) => Ok(Some(cache.value(*index)?)),
+            None => Ok(None),
+        };
+    }
+    let result = lookup_constant(ruby, name);
+    let stored = match result {
+        Some(value) => Some(cache.anchor(value)?),
+        None => None,
+    };
+    cache.constants.insert(name.to_owned(), stored);
+    Ok(result)
+}
+
+fn cached_resolve_class_for_plan(
+    ruby: &Ruby,
+    parent_class: Option<(Value, u64)>,
+    register_key: Option<&str>,
+    register: Value,
+    attribute: Option<&str>,
+    plan_model: &str,
+    cache: &mut HostCache,
+) -> Result<Option<Value>, Error> {
+    if let (Some((class_value, class_id)), Some(attribute)) = (parent_class, attribute) {
+        if let Some(found) = cached_attribute_type(
+            ruby,
+            class_value,
+            class_id,
+            register_key,
+            register,
+            attribute,
+            cache,
+        )? {
+            return Ok(Some(found));
+        }
+    }
+    cached_constant(ruby, plan_model, cache)
 }
 
 fn constructs_through_custom_new(ruby: &Ruby, class_value: Value) -> Result<bool, Error> {
@@ -147,21 +291,6 @@ fn attribute_type(
     }
 }
 
-fn resolve_class_for_plan(
-    ruby: &Ruby,
-    parent_class: Option<Value>,
-    register: Value,
-    attribute: Option<&str>,
-    plan_model: &str,
-) -> Result<Option<Value>, Error> {
-    if let (Some(class_value), Some(attribute)) = (parent_class, attribute) {
-        if let Some(found) = attribute_type(ruby, class_value, register, attribute)? {
-            return Ok(Some(found));
-        }
-    }
-    Ok(lookup_constant(ruby, plan_model))
-}
-
 fn model_children(node: &HydratedModel) -> Vec<NodeId> {
     let mut out = Vec::new();
     let mut stack: Vec<&HydratedValue> = Vec::new();
@@ -208,20 +337,21 @@ fn postorder(document: &HydratedDocument) -> Vec<NodeId> {
 fn hydrated_value_to_host(
     ruby: &Ruby,
     built: RArray,
+    scratch: RArray,
     value: &HydratedValue,
 ) -> Result<Value, Error> {
     enum Action<'a> {
         Visit(&'a HydratedValue),
         BuildArray(usize),
     }
-    let results = ruby.ary_new();
+    let base = scratch.len();
     let mut actions = vec![Action::Visit(value)];
     while let Some(action) = actions.pop() {
         match action {
             Action::Visit(value) => match value {
-                HydratedValue::Null => results.push(ruby.qnil().as_value())?,
+                HydratedValue::Null => scratch.push(ruby.qnil().as_value())?,
                 HydratedValue::Scalar(ScalarValue::Boolean(flag)) => {
-                    results.push(if *flag {
+                    scratch.push(if *flag {
                         ruby.qtrue().as_value()
                     } else {
                         ruby.qfalse().as_value()
@@ -229,7 +359,7 @@ fn hydrated_value_to_host(
                 }
                 HydratedValue::Scalar(ScalarValue::Text { builtin, value }) => {
                     let converted = scalar_text_to_ruby(ruby, builtin, value)?;
-                    results.push(converted)?;
+                    scratch.push(converted)?;
                 }
                 HydratedValue::Array(items) => {
                     actions.push(Action::BuildArray(items.len()));
@@ -239,43 +369,60 @@ fn hydrated_value_to_host(
                 }
                 HydratedValue::Raw(value) => {
                     let converted = neutral_to_ruby(ruby, value)?;
-                    results.push(converted)?;
+                    scratch.push(converted)?;
                 }
                 HydratedValue::Model(id) => {
                     let value = built.entry::<Value>(*id as isize)?;
                     if value.is_nil() {
                         return Err(argument(ruby, "hydrated child was not constructed"));
                     }
-                    results.push(value)?;
+                    scratch.push(value)?;
                 }
             },
             Action::BuildArray(len) => {
-                let start = results.len() - len;
+                let start = scratch.len() - len;
                 let array = ruby.ary_new_capa(len);
-                for index in start..results.len() {
-                    let item: Value = results.entry(index as isize)?;
+                for index in start..scratch.len() {
+                    let item: Value = scratch.entry(index as isize)?;
                     array.push(item)?;
                 }
-                results.resize(start)?;
-                results.push(array.as_value())?;
+                scratch.resize(start)?;
+                scratch.push(array.as_value())?;
             }
         }
     }
-    results.entry(0)
+    scratch.entry(base as isize)
 }
 
 fn wire_child_links(
+    ruby: &Ruby,
     built: RArray,
     node: &HydratedModel,
     instance: Value,
     root: Value,
+    serialize_module: Option<RModule>,
+    parent_ivar_id: Id,
+    root_ivar_id: Id,
 ) -> Result<(), Error> {
+    let _ = ruby;
     for child_id in model_children(node) {
         let child = built.entry::<Value>(child_id as isize)?;
         if child.is_nil() {
             continue;
         }
-        if child.funcall::<_, _, bool>("frozen?", ())? {
+        if child.is_frozen() {
+            continue;
+        }
+        if serialize_module.is_some_and(|module| child.is_kind_of(module)) {
+            if let Some(object) = RObject::from_value(child) {
+                object.ivar_set(parent_ivar_id, instance)?;
+                let current_root: Value = object
+                    .ivar_get(root_ivar_id)
+                    .unwrap_or_else(|_| ruby.qnil().as_value());
+                if current_root.is_nil() {
+                    object.ivar_set(root_ivar_id, root)?;
+                }
+            }
             continue;
         }
         // Navigation metadata is added by the framework on Serialize models;
@@ -304,6 +451,7 @@ pub(crate) fn hydrate_models(
     document: &HydratedDocument,
     model_class: Value,
     register: Option<&str>,
+    raw: Option<&Neutral>,
 ) -> Result<Value, Error> {
     let root_class = RClass::try_convert(model_class)
         .map_err(|_| argument(ruby, "model_class must be a Class"))?;
@@ -315,27 +463,62 @@ pub(crate) fn hydrate_models(
     for _ in 0..node_count {
         classes.push(ruby.qnil())?;
     }
+    let mut class_ids: Vec<Option<u64>> = vec![None; node_count];
     let mut registers: Vec<Option<String>> = vec![None; node_count];
     let mut visited = vec![false; node_count];
+    let mut cache = HostCache::new(ruby);
+    let object_id_id = cache.id(ruby, "object_id");
     classes.store(document.root as isize, root_class)?;
+    class_ids[document.root] = Some(object_identity_with(
+        ruby,
+        root_class.as_value(),
+        object_id_id,
+    )?);
     registers[document.root] = entry
         .key
         .register
         .clone()
         .or_else(|| register.map(str::to_owned));
     visited[document.root] = true;
+    let mut plan_classes: HashMap<String, (Value, u64)> = HashMap::new();
+    plan_classes.insert(
+        document.node(document.root).plan_id.clone(),
+        (root_class.as_value(), class_ids[document.root].unwrap()),
+    );
+
+    let mut row_maps: HashMap<&str, HashMap<&str, &KvRow>> = HashMap::new();
+    for (plan_id, plan) in &entry.graph.plans {
+        if let Some(rows) = plan.kv_rows() {
+            let mut map = HashMap::with_capacity(rows.len());
+            for row in rows {
+                if let Some(attribute) = row.attribute() {
+                    map.entry(attribute).or_insert(row);
+                }
+            }
+            row_maps.insert(plan_id.as_str(), map);
+        }
+    }
+
     let mut stack = vec![document.root];
     while let Some(node_id) = stack.pop() {
         let node = document.node(node_id);
         let class_value = classes.entry::<Value>(node_id as isize)?;
+        let class_id = class_ids[node_id].ok_or_else(|| {
+            argument(
+                ruby,
+                format!("model class for node {node_id} was not resolved"),
+            )
+        })?;
         let node_register = registers[node_id]
             .clone()
             .or_else(|| entry.key.register.clone())
             .or_else(|| register.map(str::to_owned));
-        let register_val = resolve_register(
+        let register_val = cached_resolve_register(
             ruby,
             class_value,
-            register_value(ruby, node_register.as_deref()),
+            class_id,
+            node_register.as_deref(),
+            &mut cache,
         )?;
         let Some(plan) = entry.graph.plan(&node.plan_id) else {
             return Err(argument(
@@ -343,16 +526,17 @@ pub(crate) fn hydrate_models(
                 format!("plan {:?} is not present in the plan graph", node.plan_id),
             ));
         };
-        let Some(rows) = plan.kv_rows() else {
+        if plan.kv_rows().is_none() {
             return Err(argument(ruby, "plan has no key-value rows"));
-        };
+        }
         for (attribute, field) in &node.fields {
             let FieldValue::Value(value) = field else {
                 continue;
             };
-            let row = rows
-                .iter()
-                .find(|row| row.attribute() == Some(attribute.as_str()));
+            let row = row_maps
+                .get(node.plan_id.as_str())
+                .and_then(|map| map.get(attribute.as_str()))
+                .copied();
             for child_id in collect_field_model_ids(value) {
                 if visited[child_id] {
                     continue;
@@ -367,18 +551,39 @@ pub(crate) fn hydrate_models(
                         ),
                     ));
                 };
+                let child_plan_id = child_node.plan_id.clone();
+                if let Some(&(cached_class, cached_id)) = plan_classes.get(&child_plan_id) {
+                    classes.store(child_id as isize, cached_class)?;
+                    class_ids[child_id] = Some(cached_id);
+                    registers[child_id] = match row {
+                        Some(KvRow::Model { child_register, .. }) => child_register.clone(),
+                        _ => None,
+                    };
+                    visited[child_id] = true;
+                    stack.push(child_id);
+                    continue;
+                }
                 let child_class = match row {
                     Some(KvRow::Model {
-                        polymorphic_map, ..
-                    }) if polymorphic_map.is_some() => {
-                        resolve_class_for_plan(ruby, None, register_val, None, &child_plan.model)?
-                    }
-                    _ => resolve_class_for_plan(
+                        polymorphic_map: Some(_),
+                        ..
+                    }) => cached_resolve_class_for_plan(
                         ruby,
-                        Some(class_value),
+                        None,
+                        node_register.as_deref(),
+                        register_val,
+                        None,
+                        &child_plan.model,
+                        &mut cache,
+                    )?,
+                    _ => cached_resolve_class_for_plan(
+                        ruby,
+                        Some((class_value, class_id)),
+                        node_register.as_deref(),
                         register_val,
                         Some(attribute.as_str()),
                         &child_plan.model,
+                        &mut cache,
                     )?,
                 }
                 .ok_or_else(|| {
@@ -390,7 +595,10 @@ pub(crate) fn hydrate_models(
                         ),
                     )
                 })?;
+                let child_class_id = object_identity_with(ruby, child_class, object_id_id)?;
                 classes.store(child_id as isize, child_class)?;
+                class_ids[child_id] = Some(child_class_id);
+                plan_classes.insert(child_plan_id, (child_class, child_class_id));
                 registers[child_id] = match row {
                     Some(KvRow::Model { child_register, .. }) => child_register.clone(),
                     _ => None,
@@ -405,8 +613,35 @@ pub(crate) fn hydrate_models(
     for _ in 0..node_count {
         built.push(ruby.qnil())?;
     }
+    let scratch = ruby.ary_new();
+    let mut setter_names: HashMap<String, String> = HashMap::new();
+    for plan in entry.graph.plans.values() {
+        let Some(rows) = plan.kv_rows() else {
+            continue;
+        };
+        for row in rows {
+            if let Some(attribute) = row.attribute() {
+                setter_names
+                    .entry(attribute.to_owned())
+                    .or_insert_with(|| format!("{attribute}="));
+            }
+        }
+    }
+    let setter_ids: HashMap<&str, Id> = setter_names
+        .iter()
+        .map(|(attribute, setter)| (attribute.as_str(), ruby.intern(setter)))
+        .collect();
+    let attribute_symbols: HashMap<&str, Symbol> = setter_names
+        .keys()
+        .map(|attribute| (attribute.as_str(), ruby.to_symbol(attribute)))
+        .collect();
+    let allocate_id = cache.id(ruby, "allocate_for_walk");
+    let using_default_id = cache.id(ruby, "using_default?");
+    let new_id = cache.id(ruby, "new");
+    let lutaml_register_symbol = ruby.to_symbol("lutaml_register");
+    let order = postorder(document);
 
-    for node_id in postorder(document) {
+    for &node_id in &order {
         let node = document.node(node_id);
         let class_value = classes.entry::<Value>(node_id as isize)?;
         if class_value.is_nil() {
@@ -426,9 +661,20 @@ pub(crate) fn hydrate_models(
             .clone()
             .or_else(|| entry.key.register.clone())
             .or_else(|| register.map(str::to_owned));
-        let raw_register = register_value(ruby, node_register.as_deref());
-        let effective_register = resolve_register(ruby, class_value, raw_register)?;
-        let custom_new = constructs_through_custom_new(ruby, class_value)?;
+        let class_id = class_ids[node_id].ok_or_else(|| {
+            argument(
+                ruby,
+                format!("model class id for node {node_id} was not resolved"),
+            )
+        })?;
+        let effective_register = cached_resolve_register(
+            ruby,
+            class_value,
+            class_id,
+            node_register.as_deref(),
+            &mut cache,
+        )?;
+        let custom_new = cached_custom_new(ruby, class_value, class_id, &mut cache)?;
 
         let instance = if custom_new {
             let attrs = ruby.hash_new();
@@ -441,33 +687,44 @@ pub(crate) fn hydrate_models(
                     // Absent rows are constructor-owned on the custom-new seam.
                     continue;
                 }
+                let base = scratch.len();
                 let converted = match field {
                     FieldValue::Absent => continue,
                     FieldValue::Null => ruby.qnil().as_value(),
-                    FieldValue::Value(value) => hydrated_value_to_host(ruby, built, value)?,
+                    FieldValue::Value(value) => {
+                        hydrated_value_to_host(ruby, built, scratch, value)?
+                    }
                 };
-                attrs.aset(ruby.to_symbol(attribute), converted)?;
+                attrs.aset(
+                    attribute_symbols
+                        .get(attribute.as_str())
+                        .copied()
+                        .unwrap_or_else(|| ruby.to_symbol(attribute)),
+                    converted,
+                )?;
+                scratch.resize(base)?;
             }
             if !effective_register.is_nil() {
-                attrs.aset(ruby.to_symbol("lutaml_register"), effective_register)?;
+                attrs.aset(lutaml_register_symbol, effective_register)?;
             }
-            class_value.funcall::<_, _, Value>("new", (KwArgs(attrs),))?
+            class_value.funcall::<_, _, Value>(new_id, (KwArgs(attrs),))?
         } else {
-            let instance: Value =
-                class_value.funcall("allocate_for_walk", (effective_register,))?;
+            let instance: Value = class_value.funcall(allocate_id, (effective_register,))?;
             for (attribute, field) in &node.fields {
-                let converted = match field {
-                    FieldValue::Absent => continue,
-                    FieldValue::Null => ruby.qnil().as_value(),
-                    FieldValue::Value(value) => hydrated_value_to_host(ruby, built, value)?,
-                };
+                if matches!(field, FieldValue::Absent) {
+                    continue;
+                }
                 let is_unmapped = unmapped_target.as_deref() == Some(attribute.as_str());
                 if !node.is_present(attribute) && !is_unmapped {
                     // Absent-alias mark guard (#1603): a sibling alias row (or
                     // a custom constructor) that set the attribute owns it; the
                     // absent spelling must not clobber it with the default.
+                    let attribute_symbol = attribute_symbols
+                        .get(attribute.as_str())
+                        .copied()
+                        .unwrap_or_else(|| ruby.to_symbol(attribute));
                     let using_default = match instance
-                        .check_funcall::<_, _, bool>("using_default?", (ruby.to_symbol(attribute),))
+                        .check_funcall::<_, _, bool>(using_default_id, (attribute_symbol,))
                     {
                         Some(result) => result?,
                         None => true,
@@ -476,8 +733,20 @@ pub(crate) fn hydrate_models(
                         continue;
                     }
                 }
-                let setter = format!("{attribute}=");
-                instance.funcall::<_, _, Value>(setter.as_str(), (converted,))?;
+                let base = scratch.len();
+                let converted = match field {
+                    FieldValue::Absent => continue,
+                    FieldValue::Null => ruby.qnil().as_value(),
+                    FieldValue::Value(value) => {
+                        hydrated_value_to_host(ruby, built, scratch, value)?
+                    }
+                };
+                let setter_id = setter_ids
+                    .get(attribute.as_str())
+                    .copied()
+                    .unwrap_or_else(|| ruby.intern(&format!("{attribute}=")));
+                instance.funcall::<_, _, Value>(setter_id, (converted,))?;
+                scratch.resize(base)?;
             }
             instance
         };
@@ -492,13 +761,29 @@ pub(crate) fn hydrate_models(
     // Wire parent/root links after every instance exists so a deep chain's
     // descendants all receive the document root rather than the intermediate
     // ancestor that happened to be constructed first in post-order.
-    for node_id in postorder(document) {
+    let serialize_module = model_serialize_module(ruby);
+    let parent_ivar_id = ruby.intern("@lutaml_parent");
+    let root_ivar_id = ruby.intern("@lutaml_root");
+    for &node_id in &order {
         let node = document.node(node_id);
         let instance = built.entry::<Value>(node_id as isize)?;
         if instance.is_nil() {
             continue;
         }
-        wire_child_links(built, node, instance, root)?;
+        wire_child_links(
+            ruby,
+            built,
+            node,
+            instance,
+            root,
+            serialize_module,
+            parent_ivar_id,
+            root_ivar_id,
+        )?;
+    }
+    if let Some(raw) = raw {
+        let assign_id = cache.id(ruby, "assign_unknown_fields");
+        attach_complements(ruby, entry, document, built, raw, assign_id)?;
     }
     Ok(root)
 }
@@ -514,6 +799,119 @@ fn collect_field_model_ids(value: &HydratedValue) -> Vec<NodeId> {
         }
     }
     out
+}
+
+fn attach_complements(
+    ruby: &Ruby,
+    entry: &PlanEntry,
+    document: &HydratedDocument,
+    built: RArray,
+    raw: &Neutral,
+    assign_id: Id,
+) -> Result<(), Error> {
+    if raw.as_object().is_none() {
+        return Ok(());
+    }
+    let Some(complementable) = nested_constant(ruby, &["Lutaml", "Model", "Complementable"])
+        .and_then(|value| RModule::try_convert(value).ok())
+    else {
+        return Ok(());
+    };
+    let Some(support) = nested_constant(ruby, &["Lutaml", "KeyValue", "ComplementSupport"]) else {
+        return Ok(());
+    };
+    let format = entry
+        .graph
+        .plan(&entry.root_plan_id)
+        .map(|plan| plan.format.as_str())
+        .unwrap_or("json");
+    let format_symbol = ruby.to_symbol(format);
+
+    let mut row_maps: HashMap<&str, HashMap<&str, &KvRow>> = HashMap::new();
+    let mut claimed_keys: HashMap<&str, HashSet<&str>> = HashMap::new();
+    for (plan_id, plan) in &entry.graph.plans {
+        if let Some(rows) = plan.kv_rows() {
+            let mut map = HashMap::with_capacity(rows.len());
+            let mut claimed = HashSet::new();
+            for row in rows {
+                if let Some(attribute) = row.attribute() {
+                    map.entry(attribute).or_insert(row);
+                }
+                if let Some(wire) = row.wire() {
+                    claimed.insert(wire);
+                }
+            }
+            row_maps.insert(plan_id.as_str(), map);
+            claimed_keys.insert(plan_id.as_str(), claimed);
+        }
+    }
+
+    let mut stack: Vec<(NodeId, &Neutral)> = vec![(document.root, raw)];
+    while let Some((node_id, raw_slice)) = stack.pop() {
+        let node = document.node(node_id);
+        let instance = built.entry::<Value>(node_id as isize)?;
+        if instance.is_nil() {
+            continue;
+        }
+        let Some(plan) = entry.graph.plan(&node.plan_id) else {
+            continue;
+        };
+        if plan.unmapped_row().is_none() && instance.is_kind_of(complementable) {
+            if let Some(object) = raw_slice.as_object() {
+                let claimed = claimed_keys.get(node.plan_id.as_str());
+                let mut unknown: Vec<(&str, &Neutral)> = Vec::new();
+                for (key, value) in object.entries() {
+                    if !claimed.is_some_and(|set| set.contains(key.as_str())) {
+                        unknown.push((key.as_str(), value));
+                    }
+                }
+                if !unknown.is_empty() {
+                    let data = ruby.hash_new();
+                    for (key, value) in unknown {
+                        let converted = neutral_to_ruby(ruby, value)?;
+                        data.aset(key, converted)?;
+                    }
+                    let empty_claimed = ruby.hash_new();
+                    support.funcall::<_, _, Value>(
+                        assign_id,
+                        (instance, data, empty_claimed, format_symbol),
+                    )?;
+                }
+            }
+        }
+        let row_map = row_maps.get(node.plan_id.as_str());
+        for (attribute, field) in &node.fields {
+            let FieldValue::Value(value) = field else {
+                continue;
+            };
+            let Some(row) = row_map.and_then(|map| map.get(attribute.as_str())).copied() else {
+                continue;
+            };
+            let KvRow::Model {
+                wire, collection, ..
+            } = row
+            else {
+                continue;
+            };
+            let Some(raw_wire) = raw_slice.as_object().and_then(|object| object.get(wire)) else {
+                continue;
+            };
+            if *collection {
+                let (HydratedValue::Array(items), Neutral::Array(raw_items)) = (value, raw_wire)
+                else {
+                    continue;
+                };
+                for (item, raw_item) in items.iter().zip(raw_items.iter()) {
+                    if let HydratedValue::Model(child_id) = item {
+                        stack.push((*child_id, raw_item));
+                    }
+                }
+            } else if let HydratedValue::Model(child_id) = value {
+                stack.push((*child_id, raw_wire));
+            }
+        }
+    }
+    Ok(())
 }
 
 // ---- Emission: real Ruby model instances -> wire values -------------------
@@ -611,6 +1009,7 @@ fn serialize_scalar_item(
     type_value: Option<Value>,
     value: Value,
     json: bool,
+    string_fast: Option<(usize, RArray)>,
 ) -> Result<HydratedValue, Error> {
     let value = unroll_type_wrapper(ruby, value, type_value)?;
     if value.is_nil() {
@@ -632,7 +1031,15 @@ fn serialize_scalar_item(
         }
     } else if let Some(type_class) = type_value {
         if RClass::try_convert(type_class).is_ok() {
-            value = type_class.funcall("serialize", (value,))?;
+            let mut skip = false;
+            if let Some((index, anchors)) = string_fast {
+                let type_string: Value = anchors.entry(index as isize)?;
+                skip = type_class.equal(type_string)?
+                    && value.class().as_value().equal(ruby.class_string())?;
+            }
+            if !skip {
+                value = type_class.funcall("serialize", (value,))?;
+            }
         }
     }
     if value.is_nil() {
@@ -756,13 +1163,30 @@ fn should_render_attribute(
     Ok(false)
 }
 
+fn should_render_row_attribute(
+    ruby: &Ruby,
+    instance: Value,
+    attribute: &str,
+    value: Option<Value>,
+    collection: bool,
+    row: &KvRow,
+) -> Result<bool, Error> {
+    if let Some(actual) = value {
+        if !actual.is_nil() && row.default_value().is_none() && !row.empty_collection_default() {
+            return Ok(true);
+        }
+    }
+    should_render_attribute(ruby, instance, attribute, value, collection)
+}
+
 fn instance_register(
     ruby: &Ruby,
     instance: Value,
     class_value: Value,
     plan_register: Option<&str>,
+    lutaml_register_id: Id,
 ) -> Result<Value, Error> {
-    let own = match instance.check_funcall::<_, _, Value>("lutaml_register", ()) {
+    let own = match instance.check_funcall::<_, _, Value>(lutaml_register_id, ()) {
         Some(result) => result?,
         None => ruby.qnil().as_value(),
     };
@@ -790,6 +1214,10 @@ struct ModelBuilder<'r> {
     json: bool,
     nodes: Vec<Option<HydratedModel>>,
     path: HashSet<u64>,
+    cache: HostCache,
+    string_fast: Option<usize>,
+    class_cache: Vec<(usize, u64)>,
+    complements: HashMap<usize, Vec<(String, Neutral)>>,
 }
 
 impl<'r> ModelBuilder<'r> {
@@ -797,6 +1225,24 @@ impl<'r> ModelBuilder<'r> {
         let id = self.nodes.len();
         self.nodes.push(None);
         id
+    }
+
+    fn class_id(
+        &mut self,
+        ruby: &Ruby,
+        class_value: Value,
+        object_id_id: Id,
+    ) -> Result<u64, Error> {
+        for &(anchor, id) in &self.class_cache {
+            let cached = self.cache.value(anchor)?;
+            if cached.equal(class_value)? {
+                return Ok(id);
+            }
+        }
+        let id = object_identity_with(ruby, class_value, object_id_id)?;
+        let anchor = self.cache.anchor(class_value)?;
+        self.class_cache.push((anchor, id));
+        Ok(id)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -812,7 +1258,18 @@ impl<'r> ModelBuilder<'r> {
     ) -> Result<(), Error> {
         let ruby = self.ruby;
         let class_value = instance.class().as_value();
-        let register = instance_register(ruby, instance, class_value, plan.register.as_deref())?;
+        let object_id_id = self.cache.id(ruby, "object_id");
+        let class_id = self.class_id(ruby, class_value, object_id_id)?;
+        let lutaml_register_id = self.cache.id(ruby, "lutaml_register");
+        let register = instance_register(
+            ruby,
+            instance,
+            class_value,
+            plan.register.as_deref(),
+            lutaml_register_id,
+        )?;
+        let json = self.json;
+        let string_fast = self.string_fast.map(|index| (index, self.cache.anchors));
         let mut fields: Vec<(String, FieldValue)> = Vec::new();
         let mut present: BTreeSet<String> = BTreeSet::new();
 
@@ -824,13 +1281,15 @@ impl<'r> ModelBuilder<'r> {
                     collection,
                     ..
                 } => {
-                    let value = read_attribute(ruby, instance, attribute);
-                    let render = should_render_attribute(
+                    let getter_id = self.cache.id(ruby, attribute);
+                    let value = read_attribute_id(ruby, instance, getter_id);
+                    let render = should_render_row_attribute(
                         ruby,
                         instance,
                         attribute,
                         value.as_ref().copied(),
                         *collection,
+                        row,
                     )?;
                     let field = if !render {
                         FieldValue::Absent
@@ -839,8 +1298,15 @@ impl<'r> ModelBuilder<'r> {
                             None => FieldValue::Null,
                             Some(value) if value.is_nil() => FieldValue::Null,
                             Some(value) => {
-                                let type_value =
-                                    attribute_type(ruby, class_value, register, attribute)?;
+                                let type_value = cached_attribute_type(
+                                    ruby,
+                                    class_value,
+                                    class_id,
+                                    plan.register.as_deref(),
+                                    register,
+                                    attribute,
+                                    &mut self.cache,
+                                )?;
                                 if *collection {
                                     let item_anchors = match anchor_items(ruby, anchors, value)? {
                                         Some(ids) => ids,
@@ -850,13 +1316,21 @@ impl<'r> ModelBuilder<'r> {
                                     for anchor in item_anchors {
                                         let item: Value = anchors.entry(anchor as isize)?;
                                         hydrated.push(serialize_scalar_item(
-                                            ruby, type_value, item, self.json,
+                                            ruby,
+                                            type_value,
+                                            item,
+                                            json,
+                                            string_fast,
                                         )?);
                                     }
                                     FieldValue::Value(HydratedValue::Array(hydrated))
                                 } else {
                                     FieldValue::Value(serialize_scalar_item(
-                                        ruby, type_value, value, self.json,
+                                        ruby,
+                                        type_value,
+                                        value,
+                                        json,
+                                        string_fast,
                                     )?)
                                 }
                             }
@@ -874,13 +1348,15 @@ impl<'r> ModelBuilder<'r> {
                     collection,
                     ..
                 } => {
-                    let value = read_attribute(ruby, instance, attribute);
-                    let render = should_render_attribute(
+                    let getter_id = self.cache.id(ruby, attribute);
+                    let value = read_attribute_id(ruby, instance, getter_id);
+                    let render = should_render_row_attribute(
                         ruby,
                         instance,
                         attribute,
                         value.as_ref().copied(),
                         *collection,
+                        row,
                     )?;
                     let field = if !render {
                         FieldValue::Absent
@@ -949,13 +1425,15 @@ impl<'r> ModelBuilder<'r> {
                     collection,
                     ..
                 } => {
-                    let value = read_attribute(ruby, instance, attribute);
-                    let render = should_render_attribute(
+                    let getter_id = self.cache.id(ruby, attribute);
+                    let value = read_attribute_id(ruby, instance, getter_id);
+                    let render = should_render_row_attribute(
                         ruby,
                         instance,
                         attribute,
                         value.as_ref().copied(),
                         *collection,
+                        row,
                     )?;
                     let field = if !render {
                         FieldValue::Absent
@@ -1010,14 +1488,38 @@ impl<'r> ModelBuilder<'r> {
         }
 
         if let Some(unmapped) = plan.unmapped_row() {
-            if let Some(value) = read_attribute(ruby, instance, &unmapped.target) {
+            let getter_id = self.cache.id(ruby, &unmapped.target);
+            if let Some(value) = read_attribute_id(ruby, instance, getter_id) {
                 if !value.is_nil() {
-                    let neutral = ruby_wire_to_neutral(ruby, value, self.json)?;
+                    let neutral = ruby_wire_to_neutral(ruby, value, json)?;
                     if let Neutral::Object(_) = neutral {
                         fields.push((
                             unmapped.target.clone(),
                             FieldValue::Value(HydratedValue::Raw(neutral)),
                         ));
+                    }
+                }
+            }
+        }
+
+        let complement: Value = RObject::from_value(instance)
+            .and_then(|object| object.ivar_get::<_, Value>("@complement").ok())
+            .unwrap_or_else(|| ruby.qnil().as_value());
+        if !complement.is_nil() {
+            if let Some(result) = complement.check_funcall::<_, _, Value>("unknown_fields", ()) {
+                let unknown = result?;
+                if let Some(hash) = RHash::from_value(unknown) {
+                    if hash.len() != 0 {
+                        let mut entries = Vec::new();
+                        hash.foreach(|key: Value, value: Value| -> Result<ForEach, Error> {
+                            let key = ruby_key_to_string(ruby, key)?;
+                            let neutral = ruby_wire_to_neutral(ruby, value, json)?;
+                            entries.push((key, neutral));
+                            Ok(ForEach::Continue)
+                        })?;
+                        if !entries.is_empty() {
+                            self.complements.insert(node_id, entries);
+                        }
                     }
                 }
             }
@@ -1034,8 +1536,8 @@ impl<'r> ModelBuilder<'r> {
     }
 }
 
-fn read_attribute(ruby: &Ruby, instance: Value, attribute: &str) -> Option<Value> {
-    match instance.check_funcall::<_, _, Value>(attribute, ()) {
+fn read_attribute_id(ruby: &Ruby, instance: Value, id: Id) -> Option<Value> {
+    match instance.check_funcall::<_, _, Value>(id, ()) {
         Some(Ok(value)) => Some(value),
         Some(Err(_)) => Some(ruby.qnil().as_value()),
         None => None,
@@ -1116,16 +1618,57 @@ pub(crate) fn emit_model(
     instance: Value,
     format: PlanFormat,
 ) -> Result<Neutral, Error> {
+    emit_model_wire_neutral(ruby, entry, instance, format, &[])
+}
+
+fn compute_string_fast(ruby: &Ruby, cache: &mut HostCache) -> Result<Option<usize>, Error> {
+    let Some(type_string) = nested_constant(ruby, &["Lutaml", "Model", "Type", "String"]) else {
+        return Ok(None);
+    };
+    if RClass::try_convert(type_string).is_err() {
+        return Ok(None);
+    }
+    let Some(mode_result) = type_string.check_funcall::<_, _, Value>("white_space_mode", ()) else {
+        return Ok(None);
+    };
+    let mode = mode_result?;
+    if !mode.equal(ruby.to_symbol("preserve"))? {
+        return Ok(None);
+    }
+    let serialize: Value = type_string.funcall("method", (ruby.to_symbol("serialize"),))?;
+    let owner: Value = serialize.funcall("owner", ())?;
+    let Some(type_value) = nested_constant(ruby, &["Lutaml", "Model", "Type", "Value"]) else {
+        return Ok(None);
+    };
+    if !owner.equal(type_value)? {
+        return Ok(None);
+    }
+    Ok(Some(cache.anchor(type_string)?))
+}
+
+fn build_model_document(
+    ruby: &Ruby,
+    entry: &PlanEntry,
+    instance: Value,
+    format: PlanFormat,
+) -> Result<(HydratedDocument, HashMap<usize, Vec<(String, Neutral)>>), Error> {
     let json = matches!(format, PlanFormat::Json);
     let anchors = ruby.ary_new();
     anchors.push(instance)?;
+    let mut cache = HostCache::new(ruby);
+    let string_fast = compute_string_fast(ruby, &mut cache)?;
     let mut builder = ModelBuilder {
         ruby,
         graph: &entry.graph,
         json,
         nodes: Vec::new(),
         path: HashSet::new(),
+        cache,
+        string_fast,
+        class_cache: Vec::new(),
+        complements: HashMap::new(),
     };
+    let object_id_id = builder.cache.id(ruby, "object_id");
     let root_id = builder.alloc_node();
     let mut tasks = vec![BuildTask::Enter {
         plan_id: entry.root_plan_id.clone(),
@@ -1140,7 +1683,7 @@ pub(crate) fn emit_model(
                 node_id,
             } => {
                 let instance: Value = anchors.entry(anchor as isize)?;
-                let identity = object_identity(ruby, instance)?;
+                let identity = object_identity_with(ruby, instance, object_id_id)?;
                 if builder.path.contains(&identity) {
                     return Err(cyclic_error(ruby, &class_name_of(ruby, instance)));
                 }
@@ -1190,7 +1733,808 @@ pub(crate) fn emit_model(
         nodes,
         namespace_prefixes: Default::default(),
     };
+    Ok((document, builder.complements))
+}
+
+fn merge_complements_into_wire(
+    entry: &PlanEntry,
+    document: &HydratedDocument,
+    complements: &HashMap<usize, Vec<(String, Neutral)>>,
+    explicit: &[(String, Neutral)],
+    wire: &mut Neutral,
+) {
+    if complements.is_empty() && explicit.is_empty() {
+        return;
+    }
+    let mut model_rows: HashMap<&str, HashMap<&str, (&str, bool)>> = HashMap::new();
+    for (plan_id, plan) in &entry.graph.plans {
+        if let Some(rows) = plan.kv_rows() {
+            let mut map = HashMap::new();
+            for row in rows {
+                if let KvRow::Model {
+                    attribute,
+                    wire,
+                    collection,
+                    ..
+                } = row
+                {
+                    map.insert(attribute.as_str(), (wire.as_str(), *collection));
+                }
+            }
+            model_rows.insert(plan_id.as_str(), map);
+        }
+    }
+    let mut parents: HashMap<usize, (usize, String, Option<usize>)> = HashMap::new();
+    let mut visited: Vec<usize> = Vec::new();
+    let mut stack: Vec<(usize, &Neutral)> = vec![(document.root, wire)];
+    while let Some((node_id, wire_node)) = stack.pop() {
+        visited.push(node_id);
+        let node = document.node(node_id);
+        let Some(object) = wire_node.as_object() else {
+            continue;
+        };
+        let row_map = model_rows.get(node.plan_id.as_str());
+        for (attribute, field) in &node.fields {
+            let FieldValue::Value(value) = field else {
+                continue;
+            };
+            let Some(&(wire_key, collection)) = row_map.and_then(|map| map.get(attribute.as_str()))
+            else {
+                continue;
+            };
+            let Some(child_wire) = object.get(wire_key) else {
+                continue;
+            };
+            if collection {
+                if let (HydratedValue::Array(items), Neutral::Array(emitted_items)) =
+                    (value, child_wire)
+                {
+                    for (index, (item, emitted_item)) in
+                        items.iter().zip(emitted_items.iter()).enumerate()
+                    {
+                        if let HydratedValue::Model(child_id) = item {
+                            parents.insert(*child_id, (node_id, wire_key.to_owned(), Some(index)));
+                            stack.push((*child_id, emitted_item));
+                        }
+                    }
+                }
+            } else if let HydratedValue::Model(child_id) = value {
+                parents.insert(*child_id, (node_id, wire_key.to_owned(), None));
+                stack.push((*child_id, child_wire));
+            }
+        }
+    }
+    for node_id in visited {
+        let own = complements.get(&node_id);
+        if own.is_none() && explicit.is_empty() {
+            continue;
+        }
+        let mut combined: Vec<(String, Neutral)> = Vec::new();
+        let mut index_by_key: HashMap<&str, usize> = HashMap::new();
+        if let Some(own) = own {
+            for (key, value) in own {
+                index_by_key.insert(key.as_str(), combined.len());
+                combined.push((key.clone(), value.clone()));
+            }
+        }
+        for (key, value) in explicit {
+            if let Some(&index) = index_by_key.get(key.as_str()) {
+                combined[index].1 = value.clone();
+            } else {
+                index_by_key.insert(key.as_str(), combined.len());
+                combined.push((key.clone(), value.clone()));
+            }
+        }
+        if combined.is_empty() {
+            continue;
+        }
+        let mut steps: Vec<(String, Option<usize>)> = Vec::new();
+        let mut current = node_id;
+        let mut found = node_id == document.root;
+        while !found {
+            let Some((parent, key, index)) = parents.get(&current) else {
+                break;
+            };
+            steps.push((key.clone(), *index));
+            current = *parent;
+            if current == document.root {
+                found = true;
+            }
+        }
+        if !found {
+            continue;
+        }
+        steps.reverse();
+        insert_complement_at(wire, &steps, &combined);
+    }
+}
+
+fn insert_complement_at(
+    target: &mut Neutral,
+    steps: &[(String, Option<usize>)],
+    extras: &[(String, Neutral)],
+) {
+    let Some(((key, index), rest)) = steps.split_first() else {
+        if let Neutral::Object(map) = target {
+            for (key, value) in extras {
+                if !map.contains_key(key) {
+                    map.insert(key.clone(), value.clone());
+                }
+            }
+        }
+        return;
+    };
+    let next = match target {
+        Neutral::Object(map) => map.get_mut(key),
+        _ => None,
+    };
+    let Some(next) = next else {
+        return;
+    };
+    let next = match index {
+        Some(index) => match next {
+            Neutral::Array(items) => items.get_mut(*index),
+            _ => None,
+        },
+        None => Some(next),
+    };
+    if let Some(next) = next {
+        insert_complement_at(next, rest, extras);
+    }
+}
+
+fn emit_model_wire_neutral(
+    ruby: &Ruby,
+    entry: &PlanEntry,
+    instance: Value,
+    format: PlanFormat,
+    explicit: &[(String, Neutral)],
+) -> Result<Neutral, Error> {
+    let (document, complements) = build_model_document(ruby, entry, instance, format)?;
     let executor = Executor::new();
-    crate::run_pure(|| executor.emit(&entry.graph, &entry.root_plan_id, &document))
-        .map_err(|error| crate::plan_api::execution_error(ruby, &error))
+    let mut wire = crate::run_pure(|| executor.emit(&entry.graph, &entry.root_plan_id, &document))
+        .map_err(|error| crate::plan_api::execution_error(ruby, &error))?;
+    merge_complements_into_wire(entry, &document, &complements, explicit, &mut wire);
+    Ok(wire)
+}
+
+fn row_scalar_builtin(row: &KvRow) -> Option<BuiltinType> {
+    match row {
+        KvRow::Scalar { scalar_type, .. } => scalar_type.builtin().cloned(),
+        _ => None,
+    }
+}
+
+fn integer_number_text(text: &str) -> Option<String> {
+    let (negative, digits) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let trimmed = digits.trim_start_matches('0');
+    if trimmed.is_empty() {
+        return Some("0".to_owned());
+    }
+    Some(if negative {
+        format!("-{trimmed}")
+    } else {
+        trimmed.to_owned()
+    })
+}
+
+fn is_temporal_builtin(builtin: &BuiltinType) -> bool {
+    matches!(
+        builtin,
+        BuiltinType::Date
+            | BuiltinType::DateTime
+            | BuiltinType::Time
+            | BuiltinType::TimeWithoutDate
+    )
+}
+
+fn temporal_builtin_class(ruby: &Ruby, builtin: &BuiltinType) -> Option<Value> {
+    let name = match builtin {
+        BuiltinType::Date => "Date",
+        BuiltinType::DateTime => "DateTime",
+        BuiltinType::Time => "Time",
+        BuiltinType::TimeWithoutDate => "TimeWithoutDate",
+        _ => return None,
+    };
+    nested_constant(ruby, &["Lutaml", "Model", "Type", name])
+}
+
+fn is_empty_object(value: &Neutral) -> bool {
+    matches!(value, Neutral::Object(map) if map.is_empty())
+}
+
+fn convert_json_scalar(row: &KvRow, value: Neutral) -> Neutral {
+    let Neutral::String(text) = value else {
+        return value;
+    };
+    if text.is_empty() {
+        return Neutral::String(text);
+    }
+    match row_scalar_builtin(row) {
+        Some(BuiltinType::Integer)
+        | Some(BuiltinType::PositiveInteger)
+        | Some(BuiltinType::NonNegativeInteger) => match integer_number_text(&text) {
+            Some(canonical) => Neutral::Number(canonical),
+            None => Neutral::String(text),
+        },
+        Some(BuiltinType::Float) => match text.parse::<f64>() {
+            Ok(number) if number.is_finite() => {
+                Neutral::Number(lutaml_rs::values::float_wire(number))
+            }
+            _ => Neutral::String(text),
+        },
+        Some(BuiltinType::Boolean) => match text.as_str() {
+            "true" => Neutral::Bool(true),
+            "false" => Neutral::Bool(false),
+            _ => Neutral::String(text),
+        },
+        Some(BuiltinType::Symbol) => Neutral::String(format!(":{text}:")),
+        _ => Neutral::String(text),
+    }
+}
+
+fn convert_wire_for_json<'a>(
+    graph: &'a PlanGraph,
+    root_plan_id: &'a str,
+    wire: Neutral,
+) -> Result<Neutral, String> {
+    let mut row_maps: HashMap<&str, HashMap<&str, &'a KvRow>> = HashMap::new();
+    for (plan_id, plan) in &graph.plans {
+        if let Some(rows) = plan.kv_rows() {
+            let mut map = HashMap::with_capacity(rows.len());
+            for row in rows {
+                if let Some(attribute) = row.attribute() {
+                    map.entry(attribute).or_insert(row);
+                }
+            }
+            row_maps.insert(plan_id.as_str(), map);
+        }
+    }
+    enum Task<'a> {
+        Node {
+            plan_id: &'a str,
+            object: ObjectMap,
+        },
+        ScalarRow {
+            row: &'a KvRow,
+            value: Neutral,
+        },
+        ScalarItem {
+            row: &'a KvRow,
+            value: Neutral,
+        },
+        ModelRow {
+            plan_id: &'a str,
+            collection: bool,
+            value: Neutral,
+        },
+        ModelItem {
+            plan_id: &'a str,
+            value: Neutral,
+        },
+        Generic(Neutral),
+        BuildArray {
+            len: usize,
+            drop_empty: bool,
+        },
+        BuildObject {
+            keys: Vec<String>,
+            drop_empty: Vec<bool>,
+        },
+    }
+    let root_object = match wire {
+        Neutral::Object(map) => map,
+        other => return Ok(other),
+    };
+    let mut results: Vec<Neutral> = Vec::new();
+    let mut actions: Vec<Task<'a>> = vec![Task::Node {
+        plan_id: root_plan_id,
+        object: root_object,
+    }];
+    while let Some(task) = actions.pop() {
+        match task {
+            Task::Node { plan_id, object } => {
+                let row_map = row_maps.get(plan_id);
+                let entries = object.into_entries();
+                let mut keys = Vec::with_capacity(entries.len());
+                let mut drop_empty = Vec::with_capacity(entries.len());
+                let mut children = Vec::with_capacity(entries.len());
+                for (wire_key, value) in entries {
+                    let row = row_map.and_then(|map| map.get(wire_key.as_str())).copied();
+                    keys.push(wire_key);
+                    match row {
+                        Some(row_ref) => match row_ref {
+                            KvRow::Scalar { .. } => {
+                                drop_empty.push(false);
+                                children.push(Task::ScalarRow {
+                                    row: row_ref,
+                                    value,
+                                });
+                            }
+                            KvRow::Model {
+                                plan: child_plan,
+                                collection,
+                                ..
+                            } => {
+                                drop_empty.push(true);
+                                children.push(Task::ModelRow {
+                                    plan_id: child_plan.as_str(),
+                                    collection: *collection,
+                                    value,
+                                });
+                            }
+                            _ => {
+                                drop_empty.push(false);
+                                children.push(Task::Generic(value));
+                            }
+                        },
+                        None => {
+                            drop_empty.push(false);
+                            children.push(Task::Generic(value));
+                        }
+                    }
+                }
+                actions.push(Task::BuildObject { keys, drop_empty });
+                for child in children.into_iter().rev() {
+                    actions.push(child);
+                }
+            }
+            Task::ScalarRow { row, value } => {
+                if row.collection() {
+                    if let Neutral::Array(items) = value {
+                        let len = items.len();
+                        actions.push(Task::BuildArray {
+                            len,
+                            drop_empty: false,
+                        });
+                        for item in items.into_iter().rev() {
+                            actions.push(Task::ScalarItem { row, value: item });
+                        }
+                    } else {
+                        actions.push(Task::ScalarItem { row, value });
+                    }
+                } else {
+                    actions.push(Task::ScalarItem { row, value });
+                }
+            }
+            Task::ScalarItem { row, value } => {
+                results.push(convert_json_scalar(row, value));
+            }
+            Task::ModelRow {
+                plan_id,
+                collection,
+                value,
+            } => {
+                if value.is_null() {
+                    results.push(Neutral::Null);
+                } else if collection {
+                    match value {
+                        Neutral::Array(items) => {
+                            let len = items.len();
+                            actions.push(Task::BuildArray {
+                                len,
+                                drop_empty: true,
+                            });
+                            for item in items.into_iter().rev() {
+                                actions.push(Task::ModelItem {
+                                    plan_id,
+                                    value: item,
+                                });
+                            }
+                        }
+                        other => actions.push(Task::Generic(other)),
+                    }
+                } else {
+                    match value {
+                        Neutral::Object(map) => actions.push(Task::Node {
+                            plan_id,
+                            object: map,
+                        }),
+                        Neutral::String(text) if text.is_empty() => {
+                            results.push(Neutral::String(text));
+                        }
+                        other => results.push(other),
+                    }
+                }
+            }
+            Task::ModelItem { plan_id, value } => match value {
+                Neutral::Null => results.push(Neutral::Null),
+                Neutral::Object(map) => actions.push(Task::Node {
+                    plan_id,
+                    object: map,
+                }),
+                other => actions.push(Task::Generic(other)),
+            },
+            Task::Generic(value) => results.push(value),
+            Task::BuildArray { len, drop_empty } => {
+                let start = results
+                    .len()
+                    .checked_sub(len)
+                    .ok_or_else(|| "wire conversion result underflow".to_owned())?;
+                let mut items: Vec<Neutral> = results.drain(start..).collect();
+                if drop_empty {
+                    items.retain(|item| !item.is_null() && !is_empty_object(item));
+                }
+                results.push(Neutral::Array(items));
+            }
+            Task::BuildObject { keys, drop_empty } => {
+                let len = keys.len();
+                let start = results
+                    .len()
+                    .checked_sub(len)
+                    .ok_or_else(|| "wire conversion result underflow".to_owned())?;
+                let values: Vec<Neutral> = results.drain(start..).collect();
+                let mut map = ObjectMap::new();
+                for ((key, value), drop) in keys.into_iter().zip(values).zip(drop_empty.into_iter())
+                {
+                    if drop && is_empty_object(&value) {
+                        continue;
+                    }
+                    map.insert(key, value);
+                }
+                results.push(Neutral::Object(map));
+            }
+        }
+    }
+    results
+        .pop()
+        .ok_or_else(|| "wire conversion produced no value".to_owned())
+}
+
+fn ruby_integer_from_decimal(ruby: &Ruby, text: &str) -> Result<Value, Error> {
+    if let Ok(signed) = text.parse::<i64>() {
+        return Ok(ruby.integer_from_i64(signed).as_value());
+    }
+    if let Ok(unsigned) = text.parse::<u64>() {
+        return Ok(ruby.integer_from_u64(unsigned).as_value());
+    }
+    let radix = ruby.integer_from_i64(10);
+    let result: Integer = ruby.str_new(text).funcall("to_i", (radix,))?;
+    Ok(result.as_value())
+}
+
+fn convert_ruby_scalar_item(
+    ruby: &Ruby,
+    row: &KvRow,
+    value: &Neutral,
+    format: PlanFormat,
+) -> Result<Value, Error> {
+    match value {
+        Neutral::Null => Ok(ruby.qnil().as_value()),
+        Neutral::String(text) => {
+            if text.is_empty() {
+                return Ok(ruby.str_new("").as_value());
+            }
+            let builtin = row_scalar_builtin(row);
+            match builtin {
+                Some(BuiltinType::Integer)
+                | Some(BuiltinType::PositiveInteger)
+                | Some(BuiltinType::NonNegativeInteger) => {
+                    let canonical = integer_number_text(text).ok_or_else(|| {
+                        argument(ruby, format!("plan emitted non-integer {text:?}"))
+                    })?;
+                    ruby_integer_from_decimal(ruby, &canonical)
+                }
+                Some(BuiltinType::Float) => {
+                    let number: f64 = text
+                        .parse()
+                        .map_err(|_| argument(ruby, format!("plan emitted non-float {text:?}")))?;
+                    Ok(ruby.float_from_f64(number).as_value())
+                }
+                Some(BuiltinType::Boolean) => match text.as_str() {
+                    "true" => {
+                        if format == PlanFormat::Toml {
+                            Ok(ruby.str_new("true").as_value())
+                        } else {
+                            Ok(ruby.qtrue().as_value())
+                        }
+                    }
+                    "false" => {
+                        if format == PlanFormat::Toml {
+                            Ok(ruby.str_new("false").as_value())
+                        } else {
+                            Ok(ruby.qfalse().as_value())
+                        }
+                    }
+                    _ => Err(argument(ruby, format!("plan emitted non-boolean {text:?}"))),
+                },
+                Some(BuiltinType::Symbol) => match format {
+                    PlanFormat::Json | PlanFormat::Toml => {
+                        Ok(ruby.str_new(&format!(":{text}:")).as_value())
+                    }
+                    _ => Ok(ruby.to_symbol(text).as_value()),
+                },
+                Some(ref builtin) if is_temporal_builtin(builtin) && format == PlanFormat::Hash => {
+                    match temporal_builtin_class(ruby, builtin) {
+                        Some(type_class) => type_class.funcall("cast", (text.as_str(),)),
+                        None => Ok(ruby.str_new(text).as_value()),
+                    }
+                }
+                _ => Ok(ruby.str_new(text).as_value()),
+            }
+        }
+        Neutral::Bool(flag) => {
+            let is_boolean = matches!(row_scalar_builtin(row), Some(BuiltinType::Boolean));
+            if format == PlanFormat::Toml && is_boolean {
+                let text = if *flag { "true" } else { "false" };
+                Ok(ruby.str_new(text).as_value())
+            } else if *flag {
+                Ok(ruby.qtrue().as_value())
+            } else {
+                Ok(ruby.qfalse().as_value())
+            }
+        }
+        other => neutral_to_ruby(ruby, other),
+    }
+}
+
+fn convert_wire_for_ruby<'a>(
+    ruby: &Ruby,
+    graph: &'a PlanGraph,
+    root_plan_id: &'a str,
+    wire: &'a Neutral,
+    format: PlanFormat,
+) -> Result<Value, Error> {
+    let mut row_maps: HashMap<&str, HashMap<&str, &'a KvRow>> = HashMap::new();
+    for (plan_id, plan) in &graph.plans {
+        if let Some(rows) = plan.kv_rows() {
+            let mut map = HashMap::with_capacity(rows.len());
+            for row in rows {
+                if let Some(attribute) = row.attribute() {
+                    map.entry(attribute).or_insert(row);
+                }
+            }
+            row_maps.insert(plan_id.as_str(), map);
+        }
+    }
+    enum Task<'a> {
+        Node {
+            plan_id: &'a str,
+            object: &'a ObjectMap,
+        },
+        ScalarRow {
+            row: &'a KvRow,
+            value: &'a Neutral,
+        },
+        ScalarItem {
+            row: &'a KvRow,
+            value: &'a Neutral,
+        },
+        ModelRow {
+            plan_id: &'a str,
+            collection: bool,
+            value: &'a Neutral,
+        },
+        ModelItem {
+            plan_id: &'a str,
+            value: &'a Neutral,
+        },
+        Generic(&'a Neutral),
+        BuildArray {
+            len: usize,
+            drop_empty: bool,
+        },
+        BuildObject {
+            keys: Vec<String>,
+            drop_empty: Vec<bool>,
+        },
+    }
+    let Neutral::Object(root_object) = wire else {
+        return neutral_to_ruby(ruby, wire);
+    };
+    let results = ruby.ary_new();
+    let key_anchors = ruby.ary_new();
+    let mut key_ids: HashMap<String, usize> = HashMap::new();
+    let mut actions: Vec<Task<'a>> = vec![Task::Node {
+        plan_id: root_plan_id,
+        object: root_object,
+    }];
+    while let Some(task) = actions.pop() {
+        match task {
+            Task::Node { plan_id, object } => {
+                let row_map = row_maps.get(plan_id);
+                let entries = object.entries();
+                let mut keys = Vec::with_capacity(entries.len());
+                let mut drop_empty = Vec::with_capacity(entries.len());
+                let mut children = Vec::with_capacity(entries.len());
+                for (wire_key, value) in entries {
+                    let row = row_map.and_then(|map| map.get(wire_key.as_str())).copied();
+                    keys.push(wire_key.clone());
+                    match row {
+                        Some(row_ref) => match row_ref {
+                            KvRow::Scalar { .. } => {
+                                drop_empty.push(false);
+                                children.push(Task::ScalarRow {
+                                    row: row_ref,
+                                    value,
+                                });
+                            }
+                            KvRow::Model {
+                                plan: child_plan,
+                                collection,
+                                ..
+                            } => {
+                                drop_empty.push(true);
+                                children.push(Task::ModelRow {
+                                    plan_id: child_plan.as_str(),
+                                    collection: *collection,
+                                    value,
+                                });
+                            }
+                            _ => {
+                                drop_empty.push(false);
+                                children.push(Task::Generic(value));
+                            }
+                        },
+                        None => {
+                            drop_empty.push(false);
+                            children.push(Task::Generic(value));
+                        }
+                    }
+                }
+                actions.push(Task::BuildObject { keys, drop_empty });
+                for child in children.into_iter().rev() {
+                    actions.push(child);
+                }
+            }
+            Task::ScalarRow { row, value } => {
+                if row.collection() {
+                    if let Neutral::Array(items) = value {
+                        let len = items.len();
+                        actions.push(Task::BuildArray {
+                            len,
+                            drop_empty: false,
+                        });
+                        for item in items.iter().rev() {
+                            actions.push(Task::ScalarItem { row, value: item });
+                        }
+                    } else {
+                        actions.push(Task::ScalarItem { row, value });
+                    }
+                } else {
+                    actions.push(Task::ScalarItem { row, value });
+                }
+            }
+            Task::ScalarItem { row, value } => {
+                let converted = convert_ruby_scalar_item(ruby, row, value, format)?;
+                results.push(converted)?;
+            }
+            Task::ModelRow {
+                plan_id,
+                collection,
+                value,
+            } => {
+                if value.is_null() {
+                    results.push(ruby.qnil().as_value())?;
+                } else if collection {
+                    match value {
+                        Neutral::Array(items) => {
+                            let len = items.len();
+                            actions.push(Task::BuildArray {
+                                len,
+                                drop_empty: true,
+                            });
+                            for item in items.iter().rev() {
+                                actions.push(Task::ModelItem {
+                                    plan_id,
+                                    value: item,
+                                });
+                            }
+                        }
+                        other => actions.push(Task::Generic(other)),
+                    }
+                } else {
+                    match value {
+                        Neutral::Object(map) => actions.push(Task::Node {
+                            plan_id,
+                            object: map,
+                        }),
+                        Neutral::String(text) if text.is_empty() => {
+                            results.push(ruby.str_new("").as_value())?;
+                        }
+                        other => actions.push(Task::Generic(other)),
+                    }
+                }
+            }
+            Task::ModelItem { plan_id, value } => match value {
+                Neutral::Null => results.push(ruby.qnil().as_value())?,
+                Neutral::Object(map) => actions.push(Task::Node {
+                    plan_id,
+                    object: map,
+                }),
+                other => actions.push(Task::Generic(other)),
+            },
+            Task::Generic(value) => {
+                let converted = neutral_to_ruby(ruby, value)?;
+                results.push(converted)?;
+            }
+            Task::BuildArray { len, drop_empty } => {
+                let start = results
+                    .len()
+                    .checked_sub(len)
+                    .ok_or_else(|| argument(ruby, "wire conversion result underflow"))?;
+                let array = ruby.ary_new_capa(len);
+                for index in start..results.len() {
+                    let item: Value = results.entry(index as isize)?;
+                    if drop_empty {
+                        if item.is_nil() {
+                            continue;
+                        }
+                        if let Some(hash) = RHash::from_value(item) {
+                            if hash.len() == 0 {
+                                continue;
+                            }
+                        }
+                    }
+                    array.push(item)?;
+                }
+                results.resize(start)?;
+                results.push(array.as_value())?;
+            }
+            Task::BuildObject { keys, drop_empty } => {
+                let len = keys.len();
+                let start = results
+                    .len()
+                    .checked_sub(len)
+                    .ok_or_else(|| argument(ruby, "wire conversion result underflow"))?;
+                let hash = ruby.hash_new();
+                for (offset, (key, drop)) in
+                    keys.into_iter().zip(drop_empty.into_iter()).enumerate()
+                {
+                    let value: Value = results.entry((start + offset) as isize)?;
+                    if drop {
+                        if let Some(child_hash) = RHash::from_value(value) {
+                            if child_hash.len() == 0 {
+                                continue;
+                            }
+                        }
+                    }
+                    let key_value: Value = if let Some(&index) = key_ids.get(&key) {
+                        key_anchors.entry(index as isize)?
+                    } else {
+                        let string = ruby.str_new(&key);
+                        string.freeze();
+                        let index = key_anchors.len();
+                        key_anchors.push(string.as_value())?;
+                        key_ids.insert(key.clone(), index);
+                        string.as_value()
+                    };
+                    hash.aset(key_value, value)?;
+                }
+                results.resize(start)?;
+                results.push(hash.as_value())?;
+            }
+        }
+    }
+    results.entry(0)
+}
+
+pub(crate) fn emit_model_json_text(
+    ruby: &Ruby,
+    entry: &PlanEntry,
+    instance: Value,
+    format: PlanFormat,
+    explicit: &[(String, Neutral)],
+) -> Result<String, Error> {
+    let wire = emit_model_wire_neutral(ruby, entry, instance, format, explicit)?;
+    let typed = convert_wire_for_json(&entry.graph, &entry.root_plan_id, wire)
+        .map_err(|message| argument(ruby, message))?;
+    Ok(typed.to_json_string())
+}
+
+pub(crate) fn emit_model_wire_ruby(
+    ruby: &Ruby,
+    entry: &PlanEntry,
+    instance: Value,
+    format: PlanFormat,
+    explicit: &[(String, Neutral)],
+) -> Result<Value, Error> {
+    let wire = emit_model_wire_neutral(ruby, entry, instance, format, explicit)?;
+    convert_wire_for_ruby(ruby, &entry.graph, &entry.root_plan_id, &wire, format)
 }
