@@ -6,7 +6,7 @@ require 'json'
 require 'time'
 require 'yaml'
 require 'lutaml/model'
-require 'lutaml_rs'
+require_relative '../lib/lutaml_rs'
 
 # Real models and plan fixtures for host-marshalling parity and deep-document
 # safety. No doubles: every value is a real Ruby object.

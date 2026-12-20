@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'json'
-require 'lutaml_rs'
+require_relative '../lib/lutaml_rs'
 
 # Fixture builders for the Lutaml::Native specs. Each call returns fresh real
 # Ruby objects (Hashes/Arrays) — no test doubles.

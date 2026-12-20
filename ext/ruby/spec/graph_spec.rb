@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'json'
-require 'lutaml_rs'
+require_relative '../lib/lutaml_rs'
 
 RSpec.describe 'Lutaml::Native graph host bindings' do
   let(:fixture) do

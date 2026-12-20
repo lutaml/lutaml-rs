@@ -4,7 +4,7 @@ require 'bigdecimal'
 require 'json'
 require 'lutaml/model'
 require 'lutaml/model/lml'
-require 'lutaml_rs'
+require_relative '../lib/lutaml_rs'
 
 module Interop
   # Ruby declaration for the fixture’s nested model.
