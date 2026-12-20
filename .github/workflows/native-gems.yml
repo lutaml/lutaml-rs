@@ -352,15 +352,10 @@ jobs:
           sha256sum -c CHECKSUMS
 
       - name: Configure RubyGems credentials (OIDC trusted publisher)
-        # Trusted publisher: register this workflow (`native-gems.yml`)
-        # and the `release` environment for the `lutaml-rs` gem on
-        # RubyGems.org. No long-lived credentials are stored in the repo.
-        # To authenticate with a repository secret instead, pass
-        # `api-token: ${{ secrets.RUBYGEMS_API_TOKEN }}` to this action.
+        # Trusted publisher: lutaml/lutaml-rs native-gems.yml (environment
+        # release) for the `lutaml-rs` gem on RubyGems.org. No long-lived
+        # credentials are stored in the repo.
         uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
-        with:
-          api-token: ${{ secrets.RUBYGEMS_API_TOKEN }}
-          audience: ""
 
       - name: Publish gems
         working-directory: release
