@@ -123,9 +123,9 @@ fn version() -> String {
 
 fn capabilities(ruby: &Ruby) -> Result<RArray, Error> {
     #[cfg(any(feature = "grammar", feature = "canon"))]
-    let mut names: Vec<&str> = vec!["kv_hydrate", "kv_emit", "graph", "registry"];
+    let mut names: Vec<&str> = vec!["kv_hydrate", "kv_emit", "kv_fused", "graph", "registry"];
     #[cfg(not(any(feature = "grammar", feature = "canon")))]
-    let names: Vec<&str> = vec!["kv_hydrate", "kv_emit", "graph", "registry"];
+    let names: Vec<&str> = vec!["kv_hydrate", "kv_emit", "kv_fused", "graph", "registry"];
     #[cfg(feature = "grammar")]
     names.extend(["lml_parse", "grammar_lens", "constrained_decoding"]);
     #[cfg(feature = "canon")]
@@ -192,6 +192,8 @@ fn define_lutaml_native(ruby: &Ruby) -> Result<(), Error> {
     native.define_singleton_method("emit_kv", function!(plan_api::emit_kv, -1))?;
     native.define_singleton_method("emit_kv_json", function!(plan_api::emit_kv_json, -1))?;
     native.define_singleton_method("emit_models", function!(plan_api::emit_models, -1))?;
+    native.define_singleton_method("emit_model_wire", function!(plan_api::emit_model_wire, -1))?;
+    native.define_singleton_method("emit_model_json", function!(plan_api::emit_model_json, -1))?;
 
     graph_api::init(ruby, native)?;
     #[cfg(feature = "grammar")]
