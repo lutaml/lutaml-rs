@@ -74,7 +74,12 @@ From this directory:
 ```sh
 cargo check
 python3 run_tests.py        # cargo build + copy cdylib + pytest
+python3 run_tests.py --features grammar   # also exercise the grammar surface
 ```
+
+Extra arguments are forwarded to `cargo build` (for example
+`--features grammar` or `--features canon`); feature-gated tests skip when the
+capability is absent.
 
 With maturin installed (`python3 -m maturin`):
 
@@ -96,13 +101,38 @@ available yet. The extension module and `lutaml` package are additive: plan
 execution (hydration/emission over the compiled plan wire) can be exposed as
 new functions or classes without changing these names or signatures.
 
-The optional `grammar` feature (PARG artifacts, grammar lenses, LML parse
-boundary, and grammar-constrained generation) is not yet enabled for this
-Python extension: its Cargo dependency pins `runtime` only and its lockfile
-does not carry parsanol. The Rust crate exposes `grammar::constrained` and
-the Ruby and WASM bindings expose the same descriptor/state/allowed-token
-results; mirroring those entry points in Python requires enabling the
-`grammar` feature and updating the extension lockfile.
+## Grammar lenses and constrained generation (optional `grammar` feature)
+
+Enable the optional `grammar` feature (parsanol pipeline) to expose the
+grammar-lens and grammar-constrained generation surface (rung 6; SOTA 2027):
+
+```sh
+cargo build --features grammar
+# or: maturin build --features grammar
+```
+
+The functions mirror the WASM `portable_grammar_*` and Ruby `GrammarLens` /
+`ConstrainedDecoder` entry points; artifact arguments are sealed PARG artifact
+JSON envelopes and results are JSON text:
+
+- `grammar_values(artifact_json, format, entry, input)` — bound value map JSON.
+- `grammar_values_with_bounds(artifact_json, format, entry, input, bounds_json)`
+  — as above with explicit security bounds JSON.
+- `grammar_render(artifact_json, format, entry, input, variant)` — rendered text.
+- `grammar_canonical_sha256(artifact_json, format, entry, input)` —
+  `sha256(JCS(bound value tree))`.
+- `grammar_constrained_descriptor(artifact_json, entry, expected_identity_json=None)`
+  — the constrained-generation descriptor (refuses a stale identity pin).
+- `grammar_constrained_state(artifact_json, entry, prefix)` — completion state
+  and allowed next characters/terminals.
+- `grammar_constrained_allowed_tokens(artifact_json, entry, prefix, vocabulary_json)`.
+- `grammar_constrained_generate(artifact_json, entry, prefix, vocabulary_json, cap)`
+  — greedy constrained generation (`{"text", "tokens", "complete"}`).
+
+`capabilities()` reports `"grammar"` when the feature is compiled in; the
+constrained descriptor/state/allowed-token results match the shared golden
+fixture `tests/fixtures/grammar/constrained_states.json` (pinned in the Rust,
+Ruby, WASM and Python suites).
 
 
 ## Live instance graph bindings

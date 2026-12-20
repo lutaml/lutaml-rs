@@ -92,6 +92,98 @@ def canonical_diff(
     return _canonical_diff(format, first, second, profile)
 
 
+def grammar_values(artifact_json: str, format: str, entry: str, input: str) -> str:
+    """Parse a grammar-lens input with a sealed PARG artifact JSON envelope."""
+    from ._lutaml_native import grammar_values as _grammar_values
+
+    return _grammar_values(artifact_json, format, entry, input)
+
+
+def grammar_values_with_bounds(
+    artifact_json: str,
+    format: str,
+    entry: str,
+    input: str,
+    bounds_json: str,
+) -> str:
+    """Parse a grammar-lens input with explicit security bounds JSON."""
+    from ._lutaml_native import (
+        grammar_values_with_bounds as _grammar_values_with_bounds,
+    )
+
+    return _grammar_values_with_bounds(
+        artifact_json, format, entry, input, bounds_json
+    )
+
+
+def grammar_render(
+    artifact_json: str, format: str, entry: str, input: str, variant: str
+) -> str:
+    """Render a named artifact render variant from a grammar-lens input."""
+    from ._lutaml_native import grammar_render as _grammar_render
+
+    return _grammar_render(artifact_json, format, entry, input, variant)
+
+
+def grammar_canonical_sha256(
+    artifact_json: str, format: str, entry: str, input: str
+) -> str:
+    """``sha256(JCS(bound value tree))`` of a grammar-lens input."""
+    from ._lutaml_native import (
+        grammar_canonical_sha256 as _grammar_canonical_sha256,
+    )
+
+    return _grammar_canonical_sha256(artifact_json, format, entry, input)
+
+
+def grammar_constrained_descriptor(
+    artifact_json: str, entry: str, expected_identity_json: Optional[str] = None
+) -> str:
+    """The constrained-generation descriptor derived from a sealed PARG artifact."""
+    from ._lutaml_native import (
+        grammar_constrained_descriptor as _grammar_constrained_descriptor,
+    )
+
+    return _grammar_constrained_descriptor(
+        artifact_json, entry, expected_identity_json
+    )
+
+
+def grammar_constrained_state(artifact_json: str, entry: str, prefix: str) -> str:
+    """The constrained state of ``prefix`` under the artifact entry."""
+    from ._lutaml_native import (
+        grammar_constrained_state as _grammar_constrained_state,
+    )
+
+    return _grammar_constrained_state(artifact_json, entry, prefix)
+
+
+def grammar_constrained_allowed_tokens(
+    artifact_json: str, entry: str, prefix: str, vocabulary_json: str
+) -> str:
+    """The allowed token texts from ``vocabulary_json`` at ``prefix``."""
+    from ._lutaml_native import (
+        grammar_constrained_allowed_tokens as _grammar_constrained_allowed_tokens,
+    )
+
+    return _grammar_constrained_allowed_tokens(
+        artifact_json, entry, prefix, vocabulary_json
+    )
+
+
+def grammar_constrained_generate(
+    artifact_json: str, entry: str, prefix: str, vocabulary_json: str, cap: int
+) -> str:
+    """Deterministically generate from ``prefix`` up to ``cap`` tokens."""
+    from ._lutaml_native import (
+        grammar_constrained_generate as _grammar_constrained_generate,
+    )
+
+    return _grammar_constrained_generate(
+        artifact_json, entry, prefix, vocabulary_json, cap
+    )
+
+
 __all__ = [
     "Graph",
     "GraphError",
@@ -124,6 +216,14 @@ __all__ = [
     "compile",
     "generate_json_codecs",
     "generate_models",
+    "grammar_canonical_sha256",
+    "grammar_constrained_allowed_tokens",
+    "grammar_constrained_descriptor",
+    "grammar_constrained_generate",
+    "grammar_constrained_state",
+    "grammar_render",
+    "grammar_values",
+    "grammar_values_with_bounds",
     "load",
     "model_names",
     "registry_detect_json",

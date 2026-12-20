@@ -17,6 +17,10 @@ extension-module = ["pyo3/extension-module"]
 portable = ["lutaml-rs/generator"]
 # Rust-native canonical equivalence over canon-rs (XML C14N, JSON JCS, YAML).
 canon = ["lutaml-rs/canon"]
+# Parsanol grammar pipeline: PARG artifacts, grammar lenses and
+# grammar-constrained generation (rung 6). Opt-in (parsanol declares
+# rust-version 1.86 while this manifest pins 1.85).
+grammar = ["lutaml-rs/grammar"]
 
 [dependencies]
 lutaml-rs = { path = "../..", default-features = false, features = ["runtime"] }

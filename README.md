@@ -173,9 +173,9 @@ The pipeline provides:
   tokens for a vocabulary, and deterministic generation for an input
   prefix. Stale/mismatched artifact identities and tampered descriptors
   are refused. The descriptor and decoder are exposed through the Ruby
-  `Lutaml::Native::ConstrainedDecoder` class and the WASM
-  `portable_grammar_constrained_*` exports; the Python extension does not
-  yet enable the optional `grammar` feature.
+  `Lutaml::Native::ConstrainedDecoder` class, the WASM
+  `portable_grammar_constrained_*` exports, and the Python
+  `grammar_constrained_*` functions (optional `grammar` feature).
 - `lml::parser`: the native LML parser boundary over the sealed LML PARG
   artifact, with structured `Diagnostic` records matching the Ruby
   `Lutaml::Lml::Diagnostic` catalog and the pre-parse block-comment

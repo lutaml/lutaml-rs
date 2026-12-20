@@ -40,6 +40,9 @@ use lutaml_rs::lml::{self, Node, Snapshot};
 #[cfg(feature = "portable")]
 mod lml_py;
 
+#[cfg(feature = "grammar")]
+mod grammar_py;
+
 pub use lutaml_rs::{contracts, values};
 
 include!(concat!(env!("OUT_DIR"), "/wiring.rs"));
@@ -113,9 +116,9 @@ fn registry_detect_json(py: Python<'_>, request: String) -> String {
 /// Describe the native surfaces compiled into this build.
 #[pyfunction]
 fn capabilities() -> Vec<&'static str> {
-    #[cfg(any(feature = "portable", feature = "canon"))]
+    #[cfg(any(feature = "portable", feature = "canon", feature = "grammar"))]
     let mut names = vec!["compiled-interop"];
-    #[cfg(not(any(feature = "portable", feature = "canon")))]
+    #[cfg(not(any(feature = "portable", feature = "canon", feature = "grammar")))]
     let names = vec!["compiled-interop"];
     #[cfg(feature = "portable")]
     names.extend([
@@ -126,6 +129,8 @@ fn capabilities() -> Vec<&'static str> {
     ]);
     #[cfg(feature = "canon")]
     names.push("canonical-equivalence");
+    #[cfg(feature = "grammar")]
+    names.push("grammar");
     names
 }
 
@@ -595,5 +600,7 @@ fn _lutaml_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_function(wrap_pyfunction!(canonical_equivalent, m)?)?;
         m.add_function(wrap_pyfunction!(canonical_diff, m)?)?;
     }
+    #[cfg(feature = "grammar")]
+    grammar_py::register(m)?;
     Ok(())
 }
