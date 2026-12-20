@@ -87,10 +87,9 @@ jobs:
           working-directory: ext/ruby
           # rb-sys-dock does not forward host env into its container; export
           # the musl crt flag inside the build shell so the toolchain sees it.
-          pre-script: |
-            if echo "$RUBY_TARGET" | grep -q musl; then
-              export RUSTFLAGS="-C target-feature=-crt-static"
-            fi
+          # Keep this a single line: the action joins pre-script arguments
+          # with spaces.
+          pre-script: 'if echo "$RUBY_TARGET" | grep -q musl; then export RUSTFLAGS="-C target-feature=-crt-static"; fi'
 
       - uses: actions/upload-artifact@v4
         with:
