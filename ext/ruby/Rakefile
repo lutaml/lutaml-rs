@@ -20,11 +20,16 @@ end
 # `rake` lists all supported targets so the matrix is visible from the
 # Rakefile as the single source of truth.
 NATIVE_PLATFORMS = %w[
+  aarch64-linux
+  aarch64-linux-musl
+  aarch64-mingw-ucrt
+  arm-linux
+  arm-linux-musl
   arm64-darwin
+  x64-mingw-ucrt
   x86_64-darwin
   x86_64-linux
-  aarch64-linux
-  x64-mingw-ucrt
+  x86_64-linux-musl
 ].freeze
 
 RbSys::ExtensionTask.new('lutaml-rs-native', Gem.loaded_specs.fetch('lutaml-rs')) do |ext|
