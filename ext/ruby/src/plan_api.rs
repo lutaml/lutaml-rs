@@ -8,7 +8,7 @@
 //! Ruby `VALUE` that would need a TypedData mark hook. `clear_plans` clears
 //! the cache, mirroring `GlobalContext.clear_caches` retiring stale plans.
 
-use std::collections::{hash_map::DefaultHasher, BTreeMap, BTreeSet};
+use std::collections::{hash_map::DefaultHasher, BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -39,6 +39,13 @@ pub(crate) struct PlanEntry {
     pub(crate) key: PlanKey,
     pub(crate) graph: PlanGraph,
     pub(crate) root_plan_id: String,
+    /// Wire keys claimed by each plan's rows, precomputed once so implicit
+    /// complement attachment does not rebuild the sets on every hydration.
+    pub(crate) claimed_keys: HashMap<String, HashSet<String>>,
+    /// Plans that own an unmapped row and therefore absorb their own extras.
+    pub(crate) unmapped_plans: HashSet<String>,
+    /// Child-model rows per plan: `(attribute, wire, collection)`.
+    pub(crate) model_rows: HashMap<String, Vec<(String, String, bool)>>,
 }
 
 /// A Ruby-wrapped plan handle.
@@ -256,10 +263,41 @@ pub(crate) fn register_plan(
     }
     let graph = parse_plan(ruby, plan)?;
     let root_plan_id = select_root_plan(&graph, &key).map_err(|message| argument(ruby, message))?;
+    let mut claimed_keys = HashMap::new();
+    let mut unmapped_plans = HashSet::new();
+    let mut model_rows = HashMap::new();
+    for (plan_id, plan) in &graph.plans {
+        if let Some(rows) = plan.kv_rows() {
+            let claimed: HashSet<String> = rows
+                .iter()
+                .filter_map(|row| row.wire().map(str::to_owned))
+                .collect();
+            claimed_keys.insert(plan_id.clone(), claimed);
+            let children: Vec<(String, String, bool)> = rows
+                .iter()
+                .filter_map(|row| match row {
+                    KvRow::Model {
+                        attribute,
+                        wire,
+                        collection,
+                        ..
+                    } => Some((attribute.clone(), wire.clone(), *collection)),
+                    _ => None,
+                })
+                .collect();
+            model_rows.insert(plan_id.clone(), children);
+        }
+        if plan.unmapped_row().is_some() {
+            unmapped_plans.insert(plan_id.clone());
+        }
+    }
     let entry = Arc::new(PlanEntry {
         key: key.clone(),
         graph,
         root_plan_id,
+        claimed_keys,
+        unmapped_plans,
+        model_rows,
     });
     let handle = ruby.obj_wrap(PlanHandle { entry });
     let cache = plan_cache(ruby)?;
