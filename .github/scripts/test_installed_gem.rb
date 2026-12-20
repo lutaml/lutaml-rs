@@ -43,11 +43,14 @@ end
 puts "Test 3: Compiled bundle identity..."
 begin
   identity = LutamlRs.validate_bundle
-  fail!("bundle identity is not a Hash") unless identity.is_a?(Hash)
-  fail!("bundle id missing") unless identity[:id]
-  fail!("bundle version missing") unless identity[:version]
-  fail!("bundle checksum missing") unless identity[:checksum]
-  pass "bundle #{identity[:id]} v#{identity[:version]} checksum #{identity[:checksum][0, 12]}..."
+  unless identity.is_a?(LutamlRs::BundleIdentity)
+    fail!("bundle identity is not a LutamlRs::BundleIdentity")
+  end
+  fail!("bundle id missing") unless identity.id
+  fail!("bundle version missing") unless identity.version
+  fail!("bundle checksum missing") unless identity.checksum
+  fail!("bundle identity to_h mismatch") unless identity.to_h[:id] == identity.id
+  pass "bundle #{identity.id} v#{identity.version} checksum #{identity.checksum[0, 12]}..."
 rescue StandardError => e
   fail!("#{e.class}: #{e.message}")
 end
@@ -78,7 +81,10 @@ begin
 
   handle = Lutaml::Native.register_plan("Smoke", :json, nil, 1, plan)
   hydrated = Lutaml::Native.hydrate_kv(handle, '{"name":"ok"}')
-  fail!("unexpected hydrate result #{hydrated.inspect}") unless hydrated[:name] == "ok"
+  unless hydrated.is_a?(Lutaml::Native::ModelValue)
+    fail!("hydrated value is not a Lutaml::Native::ModelValue")
+  end
+  fail!("unexpected hydrate result #{hydrated.inspect}") unless hydrated.name == "ok"
   pass "native plan hydration returned #{hydrated.inspect}"
 rescue StandardError => e
   fail!("#{e.class}: #{e.message}")
