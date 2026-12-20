@@ -6,3 +6,4 @@
 /lib/lutaml_rs/*.bundle
 /pkg/
 /checksums/
+/*.gem

@@ -18,13 +18,20 @@ end
 # Precompiled platform gems (rb_sys / rake-compiler-dock pattern). The
 # oxidize-rb dock sets RUBY_TARGET for the platform being built; a local
 # `rake` lists all supported targets so the matrix is visible from the
-# Rakefile as the single source of truth.
+# Rakefile as the single source of truth. The full parsanol matrix
+# (10 cross-gem targets; x64-mingw32 is a lib-only stub built by
+# build_mingw32_stub.rb, its Ruby 3.0 is below the gem's 3.2 floor).
 NATIVE_PLATFORMS = %w[
+  aarch64-linux
+  aarch64-linux-musl
+  aarch64-mingw-ucrt
+  arm-linux
+  arm-linux-musl
   arm64-darwin
+  x64-mingw-ucrt
   x86_64-darwin
   x86_64-linux
-  aarch64-linux
-  x64-mingw-ucrt
+  x86_64-linux-musl
 ].freeze
 
 RbSys::ExtensionTask.new('lutaml-rs-native', Gem.loaded_specs.fetch('lutaml-rs')) do |ext|
