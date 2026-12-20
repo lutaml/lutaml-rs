@@ -226,16 +226,35 @@ Ruby seam's `MAX_NATIVE_DEPTH` can safely be raised to 20,000.
 
 ### Precompiled platform gems
 
-`Rakefile` configures `RbSys::ExtensionTask` cross-compilation for
-`arm64-darwin`, `x86_64-darwin`, `x86_64-linux`, `aarch64-linux`, and
-`x64-mingw-ucrt`. `rake gem:native:any` builds the source gem,
-`rake checksums` / `rake gem:native:any:checksum` writes SHA512 checksum
-files under `checksums/`, and `.github/workflows/native-gems.yml` builds the
-platform gem matrix with `rb-sys-dock`, uploads per-platform
-`CHECKSUMS-<platform>` files, and assembles a combined SHA-256 `CHECKSUMS`
-manifest covering all five platform gems plus the source gem. Tag pushes
-(`v*`) or a workflow_dispatch run with `publish: true` publish the checksum-
-verified gems through RubyGems OIDC trusted publishing (`release`
-environment; register this workflow as a trusted publisher for `lutaml-rs`).
-The gem version is the owner-selected version in `lutaml-rs.gemspec`; no
+Every supported platform resolves to a precompiled platform gem — the
+parsanol/unibuf matrix convention (lutaml/lutaml#1730). `Rakefile` configures
+`RbSys::ExtensionTask` cross-compilation for the ten native platforms:
+`aarch64-linux`, `aarch64-linux-musl`, `aarch64-mingw-ucrt`, `arm-linux`,
+`arm-linux-musl`, `arm64-darwin`, `x64-mingw-ucrt`, `x86_64-darwin`,
+`x86_64-linux` and `x86_64-linux-musl`. `build_mingw32_stub.rb` builds the
+lib-only `x64-mingw32` platform stub (the newest x64-mingw32 Ruby is 3.0,
+below the gem's Ruby >= 3.2 floor) so the platform matrix on RubyGems is
+complete for resolvers. Together with the source (`ruby`) gem this is 11
+platform gems plus the source gem; a `gem install lutaml-rs` never needs a
+Rust toolchain on any published platform.
+
+`.github/workflows/native-gems.yml` carries the parsanol cross-gem pattern:
+`oxidize-rb/actions/fetch-ci-data@v1` for the platform matrix,
+`oxidize-rb/actions/cross-gem@v1.5.0` in `ext/ruby` (the musl platforms are
+built with `RUSTFLAGS=-C target-feature=-crt-static`, exported inside the
+build shell), six smoke-install jobs on real runners (Linux x86_64/arm64,
+macOS arm64/x86_64, Windows x64/arm64) running
+`.github/scripts/test_installed_gem.rb`, the source gem, the x64-mingw32
+stub, a SHA-256 `CHECKSUMS` manifest covering every gem, and an idempotent
+RubyGems push (a repush of an already-pushed platform gem is skipped). Tag
+pushes (`v*`) or a workflow_dispatch run with `publish: true` publish the
+checksum-verified gems, authenticating with the repository
+`RUBYGEMS_API_TOKEN` secret through
+`rubygems/configure-rubygems-credentials` (or a RubyGems OIDC trusted
+publisher registered for this workflow and the `release` environment). The
+gem version is the owner-selected version in `lutaml-rs.gemspec`; no
 credentials or signatures are stored in the repository.
+
+`rake gem:native:any` builds the source gem; `rake checksums` /
+`rake gem:native:any:checksum` writes per-gem SHA512 checksum files under
+`checksums/`.
