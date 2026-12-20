@@ -226,16 +226,31 @@ Ruby seam's `MAX_NATIVE_DEPTH` can safely be raised to 20,000.
 
 ### Precompiled platform gems
 
-`Rakefile` configures `RbSys::ExtensionTask` cross-compilation for
-`arm64-darwin`, `x86_64-darwin`, `x86_64-linux`, `aarch64-linux`, and
-`x64-mingw-ucrt`. `rake gem:native:any` builds the source gem,
-`rake checksums` / `rake gem:native:any:checksum` writes SHA512 checksum
-files under `checksums/`, and `.github/workflows/native-gems.yml` builds the
-platform gem matrix with `rb-sys-dock`, uploads per-platform
-`CHECKSUMS-<platform>` files, and assembles a combined SHA-256 `CHECKSUMS`
-manifest covering all five platform gems plus the source gem. Tag pushes
-(`v*`) or a workflow_dispatch run with `publish: true` publish the checksum-
-verified gems through RubyGems OIDC trusted publishing (`release`
-environment; register this workflow as a trusted publisher for `lutaml-rs`).
-The gem version is the owner-selected version in `lutaml-rs.gemspec`; no
-credentials or signatures are stored in the repository.
+`Rakefile` configures `RbSys::ExtensionTask` cross-compilation for the full
+supported platform matrix: `arm-linux`, `arm-linux-musl`, `aarch64-linux`,
+`aarch64-linux-musl`, `arm64-darwin`, `x64-mingw-ucrt`,
+`aarch64-mingw-ucrt`, `x86_64-darwin`, `x86_64-linux`, `x86_64-linux-musl`.
+`rake gem:native:any` builds the source gem, `rake checksums` /
+`rake gem:native:any:checksum` writes SHA512 checksum files under
+`checksums/`.
+
+`.github/workflows/native-gems.yml` is the parsanol/unibuf precompiled-gem
+protocol (lutaml/lutaml#1730): `oxidize-rb/actions/fetch-ci-data@v1` resolves
+the platform matrix (`x64-mingw32` excluded), `oxidize-rb/actions/cross-gem@v1.5.0`
+builds each platform gem (with `-C target-feature=-crt-static` for the musl
+targets), six real-runner smoke jobs install and exercise the built gem
+(`.github/scripts/test_installed_gem.rb`), a lib-only `x64-mingw32` stub
+(`build_mingw32_stub.rb`) completes the RubyGems platform set (no Ruby
+>= 3.2 legacy-MinGW build exists), and a SHA-256 `CHECKSUMS` manifest
+covers every platform gem, the stub and the source gem. Tag pushes (`v*`) or
+a workflow_dispatch run with `publish: true` publish the checksum-verified
+gems through RubyGems OIDC trusted publishing (`release` environment;
+register this workflow as a trusted publisher for `lutaml-rs`); a platform
+gem already on RubyGems is skipped idempotently. The gem version is the
+owner-selected version in `lutaml-rs.gemspec`; no credentials or signatures
+are stored in the repository.
+
+Convention (lutaml/lutaml#1730): every Rust-engine Ruby gem publishes the
+full platform matrix — a platform missing a precompiled gem makes Bundler
+fall back to the source gem and compile the extension at install time.
+
