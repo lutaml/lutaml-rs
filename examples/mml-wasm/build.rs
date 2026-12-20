@@ -1,20 +1,14 @@
 #![allow(dead_code, unused_imports, unexpected_cfgs, clippy::all)]
 // Actual 09a/09c emitters compile the fixtures; no mirrored Rust model is stored.
 #[allow(dead_code)]
-#[path = "../../src/codecs/mod.rs"]
-mod codecs;
-#[allow(dead_code)]
 #[path = "../../src/capability.rs"]
 mod capability;
 #[allow(dead_code)]
+#[path = "../../src/codecs/mod.rs"]
+mod codecs;
+#[allow(dead_code)]
 #[path = "../../src/contracts.rs"]
 mod contracts;
-#[allow(dead_code)]
-#[path = "../../src/generator/mod.rs"]
-mod generator;
-#[allow(dead_code, unused_imports)]
-#[path = "../../src/lml/mod.rs"]
-mod lml;
 #[allow(dead_code)]
 #[path = "../../src/edit/mod.rs"]
 mod edit;
@@ -22,11 +16,17 @@ mod edit;
 #[path = "../../src/executor/mod.rs"]
 mod executor;
 #[allow(dead_code)]
+#[path = "../../src/generator/mod.rs"]
+mod generator;
+#[allow(dead_code)]
 #[path = "../../src/graph/mod.rs"]
 mod graph;
 #[allow(dead_code)]
 #[path = "../../src/lanes/mod.rs"]
 mod lanes;
+#[allow(dead_code, unused_imports)]
+#[path = "../../src/lml/mod.rs"]
+mod lml;
 #[allow(dead_code)]
 #[path = "../../src/plan/mod.rs"]
 mod plan;
@@ -34,11 +34,11 @@ mod plan;
 #[path = "../../src/value.rs"]
 mod value;
 #[allow(dead_code)]
-#[path = "../../src/xml/mod.rs"]
-mod xml;
-#[allow(dead_code)]
 #[path = "../../src/values/mod.rs"]
 mod values;
+#[allow(dead_code)]
+#[path = "../../src/xml/mod.rs"]
+mod xml;
 // The xml module tree is spelled out in build_xml.rs because its `xml`/`generator`
 // feature gates belong to the library package, not to this build script.
 #[allow(dead_code)]
