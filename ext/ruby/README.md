@@ -234,9 +234,10 @@ parsanol/unibuf matrix convention (lutaml/lutaml#1730). `Rakefile` configures
 `x86_64-linux` and `x86_64-linux-musl`. `build_mingw32_stub.rb` builds the
 lib-only `x64-mingw32` platform stub (the newest x64-mingw32 Ruby is 3.0,
 below the gem's Ruby >= 3.2 floor) so the platform matrix on RubyGems is
-complete for resolvers. Together with the source (`ruby`) gem this is 11
-platform gems plus the source gem; a `gem install lutaml-rs` never needs a
-Rust toolchain on any published platform.
+complete for resolvers. The ten cross-gem targets plus the `x64-mingw32`
+stub make 11 platform gems, alongside the source (`ruby`) gem — 12 entries
+on RubyGems. A `gem install lutaml-rs` never needs a Rust toolchain on any
+published platform.
 
 `.github/workflows/native-gems.yml` carries the parsanol cross-gem pattern:
 `oxidize-rb/actions/fetch-ci-data@v1` for the platform matrix,
