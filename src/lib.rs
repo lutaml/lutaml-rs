@@ -2,6 +2,7 @@
 //!
 //! Validation/loading and target emitters are separate modules, integrated by
 //! their owners. Deserializing these types alone does not validate graph closure.
+#![allow(clippy::result_large_err)]
 pub mod capability;
 pub mod contracts;
 pub use contracts::*;
