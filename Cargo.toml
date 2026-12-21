@@ -7,6 +7,9 @@ description = "Portable LML contracts and Rust generation interfaces"
 license = "BSD-2-Clause"
 repository = "https://github.com/lutaml/lutaml-rs"
 
+[workspace]
+members = ["crates/lutaml"]
+
 [lib]
 crate-type = ["rlib", "cdylib"]
 

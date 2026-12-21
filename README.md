@@ -1,5 +1,20 @@
 # lutaml-rs
 
+## Bare-name facade crate
+
+The repository also publishes the `lutaml` crate from `crates/lutaml`. It is a
+facade that re-exports the complete `lutaml-rs` API under the bare ecosystem
+name and forwards feature flags one-to-one:
+
+```toml
+[dependencies]
+lutaml = "0.1.5"
+```
+
+Publish it with the `Release crate` workflow (`package: lutaml`, version
+matching `crates/lutaml/Cargo.toml`); the root `lutaml-rs` crate remains the
+implementation package.
+
 ## XML dependency
 
 The `xml` feature uses the published `moxml` crate `=0.1.10`.
