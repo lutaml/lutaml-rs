@@ -168,11 +168,7 @@ fn resolve_substitutions(bundle: &Node, models: &Node) -> ContractResult<Option<
             if let Some(Node::Array(attributes)) = member_mut(model, "attributes") {
                 for attribute in attributes {
                     if let Some(typ) = member_mut(attribute, "type") {
-                        if typ.get("kind").and_then(Node::string) == Some("model") {
-                            if let Some(id) = member_mut(typ, "id") {
-                                replace_id(id, &resolved);
-                            }
-                        }
+                        resolve_type_ref(typ, &resolved);
                     }
                     resolve_discriminators(attribute, &resolved);
                 }
@@ -206,6 +202,24 @@ fn member_mut<'a>(node: &'a mut Node, key: &str) -> Option<&'a mut Node> {
 fn replace_id(id: &mut Node, resolved: &BTreeMap<&str, &str>) {
     if let Some(replacement) = id.string().and_then(|id| resolved.get(id)) {
         *id = Node::String((*replacement).into());
+    }
+}
+
+fn resolve_type_ref(typ: &mut Node, resolved: &BTreeMap<&str, &str>) {
+    match typ.get("kind").and_then(Node::string) {
+        Some("model") => {
+            if let Some(id) = member_mut(typ, "id") {
+                replace_id(id, resolved);
+            }
+        }
+        Some("union") => {
+            if let Some(Node::Array(members)) = member_mut(typ, "members") {
+                for member in members {
+                    resolve_type_ref(member, resolved);
+                }
+            }
+        }
+        _ => {}
     }
 }
 
@@ -298,7 +312,31 @@ pub(super) fn validate_refs(attr: &Node, bundle: &Node, at: &str) -> ContractRes
             &format!("{at}/type/id"),
         )?;
     }
+    if kind == "union" {
+        for (index, member) in typ
+            .get("members")
+            .unwrap()
+            .array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            if member.get("kind").and_then(Node::string) == Some("model") {
+                target(
+                    bundle.get("models").unwrap(),
+                    member.get("id").unwrap().string().unwrap(),
+                    &format!("{at}/type/members/{index}/id"),
+                )?;
+            }
+        }
+    }
     if let Some(sort) = attr.get("collection").and_then(|c| c.get("sort")) {
+        if kind != "model" {
+            return Err(invalid(
+                &format!("{at}/collection/sort/by"),
+                "sort key must name a scalar string, token, or integer member",
+            ));
+        }
         let model = bundle
             .get("models")
             .unwrap()

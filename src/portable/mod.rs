@@ -1112,6 +1112,15 @@ impl MaterializedDeclaration {
                     facets: Box::new(definition.facets.clone()),
                 }
             }
+            TypeRef::Union { .. } => {
+                return Err(failure(
+                    ErrorReason::UnsupportedType,
+                    Some(id),
+                    Some(&attribute.name),
+                    &at,
+                    "union attributes have no portable materialization type",
+                ))
+            }
         };
         if let Collection::Bounded {
             min,

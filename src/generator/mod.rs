@@ -421,6 +421,12 @@ fn field_type(
                     )
                 })
         }
+        TypeRef::Union { .. } => Err(error(
+            ErrorReason::UnsupportedType,
+            id,
+            &a.name,
+            "union type must be planned by the union emitter",
+        )),
     }
 }
 fn shape(a: &Attribute, ty: &str) -> String {
@@ -466,8 +472,27 @@ struct AttrPlan {
     default_wire: Option<String>,
     initialize_empty: bool,
     union: Option<UnionPlan>,
+    type_union: Option<TypeUnionPlan>,
     enumeration: Option<EnumPlan>,
     sort: Option<SortPlan>,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TypeUnionKind {
+    String,
+    Integer,
+    Float,
+    Decimal,
+    Boolean,
+    Model,
+}
+struct TypeUnionMember {
+    ty: String,
+    inner: String,
+    kind: TypeUnionKind,
+}
+struct TypeUnionPlan {
+    ty: String,
+    members: Vec<TypeUnionMember>,
 }
 struct SortPlan {
     key: String,
@@ -660,14 +685,37 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                     ));
                 }
             }
-            let mut ty = field_type(a, id, &names, bundle, bindings)?;
-            if let TypeRef::Builtin { name: builtin_name } = &a.value_type {
-                if lexical_scalar_type(builtin_name).is_some()
-                    && builtin_binding(builtin_name, bindings).is_none()
-                {
-                    uses_lexical_scalars = true;
+            let (mut ty, type_union) = if let TypeRef::Union { members } = &a.value_type {
+                if a.discriminator.is_some() || a.reference.is_some() || a.enumeration.is_some() {
+                    return Err(error(
+                        ErrorReason::InvalidDocument,
+                        id,
+                        &a.name,
+                        "union attributes cannot combine discriminator, reference, or enum declarations",
+                    ));
                 }
-            }
+                let union_ty = format!("{name}_{}_Union", member_identifier(&a.name));
+                if !type_names.insert(union_ty.clone()) {
+                    return Err(error(
+                        ErrorReason::ReservedMember,
+                        id,
+                        &a.name,
+                        "union type collision",
+                    ));
+                }
+                let plan = plan_type_union(&union_ty, id, &a.name, members, &names)?;
+                (union_ty, Some(plan))
+            } else {
+                let ty = field_type(a, id, &names, bundle, bindings)?;
+                if let TypeRef::Builtin { name: builtin_name } = &a.value_type {
+                    if lexical_scalar_type(builtin_name).is_some()
+                        && builtin_binding(builtin_name, bindings).is_none()
+                    {
+                        uses_lexical_scalars = true;
+                    }
+                }
+                (ty, None)
+            };
             let mut union = None;
             if let Some(d) = &a.discriminator {
                 if a.enumeration.is_some()
@@ -786,10 +834,12 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                 nested_validate: a.enumeration.is_none()
                     && (a.discriminator.is_some()
                         || a.reference.is_some()
-                        || matches!(a.value_type, TypeRef::Model { .. })),
+                        || matches!(a.value_type, TypeRef::Model { .. })
+                        || matches!(a.value_type, TypeRef::Union { .. })),
                 default_wire,
                 initialize_empty: a.initialize_empty,
                 union,
+                type_union,
                 enumeration,
                 sort: plan_sort(bundle, id, a)?,
             });
@@ -921,11 +971,55 @@ fn emit_models(plan: &Plan, optional_serde: bool) -> String {
     {
         output.push_str(INTEGER_SORT_RUNTIME);
     }
+    if plan
+        .models
+        .iter()
+        .flat_map(|m| &m.attrs)
+        .any(|a| a.type_union.is_some())
+    {
+        output.push_str(TYPE_UNION_RUNTIME);
+    }
     for model in &plan.models {
         emit_model(&mut output, model, optional_serde, plan.has_sort);
     }
     output
 }
+
+const TYPE_UNION_RUNTIME: &str = r#"
+fn __lml_type_union_bool(text: &str) -> Option<bool> {
+    match text.to_ascii_lowercase().as_str() {
+        "true" | "t" | "yes" | "y" | "1" => Some(true),
+        "false" | "f" | "no" | "n" | "0" => Some(false),
+        _ => None,
+    }
+}
+fn __lml_type_union_integer(text: &str) -> Option<String> {
+    let text = text.trim();
+    let (negative, rest) = if let Some(rest) = text.strip_prefix('-') {
+        (true, rest)
+    } else if let Some(rest) = text.strip_prefix('+') {
+        (false, rest)
+    } else {
+        (false, text)
+    };
+    if rest.is_empty() || !rest.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let digits = rest.trim_start_matches('0');
+    let digits = if digits.is_empty() { "0" } else { digits };
+    Some(if negative && digits != "0" {
+        format!("-{digits}")
+    } else {
+        digits.to_owned()
+    })
+}
+fn __lml_type_union_float(text: &str) -> Option<f64> {
+    text.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite())
+}
+"#;
 fn emit_enum(output: &mut String, en: &EnumPlan) {
     let (name, ty) = (&en.name, &en.ty);
     writeln!(output,"#[allow(non_camel_case_types)]\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum {name} {{").unwrap();
@@ -999,6 +1093,9 @@ fn emit_model(output: &mut String, model: &ModelPlan, optional_serde: bool, has_
     for a in &model.attrs {
         if let Some(union) = &a.union {
             emit_union(output, union, id, has_sort);
+        }
+        if let Some(union) = &a.type_union {
+            emit_type_union(output, union, id, &a.name, has_sort);
         }
         if let Some(en) = &a.enumeration {
             emit_enum(output, en);
@@ -1263,6 +1360,213 @@ fn emit_custom_initialize(output: &mut String, model: &ModelPlan) {
     )
     .unwrap();
 }
+fn plan_type_union(
+    ty: &str,
+    id: &str,
+    field: &str,
+    members: &[TypeRef],
+    names: &BTreeMap<String, String>,
+) -> ContractResult<TypeUnionPlan> {
+    if members.is_empty() {
+        return Err(error(
+            ErrorReason::InvalidDocument,
+            id,
+            field,
+            "union type must be a non-empty array of types",
+        ));
+    }
+    let mut planned = Vec::new();
+    for (index, member) in members.iter().enumerate() {
+        let (member_ty, inner, kind) = match member {
+            TypeRef::Builtin { name } => match name {
+                BuiltinType::String => {
+                    if index + 1 != members.len() {
+                        return Err(error(
+                            ErrorReason::InvalidDocument,
+                            id,
+                            field,
+                            "a universal catch-all type must be the last union member",
+                        ));
+                    }
+                    (
+                        "String".to_owned(),
+                        "String".to_owned(),
+                        TypeUnionKind::String,
+                    )
+                }
+                BuiltinType::Integer => (
+                    "ExactInteger".to_owned(),
+                    "ExactInteger".to_owned(),
+                    TypeUnionKind::Integer,
+                ),
+                BuiltinType::Float => (
+                    "PortableFloat".to_owned(),
+                    "PortableFloat".to_owned(),
+                    TypeUnionKind::Float,
+                ),
+                BuiltinType::Decimal => (
+                    "ExactDecimal".to_owned(),
+                    "ExactDecimal".to_owned(),
+                    TypeUnionKind::Decimal,
+                ),
+                BuiltinType::Boolean => {
+                    ("bool".to_owned(), "bool".to_owned(), TypeUnionKind::Boolean)
+                }
+                _ => {
+                    return Err(error(
+                        ErrorReason::UnsupportedType,
+                        id,
+                        field,
+                        "unsupported union member type",
+                    ))
+                }
+            },
+            TypeRef::Model { id: target } => {
+                let target_name = names.get(target).ok_or_else(|| {
+                    error(
+                        ErrorReason::DanglingReference,
+                        id,
+                        field,
+                        "missing union member model",
+                    )
+                })?;
+                (
+                    format!("Box<{target_name}>"),
+                    target_name.clone(),
+                    TypeUnionKind::Model,
+                )
+            }
+            _ => {
+                return Err(error(
+                    ErrorReason::UnsupportedType,
+                    id,
+                    field,
+                    "union members must be scalar builtins or models",
+                ))
+            }
+        };
+        planned.push(TypeUnionMember {
+            ty: member_ty,
+            inner,
+            kind,
+        });
+    }
+    Ok(TypeUnionPlan {
+        ty: ty.to_owned(),
+        members: planned,
+    })
+}
+
+fn emit_type_union(
+    output: &mut String,
+    union: &TypeUnionPlan,
+    id: &str,
+    field: &str,
+    has_sort: bool,
+) {
+    let ty = &union.ty;
+    writeln!(
+        output,
+        "#[allow(non_camel_case_types)]\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum {ty} {{"
+    )
+    .unwrap();
+    for (index, member) in union.members.iter().enumerate() {
+        writeln!(output, "    Case{index}({}),", member.ty).unwrap();
+    }
+    output.push_str("}\n");
+    writeln!(
+        output,
+        "impl Serialize for {ty} {{ fn serialize<S:serde::Serializer>(&self,s:S)->Result<S::Ok,S::Error>{{ match self {{"
+    )
+    .unwrap();
+    for (index, member) in union.members.iter().enumerate() {
+        match member.kind {
+            TypeUnionKind::Integer => {
+                writeln!(output, "Self::Case{index}(v)=>{{ let number:serde_json::Value=serde_json::from_str(v.as_str()).map_err(serde::ser::Error::custom)?; number.serialize(s) }},").unwrap();
+            }
+            TypeUnionKind::Float => {
+                writeln!(output, "Self::Case{index}(v)=>{{ let number=serde_json::Number::from_f64(v.get()).ok_or_else(||serde::ser::Error::custom(\"non-finite float\"))?; serde_json::Value::Number(number).serialize(s) }},").unwrap();
+            }
+            _ => {
+                writeln!(output, "Self::Case{index}(v)=>v.serialize(s),").unwrap();
+            }
+        }
+    }
+    output.push_str("} } }\n");
+    writeln!(output, "impl<'de> Deserialize<'de> for {ty} {{ fn deserialize<D:serde::Deserializer<'de>>(d:D)->Result<Self,D::Error>{{ let value=serde_json::Value::deserialize(d)?;").unwrap();
+    for (index, member) in union.members.iter().enumerate() {
+        match member.kind {
+            TypeUnionKind::String => {
+                writeln!(output, "if let serde_json::Value::String(text)=&value {{ return Ok(Self::Case{index}(text.clone())); }}").unwrap();
+            }
+            TypeUnionKind::Boolean => {
+                writeln!(output, "match &value {{ serde_json::Value::Bool(flag)=>return Ok(Self::Case{index}(*flag)), serde_json::Value::String(text)=>if let Some(flag)=__lml_type_union_bool(text) {{ return Ok(Self::Case{index}(flag)); }}, _=>{{}} }}").unwrap();
+            }
+            TypeUnionKind::Integer => {
+                writeln!(output, "match &value {{ serde_json::Value::String(text)=>if let Some(s)=__lml_type_union_integer(text) {{ return Ok(Self::Case{index}(ExactInteger::parse(&s).map_err(serde::de::Error::custom)?)); }}, serde_json::Value::Number(number)=>{{ let s=number.to_string(); if let Some(s)=__lml_type_union_integer(&s) {{ return Ok(Self::Case{index}(ExactInteger::parse(&s).map_err(serde::de::Error::custom)?)); }} }}, _=>{{}} }}").unwrap();
+            }
+            TypeUnionKind::Float => {
+                writeln!(output, "match &value {{ serde_json::Value::Number(number)=>if let Some(f)=__lml_type_union_float(&number.to_string()) {{ return Ok(Self::Case{index}(PortableFloat::new(f).map_err(serde::de::Error::custom)?)); }}, serde_json::Value::String(text)=>if let Some(f)=__lml_type_union_float(text) {{ return Ok(Self::Case{index}(PortableFloat::new(f).map_err(serde::de::Error::custom)?)); }}, _=>{{}} }}").unwrap();
+            }
+            TypeUnionKind::Decimal => {
+                writeln!(output, "match &value {{ serde_json::Value::Number(number)=>{{ let text=number.to_string(); if let Ok(decimal)=ExactDecimal::parse(&text) {{ return Ok(Self::Case{index}(decimal)); }} if let Some(f)=__lml_type_union_float(&text) {{ if let Ok(decimal)=ExactDecimal::parse(&format!(\"{{f}}\")) {{ return Ok(Self::Case{index}(decimal)); }} }} }}, serde_json::Value::String(text)=>if let Some(f)=__lml_type_union_float(text) {{ let trimmed=text.trim(); if let Ok(decimal)=ExactDecimal::parse(trimmed) {{ return Ok(Self::Case{index}(decimal)); }} if let Ok(decimal)=ExactDecimal::parse(&format!(\"{{f}}\")) {{ return Ok(Self::Case{index}(decimal)); }} }}, _=>{{}} }}").unwrap();
+            }
+            TypeUnionKind::Model => {
+                writeln!(output, "if matches!(&value, serde_json::Value::Object(_)) {{ if let Ok(member)=serde_json::from_value::<{}>(value.clone()) {{ return Ok(Self::Case{index}(Box::new(member))); }} }}", member.inner).unwrap();
+            }
+        }
+    }
+    output.push_str("Err(serde::de::Error::custom(\"no union member conforms\")) } }\n");
+    writeln!(output, "impl {ty} {{ pub fn validate(&self)->Result<(),ValidationError>{{self.validate_phase(true)}} pub fn validate_shape(&self)->Result<(),ValidationError>{{self.validate_phase(false)}}").unwrap();
+    writeln!(
+        output,
+        "#[allow(unused_variables)]\nfn validate_phase(&self, choices:bool)->Result<(),ValidationError>{{ match self {{"
+    )
+    .unwrap();
+    for (index, member) in union.members.iter().enumerate() {
+        if member.kind == TypeUnionKind::Model {
+            writeln!(
+                output,
+                "Self::Case{index}(v)=>{{ v.validate_phase(choices)?; Ok(()) }},"
+            )
+            .unwrap();
+        } else {
+            writeln!(output, "Self::Case{index}(_)=>Ok(()),").unwrap();
+        }
+    }
+    output.push_str("} }\n");
+    writeln!(
+        output,
+        "pub fn apply_defaults(&mut self)->Result<(),ValidationError>{{ match self {{"
+    )
+    .unwrap();
+    for (index, member) in union.members.iter().enumerate() {
+        if member.kind == TypeUnionKind::Model {
+            writeln!(output, "Self::Case{index}(v)=>v.apply_defaults(),").unwrap();
+        } else {
+            writeln!(output, "Self::Case{index}(_)=>Ok(()),").unwrap();
+        }
+    }
+    output.push_str("} }\n");
+    if has_sort {
+        writeln!(
+            output,
+            "pub(crate) fn __lml_sort_collections(&mut self) {{ match self {{"
+        )
+        .unwrap();
+        for (index, member) in union.members.iter().enumerate() {
+            if member.kind == TypeUnionKind::Model {
+                writeln!(output, "Self::Case{index}(v)=>v.__lml_sort_collections(),").unwrap();
+            } else {
+                writeln!(output, "Self::Case{index}(_)=>{{}},").unwrap();
+            }
+        }
+        output.push_str("} }\n");
+    }
+    output.push_str("}\n");
+    let _ = (id, field);
+}
+
 /// Validate one polymorphic attribute's cases and capture what emission needs.
 fn plan_union(
     ty: &str,
@@ -1554,6 +1858,14 @@ fn validate_literal(
             },
             NeutralValue::String(s),
         ) => crate::values::canonical_float(s),
+        (TypeRef::Union { members }, value) => members.iter().any(|member| {
+            let mut one = a.clone();
+            one.value_type = member.clone();
+            match &one.value_type {
+                TypeRef::Model { .. } => matches!(value, NeutralValue::Object(_)),
+                _ => validate_literal(&one, value, id, bundle, bindings).is_ok(),
+            }
+        }),
         _ => false,
     };
     if valid {
@@ -1872,6 +2184,33 @@ mod builtin_restriction_parity {
             .generate_models(&scalar_bundle, &TypeBindings::new())
             .unwrap();
         source.push_str(&format!("mod scalars {{ {} }}\n", scalars["models.rs"]));
+        let union_bundle: Bundle = serde_json::from_value(json!({
+            "lml_bundle": 1,
+            "roots": ["Choice@default"],
+            "models": {"Choice@default": {
+                "lml": 2, "model": "Choice", "register": "default",
+                "attributes": [
+                    {"name": "value", "type": {"kind": "union", "members": [
+                        {"kind": "builtin", "name": "integer"},
+                        {"kind": "builtin", "name": "float"},
+                        {"kind": "builtin", "name": "boolean"},
+                        {"kind": "builtin", "name": "decimal"},
+                        {"kind": "builtin", "name": "string"}
+                    ]}},
+                    {"name": "values", "type": {"kind": "union", "members": [
+                        {"kind": "builtin", "name": "integer"},
+                        {"kind": "builtin", "name": "string"}
+                    ]}, "collection": {"min": 0, "max": null}}
+                ]
+            }},
+            "value_types": {},
+            "capabilities": []
+        }))
+        .unwrap();
+        let union_models = RustEmitter
+            .generate_models(&union_bundle, &TypeBindings::new())
+            .unwrap();
+        source.push_str(&format!("mod unions {{ {} }}\n", union_models["models.rs"]));
         source.push_str(r##"
 #[test]
 fn domains() {
@@ -1960,6 +2299,42 @@ fn scalar_codecs() {
             "{field} {bad}"
         );
     }
+}
+
+#[test]
+fn unions() {
+    let wire = serde_json::json!({"value": 42, "values": [7, "seven"]});
+    let model: unions::Choice = serde_json::from_value(wire).unwrap();
+    match &model.value {
+        unions::Presence::Value(unions::Choice_value_Union::Case0(v)) => assert_eq!(v.as_str(), "42"),
+        other => panic!("unexpected value variant: {other:?}"),
+    }
+    match &model.values {
+        unions::Presence::Value(items) => {
+            assert!(matches!(items[0], unions::Choice_values_Union::Case0(_)));
+            assert!(matches!(items[1], unions::Choice_values_Union::Case1(_)));
+        }
+        other => panic!("unexpected values: {other:?}"),
+    }
+    let back = serde_json::to_value(&model).unwrap();
+    assert_eq!(back["value"], 42);
+    assert_eq!(back["values"], serde_json::json!([7, "seven"]));
+    let text: unions::Choice =
+        serde_json::from_value(serde_json::json!({"value": "hello"})).unwrap();
+    assert!(matches!(
+        text.value,
+        unions::Presence::Value(unions::Choice_value_Union::Case4(_))
+    ));
+    let flag: unions::Choice =
+        serde_json::from_value(serde_json::json!({"value": "true"})).unwrap();
+    assert!(matches!(
+        flag.value,
+        unions::Presence::Value(unions::Choice_value_Union::Case2(true))
+    ));
+    assert!(serde_json::from_value::<unions::Choice>(
+        serde_json::json!({"values": ["ok", true]})
+    )
+    .is_err());
 }
 
 "##);

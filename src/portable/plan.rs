@@ -414,6 +414,15 @@ fn compile_xml_rules(
                 TypeRef::Builtin { name } => Some(ScalarType::Builtin(name.clone())),
                 TypeRef::Value { id } => Some(ScalarType::Custom(id.clone())),
                 TypeRef::Model { .. } => None,
+                TypeRef::Union { .. } => {
+                    return Err(failure(
+                        ErrorReason::UnsupportedType,
+                        Some(id),
+                        Some(&attribute.name),
+                        "/mappings",
+                        "union attributes have no compiled XML plan row",
+                    ))
+                }
             };
             rows.push(XmlRow {
                 kind: XmlRowKind::Attribute,
@@ -506,6 +515,15 @@ fn compile_xml_rules(
                     ..XmlRow::default()
                 });
             }
+            TypeRef::Union { .. } => {
+                return Err(failure(
+                    ErrorReason::UnsupportedType,
+                    Some(id),
+                    Some(&attribute.name),
+                    "/mappings",
+                    "union attributes have no compiled XML plan row",
+                ))
+            }
         }
     }
     Ok(())
@@ -516,9 +534,9 @@ fn compile_xml_model(id: &str, model: &ModelDocument) -> ContractResult<Plan> {
         let rows: Vec<XmlRow> = model
             .attributes
             .iter()
-            .map(|attribute| {
+            .map(|attribute| -> ContractResult<XmlRow> {
                 let collection = !matches!(attribute.collection, Collection::Scalar(_));
-                match &attribute.value_type {
+                Ok(match &attribute.value_type {
                     TypeRef::Model { id } => XmlRow {
                         kind: XmlRowKind::Nested,
                         attribute: Some(attribute.name.clone()),
@@ -551,9 +569,18 @@ fn compile_xml_model(id: &str, model: &ModelDocument) -> ContractResult<Plan> {
                         collection,
                         ..XmlRow::default()
                     },
-                }
+                    TypeRef::Union { .. } => {
+                        return Err(failure(
+                            ErrorReason::UnsupportedType,
+                            Some(id),
+                            Some(&attribute.name),
+                            "/mappings",
+                            "union attributes have no compiled XML plan row",
+                        ))
+                    }
+                })
             })
-            .collect();
+            .collect::<ContractResult<_>>()?;
         return Ok(Plan::xml(
             model.model.clone(),
             Some(model.register.clone()),
@@ -1132,6 +1159,15 @@ fn compile_model(
                     custom: rule.custom.clone(),
                     value_map: None,
                 });
+            }
+            TypeRef::Union { .. } => {
+                return Err(failure(
+                    ErrorReason::UnsupportedType,
+                    Some(id),
+                    Some(&attribute.name),
+                    "/mappings",
+                    "union attributes have no compiled KV plan row",
+                ))
             }
         }
     }

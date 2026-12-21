@@ -52,7 +52,7 @@ Rust callers can use the helpers in `lutaml_rs::capability`:
   the document registry.
 
 The LML validator and portable importer use these clauses for refused model
-members, union type kinds, executable defaults and rules, bundle runtime
+members, executable defaults and rules, bundle runtime
 declarations, and unsupported mapping formats. The plan executor and portable
 runtime use them for serialization hooks, runtime `value_map` overrides and
 unsupported formats; the registry uses the custom-adapter clause when a
@@ -249,11 +249,13 @@ Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`,
 `tests/parity.rs`.
 
 |`model.union`
-|`refused`
-|`model.union`
-|Union attributes and union type kind declarations refuse by name with no
-portable spelling.
-Evidence: `src/lml/validate/defaults.rs`, `tests/parity.rs`.
+|`supported`
+|
+|Declarative union type declarations select the first conforming scalar or
+model member in declared order and generate typed Rust enums for JSON, YAML,
+TOML and LML codecs. XML union rows and plan-graph execution remain open.
+Evidence: `src/lml/validate/defaults.rs`, `src/generator/mod.rs`,
+`src/codecs/mod.rs`, `tests/parity.rs`.
 
 |`model.consolidation`
 |`refused`
@@ -549,7 +551,9 @@ validation hooks from the same bundle identity. Evidence:
 * Supported model/validation fixtures: explicit choices v1, enums, facets
   (pattern/white_space), constraints/cardinality, defaults, collections,
   namespaces, polymorphism, `custom_initialize` and trusted bindings.
-* Refusal-clause coverage for Liquid, unions, consolidations, organizations,
+* Supported union declarations (scalar/model member selection, empty and
+  misplaced catch-all rejection, generated typed model code).
+* Refusal-clause coverage for Liquid, consolidations, organizations,
   executable constructs, delegates, derived attributes, `when_attribute`,
   `value_map`, runtime registers/namespace bindings and unsupported rule keys.
 * Round trips for XML/JSON/YAML/TOML/Hash and named-clause refusal for JSONL,

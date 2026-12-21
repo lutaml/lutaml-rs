@@ -146,7 +146,7 @@ fn capability_matrices_are_complete_and_lookup_by_alias_and_clause() {
         let entry = lookup(query).unwrap_or_else(|| panic!("lookup failed for {query}"));
         assert_eq!(entry.id, expected, "{query}");
     }
-    assert_eq!(refusal_clause("union").unwrap().id, "model.union");
+    assert!(refusal_clause("union").is_none());
     assert_eq!(refusal_clause("jsonl").unwrap().id, "format.jsonl");
     assert!(refusal_clause("model.enums").is_none());
     let structured = refuse("model.consolidation", "probe detail").unwrap();
@@ -428,12 +428,6 @@ fn unsupported_model_features_refuse_with_stable_named_clauses() {
             "model.organization",
         ),
         (
-            "union",
-            json!([{"kind": "builtin", "name": "string"}]),
-            ErrorReason::UnsupportedType,
-            "model.union",
-        ),
-        (
             "value_transformer",
             json!("Upcase"),
             ErrorReason::UnsupportedMapping,
@@ -514,12 +508,6 @@ fn unsupported_model_features_refuse_with_stable_named_clauses() {
             "model.value-transformer",
         ),
         (
-            "union",
-            json!([{"kind": "builtin", "name": "string"}]),
-            ErrorReason::UnsupportedType,
-            "model.union",
-        ),
-        (
             "delegate",
             json!("nested"),
             ErrorReason::UnsupportedMapping,
@@ -557,18 +545,26 @@ fn unsupported_model_features_refuse_with_stable_named_clauses() {
         assert_eq!(error.refusal_clause(), Some(clause), "{key}: {error:?}");
     }
 
-    // Union type kind keeps the existing unknown_type vocabulary and carries
-    // the named clause.
+    // A union type declaration is accepted and rejects an empty member list or
+    // a catch-all that is not last.
     let mut bundle = base_bundle();
-    bundle["models"]["Example::Node@default"]["attributes"][0]["type"] =
-        json!({"kind": "union", "members": []});
-    let error = load_error(&bundle);
-    assert_eq!(error.reason, ErrorReason::UnknownType);
-    assert_eq!(
-        error.location,
-        "/models/Example::Node@default/attributes/0/type/kind"
-    );
-    assert_eq!(error.refusal_clause(), Some("model.union"));
+    bundle["models"]["Example::Node@default"]["attributes"][0]["type"] = json!({
+        "kind": "union",
+        "members": [
+            {"kind": "builtin", "name": "integer"},
+            {"kind": "builtin", "name": "string"}
+        ]
+    });
+    assert!(PortableDeclaration::load_json(&bundle.to_string()).is_ok());
+    let mut empty = bundle.clone();
+    empty["models"]["Example::Node@default"]["attributes"][0]["type"]["members"] = json!([]);
+    assert_eq!(load_error(&empty).reason, ErrorReason::InvalidDocument);
+    let mut misplaced = bundle.clone();
+    misplaced["models"]["Example::Node@default"]["attributes"][0]["type"]["members"] = json!([
+        {"kind": "builtin", "name": "string"},
+        {"kind": "builtin", "name": "integer"}
+    ]);
+    assert_eq!(load_error(&misplaced).reason, ErrorReason::InvalidDocument);
 
     // Executable default (Proc/lambda) clause.
     let mut bundle = base_bundle();

@@ -112,6 +112,7 @@ pub enum TypeRef {
     Builtin { name: BuiltinType },
     Model { id: ModelId },
     Value { id: ValueTypeId },
+    Union { members: Vec<TypeRef> },
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

@@ -316,6 +316,12 @@ fn scalar_kind(
             &attribute.name,
             "a model-typed attribute cannot be an XML attribute or text",
         )),
+        TypeRef::Union { .. } => Err(refuse(
+            id,
+            ErrorReason::UnsupportedType,
+            &attribute.name,
+            "union attributes are not implemented in the generated XML codec",
+        )),
     }
 }
 
