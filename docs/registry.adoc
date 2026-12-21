@@ -231,9 +231,8 @@ Thin binding exposure:
   `wasm` feature (`src/registry/wasm.rs`).
 
 `tests/fixtures/registry/decisions.json` is replayed identically by Rust
-(`tests/registry_wire.rs`), Python
-(`ext/python/tests/test_registry.py`), Ruby
-(`ext/ruby/spec/registry_spec.rb`), and Node-WASM
+(`tests/registry_wire.rs`), Python (`lutaml-py` `tests/test_registry.py`),
+Ruby (`lutaml` `ext/lutaml_rs_native/spec/registry_spec.rb`), and Node-WASM
 (`tests/wasm_registry/run.mjs`).
 
 Gaps: the bindings expose detection over the wire protocol; the Rust `parse`,

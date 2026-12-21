@@ -125,12 +125,12 @@ pub fn tooling_capabilities() -> Vec<ToolingCapability> {
         ToolingCapability {
             id: "binding.ruby.lml_tooling".into(),
             available: false,
-            detail: detail("`ext/ruby` is not extended with the new include-manifest or schema-generation APIs."),
+            detail: detail("The Ruby binding (`lutaml/lutaml`) is not extended with the new include-manifest or schema-generation APIs."),
         },
         ToolingCapability {
             id: "binding.python.lml_tooling".into(),
             available: false,
-            detail: detail("`ext/python` is not extended with the new include-manifest or schema-generation APIs."),
+            detail: detail("The Python binding (`lutaml/lutaml-py`) is not extended with the new include-manifest or schema-generation APIs."),
         },
     ]
 }
@@ -191,12 +191,12 @@ pub fn tooling_refusals() -> Vec<ToolingRefusal> {
         entry(
             REFUSAL_BINDING_RUBY,
             "binding",
-            "`ext/ruby` was not edited for this parity change; the include manifest and schema generation APIs are not exposed to Ruby bindings.",
+            "The Ruby binding (`lutaml/lutaml`) was not extended for this parity change; the include manifest and schema generation APIs are not exposed to Ruby bindings.",
         ),
         entry(
             REFUSAL_BINDING_PYTHON,
             "binding",
-            "`ext/python` was not edited for this parity change; the include manifest and schema generation APIs are not exposed to Python bindings.",
+            "The Python binding (`lutaml/lutaml-py`) was not extended for this parity change; the include manifest and schema generation APIs are not exposed to Python bindings.",
         ),
     ]
 }
