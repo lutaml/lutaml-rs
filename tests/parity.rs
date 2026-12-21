@@ -783,6 +783,7 @@ fn replay_corpus() {
             .find(|c| c["id"] == "vase-toml")
             .unwrap();
         assert_eq!(row["executed"], true, "TOML must execute: {row}");
+        assert_eq!(row["status"], "passing", "TOML parity regression: {row}");
         assert_eq!(row["actual"]["data"], expected["expected_data"]);
         let parse = |wire: &Value| {
             lutaml_rs::toml_rt::parse(wire.as_str().expect("TOML text"), "Vase@default").unwrap()
