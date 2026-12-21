@@ -578,6 +578,12 @@ fn emitted_consumer_compiles_and_executes_json_behavior() {
         include_str!("../src/values/mod.rs"),
     )
     .unwrap();
+    std::fs::create_dir_all(dir.join("src/values")).unwrap();
+    std::fs::write(
+        dir.join("src/values/lexical.rs"),
+        include_str!("../src/values/lexical.rs"),
+    )
+    .unwrap();
     std::fs::write(dir.join("src/lib.rs"),format!("pub mod contracts {{ pub use lutaml_rs::contracts::*; }}\npub mod values;\npub mod models;\npub mod json_codecs;\n{}",include_str!("../src/codecs/consumer_tests.rs.txt"))).unwrap();
     let manifest = format!(
         r#"[package]
@@ -668,6 +674,12 @@ fn run_consumer(
     std::fs::write(
         dir.join("src/values.rs"),
         include_str!("../src/values/mod.rs"),
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.join("src/values")).unwrap();
+    std::fs::write(
+        dir.join("src/values/lexical.rs"),
+        include_str!("../src/values/lexical.rs"),
     )
     .unwrap();
     std::fs::write(dir.join("src/lib.rs"),format!("pub mod contracts {{ pub use lutaml_rs::contracts::*; }}\npub mod values;\npub mod models;\npub mod json_codecs;\n{lib_tail}")).unwrap();

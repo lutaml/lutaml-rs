@@ -47,6 +47,12 @@ fn rust_reads_ruby_portable_output() {
         include_str!("../src/values/mod.rs"),
     )
     .unwrap();
+    std::fs::create_dir_all(dir.join("src/values")).unwrap();
+    std::fs::write(
+        dir.join("src/values/lexical.rs"),
+        include_str!("../src/values/lexical.rs"),
+    )
+    .unwrap();
     let mut tail =
         String::from("#[cfg(test)] mod t { use super::json_codecs::*; #[test] fn interop() {\n");
     for o in &outputs {

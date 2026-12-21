@@ -31,10 +31,20 @@ must enforce the declared base/facets. A binding can additionally name
 The module exports `parse(&str) -> Result<Option<T>, E>` (receiving the raw
 text, with `None` representing nil) and `format(&T) -> Result<String, E>`;
 errors must implement `ToString`. JSON continues using the type's serde
-representation. Unsupported lexical builtins accept the same binding under a
-key such as `builtin:date_time`. Only caller-supplied module paths can select these functions. Builtins needing lexical codecs, custom
-collection classes and nonliteral structured defaults currently refuse with named
-contract errors. No unchecked JSON field substitutes for an unsupported type.
+representation. Caller-supplied bindings under a key such as
+`builtin:date_time` still override the generated codec. Only caller-supplied
+module paths can select these functions.
+
+Built-in lexical scalar codecs are generated for every string-shaped Ruby
+builtin other than `hostname` (which keeps the model-validation check): dates,
+times, durations, the G-* partial calendar types, binary values, URIs, tokens,
+QNames, email and IP addresses, UUIDs, and IDREFS/NMTOKENS lists. Each emitted
+newtype validates its wire text and renders the Ruby canonical form (for
+example UTC ISO date-times render with `+00:00`, fractional seconds follow the
+Ruby `iso8601` rule, and `time_without_date` renders `HH:MM:SS`). Custom
+collection classes and nonliteral structured defaults currently refuse with
+named contract errors. No unchecked JSON field substitutes for an unsupported
+type.
 
 `generate_parg_bindings` lowers declared grammar-rule/capture names into typed
 `bind_<rule>` constructors in `parg_bindings.rs`, a sibling of `models.rs`.

@@ -264,7 +264,16 @@ fn scalar_kind(
             | BuiltinType::DateWithTimezone
             | BuiltinType::DateTimeWithTimezone
             | BuiltinType::DayTimeDuration
-            | BuiltinType::YearMonthDuration => Kind::Str,
+            | BuiltinType::YearMonthDuration
+            | BuiltinType::Base64Binary
+            | BuiltinType::HexBinary
+            | BuiltinType::GYear
+            | BuiltinType::GYearMonth
+            | BuiltinType::GMonth
+            | BuiltinType::GMonthDay
+            | BuiltinType::GDay
+            | BuiltinType::IdRefs
+            | BuiltinType::NmTokens => Kind::Str,
             BuiltinType::Boolean => Kind::Bool,
             BuiltinType::Integer
             | BuiltinType::PositiveInteger
@@ -278,14 +287,6 @@ fn scalar_kind(
                     ErrorReason::UnsupportedMapping,
                     &attribute.name,
                     "hash values have no XML text form",
-                ))
-            }
-            BuiltinType::Base64Binary | BuiltinType::HexBinary => {
-                return Err(refuse(
-                    id,
-                    ErrorReason::UnsupportedType,
-                    &attribute.name,
-                    "binary values need an explicit lexical codec",
                 ))
             }
         })

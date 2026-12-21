@@ -2,7 +2,7 @@ use super::{failure, pointer, Node};
 use crate::contracts::{ContractResult, ErrorReason};
 use std::collections::BTreeSet;
 
-const BUILTINS: &[&str] = &[
+pub(crate) const BUILTINS: &[&str] = &[
     "string",
     "token",
     "uri",
@@ -36,6 +36,13 @@ const BUILTINS: &[&str] = &[
     "year_month_duration",
     "positive_integer",
     "non_negative_integer",
+    "g_year",
+    "g_year_month",
+    "g_month",
+    "g_month_day",
+    "g_day",
+    "idrefs",
+    "nmtokens",
 ];
 pub(super) const INTEGER_BUILTINS: &[&str] =
     &["integer", "positive_integer", "non_negative_integer"];
