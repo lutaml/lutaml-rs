@@ -751,7 +751,7 @@ fn replay_corpus() {
         &packages[1],
         &feature_inventory(),
     ));
-    results.push(parity_collections::unsupported_union(
+    results.push(parity_collections::supported_union(
         &packages[1],
         &feature_inventory(),
     ));

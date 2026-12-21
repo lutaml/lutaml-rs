@@ -211,10 +211,6 @@ pub static MODEL_VALUE_TRANSFORMER: RefusalClause = RefusalClause::new(
     "model.value-transformer",
     "ValueTransformer classes and executable transform rules are not portable",
 );
-pub static MODEL_UNION: RefusalClause = RefusalClause::new(
-    "model.union",
-    "union attributes and union type declarations have no portable spelling; member selection and casting are not implemented",
-);
 pub static MODEL_CONSOLIDATION: RefusalClause = RefusalClause::new(
     "model.consolidation",
     "consolidation maps and pattern chunking require Ruby host grouping and dispatch",
@@ -342,7 +338,6 @@ pub static REFUSAL_CLAUSES: &[&RefusalClause] = &[
     &MODEL_EXECUTABLE_DEFAULT,
     &MODEL_CUSTOM_METHOD,
     &MODEL_VALUE_TRANSFORMER,
-    &MODEL_UNION,
     &MODEL_CONSOLIDATION,
     &MODEL_ORGANIZATION,
     &MODEL_LIQUID,
@@ -753,10 +748,15 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         id: "model.union",
         area: CapabilityArea::Model,
         title: "Union types and union attributes",
-        status: CapabilityStatus::Refused,
-        clause: Some(&MODEL_UNION),
-        evidence: &["src/lml/validate/defaults.rs", "tests/parity.rs"],
-        scope: "Refused by name; type kind `union` and member keys carry the clause.",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/lml/validate/defaults.rs",
+            "src/generator/mod.rs",
+            "src/codecs/mod.rs",
+            "tests/parity.rs",
+        ],
+        scope: "Declarative union type declarations select the first conforming scalar or model member in declared order; JSON/YAML/TOML/LML model codecs serialize and deserialize union values.",
         aliases: &["union", "unions"],
     },
     CapabilityEntry {
@@ -1413,7 +1413,6 @@ pub fn model_member_refusal(key: &str) -> Option<(&'static RefusalClause, ErrorR
     match normalized.as_str() {
         "liquid" | "liquid_class" | "liquid_mapping" | "liquid_drops" | "liquefiable"
         | "to_liquid" => Some((&MODEL_LIQUID, ErrorReason::UnsupportedMapping)),
-        "union" | "unions" => Some((&MODEL_UNION, ErrorReason::UnsupportedType)),
         "consolidation"
         | "consolidations"
         | "consolidation_map"

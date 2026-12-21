@@ -30,17 +30,58 @@ pub(super) fn type_ref(n: &Node, at: &str) -> ContractResult<()> {
             text(n, "id", at)?;
             Ok(())
         }
-        "union" => Err(failure(
-            ErrorReason::UnknownType,
-            &pointer(at, "kind"),
-            crate::capability::clause_detail(&crate::capability::MODEL_UNION, "unknown type kind"),
-        )),
+        "union" => union_type(n, at),
         _ => Err(failure(
             ErrorReason::UnknownType,
             &pointer(at, "kind"),
             "unknown type kind",
         )),
     }
+}
+
+fn union_type(n: &Node, at: &str) -> ContractResult<()> {
+    keys(n, &["kind", "members"], at)?;
+    let members = array(field(n, "members", at)?, &pointer(at, "members"))?;
+    if members.is_empty() {
+        return Err(invalid(
+            &pointer(at, "members"),
+            "union type must be a non-empty array of types",
+        ));
+    }
+    for (index, member) in members.iter().enumerate() {
+        let loc = format!("{at}/members/{index}");
+        match text(member, "kind", &loc)? {
+            "builtin" => {
+                keys(member, &["kind", "name"], &loc)?;
+                let name = text(member, "name", &pointer(&loc, "name"))?;
+                if !matches!(name, "string" | "integer" | "float" | "decimal" | "boolean") {
+                    return Err(failure(
+                        ErrorReason::UnsupportedType,
+                        &pointer(&loc, "name"),
+                        format!("unsupported union member type: {name}"),
+                    ));
+                }
+                if name == "string" && index + 1 != members.len() {
+                    return Err(invalid(
+                        &pointer(&loc, "name"),
+                        "a universal catch-all type must be the last union member",
+                    ));
+                }
+            }
+            "model" => {
+                keys(member, &["kind", "id"], &loc)?;
+                text(member, "id", &loc)?;
+            }
+            _ => {
+                return Err(failure(
+                    ErrorReason::UnsupportedType,
+                    &pointer(&loc, "kind"),
+                    "unsupported union member type",
+                ))
+            }
+        }
+    }
+    Ok(())
 }
 pub(super) fn attribute(n: &Node, at: &str) -> ContractResult<()> {
     keys(
@@ -227,6 +268,14 @@ pub(super) fn typed_value(value: &Node, typ: &Node, at: &str) -> ContractResult<
         },
         Some("model") => matches!(value, Node::Object(_)),
         Some("value") => true,
+        Some("union") => typ
+            .get("members")
+            .and_then(Node::array)
+            .is_some_and(|members| {
+                members
+                    .iter()
+                    .any(|member| typed_value(value, member, at).is_ok())
+            }),
         _ => false,
     };
     if !valid {

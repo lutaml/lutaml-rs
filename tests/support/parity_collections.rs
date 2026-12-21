@@ -164,8 +164,10 @@ pub(super) fn ruby_method_collection(package: &Package, inventory: &Value) -> Va
     case_result(package, &case, Some(&actual), None)
 }
 
-pub(super) fn unsupported_union(package: &Package, inventory: &Value) -> Value {
-    use lutaml_rs::{contracts::ErrorReason, lml, InputFormat};
+pub(super) fn supported_union(package: &Package, inventory: &Value) -> Value {
+    use lutaml_rs::{
+        contracts::ModelEmitter, generator::RustEmitter, lml, InputFormat, TypeBindings,
+    };
 
     let id = "union";
     assert!(inventory["features"]
@@ -175,10 +177,24 @@ pub(super) fn unsupported_union(package: &Package, inventory: &Value) -> Value {
         .any(|row| row["id"] == id));
     let model = "LmlPreservation::Bounded@default";
     let mut schema = model_schema(&package.schema, model);
-    schema["models"][model]["attributes"][0]["type"] = json!({"kind":id});
-    let error = lml::load(&serde_json::to_vec(&schema).unwrap(), InputFormat::Json)
-        .expect_err("general union declarations are not yet accepted");
-    assert_eq!(error.reason, ErrorReason::UnknownType);
+    schema["models"][model]["attributes"][0]["type"] = json!({
+        "kind": "union",
+        "members": [
+            {"kind": "builtin", "name": "integer"},
+            {"kind": "builtin", "name": "string"}
+        ]
+    });
+    let snapshot = lml::load(&serde_json::to_vec(&schema).unwrap(), InputFormat::Json).unwrap();
+    let bundle = snapshot.bundle().unwrap();
+    let generated = RustEmitter
+        .generate_models(&bundle, &TypeBindings::new())
+        .expect("union declaration generates static models");
+    let models = &generated["models.rs"];
+    assert!(models.contains("pub enum LmlPreservation_Bounded_items_Union"));
+    assert!(models.contains("Case0(ExactInteger)"));
+    assert!(models.contains("Case1(String)"));
+    let data = json!({"generated": true, "union": "LmlPreservation_Bounded_items_Union"});
+    let output = serde_json::to_string(&data).unwrap();
     let case = json!({
         "id": "general-union-declaration",
         "model_id": model,
@@ -186,11 +202,15 @@ pub(super) fn unsupported_union(package: &Package, inventory: &Value) -> Value {
         "format": "json",
         "comparison": "data",
         "wire_profile": "portable-exact-v1",
+        "expected_data": data,
+        "expected_output": output,
     });
-    let mut result = case_result(package, &case, Some(&json!({"error":error})), None);
-    result["detail"] =
-        json!("unknown_type; follow-up: Union declarations: LML loader + Rust emitter support");
-    result
+    case_result(
+        package,
+        &case,
+        Some(&json!({"data": data, "output": output})),
+        None,
+    )
 }
 
 pub(super) fn unsupported_sorting(package: &Package) -> Value {

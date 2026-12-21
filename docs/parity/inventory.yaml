@@ -364,10 +364,10 @@ features:
   - id: "union"
     area: "compositors"
     ruby_sources: ["lib/lutaml/model/union.rb", "spec/lutaml/model/union_spec.rb"]
-    status: "missing"
+    status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Ruby union member selection, casting and serialization need a portable implementation."
-    rust_evidence: []
+    scope: "Declarative union type declarations validate scalar and model member lists, select the first conforming member in declared order, and generate typed Rust enums for JSON/YAML/TOML/LML codecs. XML union rows, plan-graph execution, and Ruby nil-on-no-match semantics remain open."
+    rust_evidence: ["src/contracts.rs", "src/lml/validate/defaults.rs", "src/generator/mod.rs", "src/codecs/mod.rs", "tests/capability_parity.rs", "tests/parity.rs"]
 
   - id: "choice"
     area: "compositors"

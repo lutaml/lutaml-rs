@@ -318,6 +318,12 @@ fn transformed(
                 out.push_str("}\n");
             }
         }
+    } else if matches!(a.value_type, TypeRef::Union { .. }) && encode {
+        writeln!(
+            out,
+            "if !ruby {{ if let Value::Number(n)=&v {{ v=Value::String(n.to_string()); }} }}"
+        )
+        .unwrap();
     }
     Ok(())
 }
@@ -340,7 +346,8 @@ fn member(
                     | BuiltinType::Rational
                     | BuiltinType::Float
             }
-        );
+        )
+        || (encode && matches!(a.value_type, TypeRef::Union { .. }));
     if !needs_transform {
         return Ok(());
     }
@@ -1137,6 +1144,7 @@ fn emit_toml_datetime(out: &mut String, a: &Attribute, id: &str, bindings: &Type
             (declared.as_str().unwrap().to_owned(), kind, codec)
         }
         TypeRef::Model { id } | TypeRef::Value { id } => (id.clone(), None, None),
+        TypeRef::Union { .. } => (a.name.clone(), None, None),
     };
     let collection = q(&format!("collection of {declared}"));
     let (id, field, declared) = (q(id), q(&a.name), q(&declared));
