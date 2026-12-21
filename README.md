@@ -17,7 +17,14 @@ implementation package.
 
 ## XML dependency
 
-The `xml` feature uses the published `moxml` crate `=0.1.10`.
+The `xml` feature, the `generator` build and the shared runtime XML tree
+parser use the published `moxml` crate `=0.1.10`: `xml::tree::parse`
+converts the moxml document arena into the flat execution tree. The LML XML
+transfer serializer keeps its direct writer — the moxml `Document::build` +
+`to_xml_with` path allocates 4.5x the transfer bytes, over the perf-ledger
+`lml.transfer_xml` budget — and the transfer reader keeps byte-offset source
+spans because the live-model contract requires them and moxml-rs 0.1.10
+does not expose source ranges.
 
 ## JSON profile
 

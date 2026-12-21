@@ -36,13 +36,17 @@ required-features = ["generator"]
 
 [features]
 default = ["generator"]
-# Host-only loading, canonical identity, and artifact production.
-generator = ["dep:serde_yaml", "dep:sha2", "dep:unsafe-libyaml"]
-# Generated consumers need only the shared data and exact-number contracts.
-runtime = []
+# Host-only loading, canonical identity, and artifact production. The shared
+# XML tree parser uses the moxml-rs document face, so moxml is part of this
+# build.
+generator = ["dep:serde_yaml", "dep:sha2", "dep:unsafe-libyaml", "dep:moxml"]
+# Generated consumers need the shared data and exact-number contracts; the
+# shared XML tree parser uses the moxml-rs document face, so moxml is part of
+# every build.
+runtime = ["dep:moxml"]
 wasm = ["runtime", "generator", "dep:wasm-bindgen", "dep:serde-wasm-bindgen"]
 # Native XML codecs over the pinned moxml-rs document faces.
-xml = ["runtime", "dep:moxml"]
+xml = ["runtime"]
 
 # Native TOML codecs require libteptris (set TEPTRIS_LIB_PATH if needed).
 toml = ["runtime", "dep:teptris"]

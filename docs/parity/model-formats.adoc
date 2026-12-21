@@ -362,11 +362,20 @@ the executable LML document graph are also supported.
 |`supported`
 |—
 |XML mapping declarations, XML plan rows on the host tree executor, the
-`leptris` lane behind its feature and moxml codegen behind `xml`. Ruby XML
+`leptris` lane behind its feature, moxml codegen behind `xml` and the XML
+plan tree parser over the moxml document arena. The LML XML transfer
+serializer keeps its direct writer: the moxml `Document::build` +
+`to_xml_with` path allocates 4.5x the transfer bytes, over the perf-ledger
+`lml.transfer_xml` budget. The LML XML transfer reader keeps its byte-offset
+source spans (required by the live-model contract) until moxml-rs exposes
+source ranges. The host plan writer remains a flat-arena guard because
+moxml-rs builds documents up to its 1024-level build depth while the
+executor contract stays heap-bounded at 20,000 levels. Ruby XML
 document/content options remain separately refused.
-Evidence: `src/plan/xml.rs`, `src/executor/xml.rs`,
-`src/lanes/leptris_lane.rs`, `src/xml/mod.rs`,
+Evidence: `src/plan/xml.rs`, `src/executor/xml.rs`, `src/xml/tree.rs`,
+`src/lanes/leptris_lane.rs`, `src/lml/xml_transfer.rs`, `src/xml/mod.rs`,
 `tests/serialization_lanes.rs`, `tests/xml_runtime.rs`,
+`tests/lml_pipeline.rs`, `tests/lml_executable.rs`, `tests/live_models.rs`,
 `tests/capability_parity.rs`.
 
 |`format.json`
