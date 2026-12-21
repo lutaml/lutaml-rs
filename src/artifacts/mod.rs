@@ -59,6 +59,9 @@ impl Artifacts {
         // generated consumer: the codecs are emitted only where this build has them.
         #[allow(unused_mut)]
         let mut capabilities: Vec<String> = vec!["json".into()];
+        files.extend(crate::codecs::lml::generate(&bundle, bindings)?);
+        module.push_str("pub mod lml_codecs;\n");
+        capabilities.push("lml".into());
         #[cfg(feature = "xml")]
         if bundle.models.values().any(|m| m.mappings.xml.is_some()) {
             use crate::contracts::XmlCodecEmitter;
@@ -91,6 +94,7 @@ impl Artifacts {
                         include_bytes!("../generator/runtime.rs.txt").as_slice(),
                         include_bytes!("../codecs/mod.rs").as_slice(),
                         include_bytes!("../codecs/runtime.rs.txt").as_slice(),
+                        include_bytes!("../codecs/lml.rs").as_slice(),
                         #[cfg(feature = "toml")]
                         include_bytes!("../codecs/toml.rs").as_slice(),
                         #[cfg(feature = "yaml")]
