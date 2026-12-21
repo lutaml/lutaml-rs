@@ -509,7 +509,10 @@ fn writer_emits_namespaces_nil_policies_mixed_ordered_and_cdata() {
     let ord = "XmlOracle::Ord@default";
     let ordered = "<ord><c>1</c><a>2</a><c>3</c><a>4</a></ord>";
     let data = ok(&read(ord, ordered)).clone();
-    assert_eq!(ok(&write(ord, &data)), ordered);
+    assert_eq!(
+        ok(&write(ord, &data)),
+        "<ord>\n  <c>1</c>\n  <a>2</a>\n  <c>3</c>\n  <a>4</a>\n</ord>"
+    );
     let cdata = "<p>a<![CDATA[raw]]></p>";
     let data = ok(&read(para, cdata)).clone();
     assert_eq!(ok(&write(para, &data)), cdata);
@@ -543,7 +546,10 @@ fn ordered_content_keeps_input_attribute_order() {
             {"kind": "attribute", "attribute": "x", "index": 0},
             {"kind": "element", "attribute": "c", "index": 0}])
     );
-    assert_eq!(ok(&write(marked, &data)), swapped);
+    assert_eq!(
+        ok(&write(marked, &data)),
+        "<m y=\"2\" x=\"1\">\n  <c>t</c>\n</m>"
+    );
     // Declaration order records no attribute token; the wire is unchanged.
     let declared = r#"<m x="1" y="2"><c>t</c></m>"#;
     let data = ok(&read(marked, declared)).clone();
@@ -551,17 +557,26 @@ fn ordered_content_keeps_input_attribute_order() {
         data["__lml_content"],
         json!([{"kind": "element", "attribute": "c", "index": 0}])
     );
-    assert_eq!(ok(&write(marked, &data)), declared);
+    assert_eq!(
+        ok(&write(marked, &data)),
+        "<m x=\"1\" y=\"2\">\n  <c>t</c>\n</m>"
+    );
     // A built value with no attribute token writes in declaration order.
     let built = json!({"c": "t", "x": "1", "y": "2",
         "__lml_content": [{"kind": "element", "attribute": "c", "index": 0}]});
-    assert_eq!(ok(&write(marked, &built)), declared);
+    assert_eq!(
+        ok(&write(marked, &built)),
+        "<m x=\"1\" y=\"2\">\n  <c>t</c>\n</m>"
+    );
     // Only the first attribute named: it leads, the rest follow declaration order.
     let mut lead = built.clone();
     lead["__lml_content"] = json!([
         {"kind": "attribute", "attribute": "y", "index": 0},
         {"kind": "element", "attribute": "c", "index": 0}]);
-    assert_eq!(ok(&write(marked, &lead)), swapped);
+    assert_eq!(
+        ok(&write(marked, &lead)),
+        "<m y=\"2\" x=\"1\">\n  <c>t</c>\n</m>"
+    );
     // An attribute token for an absent attribute is refused, never dropped.
     let mut absent = lead.clone();
     absent.as_object_mut().unwrap().remove("y");

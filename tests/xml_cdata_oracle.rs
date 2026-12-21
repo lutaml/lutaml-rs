@@ -106,18 +106,8 @@ fn write(model: &str, value: &str) -> String {
         other => panic!("{other}"),
     }
 }
-/// The oracle is pretty-printed; Rust writes compact. Layout whitespace between tags is not data.
-fn compact(xml: &str) -> String {
-    let mut out = String::new();
-    let mut rest = xml;
-    while let Some(i) = rest.find('>') {
-        out.push_str(&rest[..=i]);
-        rest = &rest[i + 1..];
-        if rest.trim_start().starts_with('<') { rest = rest.trim_start(); }
-    }
-    out.push_str(rest);
-    out
-}
+/// The oracle carries the source writer's exact bytes: element-only content is indented by two spaces and mixed
+/// or text content stays compact.
 
 #[test]
 fn every_oracle_row_is_read_and_written_with_source_semantics() {
@@ -141,7 +131,7 @@ fn every_oracle_row_is_read_and_written_with_source_semantics() {
     }
     for row in oracle["writes"].as_array().unwrap() {
         let (model, value) = (row["model"].as_str().unwrap(), row["value"].as_str().unwrap());
-        let want = compact(row["write"]["value"].as_str().unwrap());
+        let want = row["write"]["value"].as_str().unwrap().to_string();
         let got = write(model, value);
         // The value must survive: reading what Rust wrote gives the value back (empty is omitted, as in source).
         let tree_ok = if value.is_empty() { read(model, &got) == read(model, &want) } else { read(model, &got) == read(model, &want) && read(model, &got).is_ok() };

@@ -159,5 +159,10 @@ Key-value:
   lane.
 * Keyed child-map/RootMap plans execute the key-value transformation under the
   neutral plan row shape; Ruby's bespoke collection callbacks remain refused.
-* XML document options (declaration, encoding, pretty-printing) are compile-
-  time host adapter settings and are not represented in the plan graph.
+* XML document options (declaration, encoding, custom formatting controls) are
+  compile-time host adapter settings and are not represented in the plan
+  graph. The generated XML codec follows Ruby's default layout: element-only
+  content is indented by two spaces, while mixed or text content stays compact.
+  Ordered-content tokens are captured whenever the model declares
+  `ordered_content`, including source mappings that omit the explicit
+  `mixed_content` flag.
