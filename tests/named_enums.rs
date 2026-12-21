@@ -217,17 +217,16 @@ fn malformed_closed_string_enumerations_are_refused() {
 }
 
 #[test]
-fn lexical_builtin_requires_a_trusted_binding_and_calls_its_xml_codec() {
+fn lexical_builtins_have_native_codecs_and_explicit_bindings_take_precedence() {
     let bundle = lutaml_rs::lml::load_bundle(
         include_bytes!("fixtures/omml_datetime_bundle.json"),
         InputFormat::Json,
     )
     .unwrap();
-    let error = RustEmitter
+    let models = RustEmitter
         .generate_models(&bundle, &TypeBindings::new())
-        .unwrap_err();
-    assert_eq!(error.reason, ErrorReason::UnsupportedType);
-    assert_eq!(error.attribute.as_deref(), Some("date"));
+        .unwrap();
+    assert!(models["models.rs"].contains("Presence<LutamlDateTime>"));
 
     let bindings = TypeBindings::from([(
         "builtin:date_time".into(),
