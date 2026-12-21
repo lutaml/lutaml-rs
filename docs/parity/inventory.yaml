@@ -649,7 +649,7 @@ features:
     ruby_sources: ["lib/lutaml/yaml.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Generated model YAML reads and writes use optional yeptris with Ruby-compatible scalar quoting and defaults rendering. The pinned SampleModel YAML and defaults cases pass. Ruby YAML 1.1 resolution and Psych corner-case bytes remain open."
+    scope: "Generated model YAML reads and writes use optional yeptris with Ruby-compatible scalar quoting and defaults rendering. The pinned SampleModel YAML and defaults cases pass; the model’s XML hash mapping remains unsupported for artifact generation. Ruby YAML 1.1 resolution and Psych corner-case bytes remain open."
     rust_evidence: ["src/codecs/yaml.rs", "src/lml/yaml.rs", "tests/yaml.rs", "tests/parity.rs"]
     ruby_directory: "lib/lutaml/yaml"
 
