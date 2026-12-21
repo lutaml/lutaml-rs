@@ -834,15 +834,13 @@ fn replay_corpus() {
         .iter()
         .find(|c| c["id"] == "parity/vase-xml")
         .unwrap();
-    for id in ["parity/vase-lml"] {
-        let row = report["cases"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|c| c["id"] == id)
-            .unwrap();
-        assert_eq!(row["status"], "passing", "LML parity regression: {row}");
-    }
+    let lml = report["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "parity/vase-lml")
+        .unwrap();
+    assert_eq!(lml["status"], "passing", "LML parity regression: {lml}");
     let expected = packages[2].index["cases"]
         .as_array()
         .unwrap()
