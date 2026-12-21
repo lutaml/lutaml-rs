@@ -1,0 +1,30 @@
+[package]
+name = "lutaml"
+version = "0.1.5"
+edition = "2021"
+rust-version = "1.85"
+description = "LutaML — portable contracts, canonical values, LML tooling, and native engines"
+license = "BSD-2-Clause"
+repository = "https://github.com/lutaml/lutaml-rs"
+
+[lib]
+name = "lutaml"
+path = "src/lib.rs"
+
+[features]
+default = ["generator"]
+generator = ["lutaml-rs/generator"]
+runtime = ["lutaml-rs/runtime"]
+wasm = ["lutaml-rs/wasm"]
+xml = ["lutaml-rs/xml"]
+toml = ["lutaml-rs/toml"]
+yaml = ["lutaml-rs/yaml"]
+json = ["lutaml-rs/json"]
+yeptris = ["lutaml-rs/yeptris"]
+leptris = ["lutaml-rs/leptris"]
+lanes = ["lutaml-rs/lanes"]
+grammar = ["lutaml-rs/grammar"]
+canon = ["lutaml-rs/canon"]
+
+[dependencies]
+lutaml-rs = { version = "=0.1.5", path = "../..", default-features = false }
