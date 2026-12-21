@@ -735,11 +735,12 @@ fn generation_refusals_name_the_mapping() {
     let e = refusal(|b| {
         let m = b.models.get_mut("Doc@default").unwrap();
         m.attributes[0].value_type = TypeRef::Builtin {
-            name: BuiltinType::Date,
+            name: BuiltinType::Hash,
         };
     });
-    // The shared model generator refuses a lexical-codec type before XML planning starts.
-    assert_eq!(e.reason, ErrorReason::UnsupportedType);
+    // Hash-valued elements have no XML text form; the XML planner refuses them by attribute.
+    assert_eq!(e.reason, ErrorReason::UnsupportedMapping);
+    assert_eq!(e.attribute.as_deref(), Some("a"), "{e:?}");
     assert!(e.format.is_some() || e.model_id.is_some(), "{e:?}");
 }
 
