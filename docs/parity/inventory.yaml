@@ -737,8 +737,8 @@ features:
     ruby_sources: ["lib/lutaml/lml.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Neutral JSON/YAML graph loading and static generation exist; textual LML parser and full executor behavior are separate gaps."
-    rust_evidence: ["src/lml/mod.rs", "tests/lml.rs"]
+    scope: "Generated model LML instance codecs read and write Ruby's default instance syntax, including scalars, lists and nested instances. The pinned Vase LML oracle passes byte-for-byte. Textual LML parser and full executable-runtime behavior remain separate rows."
+    rust_evidence: ["src/codecs/lml.rs", "src/lml/mod.rs", "tests/parity.rs", "tests/lml.rs"]
     ruby_directory: "lib/lutaml/lml"
 
   - id: "xml.namespaces"

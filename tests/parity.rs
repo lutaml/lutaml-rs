@@ -463,7 +463,7 @@ fn replay_model(
     let name = model_names(&bundle).map_err(|e| e.to_string())?[model_id].clone();
     let model = &schema["models"][model_id];
     let mut arms = String::new();
-    for format in ["json", "hash", "jsonl", "xml", "toml", "yaml", "yamls"] {
+    for format in ["json", "hash", "jsonl", "xml", "toml", "yaml", "yamls", "lml"] {
         if !cases.iter().any(|c| c["format"] == format) {
             continue;
         }
@@ -573,6 +573,11 @@ fn replay_model(
             "yaml" => (
                 format!("yaml_codecs::read_{name}_yaml(input)"),
                 format!("yaml_codecs::write_{name}_yaml(&m)"),
+                "capture(&m)",
+            ),
+            "lml" => (
+                format!("lml_codecs::read_{name}_lml(input)"),
+                format!("lml_codecs::write_{name}_lml(&m)"),
                 "capture(&m)",
             ),
             _ => unreachable!(),
@@ -696,7 +701,7 @@ fn replay_corpus() {
         for case in cases {
             if matches!(
                 case["format"].as_str(),
-                Some("json" | "hash" | "jsonl" | "xml")
+                Some("json" | "hash" | "jsonl" | "xml" | "lml")
             ) || (cfg!(feature = "toml") && case["format"] == "toml")
                 || (cfg!(feature = "yaml")
                     && matches!(case["format"].as_str(), Some("yaml" | "yamls")))
@@ -829,6 +834,15 @@ fn replay_corpus() {
         .iter()
         .find(|c| c["id"] == "parity/vase-xml")
         .unwrap();
+    for id in ["parity/vase-lml"] {
+        let row = report["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id)
+            .unwrap();
+        assert_eq!(row["status"], "passing", "LML parity regression: {row}");
+    }
     let expected = packages[2].index["cases"]
         .as_array()
         .unwrap()
