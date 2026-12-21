@@ -104,22 +104,22 @@ this kernel.
 
 Host bindings project the exact same handles and operation JSON:
 
-- Python (`ext/python`): `lutaml.Graph` / `lutaml.NodeView` / `lutaml.GraphError`
+- Python (`lutaml/lutaml-py`): `lutaml.Graph` / `lutaml.NodeView` / `lutaml.GraphError`
   with `execute_json`, direct methods, path methods, `compile_path`, and
   `to_neutral`/`from_neutral` value-map conversion (`lutaml_rs` re-exports the
   same names).
-- Ruby (`ext/ruby`): `Lutaml::Native::Graph` / `NodeView` / `GraphError` with
-  `execute_json`, direct methods, path methods, and neutral conversion
-  helpers.
+- Ruby (bundled native extension in the `lutaml/lutaml` base gem):
+  `Lutaml::Native::Graph` / `NodeView` / `GraphError` with `execute_json`,
+  direct methods, path methods, and neutral conversion helpers.
 - WASM/TS (`src/graph/wasm.rs`, `src/wasm/graph.mjs`): numeric graph handles,
   `graph_execute_json`/`graph_apply_json`, node-view JSON exports, and thin
   `Graph`/`NodeView` JS classes compatible with the same operation JSON.
 
 `tests/fixtures/graph/binding_sequence.json` pins the same request sequence,
 responses, and byte-identical snapshot; Rust (`tests/graph_bindings.rs`),
-Python (`ext/python/tests/test_graph.py`), Ruby
-(`ext/ruby/spec/graph_spec.rb`), and Node-WASM (`tests/wasm_graph/run.mjs`)
-all assert identical output.
+Python (`lutaml-py` `tests/test_graph.py`), Ruby
+(`lutaml` `ext/lutaml_rs_native/spec/graph_spec.rb`), and Node-WASM
+(`tests/wasm_graph/run.mjs`) all assert identical output.
 
 Path lenses address nodes, attribute slots, collection entries
 (`items[0].name`, escaped segments), and structural selectors:

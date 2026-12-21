@@ -23,8 +23,9 @@ Implemented in this change:
 
 Deliberately out of scope in this change:
 
-* `ext/ruby` and `ext/python` were not edited, so the new include manifest
-  and schema generation APIs are not exposed to the Ruby or Python bindings;
+* the Ruby binding (`lutaml/lutaml`) and Python binding (`lutaml/lutaml-py`)
+  were not extended, so the new include manifest and schema generation APIs
+  are not exposed to those bindings;
 * `docs/parity/inventory.yaml` was not edited;
 * the Rust CLI was not extended with the Ruby `lutaml-lml` commands;
 * XSD, RELAX NG, and schema-to-model-class generation remain unimplemented.
@@ -93,11 +94,11 @@ variable or runtime probe changes the result.
 
 | `binding.ruby.lml_tooling`
 | no
-| `ext/ruby` is not extended with the new include-manifest or schema-generation APIs.
+| The Ruby binding (`lutaml/lutaml`) is not extended with the new include-manifest or schema-generation APIs.
 
 | `binding.python.lml_tooling`
 | no
-| `ext/python` is not extended with the new include-manifest or schema-generation APIs.
+| The Python binding (`lutaml/lutaml-py`) is not extended with the new include-manifest or schema-generation APIs.
 |===
 
 == Include and require resolution
@@ -258,11 +259,11 @@ The list below matches `tooling_refusals()` and its identifier constants.
 
 | `binding/ruby_lml_tooling`
 | binding
-| `ext/ruby` was not edited for this parity change; the include manifest and schema generation APIs are not exposed to Ruby bindings.
+| The Ruby binding (`lutaml/lutaml`) was not extended for this parity change; the include manifest and schema generation APIs are not exposed to Ruby bindings.
 
 | `binding/python_lml_tooling`
 | binding
-| `ext/python` was not edited for this parity change; the include manifest and schema generation APIs are not exposed to Python bindings.
+| The Python binding (`lutaml/lutaml-py`) was not extended for this parity change; the include manifest and schema generation APIs are not exposed to Python bindings.
 |===
 
 == Binding and CLI gaps
@@ -275,11 +276,11 @@ The list below matches `tooling_refusals()` and its identifier constants.
 | implemented
 | Document graph, parser, transfers, include resolution and manifest, JSON/YAML schema generation, live models, capabilities.
 
-| `ext/ruby`
+| Ruby binding (`lutaml/lutaml`)
 | not touched
 | Named refusal `binding/ruby_lml_tooling`; no new include-manifest or schema API is exposed through the Ruby binding.
 
-| `ext/python`
+| Python binding (`lutaml/lutaml-py`)
 | not touched
 | Named refusal `binding/python_lml_tooling`; no new include-manifest or schema API is exposed through the Python binding.
 
