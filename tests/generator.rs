@@ -331,13 +331,10 @@ fn invalid_defaults_bounds_and_unsupported_types_refuse() {
     b.models.get_mut("Leaf@default").unwrap().attributes[0].value_type = TypeRef::Builtin {
         name: BuiltinType::Date,
     };
-    assert_eq!(
-        RustEmitter
-            .generate_models(&b, &TypeBindings::new())
-            .unwrap_err()
-            .reason,
-        ErrorReason::UnsupportedType
-    );
+    let models = RustEmitter
+        .generate_models(&b, &TypeBindings::new())
+        .unwrap();
+    assert!(models["models.rs"].contains("Presence<LutamlDate>"));
 }
 #[test]
 fn named_types_need_bindings_and_parg_is_statically_checked() {
@@ -693,21 +690,31 @@ fn ruby_builtin_names_map_to_target_types() {
         assert!(generate(name).unwrap()["models.rs"].contains("ExactInteger"));
     }
     assert!(generate(BuiltinType::Reference).is_ok());
-    for name in [
-        BuiltinType::EmailAddress,
-        BuiltinType::IpV4Address,
-        BuiltinType::IpV6Address,
-        BuiltinType::Uuid,
-        BuiltinType::UriReference,
-        BuiltinType::DateWithTimezone,
-        BuiltinType::DateTimeWithTimezone,
-        BuiltinType::DayTimeDuration,
-        BuiltinType::YearMonthDuration,
+    for (name, target) in [
+        (BuiltinType::EmailAddress, "LutamlEmailAddress"),
+        (BuiltinType::IpV4Address, "LutamlIpV4Address"),
+        (BuiltinType::IpV6Address, "LutamlIpV6Address"),
+        (BuiltinType::Uuid, "LutamlUuid"),
+        (BuiltinType::UriReference, "LutamlUriReference"),
+        (BuiltinType::DateWithTimezone, "LutamlDateWithTimezone"),
+        (
+            BuiltinType::DateTimeWithTimezone,
+            "LutamlDateTimeWithTimezone",
+        ),
+        (BuiltinType::DayTimeDuration, "LutamlDayTimeDuration"),
+        (BuiltinType::YearMonthDuration, "LutamlYearMonthDuration"),
+        (BuiltinType::GYear, "LutamlGYear"),
+        (BuiltinType::GYearMonth, "LutamlGYearMonth"),
+        (BuiltinType::GMonth, "LutamlGMonth"),
+        (BuiltinType::GMonthDay, "LutamlGMonthDay"),
+        (BuiltinType::GDay, "LutamlGDay"),
+        (BuiltinType::IdRefs, "LutamlIdRefs"),
+        (BuiltinType::NmTokens, "LutamlNmTokens"),
     ] {
-        assert_eq!(
-            generate(name).unwrap_err().reason,
-            ErrorReason::UnsupportedType
-        );
+        let source = generate(name.clone()).unwrap_or_else(|error| panic!("{name:?}: {error:?}"))
+            ["models.rs"]
+            .clone();
+        assert!(source.contains(target), "{name:?} missing {target}");
     }
     let wire: TypeRef =
         serde_json::from_str(r#"{"kind":"builtin","name":"ip_v4_address"}"#).unwrap();

@@ -149,6 +149,15 @@ pub enum BuiltinType {
     YearMonthDuration,
     PositiveInteger,
     NonNegativeInteger,
+    GYear,
+    GYearMonth,
+    GMonth,
+    GMonthDay,
+    GDay,
+    #[serde(rename = "idrefs")]
+    IdRefs,
+    #[serde(rename = "nmtokens")]
+    NmTokens,
 }
 impl BuiltinType {
     /// Integer-like builtins (the contract defines no bounds for the signed variants).

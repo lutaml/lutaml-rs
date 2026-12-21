@@ -932,8 +932,12 @@ fn builtin_type(name: &str) -> Option<String> {
         "uri" => Some("string".into()),
         "date_time" | "datetime" => Some("date_time".into()),
         "time" => Some("time".into()),
+        "time_without_date" => Some("time_without_date".into()),
+        "duration" => Some("duration".into()),
         "symbol" => Some("symbol".into()),
+        "token" => Some("token".into()),
         "any" | "value" => Some("any".into()),
+        name if crate::lml::validate::BUILTINS.contains(&name) => Some(name.to_owned()),
         _ => None,
     }
 }

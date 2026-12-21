@@ -1,4 +1,5 @@
 //! Exact lexical values used by generated consumers. No floating-point bridge.
+pub mod lexical;
 use crate::contracts::{
     ContractError, ContractResult, ErrorReason, NeutralValue, TypeBinding, TypeBindings,
 };

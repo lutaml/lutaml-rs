@@ -84,6 +84,34 @@ pub const RESERVED_NAMES: &[&str] = &[
     "NeutralHash",
     "NeutralNumber",
     "NeutralWire",
+    // Builtin scalar lexical codecs (emitted when a model uses one).
+    "LutamlToken",
+    "LutamlUri",
+    "LutamlUriReference",
+    "LutamlEmail",
+    "LutamlEmailAddress",
+    "LutamlIp",
+    "LutamlIpV4Address",
+    "LutamlIpV6Address",
+    "LutamlUuid",
+    "LutamlBase64Binary",
+    "LutamlHexBinary",
+    "LutamlDate",
+    "LutamlDateWithTimezone",
+    "LutamlDateTime",
+    "LutamlDateTimeWithTimezone",
+    "LutamlTime",
+    "LutamlTimeWithoutDate",
+    "LutamlDuration",
+    "LutamlDayTimeDuration",
+    "LutamlYearMonthDuration",
+    "LutamlGYear",
+    "LutamlGYearMonth",
+    "LutamlGMonth",
+    "LutamlGMonthDay",
+    "LutamlGDay",
+    "LutamlIdRefs",
+    "LutamlNmTokens",
     // Imported by the generated files.
     "Serialize",
     "Deserialize",
@@ -278,11 +306,45 @@ pub fn effective_discriminators(bundle: &Bundle) -> ContractResult<Bundle> {
     }
     Ok(out)
 }
+fn lexical_scalar_type(t: &BuiltinType) -> Option<&'static str> {
+    Some(match t {
+        BuiltinType::Token => "LutamlToken",
+        BuiltinType::Uri => "LutamlUri",
+        BuiltinType::UriReference => "LutamlUriReference",
+        BuiltinType::Email => "LutamlEmail",
+        BuiltinType::EmailAddress => "LutamlEmailAddress",
+        BuiltinType::Ip => "LutamlIp",
+        BuiltinType::IpV4Address => "LutamlIpV4Address",
+        BuiltinType::IpV6Address => "LutamlIpV6Address",
+        BuiltinType::Uuid => "LutamlUuid",
+        BuiltinType::Base64Binary => "LutamlBase64Binary",
+        BuiltinType::HexBinary => "LutamlHexBinary",
+        BuiltinType::Date => "LutamlDate",
+        BuiltinType::DateWithTimezone => "LutamlDateWithTimezone",
+        BuiltinType::DateTime => "LutamlDateTime",
+        BuiltinType::DateTimeWithTimezone => "LutamlDateTimeWithTimezone",
+        BuiltinType::Time => "LutamlTime",
+        BuiltinType::TimeWithoutDate => "LutamlTimeWithoutDate",
+        BuiltinType::Duration => "LutamlDuration",
+        BuiltinType::DayTimeDuration => "LutamlDayTimeDuration",
+        BuiltinType::YearMonthDuration => "LutamlYearMonthDuration",
+        BuiltinType::GYear => "LutamlGYear",
+        BuiltinType::GYearMonth => "LutamlGYearMonth",
+        BuiltinType::GMonth => "LutamlGMonth",
+        BuiltinType::GMonthDay => "LutamlGMonthDay",
+        BuiltinType::GDay => "LutamlGDay",
+        BuiltinType::IdRefs => "LutamlIdRefs",
+        BuiltinType::NmTokens => "LutamlNmTokens",
+        _ => return None,
+    })
+}
+
 fn builtin(t: &BuiltinType, id: &str, field: &str) -> ContractResult<String> {
+    if let Some(ty) = lexical_scalar_type(t) {
+        return Ok(ty.into());
+    }
     Ok(match t {
-        BuiltinType::String | BuiltinType::Token | BuiltinType::Symbol | BuiltinType::Reference => {
-            "String"
-        }
+        BuiltinType::String | BuiltinType::Symbol | BuiltinType::Reference => "String",
         BuiltinType::Hostname => "String",
         BuiltinType::Boolean => "bool",
         t if t.is_integer() => "ExactInteger",
@@ -291,8 +353,6 @@ fn builtin(t: &BuiltinType, id: &str, field: &str) -> ContractResult<String> {
         BuiltinType::Qname => "QName",
         // An ordered map of neutral JSON values (also the XML catch-all attribute target).
         BuiltinType::Hash => "NeutralHash",
-        // Lexical formats require a declared validator/binding rather than an
-        // unchecked String or a platform-dependent date/URI interpretation.
         _ => {
             return Err(error(
                 ErrorReason::UnsupportedType,
@@ -309,9 +369,6 @@ pub(crate) fn builtin_binding<'a>(
     name: &BuiltinType,
     bindings: &'a TypeBindings,
 ) -> Option<&'a TypeBinding> {
-    if *name != BuiltinType::Hostname && builtin(name, "", "").is_ok() {
-        return None;
-    }
     let wire = serde_json::to_value(name).ok()?;
     bindings.get(&format!("builtin:{}", wire.as_str()?))
 }
@@ -376,6 +433,7 @@ fn shape(a: &Attribute, ty: &str) -> String {
 struct Plan {
     needs_same_integer: bool,
     has_sort: bool,
+    uses_lexical_scalars: bool,
     models: Vec<ModelPlan>,
 }
 struct ModelPlan {
@@ -539,6 +597,7 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
     });
     let mut type_names: BTreeSet<String> = names.values().cloned().collect();
     let mut models = Vec::new();
+    let mut uses_lexical_scalars = false;
     for (id, m) in &bundle.models {
         validate_ordered_content(id, m)?;
         let name = &names[id];
@@ -602,6 +661,13 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                 }
             }
             let mut ty = field_type(a, id, &names, bundle, bindings)?;
+            if let TypeRef::Builtin { name: builtin_name } = &a.value_type {
+                if lexical_scalar_type(builtin_name).is_some()
+                    && builtin_binding(builtin_name, bindings).is_none()
+                {
+                    uses_lexical_scalars = true;
+                }
+            }
             let mut union = None;
             if let Some(d) = &a.discriminator {
                 if a.enumeration.is_some()
@@ -742,6 +808,7 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
     Ok(Plan {
         needs_same_integer,
         has_sort: has_collection_sort(bundle),
+        uses_lexical_scalars,
         models,
     })
 }
@@ -833,6 +900,9 @@ impl<'de> Deserialize<'de> for EmptyMark { fn deserialize<D: serde::Deserializer
 /// Pure emission: a function of the plan only, with no decisions or errors.
 fn emit_models(plan: &Plan, optional_serde: bool) -> String {
     let mut output = include_str!("runtime.rs.txt").to_owned();
+    if plan.uses_lexical_scalars {
+        output.push_str(include_str!("builtin_scalars.rs.txt"));
+    }
     if plan
         .models
         .iter()
@@ -1438,10 +1508,16 @@ fn validate_literal(
         ) => neutral_hash_literal(v),
         (
             TypeRef::Builtin {
-                name: BuiltinType::String | BuiltinType::Token | BuiltinType::Symbol,
+                name: BuiltinType::String | BuiltinType::Symbol,
             },
             NeutralValue::String(_),
         ) => true,
+        (TypeRef::Builtin { name }, NeutralValue::String(s))
+            if lexical_scalar_type(name).is_some() =>
+        {
+            builtin_binding(name, bindings).is_some()
+                || crate::values::lexical::canonical_builtin_text(name, s).is_ok()
+        }
         (
             TypeRef::Builtin {
                 name: BuiltinType::Hostname,
@@ -1748,6 +1824,54 @@ mod builtin_restriction_parity {
                 .unwrap();
             source.push_str(&format!("mod {module} {{ {} }}\n", generated["models.rs"]));
         }
+        let scalar_types = [
+            ("token", "token"),
+            ("uri", "uri"),
+            ("uri_reference", "uri_reference"),
+            ("email", "email"),
+            ("email_address", "email_address"),
+            ("ip", "ip"),
+            ("ip_v4_address", "ip_v4_address"),
+            ("ip_v6_address", "ip_v6_address"),
+            ("uuid", "uuid"),
+            ("base64_binary", "base64_binary"),
+            ("hex_binary", "hex_binary"),
+            ("date", "date"),
+            ("date_with_timezone", "date_with_timezone"),
+            ("date_time", "date_time"),
+            ("date_time_with_timezone", "date_time_with_timezone"),
+            ("time", "time"),
+            ("time_without_date", "time_without_date"),
+            ("duration", "duration"),
+            ("day_time_duration", "day_time_duration"),
+            ("year_month_duration", "year_month_duration"),
+            ("g_year", "g_year"),
+            ("g_year_month", "g_year_month"),
+            ("g_month", "g_month"),
+            ("g_month_day", "g_month_day"),
+            ("g_day", "g_day"),
+            ("idrefs", "idrefs"),
+            ("nmtokens", "nmtokens"),
+        ];
+        let attributes: Vec<serde_json::Value> = scalar_types
+            .iter()
+            .map(|(field, name)| json!({"name": field, "type": {"kind": "builtin", "name": name}}))
+            .collect();
+        let scalar_bundle: Bundle = serde_json::from_value(json!({
+            "lml_bundle": 1,
+            "roots": ["Scalars@default"],
+            "models": {"Scalars@default": {
+                "lml": 2, "model": "Scalars", "register": "default",
+                "attributes": attributes
+            }},
+            "value_types": {},
+            "capabilities": []
+        }))
+        .unwrap();
+        let scalars = RustEmitter
+            .generate_models(&scalar_bundle, &TypeBindings::new())
+            .unwrap();
+        source.push_str(&format!("mod scalars {{ {} }}\n", scalars["models.rs"]));
         source.push_str(r##"
 #[test]
 fn domains() {
@@ -1791,6 +1915,50 @@ fn hostnames() {
             assert_eq!(error.reason, "invalid_document");
             assert_eq!(error.attribute, field);
         }
+    }
+}
+#[test]
+fn scalar_codecs() {
+    let wire = serde_json::json!({
+        "token":"token_1","uri":"https://example.com/a","uri_reference":"relative/path",
+        "email":"a@b.example","email_address":"a@b@c","ip":"192.0.2.1",
+        "ip_v4_address":"192.0.2.1","ip_v6_address":"fe80::1%eth0",
+        "uuid":"123e4567-e89b-42d3-a456-426614174000",
+        "base64_binary":"SGVsbG8=","hex_binary":"0aFF",
+        "date":"2019-12-02+08:00","date_with_timezone":"2024-01-01Z",
+        "date_time":"2018-04-15T10:30:00.500Z",
+        "date_time_with_timezone":"2024-01-01T12:00:00Z",
+        "time":"12:00:00Z","time_without_date":"12:34:56.789",
+        "duration":"P1Y2M3DT4H5M6S","day_time_duration":"P1DT2H",
+        "year_month_duration":"-P9M",
+        "g_year":"2026Z","g_year_month":"0942-01Z","g_month":"--11",
+        "g_month_day":"--11-24","g_day":"---24Z",
+        "idrefs":"a1 b2","nmtokens":"en-US de-DE"
+    });
+    let model: scalars::Scalars = serde_json::from_value(wire.clone()).unwrap();
+    let back = serde_json::to_value(&model).unwrap();
+    assert_eq!(back["date"], "2019-12-02T00:00:00+08:00");
+    assert_eq!(back["date_with_timezone"], "2024-01-01T00:00:00+00:00");
+    assert_eq!(back["date_time"], "2018-04-15T10:30:00.500+00:00");
+    assert_eq!(back["date_time_with_timezone"], "2024-01-01T12:00:00+00:00");
+    assert_eq!(back["time"], "12:00:00Z");
+    assert_eq!(back["time_without_date"], "12:34:56");
+    assert_eq!(back["token"], "token_1");
+    for (field, bad) in [
+        ("token", "a b"),
+        ("uuid", "123e4567-e89b-12d3-a456-426614174000"),
+        ("date", "2023-02-29"),
+        ("g_month", "--13"),
+        ("idrefs", "1a"),
+        ("ip_v6_address", "xyz"),
+        ("base64_binary", "abc"),
+    ] {
+        let mut bad_wire = wire.clone();
+        bad_wire[field] = serde_json::json!(bad);
+        assert!(
+            serde_json::from_value::<scalars::Scalars>(bad_wire).is_err(),
+            "{field} {bad}"
+        );
     }
 }
 

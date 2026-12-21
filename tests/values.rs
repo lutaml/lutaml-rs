@@ -348,3 +348,222 @@ fn float_wire_matches_the_ruby_golden_vectors() {
         assert_eq!(values::parse_float_wire(wire).unwrap().to_bits(), bits);
     }
 }
+
+#[test]
+fn ruby_calendar_scalars_canonicalize_like_ruby() {
+    use contracts::BuiltinType as B;
+    let cases: &[(B, &str, &str)] = &[
+        (B::Date, "2024-01-01", "2024-01-01"),
+        (B::Date, "2024-01-01T12:00:00Z", "2024-01-01T12:00:00+00:00"),
+        (B::Date, "2019-12-02+08:00", "2019-12-02T00:00:00+08:00"),
+        (B::Date, "2019-12-02-05:00", "2019-12-02T00:00:00-05:00"),
+        (
+            B::Date,
+            "2024-01-01T12:00:00.123456Z",
+            "2024-01-01T12:00:00.123456+00:00",
+        ),
+        (
+            B::DateWithTimezone,
+            "2024-01-01Z",
+            "2024-01-01T00:00:00+00:00",
+        ),
+        (
+            B::DateWithTimezone,
+            "2024-01-01+08:00",
+            "2024-01-01T00:00:00+08:00",
+        ),
+        (
+            B::DateWithTimezone,
+            "2024-01-01+24:00",
+            "2024-01-01T00:00:00+00:00",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01T12:00:00Z",
+            "2024-01-01T12:00:00+00:00",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01T12:00:00",
+            "2024-01-01T12:00:00+00:00",
+        ),
+        (B::DateTime, "2024-01-01", "2024-01-01T00:00:00+00:00"),
+        (
+            B::DateTime,
+            "2024-01-01 12:00:00",
+            "2024-01-01T12:00:00+00:00",
+        ),
+        (
+            B::DateTime,
+            "2018-04-15T10:30:00.500Z",
+            "2018-04-15T10:30:00.500+00:00",
+        ),
+        (
+            B::DateTime,
+            "2018-04-15T10:30:00.1234Z",
+            "2018-04-15T10:30:00.123400+00:00",
+        ),
+        (
+            B::DateTime,
+            "2018-04-15T10:30:00.1234567Z",
+            "2018-04-15T10:30:00.123456+00:00",
+        ),
+        (
+            B::DateTimeWithTimezone,
+            "2024-01-01T12:00:00+08:00",
+            "2024-01-01T12:00:00+08:00",
+        ),
+        (B::TimeWithoutDate, "07:00:00", "07:00:00"),
+        (B::TimeWithoutDate, "12:34:56.789", "12:34:56"),
+        (B::TimeWithoutDate, "12:34:56Z", "12:34:56"),
+        (B::TimeWithoutDate, "12:00:60", "12:01:00"),
+        (B::Time, "12:00:00Z", "12:00:00Z"),
+        (B::Time, "2024-01-01T12:00:00Z", "2024-01-01T12:00:00Z"),
+        (
+            B::Time,
+            "2024-01-01T12:00:00.500Z",
+            "2024-01-01T12:00:00.500000Z",
+        ),
+        (
+            B::Time,
+            "2024-01-01T12:00:00.500+08:00",
+            "2024-01-01T12:00:00.500+08:00",
+        ),
+    ];
+    for (builtin, input, expected) in cases {
+        assert_eq!(
+            values::lexical::canonical_builtin_text(builtin, input).unwrap(),
+            *expected,
+            "{builtin:?} {input}"
+        );
+    }
+    let invalid: &[(B, &str)] = &[
+        (B::Date, "2023-02-29"),
+        (B::Date, "2024-13-01"),
+        (B::DateWithTimezone, "2024-01-01"),
+        (B::DateWithTimezone, "2024-01-01+25:00"),
+        (B::DateTime, "not a date"),
+        (B::DateTimeWithTimezone, "2024-01-01T12:00:00"),
+        (B::TimeWithoutDate, "24:00:00"),
+        (B::TimeWithoutDate, "12:60:00"),
+        (B::TimeWithoutDate, "12:00:61"),
+    ];
+    for (builtin, input) in invalid {
+        assert!(
+            values::lexical::canonical_builtin_text(builtin, input).is_err(),
+            "{builtin:?} {input}"
+        );
+    }
+}
+
+#[test]
+fn ruby_duration_g_day_and_list_scalars_match_ruby() {
+    use contracts::BuiltinType as B;
+    let valid: &[(B, &str)] = &[
+        (B::Duration, "P1Y2M3DT4H5M6S"),
+        (B::Duration, "PT0.5S"),
+        (B::Duration, "P0D"),
+        (B::DayTimeDuration, "P1DT2H"),
+        (B::DayTimeDuration, "-P1DT2H"),
+        (B::DayTimeDuration, "PT4H5M6.5S"),
+        (B::YearMonthDuration, "P1Y6M"),
+        (B::YearMonthDuration, "-P9M"),
+        (B::GYear, "2026"),
+        (B::GYear, "0942"),
+        (B::GYear, "-2026"),
+        (B::GYear, "2026Z"),
+        (B::GYear, "2026+05:30"),
+        (B::GYearMonth, "0942-01Z"),
+        (B::GYearMonth, "-2026-11"),
+        (B::GMonth, "--11"),
+        (B::GMonth, "--11+05:30"),
+        (B::GMonthDay, "--11-24"),
+        (B::GMonthDay, "--02-30"),
+        (B::GDay, "---24Z"),
+        (B::IdRefs, "a1 b2"),
+        (B::IdRefs, "a1  b2"),
+        (B::IdRefs, "a1 b-c.d"),
+        (B::NmTokens, "en-US de-DE"),
+        (B::NmTokens, "a.b:c-d"),
+    ];
+    for (builtin, input) in valid {
+        assert_eq!(
+            values::lexical::canonical_builtin_text(builtin, input).unwrap(),
+            *input,
+            "{builtin:?} {input}"
+        );
+    }
+    let invalid: &[(B, &str)] = &[
+        (B::Duration, "P"),
+        (B::Duration, "PT"),
+        (B::Duration, "P1.5D"),
+        (B::DayTimeDuration, "P1Y"),
+        (B::DayTimeDuration, "P1DT"),
+        (B::YearMonthDuration, "P1D"),
+        (B::YearMonthDuration, "P1Y2M3Y"),
+        (B::GYear, "26"),
+        (B::GYearMonth, "2026-13"),
+        (B::GMonth, "--13"),
+        (B::GMonth, "--00"),
+        (B::GMonthDay, "--11-32"),
+        (B::GDay, "---00"),
+        (B::IdRefs, "1a"),
+        (B::IdRefs, " a1"),
+        (B::NmTokens, "a,b"),
+        (B::NmTokens, ""),
+    ];
+    for (builtin, input) in invalid {
+        assert!(
+            values::lexical::canonical_builtin_text(builtin, input).is_err(),
+            "{builtin:?} {input}"
+        );
+    }
+}
+
+#[test]
+fn ruby_pattern_scalars_match_ruby() {
+    use contracts::BuiltinType as B;
+    let valid: &[(B, &str)] = &[
+        (B::Token, "token_1"),
+        (B::Token, "é1"),
+        (B::Token, "_x"),
+        (B::EmailAddress, "a@b"),
+        (B::EmailAddress, "a@b@c"),
+        (B::EmailAddress, "a b@c"),
+        (B::IpV6Address, "2001:db8::1"),
+        (B::IpV6Address, "fe80::1%eth0"),
+        (B::IpV6Address, "::ffff:192.0.2.1"),
+        (B::UriReference, "relative/path"),
+        (B::Hostname, "two words"),
+        (B::Uuid, "123e4567-e89b-52d3-a456-426614174000"),
+        (B::Base64Binary, "SGVsbG8="),
+        (B::HexBinary, "0aFF"),
+    ];
+    for (builtin, input) in valid {
+        assert_eq!(
+            values::lexical::canonical_builtin_text(builtin, input).unwrap(),
+            *input,
+            "{builtin:?} {input}"
+        );
+    }
+    for (builtin, input) in [
+        (B::Token, "1token"),
+        (B::Token, "a b"),
+        (B::EmailAddress, "@b"),
+        (B::EmailAddress, "a@"),
+        (B::IpV6Address, "xyz"),
+        (B::UriReference, ""),
+        (B::UriReference, " https://x"),
+        (B::UriReference, " relative/path "),
+        (B::Hostname, " host"),
+        (B::Hostname, "a\nb"),
+        (B::Uuid, "123e4567-e89b-12d3-a456-426614174000"),
+        (B::Base64Binary, "abc"),
+        (B::HexBinary, "abc"),
+    ] {
+        assert!(
+            values::lexical::canonical_builtin_text(&builtin, input).is_err(),
+            "{builtin:?} {input}"
+        );
+    }
+}
