@@ -9,6 +9,7 @@ repository = "https://github.com/lutaml/lutaml-rs"
 
 [workspace]
 members = ["crates/lutaml"]
+exclude = ["ext", "examples", "tests/fixtures", "target"]
 
 [lib]
 crate-type = ["rlib", "cdylib"]
