@@ -1,9 +1,9 @@
 //! Compile per-model JSON transformations into Rust functions. Generated models
 //! remain static types; JSON values below are transient codec buffers only.
-#[cfg(feature = "yaml")]
-pub mod yaml;
 #[allow(dead_code)]
 pub mod lml;
+#[cfg(feature = "yaml")]
+pub mod yaml;
 use crate::contracts::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
