@@ -2,6 +2,7 @@
 //! remain static types; JSON values below are transient codec buffers only.
 #[cfg(feature = "yaml")]
 pub mod yaml;
+#[allow(dead_code)]
 pub mod lml;
 use crate::contracts::*;
 use std::collections::{BTreeMap, BTreeSet};
