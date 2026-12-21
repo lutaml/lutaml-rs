@@ -463,7 +463,9 @@ fn replay_model(
     let name = model_names(&bundle).map_err(|e| e.to_string())?[model_id].clone();
     let model = &schema["models"][model_id];
     let mut arms = String::new();
-    for format in ["json", "hash", "jsonl", "xml", "toml", "yaml", "yamls", "lml"] {
+    for format in [
+        "json", "hash", "jsonl", "xml", "toml", "yaml", "yamls", "lml",
+    ] {
         if !cases.iter().any(|c| c["format"] == format) {
             continue;
         }
