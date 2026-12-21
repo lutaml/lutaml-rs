@@ -151,6 +151,7 @@ name = "mml-wasm"
 version = "0.1.0"
 dependencies = [
  "lutaml-rs",
+ "moxml",
  "num-bigint",
  "num-rational",
  "num-traits",
