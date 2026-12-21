@@ -180,7 +180,7 @@ fn equivalent_and_diff_expose_structured_canon_oracle_results() {
     )
     .unwrap();
     assert!(!xml_diff.is_equivalent());
-    assert!(!xml_diff.normative_differences().next().is_none());
+    assert!(xml_diff.normative_differences().next().is_some());
     assert!(!xml_diff.summary().is_empty());
     assert!(xml_diff.differences.iter().any(|difference| {
         matches!(difference.dimension, Dimension::TextContent)
