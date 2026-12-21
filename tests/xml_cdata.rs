@@ -88,7 +88,7 @@ fn scalar_and_collection_elements_are_written_as_cdata_in_rule_order() {
     // entities inside CDATA stay literal; ordinary text is escaped; rule order a, b, b, plain
     assert_eq!(
         out,
-        "<cd><a><![CDATA[a<b>&amp; é 日本 x]]></a><b><![CDATA[one]]></b><b><![CDATA[t<w>o]]></b><plain>p&amp;q</plain></cd>"
+        "<cd>\n  <a><![CDATA[a<b>&amp; é 日本 x]]></a>\n  <b><![CDATA[one]]></b>\n  <b><![CDATA[t<w>o]]></b>\n  <plain>p&amp;q</plain>\n</cd>"
     );
     let back = read_Cd_xml(out.as_bytes()).unwrap();
     assert_eq!(back.a, Presence::Value("a<b>&amp; é 日本 x".to_string()));

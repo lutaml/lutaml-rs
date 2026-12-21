@@ -13,7 +13,7 @@ use crate::contracts::{ContentToken, ContractError, ContractResult, ErrorReason,
 pub use moxml;
 use moxml::document::{
     Attribute, ContentRow, ContentSpec, Document, ElementRow, ElementSpec, ParserPolicy, QName,
-    XML_NS,
+    SerializeOptions, XML_NS,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -380,7 +380,7 @@ pub fn scan(doc: &Doc, ord: usize, spec: &ModelSpec, loc: &str) -> ContractResul
         .iter()
         .filter(|k| matches!(k, ContentRow::Text(_)))
         .count();
-    let positional = spec.mixed || spec.ordered;
+    let positional = spec.mixed || spec.ordered || spec.tokens;
     // Scalar content, as the source reads it: an ordinary rule keeps ordinary text pieces and drops CDATA; a
     // `cdata: true` rule keeps CDATA sections only. Shapes the source returns as an Array for a scalar attribute
     // (a mapped child beside ordinary content, or mixed ordinary text and CDATA under a cdata rule) cannot be
@@ -1123,7 +1123,9 @@ pub fn encode<T: Serialize>(x: &T, kind: Kind, id: &str, member: &str) -> Contra
     }
 }
 
-/// Serializes a built element as a document, compact and deterministic.
+/// Serializes a built element as a document, pretty-printing element-only
+/// content with two spaces like Ruby's default XML writer and keeping mixed
+/// content compact.
 pub fn to_xml(id: &str, root: ElementSpec) -> ContractResult<String> {
     let bad = |e: moxml::document::Error| {
         fail(
@@ -1135,7 +1137,13 @@ pub fn to_xml(id: &str, root: ElementSpec) -> ContractResult<String> {
             e.to_string(),
         )
     };
-    Document::build(root).map_err(bad)?.to_xml().map_err(bad)
+    Document::build(root)
+        .map_err(bad)?
+        .to_xml_with(&SerializeOptions {
+            xml_declaration: false,
+            indent: Some(2),
+        })
+        .map_err(bad)
 }
 
 pub fn check_projection(projection: &super::contract::Projection, id: &str) -> ContractResult<()> {
