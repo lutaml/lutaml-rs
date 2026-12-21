@@ -668,8 +668,10 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
     scope: >-
-      Generated TOML mappings via teptris with canonical arrays and tables.
-      The pinned Ruby bytes differ in string quoting. Native datetimes use explicit lexical bindings for each of the four kinds.
+      Generated TOML mappings via teptris with canonical arrays and tables,
+      and Ruby-style basic double-quoted string literals. The pinned Vase TOML
+      oracle passes byte-for-byte. Native datetimes use explicit lexical
+      bindings for each of the four kinds.
       Known difference: native TOML datetimes need a datetime-typed field; Ruby casts them to its Time#to_s string.
       Comments and Ruby adapter selection remain open.
       Ruby parity cases will come from the exporter card for native TOML datetime corpus cases.

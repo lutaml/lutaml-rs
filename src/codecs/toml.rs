@@ -43,7 +43,62 @@ pub fn parse(input: &str, id: &str) -> ContractResult<Value> {
 pub fn dump(input: &str, id: &str) -> ContractResult<String> {
     let value = serde_json::from_str(input).map_err(|e| invalid(id, "/output", e))?;
     let table = to_toml(value).map_err(|e| invalid(id, "/output", e))?;
-    teptris::dump(&table).map_err(|e| invalid(id, "/output", e))
+    let text = teptris::dump(&table).map_err(|e| invalid(id, "/output", e))?;
+    Ok(ruby_toml_quotes(&text))
+}
+
+/// Ruby's TOML emitter writes ordinary string literals with basic double
+/// quotes; teptris prefers literal single quotes when it can.
+fn ruby_toml_quotes(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut i = 0usize;
+    while i < chars.len() {
+        if chars[i] != '\'' {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        if chars.get(i..i + 3).is_some_and(|s| s == ['\'', '\'', '\'']) {
+            let start = i;
+            i += 3;
+            while i < chars.len() {
+                if chars.get(i..i + 3).is_some_and(|s| s == ['\'', '\'', '\'']) {
+                    i += 3;
+                    break;
+                }
+                i += 1;
+            }
+            out.extend(chars[start..i].iter());
+            continue;
+        }
+        let start = i;
+        i += 1;
+        while i < chars.len() && chars[i] != '\'' {
+            i += 1;
+        }
+        let inner = &chars[start + 1..i];
+        let convertible = inner
+            .iter()
+            .all(|c| !c.is_control() && *c != '\\' && *c != '\n' && *c != '\r');
+        if i < chars.len() && convertible {
+            out.push('"');
+            for c in inner {
+                if *c == '"' {
+                    out.push('\\');
+                }
+                out.push(*c);
+            }
+            out.push('"');
+            i += 1;
+        } else {
+            if i < chars.len() {
+                i += 1;
+            }
+            out.extend(chars[start..i].iter());
+        }
+    }
+    out
 }
 
 fn contains_datetime(value: &Toml) -> bool {
