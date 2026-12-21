@@ -165,14 +165,15 @@ gate rejects a feature-set mismatch.
 
 ### Recorded baseline
 
-`bench/ledger/baseline.json` was recorded on 2026-12-18 on an Apple M1 Max
+`bench/ledger/baseline.json` was recorded on 2026-12-21 on an Apple M1 Max
 (10 cores), macOS arm64, `rustc 1.85.0`, release profile, features
 `["generator"]`. `bench/ledger/baseline-xml.json` was recorded on the same
-machine with `rustc 1.100.1` and features `["generator", "runtime", "xml"]`.
+machine with `rustc 1.99.1` and features `["generator", "runtime", "xml"]`.
 Exact CPU counts, fixture digests and all metrics are in the ledger JSON.
-Both files record `git_revision` `aa2ae47`: that was the branch base HEAD at
-measurement time, with the harness, fixtures, budgets and ledger committed
-together on `feat/51-perf-ledger`.
+Both files record `git_revision` `87ba62a`: that was the base HEAD at
+measurement time. This refresh updates the deterministic allocation counts
+and timings recorded after `PortableRuntime::new` began compiling the Hash
+plan graph alongside the JSON, YAML, TOML and XML graphs.
 
 ## Running and refreshing the ledger
 
