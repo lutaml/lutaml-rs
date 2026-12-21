@@ -48,8 +48,13 @@ fn packages() -> Vec<Package> {
 fn unexecuted_case_detail(case: &Value) -> String {
     match case["format"].as_str().unwrap() {
         "json" | "xml" => "required case was not executed".to_owned(),
-        "yaml" if case["model_id"] == "SampleModel@default" =>
-            "generated model YAML support was reverted; follow-up: Re-land #28 (YAML/YAMLS through yeptris)".to_owned(),
+        "yaml" | "yamls" if cfg!(feature = "yaml") => {
+            "required YAML case was not executed".to_owned()
+        }
+        "yaml" | "yamls" => {
+            "generated YAML codec requires the `yaml` feature; required case was not executed"
+                .to_owned()
+        }
         format => {
             format!("no generated Rust {format} codec; required case was not executed")
         }
@@ -57,7 +62,8 @@ fn unexecuted_case_detail(case: &Value) -> String {
 }
 
 #[test]
-fn sample_yaml_cases_remain_failed_with_yaml_reland_follow_up() {
+#[cfg(not(feature = "yaml"))]
+fn sample_yaml_cases_report_the_missing_yaml_feature() {
     let package = &packages()[2];
     for id in ["sample-yaml", "sample-defaults"] {
         let case = package.index["cases"]
@@ -73,7 +79,7 @@ fn sample_yaml_cases_remain_failed_with_yaml_reland_follow_up() {
             row["detail"]
                 .as_str()
                 .unwrap()
-                .contains("Re-land #28 (YAML/YAMLS through yeptris)"),
+                .contains("requires the `yaml` feature"),
             "{id}: {}",
             row["detail"]
         );
@@ -364,10 +370,11 @@ fn replay_corpus() {
             "test",
             "--offline",
             "--features",
-            if cfg!(feature = "toml") {
-                "xml,toml"
-            } else {
-                "xml"
+            match (cfg!(feature = "toml"), cfg!(feature = "yaml")) {
+                (true, true) => "xml,toml,yaml",
+                (true, false) => "xml,toml",
+                (false, true) => "xml,yaml",
+                (false, false) => "xml",
             },
             "--test",
             "parity",
@@ -435,18 +442,28 @@ fn replay_model(
         generator::{member_identifier, model_names},
         lml, InputFormat, TypeBindings,
     };
-    let schema = model_schema(&package.schema, model_id);
+    let mut schema = model_schema(&package.schema, model_id);
+    if !cases.iter().any(|case| case["format"] == "xml") {
+        for model in schema["models"].as_object_mut().unwrap().values_mut() {
+            if model.get("choices").is_some() {
+                continue;
+            }
+            if let Some(mappings) = model.get_mut("mappings").and_then(Value::as_object_mut) {
+                mappings.remove("xml");
+            }
+        }
+    }
     let bytes = serde_json::to_vec(&schema).unwrap();
     let snapshot = lml::load(&bytes, InputFormat::Json).map_err(|e| e.to_string())?;
     let bindings = TypeBindings::new();
     // Preflight gives unsupported declarations an ordinary report entry instead of a helper panic.
-    Artifacts::generate_with(&snapshot, &bindings)
+    let artifacts = Artifacts::generate_with(&snapshot, &bindings)
         .map_err(|e| format!("generation failed: {e}"))?;
     let bundle = snapshot.bundle().map_err(|e| e.to_string())?;
     let name = model_names(&bundle).map_err(|e| e.to_string())?[model_id].clone();
     let model = &schema["models"][model_id];
     let mut arms = String::new();
-    for format in ["json", "hash", "jsonl", "xml", "toml"] {
+    for format in ["json", "hash", "jsonl", "xml", "toml", "yaml", "yamls"] {
         if !cases.iter().any(|c| c["format"] == format) {
             continue;
         }
@@ -508,6 +525,25 @@ fn replay_model(
         };
         let capture =
             format!("let capture = |m: &models::{name}| {{ {authored} {capture} data }};");
+        if format == "yamls" {
+            arms += &format!(
+                r#"
+"yamls" => {{ {capture}
+    match yaml_codecs::read_{name}_yamls(input, |_| {{}}) {{
+        Ok(models) => {{
+            let data: Vec<_> = models.iter().map(capture).collect();
+            match yaml_codecs::write_{name}_yamls(&models) {{
+                Ok(output) => json!({{"data": data, "output": output}}),
+                Err(e) => json!({{"error": e}}),
+            }}
+        }},
+        Err(e) => json!({{"error": e}}),
+    }}
+}},
+"#
+            );
+            continue;
+        }
         let (read, write, data) = match format {
             "hash" => (
                 format!("json_codecs::read_{name}_hash(case[\"input\"].as_object().unwrap())"),
@@ -532,6 +568,11 @@ fn replay_model(
             "xml" => (
                 format!("xml_codecs::read_{name}_xml({input})"),
                 format!("xml_codecs::write_{name}_xml(&m)"),
+                "capture(&m)",
+            ),
+            "yaml" => (
+                format!("yaml_codecs::read_{name}_yaml(input)"),
+                format!("yaml_codecs::write_{name}_yaml(&m)"),
                 "capture(&m)",
             ),
             _ => unreachable!(),
@@ -600,16 +641,30 @@ use serde_json::{{json, Value}};
         output_path = output_path.to_str().unwrap()
     );
     let cases_json = serde_json::to_string(cases).unwrap();
+    let consumer_features = if cfg!(feature = "toml") {
+        "\"xml\",\"toml\""
+    } else {
+        "\"xml\""
+    };
+    #[cfg(feature = "yaml")]
+    if artifacts.files.contains_key("yaml_codecs.rs") {
+        parity::yaml_consumer(
+            &format!("parity-yaml-consumer-{serial}"),
+            &artifacts,
+            &[("cases.json", &cases_json)],
+            &tail,
+            consumer_features,
+        )?;
+        return serde_json::from_slice(&fs::read(output_path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string());
+    }
+    let _ = artifacts;
     let output = support::consumer_output(
         &format!("parity-consumer-{serial}"),
         &bytes,
         &[("cases.json", &cases_json)],
         &tail,
-        if cfg!(feature = "toml") {
-            "\"xml\",\"toml\""
-        } else {
-            "\"xml\""
-        },
+        consumer_features,
         &bindings,
     );
     if !output.status.success() {
@@ -643,6 +698,8 @@ fn replay_corpus() {
                 case["format"].as_str(),
                 Some("json" | "hash" | "jsonl" | "xml")
             ) || (cfg!(feature = "toml") && case["format"] == "toml")
+                || (cfg!(feature = "yaml")
+                    && matches!(case["format"].as_str(), Some("yaml" | "yamls")))
             {
                 groups
                     .entry(case["model_id"].as_str().unwrap())
@@ -751,6 +808,20 @@ fn replay_corpus() {
             row["status"], "passing",
             "collection/choice regression: {row}"
         );
+    }
+    #[cfg(feature = "yaml")]
+    for id in [
+        "parity/vase-yamls",
+        "parity/sample-yaml",
+        "parity/sample-defaults",
+    ] {
+        let row = report["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id)
+            .unwrap();
+        assert_eq!(row["status"], "passing", "YAML parity regression: {row}");
     }
     let vase = report["cases"]
         .as_array()
