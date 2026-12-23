@@ -15,6 +15,23 @@ Publish it with the `Release crate` workflow (`package: lutaml`, version
 matching `crates/lutaml/Cargo.toml`); the root `lutaml-rs` crate remains the
 implementation package.
 
+
+## MSRV and feature lanes
+
+The workspace declares `rust-version = "1.85"` (`lutaml-rs` and the `lutaml`
+facade). The CI lanes pin the toolchain per feature set:
+
+| Lane | Feature set | Rust toolchain |
+|------|-------------|----------------|
+| `native` | default (`generator`), `runtime` | 1.85.0 |
+| `native-canon` | `canon` (`canon-rs =0.1.2`) | 1.85.0 |
+| `native-xml`, `wasm-xml` | `xml` (pinned moxml-rs document face) | 1.99.1 |
+| `native-grammar` | `grammar` (parsanol 1.8.14, declares `rust-version = "1.86"`) | 1.99.1 |
+| `wasm-json` | `wasm` | 1.85.0 |
+
+The `xml` and `grammar` features are opt-in partly because their pinned
+dependencies require a newer compiler than the 1.85 baseline.
+
 ## XML dependency
 
 The `xml` feature, the `generator` build and the shared runtime XML tree
@@ -35,12 +52,24 @@ default `to_json` emits the `ruby-native-v1` profile instead (numeric JSON,
 and `BigDecimal#to_json` exponent spellings such as `"0.15e1"`). That output is
 refused, not coerced; the decode error names both profiles. Export with the
 portable profile on the Ruby side. See `docs/_references/lml-conformance.adoc`
-in lutaml/lutaml-model.
+in lutaml/lutaml.
 
+
+
+## Cross-runtime capability and version matrix
+
+The shared runtime matrix — Ruby `lutaml` 0.12.x, Rust `lutaml-rs` 0.1.x,
+Python `lutaml` 0.1.x, TypeScript/Node `lutaml` 0.1.x, and the WASM binding —
+is published in lutaml/lutaml at
+https://github.com/lutaml/lutaml/blob/main/docs/runtime-matrix.adoc[`docs/runtime-matrix.adoc`].
+Capability-level parity across the binding repositories (Python, Ruby, Node-WASM)
+is asserted through shared fixtures in `tests/graph_bindings.rs`,
+`tests/grammar.rs`, and `tests/registry.rs`; `docs/parity/inventory.yaml` is the
+reviewed per-feature join key for Ruby parity.
 
 ## Canonical equivalence
 
-The optional `canon` feature consumes the published `canon-rs` crate `=0.1.0`
+The optional `canon` feature consumes the published `canon-rs` crate `=0.1.2`
 as the Rust-native port of the Ruby `canon` contract: XML inclusive C14N 1.1,
 JSON RFC 8785 JCS, deterministic key-sorted YAML, SHA-256 digests, and
 structured comparison. It is off by default; the default build's dependency

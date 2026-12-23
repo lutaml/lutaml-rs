@@ -44,7 +44,9 @@ umbrella reference for regression tracking.
 
 Every file under `lib/lutaml/model/type/` has its own entry, including the Value
 extension base and Ruby allocation guard. Format entries have `ruby_directory`
-for coverage checks. `hash_format` is the Ruby directory for the Hash format;
+for coverage checks. Top-level library directories under `lib/lutaml/` that are
+not serialization formats (`path`, `store`, `native`, `vcard`, `vformat`,
+`vobject`) are tracked as `library.*` rows with their own `ruby_directory`. `hash_format` is the Ruby directory for the Hash format;
 `key_value` is shared format infrastructure; `lml` is also included. `model` is
 model infrastructure, not a format directory. This is a model/format inventory,
 not a catalog of every UML, diagram, CLI or schema-generation API in Ruby.

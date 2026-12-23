@@ -77,7 +77,7 @@ jobs:
               fcntl.flock(lock, fcntl.LOCK_EX)
               subprocess.run(['rustup', 'toolchain', 'install', '1.85.0', '--profile', 'minimal', '--component', 'rustfmt', '--component', 'clippy'], check=True)
           PY
-      # canon-rs 0.1.1 links the native leptris (XML/HTML) and yeptris
+      # canon-rs 0.1.2 links the native leptris (XML/HTML) and yeptris
       # (YAML/JSON) engines, like the Ruby canon gem.
       - name: Checkout leptris engine
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
