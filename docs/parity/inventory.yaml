@@ -3,8 +3,8 @@ schema_version: 1
 baseline:
   ruby_repository: "https://github.com/lutaml/lutaml"
   ruby_ref: "origin/main"
-  ruby_commit: "93248625632808726fa4a55e2c6bf051cb467faa"
-  rust_main_commit: "04d184633444b91444d0f66f06c50052276694fb"
+  ruby_commit: "dff9e25d65e3742a4232f77489f2efa022711478"
+  rust_main_commit: "eadac193d07fefca4540ff14a05723b85690c1bd"
   rust_pr8_ref: "issue-1033/rust-lml"
   rust_pr8_commit: "2b29c9bf8af641707faac1653e7dfc8ebe69e941"
   rust_pr8_url: "https://github.com/lutaml/lutaml-rs/pull/8"
@@ -740,6 +740,60 @@ features:
     scope: "Generated model LML instance codecs read and write Ruby's default instance syntax, including scalars, lists and nested instances. The pinned Vase LML oracle passes byte-for-byte. Textual LML parser and full executable-runtime behavior remain separate rows."
     rust_evidence: ["src/codecs/lml.rs", "src/lml/mod.rs", "tests/parity.rs", "tests/lml.rs"]
     ruby_directory: "lib/lutaml/lml"
+
+  - id: "library.path"
+    area: "libraries"
+    ruby_sources: ["lib/lutaml/path.rb", "lib/lutaml/path/lens.rb", "lib/lutaml/path/differ.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/158"
+    scope: "Rust instance-graph path lenses (graph path addressing, host compile_path and structural operations) exist; full Ruby Lutaml::Path condition, glob and differ parity is tracked in lutaml-rs#158."
+    rust_evidence: ["src/graph/path.rs", "tests/graph.rs", "tests/graph_bindings.rs"]
+    ruby_directory: "lib/lutaml/path"
+
+  - id: "library.native-bridge"
+    area: "libraries"
+    ruby_sources: ["lib/lutaml/native.rb", "lib/lutaml/native/plan_builder.rb", "lib/lutaml/native/kv_instantiator.rb", "lib/lutaml/native/kv_emitter.rb"]
+    status: "ruby-host-only"
+    open_task: "https://github.com/lutaml/lutaml/issues/1033"
+    scope: "Ruby-side seam that converts models and mappings to the native plan wire and hydrates/emits through the bundled lutaml-rs extension; the engine itself is this crate's native lanes."
+    rust_evidence: ["src/lanes/mod.rs"]
+    ruby_directory: "lib/lutaml/native"
+
+  - id: "library.store"
+    area: "libraries"
+    ruby_sources: ["lib/lutaml/store.rb", "lib/lutaml/store/basic_store.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/160"
+    scope: "Storage layer (registry, composite models, adapters, cache, sources); Rust Store parity is tracked in lutaml-rs#160."
+    rust_evidence: []
+    ruby_directory: "lib/lutaml/store"
+
+  - id: "library.vformat"
+    area: "libraries"
+    ruby_sources: ["lib/lutaml/vformat.rb", "lib/lutaml/vformat/codec.rb", "lib/lutaml/vformat/document.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/152"
+    scope: "vFormat adapter, codec and mapping surface; Rust parity is tracked in lutaml-rs#152."
+    rust_evidence: []
+    ruby_directory: "lib/lutaml/vformat"
+
+  - id: "library.vcard"
+    area: "libraries"
+    ruby_sources: ["lib/lutaml/vcard.rb", "lib/lutaml/vcard/card.rb", "lib/lutaml/vcard/property.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/152"
+    scope: "vCard models and properties; Rust parity is tracked in lutaml-rs#152."
+    rust_evidence: []
+    ruby_directory: "lib/lutaml/vcard"
+
+  - id: "library.vobject"
+    area: "libraries"
+    ruby_sources: ["lib/lutaml/vobject.rb", "lib/lutaml/vobject/parser.rb", "lib/lutaml/vobject/serializer.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/152"
+    scope: "vObject parser, serializer and mappings; Rust parity is tracked in lutaml-rs#152."
+    rust_evidence: []
+    ruby_directory: "lib/lutaml/vobject"
 
   - id: "xml.namespaces"
     area: "xml"
