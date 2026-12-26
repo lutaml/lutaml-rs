@@ -442,7 +442,9 @@ Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`.
 |`format.yamls`
 |`refused`
 |`format.yamls`
-|Multi-document YAML streams are refused; single-document YAML is supported.
+|Format selection refuses multi-document YAML streams; single-document YAML is
+supported, and generated models read and write YAML streams through the optional
+yeptris codec.
 Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`.
 
 |`format.jsonld`

@@ -1052,7 +1052,7 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
         status: CapabilityStatus::Refused,
         clause: Some(&FORMAT_YAMLS),
         evidence: &["src/plan/mod.rs", "src/lanes/mod.rs"],
-        scope: "Multi-document YAML streams are refused; single-document YAML is supported.",
+        scope: "Format selection refuses multi-document YAML streams; single-document YAML is supported, and generated models read and write YAML streams through the optional yeptris codec.",
         aliases: &["yamls", "yaml-stream", "yaml-streams"],
     },
     CapabilityEntry {
