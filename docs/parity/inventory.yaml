@@ -14,8 +14,8 @@ features:
     ruby_sources: ["lib/lutaml/model/type/base64_binary.rb", "spec/lutaml/model/type/base64_binary_spec.rb"]
     status: "partial"
     open_task: "builtin-follow-ups.adoc#binary"
-    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+    scope: "Generated models emit a validated newtype over the shared binary codec (RFC 4648 alphabet, padded to a multiple of four). Ruby casts any string without validating it, so the rejection-policy difference is unresolved; Ruby JSON/XML corpus cases for encoded bytes, padding and invalid data remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.boolean"
     area: "types"
@@ -30,40 +30,40 @@ features:
     ruby_sources: ["lib/lutaml/model/type/date.rb", "spec/lutaml/model/type/date_spec.rb"]
     status: "partial"
     open_task: "builtin-follow-ups.adoc#calendar"
-    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+    scope: "Generated models emit a validated newtype over the shared Ruby-compatible calendar codec; the plan executor renders UTC offsets as +00:00 and Ruby iso8601 fractional seconds. Ruby-derived lexical vectors pass in tests/values.rs. The recorded parity/person-scalars-json corpus case passes. Timezone boundary and invalid-lexeme Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs", "tests/parity.rs"]
 
   - id: "type.date-time"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/date_time.rb", "spec/lutaml/model/type/date_time_spec.rb"]
     status: "partial"
     open_task: "builtin-follow-ups.adoc#calendar"
-    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+    scope: "Generated models emit a validated newtype over the shared Ruby-compatible calendar codec; the plan executor renders UTC offsets as +00:00 and Ruby iso8601 fractional seconds. Ruby-derived lexical vectors pass in tests/values.rs. The recorded parity/person-scalars-json corpus case passes. Timezone boundary and invalid-lexeme Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs", "tests/parity.rs"]
 
   - id: "type.date-time-with-timezone"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/date_time_with_timezone.rb"]
     status: "partial"
     open_task: "builtin-follow-ups.adoc#calendar"
-    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+    scope: "Generated models emit a validated newtype over the shared Ruby-compatible calendar codec; the plan executor renders UTC offsets as +00:00 and Ruby iso8601 fractional seconds. Ruby-derived lexical vectors pass in tests/values.rs. Timezone boundary and invalid-lexeme Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.date-with-timezone"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/date_with_timezone.rb"]
     status: "partial"
     open_task: "builtin-follow-ups.adoc#calendar"
-    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+    scope: "Generated models emit a validated newtype over the shared Ruby-compatible calendar codec; the plan executor renders UTC offsets as +00:00 and Ruby iso8601 fractional seconds. Ruby-derived lexical vectors pass in tests/values.rs. Timezone boundary and invalid-lexeme Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.day-time-duration"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/day_time_duration.rb"]
     status: "partial"
     open_task: "builtin-follow-ups.adoc#durations"
-    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+    scope: "Generated models emit a validated newtype over the shared duration codec, which validates component syntax and the day-time/year-month subtype restrictions; Ruby-derived vectors pass in tests/values.rs. Ruby round-trip corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.decimal"
     area: "types"
@@ -78,16 +78,16 @@ features:
     ruby_sources: ["lib/lutaml/model/type/duration.rb", "spec/lutaml/model/type/duration_spec.rb"]
     status: "partial"
     open_task: "builtin-follow-ups.adoc#durations"
-    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+    scope: "Generated models emit a validated newtype over the shared duration codec, which validates component syntax and the day-time/year-month subtype restrictions; Ruby-derived vectors pass in tests/values.rs. Ruby round-trip corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.email-address"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/email_address.rb"]
     status: "partial"
     open_task: "builtin-follow-ups.adoc#email"
-    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+    scope: "Generated models emit a validated newtype over the shared email-address codec, which enforces the Ruby metaschema .+@.+ pattern (text on both sides of the at-sign, no newline). Ruby wire corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.float"
     area: "types"
@@ -100,42 +100,42 @@ features:
   - id: "type.g-day"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/g_day.rb"]
-    status: "missing"
+    status: "partial"
     open_task: "builtin-follow-ups.adoc#partial-calendar"
-    scope: "No corresponding builtin implementation in the inspected Rust contract/generator."
-    rust_evidence: ["src/contracts.rs"]
+    scope: "Declared in the contract and LML vocabulary; generated models emit a validated newtype over the shared partial-calendar codec, with timezone-bearing lexemes covered in tests/values.rs. Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.g-month"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/g_month.rb"]
-    status: "missing"
+    status: "partial"
     open_task: "builtin-follow-ups.adoc#partial-calendar"
-    scope: "No corresponding builtin implementation in the inspected Rust contract/generator."
-    rust_evidence: ["src/contracts.rs"]
+    scope: "Declared in the contract and LML vocabulary; generated models emit a validated newtype over the shared partial-calendar codec, with timezone-bearing lexemes covered in tests/values.rs. Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.g-month-day"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/g_month_day.rb"]
-    status: "missing"
+    status: "partial"
     open_task: "builtin-follow-ups.adoc#partial-calendar"
-    scope: "No corresponding builtin implementation in the inspected Rust contract/generator."
-    rust_evidence: ["src/contracts.rs"]
+    scope: "Declared in the contract and LML vocabulary; generated models emit a validated newtype over the shared partial-calendar codec, with timezone-bearing lexemes covered in tests/values.rs. Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.g-year"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/g_year.rb"]
-    status: "missing"
+    status: "partial"
     open_task: "builtin-follow-ups.adoc#partial-calendar"
-    scope: "No corresponding builtin implementation in the inspected Rust contract/generator."
-    rust_evidence: ["src/contracts.rs"]
+    scope: "Declared in the contract and LML vocabulary; generated models emit a validated newtype over the shared partial-calendar codec, with timezone-bearing lexemes covered in tests/values.rs. Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.g-year-month"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/g_year_month.rb"]
-    status: "missing"
+    status: "partial"
     open_task: "builtin-follow-ups.adoc#partial-calendar"
-    scope: "No corresponding builtin implementation in the inspected Rust contract/generator."
-    rust_evidence: ["src/contracts.rs"]
+    scope: "Declared in the contract and LML vocabulary; generated models emit a validated newtype over the shared partial-calendar codec, with timezone-bearing lexemes covered in tests/values.rs. Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.hash"
     area: "types"
@@ -150,8 +150,8 @@ features:
     ruby_sources: ["lib/lutaml/model/type/hex_binary.rb", "spec/lutaml/model/type/hex_binary_spec.rb"]
     status: "partial"
     open_task: "builtin-follow-ups.adoc#binary"
-    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+    scope: "Generated models emit a validated newtype over the shared binary codec (even-length hexadecimal digits). Ruby casts any string without validating it, so the rejection-policy difference is unresolved; Ruby JSON/XML corpus cases for encoded bytes, padding and invalid data remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.hostname"
     area: "types"
@@ -164,10 +164,10 @@ features:
   - id: "type.id-refs"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/id_refs.rb"]
-    status: "missing"
+    status: "partial"
     open_task: "builtin-follow-ups.adoc#identifier-lists"
-    scope: "No corresponding builtin implementation in the inspected Rust contract/generator."
-    rust_evidence: ["src/contracts.rs"]
+    scope: "Declared in the contract and LML vocabulary as a space-separated list; generated models emit a validated newtype over the shared list codec (XML Schema IDREF members). Ruby tokenization, whitespace and invalid-member corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.integer"
     area: "types"
@@ -182,32 +182,32 @@ features:
     ruby_sources: ["lib/lutaml/model/type/ip_v4_address.rb"]
     status: "partial"
     open_task: "builtin-follow-ups.adoc#ip"
-    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+    scope: "Generated models emit a validated newtype over the shared IPv4 codec (dotted-quad octets, no leading zeros). Ruby pattern corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.ip-v6-address"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/ip_v6_address.rb"]
     status: "partial"
     open_task: "builtin-follow-ups.adoc#ip"
-    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+    scope: "Generated models emit a validated newtype over the shared IPv6 codec (RFC3513 text forms and embedded IPv4; a zone id is accepted only on the fe80::/10 link-local prefix). Ruby pattern corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.metaschema-pattern"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/metaschema_pattern.rb"]
     status: "missing"
     open_task: "builtin-follow-ups.adoc#tokens"
-    scope: "No corresponding builtin implementation in the inspected Rust contract/generator."
-    rust_evidence: ["src/contracts.rs"]
+    scope: "Ruby MetaschemaPattern is a mixin that adds pattern-backed valid?/cast/serialize to the NIST metaschema string types, not a standalone value type; the concrete types carry their own rows. No portable shared pattern construct exists, and restriction.pattern metadata is not executable lexical parity."
+    rust_evidence: ["src/contracts.rs", "src/lml/validate/defaults.rs"]
 
   - id: "type.nm-tokens"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/nm_tokens.rb"]
-    status: "missing"
+    status: "partial"
     open_task: "builtin-follow-ups.adoc#identifier-lists"
-    scope: "No corresponding builtin implementation in the inspected Rust contract/generator."
-    rust_evidence: ["src/contracts.rs"]
+    scope: "Declared in the contract and LML vocabulary as a space-separated list; generated models emit a validated newtype over the shared list codec (NMTOKEN members). Ruby tokenization, whitespace and invalid-member corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.non-negative-integer"
     area: "types"
@@ -230,8 +230,8 @@ features:
     ruby_sources: ["lib/lutaml/model/type/qname.rb", "spec/lutaml/model/type/qname_spec.rb"]
     status: "partial"
     open_task: "builtin-follow-ups.adoc#qname"
-    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
+    scope: "Generated models emit a validated newtype over the shared QName codec (optional prefix and NCName local part). Namespace resolution and Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.reference"
     area: "types"
@@ -262,16 +262,16 @@ features:
     ruby_sources: ["lib/lutaml/model/type/time.rb", "spec/lutaml/model/type/time_spec.rb"]
     status: "partial"
     open_task: "builtin-follow-ups.adoc#calendar"
-    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+    scope: "Generated models emit a validated newtype over the shared Ruby-compatible calendar codec; the plan executor renders UTC offsets as +00:00 and Ruby iso8601 fractional seconds. Ruby-derived lexical vectors pass in tests/values.rs. Timezone boundary and invalid-lexeme Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.time-without-date"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/time_without_date.rb", "spec/lutaml/model/type/time_without_date_spec.rb"]
     status: "partial"
     open_task: "builtin-follow-ups.adoc#calendar"
-    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+    scope: "Generated models emit a validated newtype over the shared Ruby-compatible calendar codec; the plan executor renders UTC offsets as +00:00 and Ruby iso8601 fractional seconds. Ruby-derived lexical vectors pass in tests/values.rs. The recorded parity/person-scalars-json corpus case passes. Timezone boundary and invalid-lexeme Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs", "tests/parity.rs"]
 
   - id: "type.token"
     area: "types"
@@ -294,24 +294,24 @@ features:
     ruby_sources: ["lib/lutaml/model/type/uri.rb", "spec/lutaml/model/type/uri_spec.rb"]
     status: "partial"
     open_task: "builtin-follow-ups.adoc#uri"
-    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+    scope: "Generated models emit a validated newtype over the shared URI codec, which rejects control characters, whitespace and empty text. Ruby parsing, serialization and invalid-input corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.uri-reference"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/uri_reference.rb"]
     status: "partial"
     open_task: "builtin-follow-ups.adoc#uri"
-    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+    scope: "Generated models emit a validated newtype over the shared URI-reference codec, which requires trimmed non-empty text without newlines. Ruby parsing, serialization and invalid-input corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.uuid"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/uuid.rb"]
     status: "partial"
     open_task: "builtin-follow-ups.adoc#uuid"
-    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+    scope: "Generated models emit a validated newtype over the shared UUID codec, which enforces the Ruby metaschema pattern (versions 4 and 5, standard variant) and preserves wire spelling. Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.value"
     area: "types"
@@ -326,8 +326,8 @@ features:
     ruby_sources: ["lib/lutaml/model/type/year_month_duration.rb"]
     status: "partial"
     open_task: "builtin-follow-ups.adoc#durations"
-    scope: "Contract type exists; generated consumers require an explicit lexical codec binding. Ruby casting and format parity remain unverified."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
+    scope: "Generated models emit a validated newtype over the shared duration codec, which validates component syntax and the day-time/year-month subtype restrictions; Ruby-derived vectors pass in tests/values.rs. Ruby round-trip corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "collections"
     area: "collections"
@@ -737,8 +737,8 @@ features:
     ruby_sources: ["lib/lutaml/lml.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml/issues/1033"
-    scope: "Generated model LML instance codecs read and write Ruby's default instance syntax, including scalars, lists and nested instances. The pinned Vase LML oracle passes byte-for-byte. Textual LML parser and full executable-runtime behavior remain separate rows."
-    rust_evidence: ["src/codecs/lml.rs", "src/lml/mod.rs", "tests/parity.rs", "tests/lml.rs"]
+    scope: "Generated model LML instance codecs read and write Ruby's default instance syntax, including scalars, lists and nested instances. The pinned Vase LML oracle passes byte-for-byte. The native textual LML document parser (src/lml/parser.rs) and executable runtime (src/lml/runtime.rs) exist with pipeline and live-model tests; full Ruby executor behaviour parity remains open."
+    rust_evidence: ["src/codecs/lml.rs", "src/lml/mod.rs", "src/lml/parser.rs", "src/lml/runtime.rs", "tests/parity.rs", "tests/lml.rs", "tests/lml_pipeline.rs", "tests/live_models.rs"]
     ruby_directory: "lib/lutaml/lml"
 
   - id: "library.path"
