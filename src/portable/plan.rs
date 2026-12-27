@@ -996,6 +996,7 @@ fn compile_model(
                 empty_collection_default: false,
                 render_nil: RenderNil::Omit,
                 render_empty: RenderNil::Omit,
+                render_default: false,
                 custom: rule.custom.clone(),
                 value_map: None,
             });
@@ -1126,6 +1127,7 @@ fn compile_model(
                     empty_collection_default,
                     render_nil,
                     render_empty,
+                    render_default: false,
                     custom: rule.custom.clone(),
                     value_map: None,
                 });
@@ -1141,6 +1143,7 @@ fn compile_model(
                     empty_collection_default,
                     render_nil,
                     render_empty,
+                    render_default: false,
                     custom: rule.custom.clone(),
                     value_map: None,
                 });
@@ -1156,6 +1159,7 @@ fn compile_model(
                     empty_collection_default,
                     render_nil,
                     render_empty,
+                    render_default: false,
                     custom: rule.custom.clone(),
                     value_map: None,
                 });

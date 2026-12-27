@@ -374,6 +374,7 @@ fn kv_scalar(wire: &str, attribute: &str, scalar_type: ScalarType) -> KvRow {
         render_nil: RenderNil::Omit,
         render_empty: RenderNil::Omit,
         custom: None,
+        render_default: false,
         value_map: None,
     }
 }
@@ -583,6 +584,7 @@ fn kv_refusal_clauses_are_named_and_exact() {
         render_nil: RenderNil::Omit,
         render_empty: RenderNil::Omit,
         custom: None,
+        render_default: false,
         value_map: Some(std::collections::BTreeMap::from([(
             "nil".to_string(),
             Value::string("omitted"),

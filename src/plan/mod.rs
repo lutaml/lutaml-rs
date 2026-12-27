@@ -354,6 +354,10 @@ pub enum KvRow {
             deserialize_with = "deserialize_render_empty"
         )]
         render_empty: RenderNil,
+        /// A default-valued attribute stays on the wire (Ruby's
+        /// `render_default: true`); the host decides presence from it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        render_default: bool,
         #[serde(
             default,
             alias = "with",
@@ -397,6 +401,9 @@ pub enum KvRow {
             deserialize_with = "deserialize_render_empty"
         )]
         render_empty: RenderNil,
+        /// See [`KvRow::Scalar::render_default`].
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        render_default: bool,
         #[serde(
             default,
             alias = "with",
@@ -623,6 +630,18 @@ impl KvRow {
             Self::Scalar { render_empty, .. } | Self::Model { render_empty, .. } => *render_empty,
             Self::ChildMap { render_empty, .. } => *render_empty,
             Self::Unmapped { .. } => RenderNil::Omit,
+        }
+    }
+
+    /// Whether a default-valued attribute is rendered (Ruby's
+    /// `render_default: true`). Missing on the legacy wire, so it defaults
+    /// to `false`; child-map rows never carry it.
+    pub fn render_default(&self) -> bool {
+        match self {
+            Self::Scalar { render_default, .. } | Self::Model { render_default, .. } => {
+                *render_default
+            }
+            Self::ChildMap { .. } | Self::Unmapped { .. } => false,
         }
     }
 

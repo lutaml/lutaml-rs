@@ -22,6 +22,7 @@ fn scalar_row(wire: &str, attribute: &str, builtin: BuiltinType, collection: boo
         render_nil: RenderNil::Omit,
         render_empty: RenderNil::Omit,
         custom: None,
+        render_default: false,
         value_map: None,
     }
 }
@@ -42,6 +43,7 @@ fn scalar_row_render(
             absent_action,
             default,
             empty_collection_default,
+            render_default,
             render_empty,
             custom,
             value_map,
@@ -56,6 +58,7 @@ fn scalar_row_render(
             empty_collection_default,
             render_nil,
             render_empty,
+            render_default,
             custom,
             value_map,
         },
@@ -83,6 +86,7 @@ fn model_row(
         render_nil: RenderNil::Omit,
         render_empty: RenderNil::Omit,
         custom: None,
+        render_default: false,
         value_map: None,
     }
 }
@@ -914,6 +918,7 @@ fn refusal_gates_signal_unsupported_shapes() {
         render_nil: RenderNil::Omit,
         render_empty: RenderNil::Omit,
         custom: None,
+        render_default: false,
         value_map: None,
     }];
     let mut custom_graph = PlanGraph::new();
@@ -1939,6 +1944,42 @@ fn plan_wire_parses_render_empty_and_root_map_fields() {
     let rows = graph.plan("parent").unwrap().kv_rows().unwrap();
     assert_eq!(rows[0].render_empty(), RenderNil::AsEmpty);
     assert!(rows[1].is_root_map());
+}
+
+#[test]
+fn plan_wire_parses_render_default_and_omits_it_when_false() {
+    let wire = r#"{
+      "plan_version": 1,
+      "plans": {
+        "parent": {
+          "plan_version": 1, "format": "json", "model": "Parent", "register": null,
+          "rows": [
+            {"kind":"scalar","wire":"dim","attribute":"dim","type":"string",
+             "absent_action":"set","default":"0.1","render_default":true},
+            {"kind":"model","wire":"child","attribute":"child","plan":"child",
+             "absent_action":"set","render_default":true},
+            {"kind":"scalar","wire":"plain","attribute":"plain","type":"string",
+             "absent_action":"set"}
+          ],
+          "unmapped": null
+        },
+        "child": {
+          "plan_version": 1, "format": "json", "model": "Child", "register": null,
+          "rows": [
+            {"kind":"scalar","wire":"id","attribute":"id","type":"string","absent_action":"set"}
+          ],
+          "unmapped": null
+        }
+      }
+    }"#;
+    let graph = PlanGraph::from_json(wire).unwrap();
+    let rows = graph.plan("parent").unwrap().kv_rows().unwrap();
+    assert!(rows[0].render_default());
+    assert!(rows[1].render_default());
+    assert!(!rows[2].render_default());
+    let json = graph.to_json().unwrap();
+    assert_eq!(json.matches("\"render_default\"").count(), 2);
+    assert_eq!(PlanGraph::from_json(&json).unwrap(), graph);
 }
 
 fn delta_plan_graph(format: PlanFormat) -> PlanGraph {
