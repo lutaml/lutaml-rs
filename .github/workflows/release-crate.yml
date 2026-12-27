@@ -85,7 +85,9 @@ jobs:
             }
           fi
       # crates.io trusted publishing (OIDC): each crate's trusted publisher
-      # allows lutaml/lutaml-rs release.yml. No API token is stored.
+      # is bound to this workflow's file name, release-crate.yml (the 0.1.6
+      # attempt under the renamed release.yml was refused with "token is not
+      # valid for crate"). No API token is stored.
       - name: Exchange the OIDC token for a crates.io token
         id: crates-io-auth
         uses: rust-lang/crates-io-auth-action@v1
