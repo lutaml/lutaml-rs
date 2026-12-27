@@ -312,6 +312,7 @@ fn kv_rows() -> Vec<KvRow> {
             render_nil: RenderNil::Omit,
             render_empty: RenderNil::Omit,
             custom: None,
+            render_default: false,
             value_map: None,
         },
         KvRow::Scalar {
@@ -325,6 +326,7 @@ fn kv_rows() -> Vec<KvRow> {
             render_nil: RenderNil::Omit,
             render_empty: RenderNil::Omit,
             custom: None,
+            render_default: false,
             value_map: None,
         },
         KvRow::Scalar {
@@ -338,6 +340,7 @@ fn kv_rows() -> Vec<KvRow> {
             render_nil: RenderNil::Omit,
             render_empty: RenderNil::Omit,
             custom: None,
+            render_default: false,
             value_map: None,
         },
     ]

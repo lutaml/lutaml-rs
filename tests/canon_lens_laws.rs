@@ -84,6 +84,7 @@ fn scalar_row(wire: &str, attribute: &str, builtin: BuiltinType, collection: boo
         render_nil: RenderNil::Omit,
         render_empty: RenderNil::Omit,
         custom: None,
+        render_default: false,
         value_map: None,
     }
 }
@@ -102,6 +103,7 @@ fn model_row(wire: &str, attribute: &str, plan: &str) -> KvRow {
         render_nil: RenderNil::Omit,
         render_empty: RenderNil::Omit,
         custom: None,
+        render_default: false,
         value_map: None,
     }
 }
