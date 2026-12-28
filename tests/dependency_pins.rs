@@ -1,32 +1,32 @@
+fn locked_moxml(lockfile: &str) -> String {
+    let marker = "name = \"moxml\"\nversion = \"";
+    let start = lockfile.find(marker).expect("moxml lockfile entry") + marker.len();
+    lockfile[start..]
+        .split('"')
+        .next()
+        .expect("moxml locked version")
+        .to_owned()
+}
+
 #[test]
 fn documented_moxml_revision_matches_native_and_wasm_pins() {
+    let locked = locked_moxml(include_str!("../Cargo.lock"));
+    assert_eq!(
+        locked,
+        locked_moxml(include_str!("../examples/mml-wasm/Cargo.lock")),
+        "native and wasm example locks must resolve the same moxml version"
+    );
     let manifest = include_str!("../Cargo.toml");
     let dependency = manifest
         .lines()
         .find(|line| line.starts_with("moxml = "))
         .expect("moxml dependency");
-    let version = dependency
-        .split_once("version = \"")
-        .and_then(|(_, value)| value.split('"').next())
-        .map(|value| value.trim_start_matches('='))
-        .expect("moxml version pin");
     assert!(
-        include_str!("../README.md").contains(&format!("`moxml` crate `={version}`")),
-        "README must document the pinned moxml version {version}"
+        !dependency.contains("version = \"="),
+        "moxml is a compatible range, not an exact pin: {dependency}"
     );
-    let source = format!(
-        "name = \"moxml\"\nversion = \"{version}\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\""
+    assert!(
+        include_str!("../README.md").contains(&format!("`moxml` crate (locked at {locked})")),
+        "README must document the locked moxml version {locked}"
     );
-    for (path, lockfile) in [
-        ("Cargo.lock", include_str!("../Cargo.lock")),
-        (
-            "examples/mml-wasm/Cargo.lock",
-            include_str!("../examples/mml-wasm/Cargo.lock"),
-        ),
-    ] {
-        assert!(
-            lockfile.contains(&source),
-            "{path} must resolve the pinned moxml version {version}"
-        );
-    }
 }

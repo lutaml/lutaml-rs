@@ -36,7 +36,7 @@ use crate::lml::bounds::LmlSecurityBounds;
 
 /// Producer metadata excluded from the semantics hash, matching the
 /// parsanol compiler's `SEMANTICS_EXCLUDED` list exactly.
-pub const SEMANTICS_EXCLUDED: [&str; 7] = [
+pub const SEMANTICS_EXCLUDED: [&str; 8] = [
     "checksum",
     "byte_checksum",
     "compiler_version",
@@ -44,6 +44,7 @@ pub const SEMANTICS_EXCLUDED: [&str; 7] = [
     "semantics_hash",
     "validated",
     "model_bindings",
+    "schema_version",
 ];
 
 /// Errors raised while loading, compiling, packing, or extracting from a

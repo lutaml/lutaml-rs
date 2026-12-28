@@ -1,6 +1,6 @@
 [package]
 name = "lutaml-rs"
-version = "0.1.6"
+version = "0.1.7"
 edition = "2021"
 rust-version = "1.85"
 description = "Portable LML contracts and Rust generation interfaces"
@@ -45,10 +45,10 @@ generator = ["dep:serde_yaml", "dep:sha2", "dep:unsafe-libyaml", "dep:moxml"]
 # every build.
 runtime = ["dep:moxml"]
 wasm = ["runtime", "generator", "dep:wasm-bindgen", "dep:serde-wasm-bindgen"]
-# Native XML codecs over the pinned moxml-rs document faces.
+# Native XML codecs over the moxml-rs document faces.
 xml = ["runtime"]
 
-# Native TOML codecs require libteptris (set TEPTRIS_LIB_PATH if needed).
+# Native TOML codecs over the teptris kernel.
 toml = ["runtime", "dep:teptris"]
 
 # Native YAML/JSON plan lanes through yeptris kernels (links libyeptris;
@@ -84,14 +84,17 @@ num-bigint = { version = "=0.4.6", features = ["serde"] }
 num-rational = { version = "=0.4.2", features = ["serde", "num-bigint"] }
 num-traits = "=0.2.19"
 serde_yaml = { version = "=0.9.34", optional = true }
-regex = "=1.13.1"
-sha2 = { version = "=0.10.8", optional = true }
+regex = "1.13.1"
+sha2 = { version = "0.10.8", optional = true }
 wasm-bindgen = { version = "=0.2.100", optional = true }
 serde-wasm-bindgen = { version = "=0.6.5", optional = true }
 unsafe-libyaml = { version = "=0.2.11", optional = true }
-moxml = { version = "=0.1.10", optional = true }
-teptris = { version = "=0.3.35", optional = true, default-features = false }
-yeptris = { version = "=0.6.113", optional = true }
-leptris = { version = "=1.10.3", optional = true }
-parsanol = { version = "=1.8.14", optional = true, default-features = false }
+# Native builds link teptris unconditionally through moxml 0.1.19+; the
+# 0.1.16–0.1.18 range linked the system libteptris without its vendored
+# feature (moxml-rs#57), hence the 0.1.19 floor.
+moxml = { version = "0.1.19", optional = true }
+teptris = { version = "0.4.4", optional = true, default-features = false }
+yeptris = { version = "0.6.113", optional = true }
+leptris = { version = "1.10.3", optional = true }
+parsanol = { version = "1.8.14", optional = true, default-features = false }
 canon-rs = { version = "=0.1.2", optional = true }
