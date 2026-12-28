@@ -1,7 +1,7 @@
 {
   "schema": "lutaml-rs-perf-ledger-v1",
   "harness_version": "1",
-  "generated_at": "2026-12-21T09:38:14Z",
+  "generated_at": "2026-12-28T13:37:02Z",
   "environment": {
     "os": "macos",
     "arch": "aarch64",
@@ -15,7 +15,7 @@
       "runtime",
       "xml"
     ],
-    "git_revision": "bca658a"
+    "git_revision": "cf53d56"
   },
   "options": {
     "iterations": 9,
@@ -296,13 +296,13 @@
       "description": "moxml binding ElementSpec build and serialize over the expressir XML fixture",
       "iterations": 9,
       "warmup": 2,
-      "wall_ns_min": 3202958,
-      "wall_ns_median": 3620125,
-      "wall_ns_mean": 3997430.4444444445,
-      "wall_ns_max": 6854250,
-      "alloc_count": 62660,
-      "alloc_bytes": 10354672,
-      "peak_live_bytes": 4549483,
+      "wall_ns_min": 3895917,
+      "wall_ns_median": 5114041,
+      "wall_ns_mean": 10524569.333333334,
+      "wall_ns_max": 49892292,
+      "alloc_count": 68392,
+      "alloc_bytes": 11278031,
+      "peak_live_bytes": 4943486,
       "output_sha256": "sha256:251fcd312e7b199ad728274ed26641efc4db9c93fbbd870ff06b50940eea8a29"
     },
     "xml.moxml.parse_walk": {
@@ -312,13 +312,13 @@
       "description": "moxml binding parse over the expressir XML fixture plus XmlElement walk",
       "iterations": 9,
       "warmup": 2,
-      "wall_ns_min": 9091834,
-      "wall_ns_median": 9334000,
-      "wall_ns_mean": 9494611.0,
-      "wall_ns_max": 10342041,
-      "alloc_count": 184839,
-      "alloc_bytes": 20598950,
-      "peak_live_bytes": 11724006,
+      "wall_ns_min": 10411667,
+      "wall_ns_median": 46328542,
+      "wall_ns_mean": 40085439.777777776,
+      "wall_ns_max": 72692833,
+      "alloc_count": 205860,
+      "alloc_bytes": 23128347,
+      "peak_live_bytes": 13919974,
       "output_sha256": "sha256:97e36025bfc7cdf75957f738de01584bd8c871dbb9b8f858752080d5aaed50f0"
     }
   }
