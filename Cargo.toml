@@ -1,6 +1,6 @@
 [package]
 name = "lutaml-rs"
-version = "0.1.7"
+version = "0.1.8"
 edition = "2021"
 rust-version = "1.85"
 description = "Portable LML contracts and Rust generation interfaces"
@@ -84,8 +84,8 @@ num-bigint = { version = "=0.4.6", features = ["serde"] }
 num-rational = { version = "=0.4.2", features = ["serde", "num-bigint"] }
 num-traits = "=0.2.19"
 serde_yaml = { version = "=0.9.34", optional = true }
-regex = "1.13.1"
-sha2 = { version = "0.10.8", optional = true }
+regex = "1.13.2"
+sha2 = { version = "0.10.9", optional = true }
 wasm-bindgen = { version = "=0.2.100", optional = true }
 serde-wasm-bindgen = { version = "=0.6.5", optional = true }
 unsafe-libyaml = { version = "=0.2.11", optional = true }
@@ -93,8 +93,8 @@ unsafe-libyaml = { version = "=0.2.11", optional = true }
 # 0.1.16–0.1.18 range linked the system libteptris without its vendored
 # feature (moxml-rs#57), hence the 0.1.19 floor.
 moxml = { version = "0.1.19", optional = true }
-teptris = { version = "0.4.4", optional = true, default-features = false }
-yeptris = { version = "0.6.113", optional = true }
-leptris = { version = "1.10.3", optional = true }
-parsanol = { version = "1.8.14", optional = true, default-features = false }
+teptris = { version = "0.4.7", optional = true, default-features = false }
+yeptris = { version = "0.6.120", optional = true }
+leptris = { version = "1.10.21", optional = true }
+parsanol = { version = "1.8.30", optional = true, default-features = false }
 canon-rs = { version = "=0.1.2", optional = true }
