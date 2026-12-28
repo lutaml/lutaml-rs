@@ -169,14 +169,20 @@ gate rejects a feature-set mismatch.
 (10 cores), macOS arm64, `rustc 1.85.0`, release profile, features
 `["generator"]` (`git_revision` `87ba62a`). `bench/ledger/baseline-xml.json`
 was recorded on the same machine with `rustc 1.99.1` and features
-`["generator", "runtime", "xml"]` (`git_revision` `bca658a`).
-Exact CPU counts, fixture digests and all metrics are in the ledger JSON.
-The default-lane refresh updated the deterministic allocation counts and
-timings recorded after `PortableRuntime::new` began compiling the Hash plan
-graph alongside the JSON, YAML, TOML and XML graphs. The XML-lane refresh
-records the Ruby-default XML layout: `xml.moxml.build_to_xml` now serializes
-element-only content indented by two spaces, so its output digest and
-allocation record moved with the larger output.
+`["generator", "runtime", "xml"]` (`git_revision` `cf53d56`; originally
+`bca658a`). Exact CPU counts, fixture digests and all metrics are in the
+ledger JSON. The default-lane refresh updated the deterministic allocation
+counts and timings recorded after `PortableRuntime::new` began compiling the
+Hash plan graph alongside the JSON, YAML, TOML and XML graphs. The XML-lane
+refresh records the Ruby-default XML layout: `xml.moxml.build_to_xml` now
+serializes element-only content indented by two spaces, so its output digest
+and allocation record moved with the larger output. The moxml 0.1.19
+refresh re-recorded only the two workloads whose metrics moved with the new
+moxml build: `xml.moxml.build_to_xml` (allocations 62,660 → 68,392,
+allocation bytes 10,354,672 → 11,278,031) and `xml.moxml.parse_walk`
+(allocations 184,839 → 205,860, allocation bytes 20,598,950 → 23,128,347);
+the other workloads' allocation counts and output digests are unchanged and
+keep their prior records.
 
 ## Running and refreshing the ledger
 
