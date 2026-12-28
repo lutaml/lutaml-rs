@@ -1,6 +1,6 @@
 [package]
 name = "lutaml"
-version = "0.1.6"
+version = "0.1.7"
 edition = "2021"
 rust-version = "1.85"
 description = "LutaML — portable contracts, canonical values, LML tooling, and native engines"
@@ -27,4 +27,4 @@ grammar = ["lutaml-rs/grammar"]
 canon = ["lutaml-rs/canon"]
 
 [dependencies]
-lutaml-rs = { version = "=0.1.6", path = "../..", default-features = false }
+lutaml-rs = { version = "=0.1.7", path = "../..", default-features = false }

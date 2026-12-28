@@ -188,6 +188,13 @@ fn convert_tree(
                     top.element.text.push_str(&text);
                     top.element.content.push(TreeContent::Cdata(text));
                 }
+                // EntityMode::Keep emits reference nodes; the default
+                // parse expands them to text. Keep the written form.
+                moxml::document::Child::EntityReference(name) => {
+                    let text = format!("&{name};");
+                    top.element.text.push_str(&text);
+                    top.element.content.push(TreeContent::Text(text));
+                }
                 moxml::document::Child::Comment(_)
                 | moxml::document::Child::ProcessingInstruction { .. } => {}
             }

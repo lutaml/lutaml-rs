@@ -553,6 +553,9 @@ pub fn scan(doc: &Doc, ord: usize, spec: &ModelSpec, loc: &str) -> ContractResul
                     });
                 }
             }
+            // Reference nodes only appear under EntityMode::Keep; the
+            // default parse expands entities into text.
+            ContentRow::EntityReference(_) => {}
         }
     }
     if spec.tokens {
@@ -1050,7 +1053,7 @@ pub fn assemble(
         }
         parts.push((
             values.elem_pos.get(index).copied().unwrap_or(index),
-            group.content,
+            std::mem::take(&mut group.content),
         ));
     }
     // An empty content value writes nothing (source: `<r/>`), also for a cdata rule (no empty section).
@@ -1065,7 +1068,7 @@ pub fn assemble(
         values
             .hooks
             .into_iter()
-            .map(|(pos, hook)| (pos, hook.content)),
+            .map(|(pos, mut hook)| (pos, std::mem::take(&mut hook.content))),
     );
     parts.sort_by_key(|(pos, _)| *pos);
     for (_, content) in parts {
@@ -1141,7 +1144,9 @@ pub fn to_xml(id: &str, root: ElementSpec) -> ContractResult<String> {
         .map_err(bad)?
         .to_xml_with(&SerializeOptions {
             xml_declaration: false,
+            expand_empty: false,
             indent: Some(2),
+            ..SerializeOptions::default()
         })
         .map_err(bad)
 }
@@ -1248,6 +1253,9 @@ fn fragment_content(rows: &[ElementRow], content: &[ContentRow]) -> Vec<ContentS
                     data: data.clone(),
                 }
             }
+            // Reference nodes only appear under EntityMode::Keep; the
+            // default parse expands entities into text.
+            ContentRow::EntityReference(name) => ContentSpec::Text(format!("&{name};")),
             ContentRow::Element(ordinal) => {
                 let row = &rows[*ordinal];
                 ContentSpec::Element(ElementSpec {
