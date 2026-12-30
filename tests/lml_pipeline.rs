@@ -237,6 +237,100 @@ fn grammar_lens_blocks_parse_render_and_roundtrip() {
 }
 
 #[test]
+fn document_profiles_parse_projection_declarations_and_roundtrip() {
+    let source = r#"lml "1.0"
+
+profile math {
+  projection mathml { target: "mathml" }
+  projection svg {
+    target: "svg"
+  }
+}
+
+profile iso-standard {
+  class Section.Foreword {
+    role: section
+    content: {
+      title: region(iso-standard.foreword)
+    }
+  }
+  projection clause-html { target: "html" }
+}
+
+models Math {
+  class Formula { attribute body, String }
+}
+"#;
+    let document = parse_lml(source).unwrap();
+    assert_eq!(document.profiles.len(), 2);
+
+    let math = &document.profiles[0];
+    assert_eq!(math.name.as_deref(), Some("math"));
+    assert_eq!(math.projections.len(), 2);
+    assert_eq!(math.projections[0].name.as_deref(), Some("mathml"));
+    assert_eq!(math.projections[0].target.as_deref(), Some("mathml"));
+    assert_eq!(math.projections[1].name.as_deref(), Some("svg"));
+    assert_eq!(math.projections[1].target.as_deref(), Some("svg"));
+
+    let iso_standard = &document.profiles[1];
+    assert_eq!(iso_standard.name.as_deref(), Some("iso-standard"));
+    assert_eq!(iso_standard.projections.len(), 1);
+    assert_eq!(
+        iso_standard.projections[0].name.as_deref(),
+        Some("clause-html")
+    );
+    assert_eq!(iso_standard.projections[0].target.as_deref(), Some("html"));
+
+    let runtime = LmlRuntime::from_lml(source).unwrap();
+    assert_eq!(runtime.model().profiles.len(), 2);
+    assert_eq!(runtime.model().profiles[0].name, "math");
+    assert_eq!(
+        runtime.model().profiles[0].projections,
+        vec![
+            CompiledProjection {
+                name: "mathml".into(),
+                target: "mathml".into(),
+            },
+            CompiledProjection {
+                name: "svg".into(),
+                target: "svg".into(),
+            },
+        ]
+    );
+    let iso_profile = runtime.profile("iso-standard").unwrap();
+    assert_eq!(iso_profile.projections.len(), 1);
+    assert_eq!(iso_profile.projections[0].name, "clause-html");
+    assert_eq!(iso_profile.projections[0].target, "html");
+
+    let canonical = format_canonical(&document);
+    assert!(canonical.contains("profile math {"), "{canonical}");
+    assert!(
+        canonical.contains("  projection mathml { target: \"mathml\" }"),
+        "{canonical}"
+    );
+    assert!(canonical.contains("profile iso-standard {"), "{canonical}");
+    let reparsed = parse_lml(&canonical).unwrap();
+    assert_eq!(reparsed.semantic_value(), document.semantic_value());
+    assert_eq!(format_canonical(&reparsed), canonical);
+
+    let json = to_json(&document).unwrap();
+    let yaml = to_yaml(&document).unwrap();
+    let xml = to_xml(&document).unwrap();
+    for decoded in [
+        from_json(&json).unwrap(),
+        from_yaml(&yaml).unwrap(),
+        from_xml(&xml).unwrap(),
+    ] {
+        assert_eq!(decoded.semantic_value(), document.semantic_value());
+        assert_eq!(decoded.profiles.len(), 2);
+        assert_eq!(
+            decoded.profiles[0].projections[1].target.as_deref(),
+            Some("svg")
+        );
+    }
+}
+
+#[test]
 fn canonical_formatter_quoting_numbers_comments_and_definitions() {
     // Float formatting mirrors Ruby's canonical formatter quirks, including
     // the exponent expansion and its trailing zero for small values.

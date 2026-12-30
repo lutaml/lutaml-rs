@@ -216,6 +216,7 @@ fn document_element(document: &LmlDocument) -> XmlNode {
     children.extend(list_elements("include", &document.include_paths));
     children.extend(document.instances.as_ref().map(instance_collection_element));
     children.extend(document.grammars.iter().map(grammar_element));
+    children.extend(document.profiles.iter().map(profile_element));
     children.extend(document.view_imports.iter().map(view_import_element));
     children.extend(
         document
@@ -931,6 +932,23 @@ fn grammar_element(grammar: &LmlGrammarDeclaration) -> XmlNode {
     node
 }
 
+fn profile_element(profile: &LmlProfile) -> XmlNode {
+    let mut node = XmlNode::element("profile");
+    node.children
+        .extend(opt_text_element("name", &profile.name));
+    for projection in &profile.projections {
+        let mut element = XmlNode::element("projection");
+        element
+            .children
+            .extend(opt_text_element("name", &projection.name));
+        element
+            .children
+            .extend(opt_text_element("target", &projection.target));
+        node.children.push(element);
+    }
+    node
+}
+
 fn view_import_element(import: &LmlViewImport) -> XmlNode {
     let mut node = XmlNode::element("view_import");
     node.children.extend(opt_text_element("path", &import.path));
@@ -1399,6 +1417,11 @@ fn document_from_element(root: &XmlNode) -> LmlDocument {
             .children_named("grammar")
             .into_iter()
             .map(grammar_from)
+            .collect(),
+        profiles: root
+            .children_named("profile")
+            .into_iter()
+            .map(profile_from)
             .collect(),
         view_imports: root
             .children_named("view_import")
@@ -1957,6 +1980,22 @@ fn grammar_from(node: &XmlNode) -> LmlGrammarDeclaration {
         rule: list_text(node, "rule"),
         put: list_text(node, "put"),
         bounds,
+        position: node.position.clone(),
+    }
+}
+
+fn profile_from(node: &XmlNode) -> LmlProfile {
+    LmlProfile {
+        name: opt_text(node, "name"),
+        projections: node
+            .children_named("projection")
+            .into_iter()
+            .map(|child| LmlProjection {
+                name: opt_text(child, "name"),
+                target: opt_text(child, "target"),
+                position: child.position.clone(),
+            })
+            .collect(),
         position: node.position.clone(),
     }
 }

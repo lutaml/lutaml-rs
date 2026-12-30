@@ -35,6 +35,22 @@ pub struct CompiledModel {
     pub primitives: BTreeMap<String, CompiledPrimitive>,
     pub namespaces: BTreeMap<String, LmlNamespace>,
     pub grammars: Vec<LmlGrammarDeclaration>,
+    pub profiles: Vec<CompiledProfile>,
+}
+
+/// A compiled document profile: its name and its projections' names and
+/// targets, in declaration order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CompiledProfile {
+    pub name: String,
+    pub projections: Vec<CompiledProjection>,
+}
+
+/// A compiled projection declaration of a document profile.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CompiledProjection {
+    pub name: String,
+    pub target: String,
 }
 
 #[derive(Clone, Debug)]
@@ -316,6 +332,14 @@ impl LmlRuntime {
             .grammars
             .iter()
             .find(|grammar| grammar.name.as_deref() == Some(name))
+    }
+
+    /// The compiled document profile with the given name, if declared.
+    pub fn profile(&self, name: &str) -> Option<&CompiledProfile> {
+        self.model
+            .profiles
+            .iter()
+            .find(|profile| profile.name == name)
     }
 
     /// The effective security bounds declared by a named grammar, including
@@ -679,6 +703,21 @@ pub fn compile_model(document: &LmlDocument) -> CompiledModel {
             })
             .collect(),
         grammars: document.grammars.clone(),
+        profiles: document
+            .profiles
+            .iter()
+            .map(|profile| CompiledProfile {
+                name: profile.name.clone().unwrap_or_default(),
+                projections: profile
+                    .projections
+                    .iter()
+                    .map(|projection| CompiledProjection {
+                        name: projection.name.clone().unwrap_or_default(),
+                        target: projection.target.clone().unwrap_or_default(),
+                    })
+                    .collect(),
+            })
+            .collect(),
         ..Default::default()
     };
     let mut raw_classes = Vec::new();
@@ -1074,6 +1113,7 @@ fn merge_documents(target: &mut LmlDocument, source: LmlDocument) {
     target.associations.extend(source.associations);
     target.diagrams.extend(source.diagrams);
     target.groups.extend(source.groups);
+    target.profiles.extend(source.profiles);
     if let Some(instances) = source.instances {
         match &mut target.instances {
             Some(existing) => {

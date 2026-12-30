@@ -39,9 +39,9 @@ pub use document::{
     LmlDataType, LmlDerivedField, LmlDiagram, LmlDocument, LmlEnum, LmlFidelity,
     LmlGrammarDeclaration, LmlGroup, LmlInstance, LmlInstanceCollection, LmlInstancesExport,
     LmlInstancesImport, LmlLiteral, LmlMapping, LmlMappingRule, LmlMemberField, LmlNamespace,
-    LmlOperation, LmlOperationParameter, LmlPackage, LmlPrimitiveType, LmlReference,
-    LmlSerializationMapping, LmlStringFormat, LmlUmlClass, LmlValue, LmlValueMap, LmlViewFilter,
-    LmlViewImport, ModelVersions, SourcePosition,
+    LmlOperation, LmlOperationParameter, LmlPackage, LmlPrimitiveType, LmlProfile, LmlProjection,
+    LmlReference, LmlSerializationMapping, LmlStringFormat, LmlUmlClass, LmlValue, LmlValueMap,
+    LmlViewFilter, LmlViewImport, ModelVersions, SourcePosition,
 };
 pub use error::{LmlError, LmlErrorKind, LmlResult};
 pub use executable::{ModelAttribute, ModelCodec, ModelFormat, ModelInstance, ModelValue};
@@ -55,7 +55,8 @@ pub use parse::{parse_lml, parse_lml_with_bounds};
 pub use runtime::{
     compile_model, hydrate_instance, hydrate_instance_with_bounds, load_directory,
     CompiledAttribute, CompiledClass, CompiledDataType, CompiledEnum, CompiledModel,
-    CompiledPrimitive, CompiledTypeRef, HydratedAttribute, HydratedInstance, LmlRuntime,
+    CompiledPrimitive, CompiledProfile, CompiledProjection, CompiledTypeRef, HydratedAttribute,
+    HydratedInstance, LmlRuntime,
 };
 pub use schema::{SchemaOptions, JSON_SCHEMA_DIALECT};
 use sha2::{Digest, Sha256};

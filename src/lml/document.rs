@@ -419,6 +419,8 @@ pub struct LmlDocument {
     #[serde(default, skip_serializing_if = "skip::is_empty")]
     pub grammars: Vec<LmlGrammarDeclaration>,
     #[serde(default, skip_serializing_if = "skip::is_empty")]
+    pub profiles: Vec<LmlProfile>,
+    #[serde(default, skip_serializing_if = "skip::is_empty")]
     pub view_imports: Vec<LmlViewImport>,
     #[serde(default, skip_serializing_if = "skip::is_none")]
     pub show_filter: Option<LmlViewFilter>,
@@ -757,6 +759,33 @@ fn unquote_template(template: &str) -> String {
         .replace("\\n", "\n")
         .replace("\\t", "\t")
         .replace("\\\"", "\"")
+}
+
+/// A document profile: `profile <name> { … }`.
+///
+/// A profile declares the projections the model offers
+/// (Selagraph Extension 3, *Declaring a projection*). The document graph
+/// keeps the profile name and its projection declarations in source order.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LmlProfile {
+    #[serde(default, skip_serializing_if = "skip::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "skip::is_empty")]
+    pub projections: Vec<LmlProjection>,
+    #[serde(skip)]
+    pub position: Option<SourcePosition>,
+}
+
+/// A projection declaration of a document profile:
+/// `projection <name> { target: "<target>" }`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LmlProjection {
+    #[serde(default, skip_serializing_if = "skip::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "skip::is_none")]
+    pub target: Option<String>,
+    #[serde(skip)]
+    pub position: Option<SourcePosition>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

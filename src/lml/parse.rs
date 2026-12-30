@@ -755,6 +755,11 @@ impl<'a> Parser<'a> {
                 document.grammars.push(self.parse_grammar_declaration()?);
                 continue;
             }
+            if self.peek_keyword("profile") {
+                self.consume_keyword_now("profile");
+                document.profiles.push(self.parse_profile_declaration()?);
+                continue;
+            }
             if self.peek_keyword("instances") {
                 self.consume_keyword_now("instances");
                 let collection = self.parse_instances_collection()?;
@@ -2197,6 +2202,196 @@ impl<'a> Parser<'a> {
             ))
         })?;
         grammar.bounds.set(kind, value);
+        Ok(())
+    }
+
+    // ---- document profiles ----
+
+    /// Read a profile or projection name: a quoted scalar, or a bare name
+    /// word. Bare names allow hyphens and dots (`iso-standard`,
+    /// `clause-html`), unlike [`Self::read_word`], which stops at `-` for
+    /// signed numbers.
+    fn read_profile_name(&mut self) -> LmlResult<String> {
+        self.skip_trivia()?;
+        if matches!(self.peek_char(), Some('"' | '\'')) {
+            return self.read_quoted_raw();
+        }
+        let start = self.pos;
+        while let Some(ch) = self.peek_char() {
+            if ch.is_whitespace() || matches!(ch, '{' | '}' | ';' | ',' | ':' | '=') {
+                break;
+            }
+            self.bump();
+        }
+        if self.pos == start {
+            return Err(self.error("expected a name"));
+        }
+        Ok(self.src[start..self.pos].to_string())
+    }
+
+    /// Parse a top-level `profile <name> { … }` declaration.
+    ///
+    /// The profile body carries `projection <name> { target: "<target>" }`
+    /// declarations. Other document-profile members (class title bindings
+    /// and similar blocks from the Selagraph specification) are balanced and
+    /// skipped so a model file that declares them still loads.
+    fn parse_profile_declaration(&mut self) -> LmlResult<LmlProfile> {
+        let start = self.pos - "profile".len();
+        let name = self.read_profile_name()?;
+        let mut profile = LmlProfile {
+            name: Some(name),
+            position: Some(self.location(start)),
+            ..Default::default()
+        };
+        self.expect_char('{')?;
+        loop {
+            self.skip_trivia()?;
+            if self.consume_char('}') {
+                break;
+            }
+            if self.eof() {
+                return Err(self.error("unterminated profile block"));
+            }
+            if self.peek_keyword("projection") {
+                self.consume_keyword_now("projection");
+                profile
+                    .projections
+                    .push(self.parse_projection_declaration()?);
+            } else {
+                self.skip_profile_member()?;
+            }
+        }
+        profile.position =
+            Some(self.location_with_length(start, Some(self.pos.saturating_sub(start))));
+        Ok(profile)
+    }
+
+    fn parse_projection_declaration(&mut self) -> LmlResult<LmlProjection> {
+        let start = self.pos - "projection".len();
+        let name = self.read_profile_name()?;
+        let mut projection = LmlProjection {
+            name: Some(name),
+            position: Some(self.location(start)),
+            ..Default::default()
+        };
+        self.expect_char('{')?;
+        loop {
+            self.skip_trivia()?;
+            if self.consume_char('}') {
+                break;
+            }
+            if self.eof() {
+                return Err(self.error("unterminated projection block"));
+            }
+            if self.peek_keyword("target") {
+                self.consume_keyword_now("target");
+                self.skip_trivia()?;
+                let _ = self.consume_char(':');
+                projection.target = Some(self.read_scalar()?);
+            } else {
+                self.skip_profile_member()?;
+            }
+        }
+        projection.position =
+            Some(self.location_with_length(start, Some(self.pos.saturating_sub(start))));
+        Ok(projection)
+    }
+
+    /// Skip one profile-body member the parser does not model, preserving
+    /// strings, comments, and balanced braces.
+    fn skip_profile_member(&mut self) -> LmlResult<()> {
+        loop {
+            if self.eof() {
+                return Ok(());
+            }
+            if self.rest().starts_with("//") {
+                while let Some(ch) = self.bump() {
+                    if ch == '\n' {
+                        break;
+                    }
+                }
+                return Ok(());
+            }
+            if self.rest().starts_with("/*") {
+                self.pos += 2;
+                match self.rest().find("*/") {
+                    Some(end) => self.pos += end + 2,
+                    None => {
+                        return Err(
+                            self.error_with_code("parse/LML-002", "unterminated block comment")
+                        )
+                    }
+                }
+                continue;
+            }
+            match self.peek_char() {
+                Some('"') | Some('\'') => {
+                    let _ = self.read_quoted_raw()?;
+                }
+                Some('{') => {
+                    self.skip_balanced_profile_braces()?;
+                    return Ok(());
+                }
+                Some('\n' | '\r' | ';') => {
+                    self.bump();
+                    return Ok(());
+                }
+                Some('}') => return Ok(()),
+                Some(_) => {
+                    self.bump();
+                }
+                None => return Ok(()),
+            }
+        }
+    }
+
+    fn skip_balanced_profile_braces(&mut self) -> LmlResult<()> {
+        if !self.consume_char('{') {
+            return Ok(());
+        }
+        let mut depth = 1usize;
+        while depth > 0 {
+            if self.eof() {
+                return Err(self.error("unterminated profile block"));
+            }
+            if self.rest().starts_with("//") {
+                while let Some(ch) = self.bump() {
+                    if ch == '\n' {
+                        break;
+                    }
+                }
+                continue;
+            }
+            if self.rest().starts_with("/*") {
+                self.pos += 2;
+                match self.rest().find("*/") {
+                    Some(end) => self.pos += end + 2,
+                    None => {
+                        return Err(
+                            self.error_with_code("parse/LML-002", "unterminated block comment")
+                        )
+                    }
+                }
+                continue;
+            }
+            match self.peek_char() {
+                Some('"') | Some('\'') => {
+                    let _ = self.read_quoted_raw()?;
+                }
+                Some('{') => {
+                    self.bump();
+                    depth += 1;
+                }
+                Some('}') => {
+                    self.bump();
+                    depth -= 1;
+                }
+                Some(_) => {
+                    self.bump();
+                }
+                None => return Err(self.error("unterminated profile block")),
+            }
+        }
         Ok(())
     }
 

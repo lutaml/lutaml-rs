@@ -101,6 +101,17 @@ variable or runtime probe changes the result.
 | The Python binding (`lutaml/lutaml-py`) is not extended with the new include-manifest or schema-generation APIs.
 |===
 
+== Document profiles
+
+`profile <name> { … }` blocks parse at the document level, carrying
+`projection <name> { target: "<target>" }` declarations into
+`LmlDocument::profiles`. The compiled view exposes them as
+`CompiledModel::profiles`, each `CompiledProfile` carrying its name and its
+`CompiledProjection` names and targets. Other document-profile members
+(class title bindings and similar blocks) are balanced and skipped, so a
+model file that declares them still loads. Profiles survive JSON, YAML, and
+XML transfers and render in the canonical LML form.
+
 == Include and require resolution
 
 `src/lml/include.rs` ports `Lutaml::Lml::IncludeResolver` onto the native

@@ -196,6 +196,7 @@ impl<'a> CanonicalFormatter<'a> {
         }
         self.render_views();
         self.render_grammars();
+        self.render_profiles();
     }
 
     fn render_scope(&mut self) {
@@ -333,6 +334,26 @@ impl<'a> CanonicalFormatter<'a> {
                     }
                     for (key, value) in grammar.bounds.grammar_entries() {
                         f.line(format!("{key} {value}"));
+                    }
+                });
+            });
+        }
+    }
+
+    fn render_profiles(&mut self) {
+        let profiles = self.document.profiles.clone();
+        for profile in &profiles {
+            let profile = profile.clone();
+            self.top(move |f| {
+                let header = format!("profile {}", profile.name.as_deref().unwrap_or_default());
+                f.render_block(&header, |f| {
+                    for projection in &profile.projections {
+                        let name = projection.name.as_deref().unwrap_or_default();
+                        let target = projection.target.as_deref().unwrap_or_default();
+                        f.line(format!(
+                            "projection {name} {{ target: {} }}",
+                            quote_always(target)
+                        ));
                     }
                 });
             });
