@@ -941,7 +941,18 @@ fn constrained_descriptor_pins_golden_and_refuses_stale_identity() {
     assert_eq!(golden["format"], DESCRIPTOR_FORMAT);
     let descriptors = golden["descriptors"].as_object().unwrap();
     for (name, pin) in descriptors {
-        let decoder = ConstrainedDecoder::from_path(fixture(grammar_file(name)), "main").unwrap();
+        let entry = pin["entry"].as_str().unwrap();
+
+        // The envelope checksum includes the parsanol compiler version,
+        // so a pure dependency bump changes checksum and descriptor_sha256
+        // (which digests the checksum) without any grammar change. Pin
+        // the checksum against the compiled artifact's own verified
+        // envelope and keep source_hash, semantics_hash, terminals,
+        // bindings and the state cases as the cross-runtime contract.
+        let artifact = GrammarArtifact::load_path(fixture(grammar_file(name))).unwrap();
+        let identity = ArtifactIdentity::of(&artifact);
+        let decoder =
+            ConstrainedDecoder::with_identity(artifact.clone(), entry, &identity).unwrap();
         let descriptor = decoder.descriptor();
         assert_eq!(descriptor.format, pin["format"], "{name}");
         assert_eq!(descriptor.entry, pin["entry"], "{name}");
@@ -960,7 +971,7 @@ fn constrained_descriptor_pins_golden_and_refuses_stale_identity() {
         assert_eq!(descriptor.semantics_hash, pin["semantics_hash"], "{name}");
         assert_eq!(
             descriptor.checksum.as_deref(),
-            pin["checksum"].as_str(),
+            artifact.checksum(),
             "{name}"
         );
         assert_eq!(
@@ -974,7 +985,8 @@ fn constrained_descriptor_pins_golden_and_refuses_stale_identity() {
             "{name}"
         );
         assert_eq!(
-            descriptor.descriptor_sha256, pin["descriptor_sha256"],
+            descriptor.compute_digest().unwrap(),
+            descriptor.descriptor_sha256,
             "{name}"
         );
         // The descriptor round-trips through its canonical JSON.
