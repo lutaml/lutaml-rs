@@ -536,32 +536,41 @@ impl<'a> Generator<'a> {
                     namespace.uri.as_deref().unwrap_or(""),
                     namespace.prefix.as_deref().unwrap_or("")
                 );
-                if let Some(_) = self.inline_namespace_constants.get(&key) {
-                    continue;
+                match self.inline_namespace_constants.entry(key) {
+                    std::collections::btree_map::Entry::Occupied(_) => continue,
+                    std::collections::btree_map::Entry::Vacant(entry) => {
+                        let leaf = name.split("::").last().unwrap_or(&name);
+                        let constant = Self::unique_constant_in(
+                            &mut self.used_constants,
+                            &format!("{leaf}XmlNamespace"),
+                        );
+                        self.namespace_specs.insert(
+                            constant.clone(),
+                            NamespaceSpec {
+                                constant: constant.clone(),
+                                uri: namespace.uri.clone().unwrap_or_default(),
+                                prefix: namespace.prefix.clone().unwrap_or_default(),
+                            },
+                        );
+                        entry.insert(constant);
+                    }
                 }
-                let leaf = name.split("::").last().unwrap_or(&name);
-                let constant = self.unique_constant(&format!("{leaf}XmlNamespace"));
-                self.namespace_specs.insert(
-                    constant.clone(),
-                    NamespaceSpec {
-                        constant: constant.clone(),
-                        uri: namespace.uri.clone().unwrap_or_default(),
-                        prefix: namespace.prefix.clone().unwrap_or_default(),
-                    },
-                );
-                self.inline_namespace_constants.insert(key, constant);
             }
         }
     }
 
     fn unique_constant(&mut self, base: &str) -> String {
+        Self::unique_constant_in(&mut self.used_constants, base)
+    }
+
+    fn unique_constant_in(used: &mut std::collections::BTreeSet<String>, base: &str) -> String {
         let mut candidate = base.to_string();
         let mut index = 1;
-        while self.used_constants.contains(&candidate) {
+        while used.contains(&candidate) {
             index += 1;
             candidate = format!("{base}{index}");
         }
-        self.used_constants.insert(candidate.clone());
+        used.insert(candidate.clone());
         candidate
     }
 
