@@ -1824,9 +1824,14 @@ impl<'a> Parser<'a> {
         }
         self.skip_trivia()?;
         let mut return_type = None;
+        let mut return_cardinality = None;
         if self.consume_char(':') {
             let (kind, _) = self.read_type_token()?;
             return_type = Some(kind);
+            self.skip_trivia()?;
+            if self.peek_char() == Some('[') {
+                return_cardinality = Some(self.parse_cardinality_bracket()?);
+            }
         }
         let mut stereotypes = Vec::new();
         self.skip_trivia()?;
@@ -1850,6 +1855,7 @@ impl<'a> Parser<'a> {
             visibility: visibility.to_string(),
             id: None,
             return_type,
+            return_cardinality,
             parameter_type: None,
             is_static: false,
             is_abstract: false,

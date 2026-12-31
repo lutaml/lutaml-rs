@@ -638,7 +638,12 @@ fn operation_element(operation: &LmlOperation) -> XmlNode {
     }
     node.children.extend(opt_text_element("id", &operation.id));
     node.children
-        .extend(opt_text_element("return_type", &operation.return_type));
+        .extend(opt_text_element("return_type", &operation.return_type))
+        .extend(operation.return_cardinality.as_ref().map(|cardinality| {
+            let mut element = cardinality_element(cardinality);
+            element.name = "return_cardinality".into();
+            element
+        }));
     node.children.extend(opt_text_element(
         "parameter_type",
         &operation.parameter_type,
@@ -1788,6 +1793,7 @@ fn operation_from(node: &XmlNode) -> LmlOperation {
         visibility: visibility_or_default(node),
         id: opt_text(node, "id"),
         return_type: opt_text(node, "return_type"),
+        return_cardinality: cardinality_from(node, "return_cardinality"),
         parameter_type: opt_text(node, "parameter_type"),
         is_static: present_bool(node, "is_static"),
         is_abstract: present_bool(node, "is_abstract"),

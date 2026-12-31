@@ -20,6 +20,10 @@ use super::error::{LmlError, LmlResult};
 use super::formatter::format_canonical;
 use super::include::{self, IncludeFile};
 use super::parse::{parse_lml, parse_lml_with_bounds};
+use super::profile::{
+    resolve_profile_requirements, LmlProfile, ProfileCapability, ProfileDiagnostic,
+    ProfileDocumentResolution, ProfileRegistry, ProfileRequirement,
+};
 use super::transfer;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -329,6 +333,59 @@ impl LmlRuntime {
     /// further materialization.
     pub fn validate_bounds(&self, bounds: &LmlSecurityBounds) -> LmlResult<()> {
         bounds.validate_document(&self.document)
+    }
+
+    // ---- profiles ----
+
+    /// Inline profile manifests declared by the runtime document, leniently.
+    pub fn profiles(&self) -> Vec<LmlProfile> {
+        self.document.profiles()
+    }
+
+    /// The first inline profile manifest named `name`.
+    pub fn profile(&self, name: &str) -> Option<LmlProfile> {
+        self.profiles().into_iter().find(|profile| profile.name == name)
+    }
+
+    /// The document's parsed profile requirements (`require "<profile>/<version>"`).
+    pub fn profile_requirements(&self) -> Vec<ProfileRequirement> {
+        self.document.profile_requirements()
+    }
+
+    /// Resolve and validate the document's profile requirements against a
+    /// registry. Never executes profile semantics.
+    pub fn resolve_profiles(&self, registry: &ProfileRegistry) -> ProfileDocumentResolution {
+        resolve_profile_requirements(&self.document, registry)
+    }
+
+    /// Structured profile diagnostics with spans; empty when valid.
+    pub fn profile_diagnostics(&self, registry: &ProfileRegistry) -> Vec<ProfileDiagnostic> {
+        self.resolve_profiles(registry).diagnostics
+    }
+
+    /// The capability declaration for the document's profile requirements
+    /// (and any inline manifest it declares).
+    pub fn profile_capabilities(&self, registry: &ProfileRegistry) -> Vec<ProfileCapability> {
+        self.resolve_profiles(registry).capabilities
+    }
+
+    /// Validate the profile contract; returns the first error-severity
+    /// diagnostic as a structured `LmlError` when the document violates it.
+    pub fn validate_profiles(&self, registry: &ProfileRegistry) -> LmlResult<()> {
+        let resolution = self.resolve_profiles(registry);
+        if let Some(first) = resolution
+            .diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.is_error())
+        {
+            return Err(first.to_lml_error());
+        }
+        Ok(())
+    }
+
+    /// Validate the runtime document as a profile manifest and return it.
+    pub fn validate_profile_manifest(&self) -> LmlResult<LmlProfile> {
+        LmlProfile::from_document(&self.document)
     }
 
     // ---- writeback ----

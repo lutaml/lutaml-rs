@@ -1005,6 +1005,8 @@ pub struct LmlOperation {
     #[serde(default, skip_serializing_if = "skip::is_none")]
     pub return_type: Option<String>,
     #[serde(default, skip_serializing_if = "skip::is_none")]
+    pub return_cardinality: Option<LmlCardinality>,
+    #[serde(default, skip_serializing_if = "skip::is_none")]
     pub parameter_type: Option<String>,
     #[serde(default, skip_serializing_if = "skip::is_false")]
     pub is_static: bool,

@@ -16,6 +16,7 @@ pub mod include;
 pub mod live;
 pub mod model_schema;
 pub mod parse;
+pub mod profile;
 #[cfg(all(feature = "grammar", not(test)))]
 pub mod parser;
 pub mod ruby_source;
@@ -61,6 +62,11 @@ pub use model_schema::{
     ModelSchemaLayer,
 };
 pub use parse::{parse_lml, parse_lml_with_bounds};
+pub use profile::{
+    manifest_instances, resolve_profile_requirements, LmlProfile, ProfileCapability,
+    ProfileDiagnostic, ProfileDocumentResolution, ProfileRegistry, ProfileRequirement,
+    ProfileResolution, NAMESPACE_ALIASES, RESERVED_NAMESPACES,
+};
 pub use ruby_source::{generate_ruby, generate_ruby_sources, write_ruby_sources, SourceMap};
 pub use runtime::{
     compile_model, hydrate_instance, hydrate_instance_with_bounds, load_directory,
