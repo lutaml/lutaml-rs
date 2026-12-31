@@ -1,5 +1,5 @@
 // Generated model-specific JSON codecs. Schema declarations are compiled out.
-#![allow(unused_mut)]
+#![allow(unused_mut, clippy::collapsible_if)]
 use super::models::*;
 use super::contracts::{ContractError, ContractResult, ErrorReason};
 use serde_json::{Value, Map};

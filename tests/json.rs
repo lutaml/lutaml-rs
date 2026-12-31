@@ -584,6 +584,11 @@ fn emitted_consumer_compiles_and_executes_json_behavior() {
         include_str!("../src/values/lexical.rs"),
     )
     .unwrap();
+    std::fs::write(
+        dir.join("src/values/facets.rs"),
+        include_str!("../src/values/facets.rs"),
+    )
+    .unwrap();
     std::fs::write(dir.join("src/lib.rs"),format!("pub mod contracts {{ pub use lutaml_rs::contracts::*; }}\npub mod values;\npub mod models;\npub mod json_codecs;\n{}",include_str!("../src/codecs/consumer_tests.rs.txt"))).unwrap();
     let manifest = format!(
         r#"[package]
@@ -594,6 +599,7 @@ edition="2021"
 lutaml-rs={{path={}}}
 serde={{version="1.0",features=["derive"]}}
 serde_json={{version="1.0",features=["arbitrary_precision"]}}
+regex="=1.13.2"
 num-bigint="=0.4.6"
 num-rational="=0.4.2"
 num-traits="=0.2.19"
@@ -682,11 +688,16 @@ fn run_consumer(
         include_str!("../src/values/lexical.rs"),
     )
     .unwrap();
+    std::fs::write(
+        dir.join("src/values/facets.rs"),
+        include_str!("../src/values/facets.rs"),
+    )
+    .unwrap();
     std::fs::write(dir.join("src/lib.rs"),format!("pub mod contracts {{ pub use lutaml_rs::contracts::*; }}\npub mod values;\npub mod models;\npub mod json_codecs;\n{lib_tail}")).unwrap();
     std::fs::write(
         dir.join("Cargo.toml"),
         format!(
-            "[package]\nname=\"{name}\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nlutaml-rs={{path={}}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\"]}}\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\n",
+            "[package]\nname=\"{name}\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nlutaml-rs={{path={}}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\"]}}\nregex=\"=1.13.2\"\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\n",
             serde_json::to_string(root.to_str().unwrap()).unwrap()
         ),
     )
