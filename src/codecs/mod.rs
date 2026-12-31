@@ -527,8 +527,10 @@ fn check_rule(rule: &KeyRule, id: &str, toml: bool) -> ContractResult<()> {
         for (is_empty, action) in [(false, &policy.nil), (true, &policy.empty)] {
             match action {
                 // Ruby KeyValue::Mapping#validate! refuses :as_blank: key-value
-                // mappings use :as_empty for explicit empty values.
-                RenderAction::Blank | RenderAction::AsBlank => {
+                // mappings use :as_empty for explicit empty values. :blank
+                // itself remains a valid empty-render action in the portable
+                // policy vocabulary.
+                RenderAction::AsBlank => {
                     return Err(fail(
                         id,
                         &rule.to,
