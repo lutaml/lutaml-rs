@@ -505,8 +505,8 @@ not a parity-inventory feature.
 |`model-formats.adoc`
 
 |#154
-|—
-|Serialization profiles refusal, `model-formats.adoc`.
+|`format.serialization-profile`
+|Serialization profiles, `model-formats.adoc`.
 
 |#155
 |`format.json`, `json.generator-options`

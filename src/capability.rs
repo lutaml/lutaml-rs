@@ -294,6 +294,23 @@ pub static FORMAT_UNSUPPORTED: RefusalClause = RefusalClause::new(
     "the format is not one of the supported lutaml-rs serialization formats (xml, json, yaml, yamls, jsonl, toml, hash, lml)",
 );
 
+pub static STREAM_FULL_TREE_REQUIRED: RefusalClause = RefusalClause::new(
+    "stream.full-tree-required",
+    "the requested streaming shape has no record boundary and requires whole-tree resolution (single-document json/yaml/toml/hash plans, or xml without a declared record element)",
+);
+pub static STREAM_LANE_UNAVAILABLE: RefusalClause = RefusalClause::new(
+    "stream.lane-unavailable",
+    "the format's native streaming lane is not compiled into this build (enable the yaml or leptris feature)",
+);
+pub static STREAM_XML_UNSUPPORTED_ROOT_CONTENT: RefusalClause = RefusalClause::new(
+    "stream.xml.unsupported-root-content",
+    "xml root attributes, mixed root text and non-record root sibling elements have no record-level representation; nested record paths require whole-tree resolution",
+);
+pub static STREAM_XML_WRAPPER_EMIT: RefusalClause = RefusalClause::new(
+    "stream.xml.wrapper-emit",
+    "wrapper-framed xml emission requires whole-document assembly; the engine serializer emits one complete tree at a time",
+);
+
 /// Every named clause in the catalogue, for enumeration and tests.
 pub static REFUSAL_CLAUSES: &[&RefusalClause] = &[
     &MODEL_EXECUTABLE_DEFAULT,
@@ -317,6 +334,10 @@ pub static REFUSAL_CLAUSES: &[&RefusalClause] = &[
     &MODEL_IMPERATIVE_ELEMENT_ORDER,
     &FORMAT_CUSTOM_ADAPTER,
     &FORMAT_UNSUPPORTED,
+    &STREAM_FULL_TREE_REQUIRED,
+    &STREAM_LANE_UNAVAILABLE,
+    &STREAM_XML_UNSUPPORTED_ROOT_CONTENT,
+    &STREAM_XML_WRAPPER_EMIT,
 ];
 
 // ---- Model and validation capability matrix ---------------------------------
@@ -1374,6 +1395,64 @@ pub static EXECUTION_CAPABILITIES: &[CapabilityEntry] = &[
         ],
         scope: "Model, JSON and XML emitters generate deterministic Rust types, codecs and validation hooks from the same bundle identity.",
         aliases: &["generated-codecs", "codecs", "generation"],
+    },
+    CapabilityEntry {
+        id: "execution.streaming",
+        area: CapabilityArea::Execution,
+        title: "Bounded-memory streaming",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &[
+            "src/stream/mod.rs",
+            "src/stream/jsonl.rs",
+            "src/stream/yamls.rs",
+            "src/stream/xml.rs",
+            "src/bin/stream-report.rs",
+            "tests/streaming.rs",
+            "docs/streaming.adoc",
+        ],
+        scope: "Record-at-a-time plan execution with explicit record/byte/time bounds, cooperative cancellation, pull backpressure and per-record complement preservation: JSONL streams incrementally from any BufRead; YAMLS streams document-at-a-time over the yeptris stream iterator and XML streams repeated record elements over the leptris SAX parser (both slice-based engines buffer the caller's input). Single-document formats and wrapper-framed XML emission refuse with named clauses.",
+        aliases: &["streaming", "bounded-streaming", "stream", "record-stream"],
+    },
+    CapabilityEntry {
+        id: "stream.full-tree-required",
+        area: CapabilityArea::Execution,
+        title: "Whole-tree shapes (streaming refusal)",
+        status: CapabilityStatus::Refused,
+        clause: Some(&STREAM_FULL_TREE_REQUIRED),
+        evidence: &["src/stream/mod.rs", "tests/streaming.rs", "docs/streaming.adoc"],
+        scope: "Refused by name: single-document json/yaml/toml/hash plans and xml plans without a declared record element have no streaming record boundary. Use the batch lane.",
+        aliases: &["full-tree-required"],
+    },
+    CapabilityEntry {
+        id: "stream.lane-unavailable",
+        area: CapabilityArea::Execution,
+        title: "Streaming lane not compiled",
+        status: CapabilityStatus::Refused,
+        clause: Some(&STREAM_LANE_UNAVAILABLE),
+        evidence: &["src/stream/mod.rs", "src/portable/wasm.rs", "tests/streaming.rs"],
+        scope: "Refused by name when the format's streaming lane is not compiled into the build (yaml for YAMLS, leptris for XML); the WASM surface reports the same refusal.",
+        aliases: &["lane-unavailable"],
+    },
+    CapabilityEntry {
+        id: "stream.xml.unsupported-root-content",
+        area: CapabilityArea::Execution,
+        title: "XML root content outside record elements",
+        status: CapabilityStatus::Refused,
+        clause: Some(&STREAM_XML_UNSUPPORTED_ROOT_CONTENT),
+        evidence: &["src/stream/xml.rs", "tests/streaming.rs", "docs/streaming.adoc"],
+        scope: "Refused by name: root attributes, mixed root text and non-record root sibling elements have no per-record representation; nested record paths and wrapper-level content require the batch full-tree lane.",
+        aliases: &["unsupported-root-content"],
+    },
+    CapabilityEntry {
+        id: "stream.xml.wrapper-emit",
+        area: CapabilityArea::Execution,
+        title: "Wrapper-framed XML stream emission",
+        status: CapabilityStatus::Refused,
+        clause: Some(&STREAM_XML_WRAPPER_EMIT),
+        evidence: &["src/stream/xml.rs", "tests/streaming.rs", "docs/streaming.adoc"],
+        scope: "Refused by name: the leptris serializer emits one complete document tree at a time, so a wrapper root spanning all records requires whole-document assembly. Records emit as standalone XML documents or through the batch lane.",
+        aliases: &["wrapper-emit"],
     },
 ];
 
