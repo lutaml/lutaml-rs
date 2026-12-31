@@ -19,8 +19,9 @@ directory: 40 type files and 19 format directories remain covered.
 |Status |Count |Rows
 
 |passing
-|2
-|`collections.sorting`, `render-default` — each carries recorded
+|6
+|`collections`, `collections.sorting`, `register`, `namespace`,
+`type-substitution`, `render-default` — each carries recorded
 `promotion_evidence` under the criteria below.
 
 |partial
@@ -30,18 +31,20 @@ directory: 40 type files and 19 format directories remain covered.
 `builtin-follow-ups.adoc` card from `open_task`.
 
 |missing
-|4
-|`type.metaschema-pattern`, `value-map`, `validation-framework`, `liquid` —
-each maps to its specific tracking issue.
+|1
+|`when-attribute` — maps to its specific tracking issue.
 
 |ruby-host-only
-|6
-|`type.uninitialized-class-guard`, `custom-collections`, `transforms.ruby-proc`,
-`register.runtime`, `namespace.ruby-binding`, `library.native-bridge` — kept
-outside the pass denominator; `transforms.ruby-proc` has no tracking issue.
+|16
+|`type.uninitialized-class-guard`, `type.reference`, `custom-collections`,
+`transforms`, `transforms.ruby-proc`, `consolidation`, `organization`,
+`imperative-element-order`, `executable-default`, `custom-method`, `delegate`,
+`derived-attribute`, `evolution-executable`, `register.runtime`,
+`namespace.ruby-binding`, `library.native-bridge` — kept outside the pass
+denominator; `transforms.ruby-proc` has no tracking issue.
 |===
 
-Total: 104 features. The 96 partial and missing rows are mapped to the
+Total: 115 features. The 93 partial and missing rows are mapped to the
 specific capability issues #113–#136 and #138–#160; #106 is a consumer
 integration request (external `model_schema.json` lowering) and has no
 inventory row. See <<tracking-issue-map>> for the issue-to-feature mapping.
@@ -120,21 +123,28 @@ An explicit unsupported-feature refusal does not count as support.
 |ruby-host-only
 |The feature is intrinsically a Ruby host mechanism, with a reason in `scope`.
 This is not a waiver for portable user-visible behavior: Liquid, for example,
-remains missing rather than being excluded just because Ruby uses a gem.
+is tracked as `partial` for its portable drop projection rather than excluded
+just because Ruby uses a gem.
 |===
 
-The initial baseline recorded no `passing` rows. The #187 refresh promotes only
-rows whose complete declared scope now carries recorded evidence:
+The initial baseline recorded no `passing` rows. The #187 refresh promoted
 `collections.sorting` (the Ruby `custom_collection_spec.rb` fixture replayed as
 `collection-sorting/descending-id`, plus named JSON and XML tests for
 string/token/integer keys, exact ordering, ties and missing keys) and
 `render-default` (the passing preservation `state-absent` and `state-empty`
-corpus cases plus the JSON and XML default-provenance matrices). Every other row remains `partial` because
-its scope names an open remainder. In particular, schema YAML input is not a
-generated YAML model codec, and neutral Hash storage is not proof of Ruby
-Hash-format parity. Unimplemented formats' scopes include their mapping, parse,
-emission and option behavior; JSON generator options and XML document/content
-options are tracked separately.
+corpus cases plus the JSON and XML default-provenance matrices). The 2026-12-31
+reconciliation promotes four additional rows whose complete declared scope now
+carries recorded evidence: `collections` (lazy absent-state storage,
+`initialize_empty` and per-instance isolation, replayed through the
+`preservation/cardinality-*` and `preservation/state-*` cases), `register`
+(`register-resolution/register-one-json` and `register-two-json`), `namespace`
+(`register-resolution/namespace-one-xml` and `namespace-two-xml`) and
+`type-substitution` (`type-substitution/substitution-json`). Every other row
+remains `partial` or `missing` because its scope names an open remainder. In
+particular, schema YAML input is not a generated YAML model codec, and neutral
+Hash storage is not proof of Ruby Hash-format parity. Unimplemented formats'
+scopes include their mapping, parse, emission and option behavior; JSON
+generator options and XML document/content options are tracked separately.
 
 == Promotion criteria: partial -> passing
 
@@ -272,10 +282,11 @@ from rust-lml, the public artifact API, and its offline Cargo build/cache.
 Dependencies must be available locally (run `cargo fetch` if needed).
 
 Results are written to `target/parity/report.json` and
-`target/parity/summary.md`. The report includes all 32 expected case IDs,
-actually executed IDs, individual failures, profiles, source revisions, and all
-inventory feature IDs. IDs in the report are qualified by package to avoid
-collisions. Every indexed case is required for its declared wire profile;
+`target/parity/summary.md`. The report includes every expected case ID from
+the vendored and supplemental packages, actually executed IDs, individual
+failures, profiles, source revisions, and all inventory feature IDs. IDs in the
+report are qualified by package to avoid collisions. Every indexed case is
+required for its declared wire profile;
 unsupported formats and generation failures are failed, unexecuted cases.
 Exporter refusals are retained against their inventory features and also count
 as failures. Features without cases are `uncovered`, never `passing`.
@@ -316,8 +327,9 @@ not separate inventory rows; those are noted rather than duplicated.
 |Issue |Inventory features |Other record
 
 |#98
-|Passing rows (`collections.sorting`, `render-default`) for regression
-tracking; `type.uninitialized-class-guard`, `library.native-bridge`
+|Passing rows (`collections`, `collections.sorting`, `register`, `namespace`,
+`type-substitution`, `render-default`) for regression tracking;
+`type.uninitialized-class-guard`, `library.native-bridge`
 |Umbrella for the full parity program.
 
 |#106
@@ -404,7 +416,7 @@ not a parity-inventory feature.
 |`model-formats.adoc`
 
 |#131
-|—
+|`when-attribute`
 |`when_attribute` refusal, `model-formats.adoc`.
 
 |#132
@@ -416,11 +428,11 @@ not a parity-inventory feature.
 |`model-formats.adoc`
 
 |#134
-|—
+|`executable-default`, `custom-method`, `delegate`, `derived-attribute`
 |Executable/host-backed model constructs, `model-formats.adoc`.
 
 |#135
-|—
+|`inheritance-merge`, `evolution`, `evolution-executable`
 |Inheritance merge and model evolution, `model-formats.adoc`.
 
 |#136
@@ -432,7 +444,7 @@ not a parity-inventory feature.
 |`model-formats.adoc`
 
 |#139
-|—
+|`consolidation`, `organization`
 |Consolidation and organization, `model-formats.adoc`.
 
 |#140
@@ -445,7 +457,7 @@ not a parity-inventory feature.
 |`model-formats.adoc`
 
 |#142
-|—
+|`imperative-element-order`
 |Imperative element order, `model-formats.adoc`.
 
 |#143
@@ -536,8 +548,9 @@ Feature IDs read from lutaml-rs `docs/parity/inventory.yaml` @
 `206aae74e4bfdde79adf18eca33d6b4b9d852693` (c1, now on main).
 The exporter index retains its original inventory revision; the harness validates
 all exported tags and refusals against this checkout's authoritative inventory.
-The 2026-12-31 refresh changed baseline, status, tracking and promotion-evidence
-fields only: feature IDs and vendored corpus bytes are unchanged.
+The 2026-12-31 reconciliation changed baseline, status, scope, tracking and
+promotion-evidence fields and added model rows for previously untracked
+capabilities; existing feature IDs and vendored corpus bytes are unchanged.
 The older core/preservation packages have no tags, so `tests/support/parity.rs`
 contains explicit case-to-inventory associations. Unknown new cases or tags fail
 validation; this association table is not a replacement inventory.
