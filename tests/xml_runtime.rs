@@ -695,7 +695,7 @@ fn qname_values_keep_ruby_plain_text_wire_spelling() {
     let unresolved = read("QDoc@default", "<doc><q>zz:thing</q></doc>");
     assert_eq!(ok(&unresolved)["q"], json!("zz:thing"));
     let w = write("QDoc@default", ok(&r));
-    assert_eq!(ok(&w), json!("<doc>\n  <q>p:thing</q>\n</doc>"));
+    assert_eq!(ok(&w), &json!("<doc>\n  <q>p:thing</q>\n</doc>"));
 }
 
 #[test]
