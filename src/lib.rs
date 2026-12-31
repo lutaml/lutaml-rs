@@ -37,6 +37,7 @@ pub mod registry;
 pub mod resolution;
 #[cfg(feature = "generator")]
 pub mod store;
+pub mod stream;
 #[cfg(feature = "toml")]
 #[doc(hidden)]
 #[path = "codecs/toml.rs"]

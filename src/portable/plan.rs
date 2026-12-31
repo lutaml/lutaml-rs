@@ -41,7 +41,7 @@ fn plan_error(error: PlanError) -> Box<ContractError> {
     }
 }
 
-fn execution_error(error: ExecutionError) -> Box<ContractError> {
+pub(crate) fn execution_error(error: ExecutionError) -> Box<ContractError> {
     match error {
         ExecutionError::Plan(error) => match error {
             PlanError::Refused(refusal) => execution_error(ExecutionError::Refusal(refusal)),
@@ -1380,7 +1380,13 @@ impl PortableRuntime {
         }
     }
 
-    fn executor(&self) -> Executor {
+    /// Compile a stream plan graph (`jsonl`, `yamls`) over the declaration.
+    /// Stream plans carry the stream format on every plan row.
+    pub fn stream_graph(&self, format: PlanFormat) -> ContractResult<PlanGraph> {
+        compile_plan_graph(self.declaration.bundle(), format)
+    }
+
+    pub(crate) fn executor(&self) -> Executor {
         let mut executor = Executor::new()
             .with_type_bindings(self.type_bindings.clone())
             .with_portable_decimal_lexical(true);

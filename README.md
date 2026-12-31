@@ -32,6 +32,22 @@ facade). The CI lanes pin the toolchain per feature set:
 The `xml` and `grammar` features are opt-in partly because their
 dependencies require a newer compiler than the 1.85 baseline.
 
+## Bounded-memory streaming
+
+`lutaml_rs::stream` executes stream plans record by record with explicit
+record/byte/time bounds, cooperative cancellation, pull backpressure and
+per-record complement preservation: JSONL streams incrementally from any
+`BufRead`; YAMLS streams document-at-a-time over the yeptris stream iterator
+(feature `yaml`); XML streams repeated record elements over the leptris SAX
+parser (feature `leptris`). Single-document formats and wrapper-framed XML
+emission refuse with named clauses (`stream.full-tree-required`,
+`stream.lane-unavailable`, `stream.xml.unsupported-root-content`,
+`stream.xml.wrapper-emit`). The WASM surface exposes JSONL/YAMLS streaming and
+the same refusals. See
+https://github.com/lutaml/lutaml-rs/blob/main/docs/streaming.adoc[`docs/streaming.adoc`]
+for the supported shapes, engine envelope, bounds semantics and the
+`cargo run --release --bin stream-report` benchmark/report command.
+
 ## XML dependency
 
 `moxml`, `parsanol`, `leptris`, `yeptris`, `teptris`, `regex`, and `sha2`

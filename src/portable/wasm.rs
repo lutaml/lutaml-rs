@@ -11,6 +11,8 @@ use super::bindings::SerializationHooks;
 use super::plan::{PortableRuntime, RuntimeDocument};
 use super::{jcs_canonical_json, jcs_canonical_sha256, MaterializeOptions, PortableDeclaration};
 use crate::contracts::*;
+use crate::executor::HydratedDocument;
+use crate::plan::PlanFormat;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
@@ -877,5 +879,439 @@ pub fn portable_grammar_constrained_generate(
             "/output",
             e.to_string(),
         ))
+    })
+}
+
+// ---- Bounded-memory streaming ---------------------------------------------
+//
+// The WASM surface exposes bounded-memory JSONL streaming (always compiled:
+// it uses the host `Value` parser and the plan executor) and YAMLS streaming
+// when the `yaml` feature is compiled in. Formats with no record boundary
+// (single-document JSON/YAML/TOML/Hash) refuse with `stream.full-tree-required`;
+// a lane that is not compiled in refuses with `stream.lane-unavailable`; XML
+// record streaming needs an `XmlStreamSpec` record element and is refused on
+// this string-in/string-out surface. Every refusal is a structured
+// `ContractError` whose `detail` carries `refused clause <id>: ...` and whose
+// `rule` carries the clause id.
+
+fn stream_js_error(error: &crate::stream::StreamError) -> JsValue {
+    js_error(*error.to_contract_error())
+}
+
+fn stream_plan_format(format: &str) -> ContractResult<PlanFormat> {
+    match format.trim().to_ascii_lowercase().as_str() {
+        "jsonl" => Ok(PlanFormat::Jsonl),
+        "yamls" => Ok(PlanFormat::Yamls),
+        "xml" => Ok(PlanFormat::Xml),
+        "json" => Ok(PlanFormat::Json),
+        "yaml" | "yml" => Ok(PlanFormat::Yaml),
+        "toml" => Ok(PlanFormat::Toml),
+        "hash" => Ok(PlanFormat::Hash),
+        other => Err(error(
+            ErrorReason::UnsupportedFormat,
+            "/format",
+            format!(
+                "unknown stream format {other:?}; supported formats: jsonl, yamls, xml, json, yaml, toml, hash"
+            ),
+        )),
+    }
+}
+
+/// Describe the bounded streaming surface: per-format capabilities, the
+/// options wire fields, and the named refusal clauses.
+#[wasm_bindgen]
+pub fn portable_stream_capabilities() -> Result<String, JsValue> {
+    require_initialized().map_err(|e| js_error(*e))?;
+    let capabilities = crate::stream::capabilities();
+    let clauses: Vec<serde_json::Value> = crate::stream::refusal_clauses()
+        .into_iter()
+        .map(|clause| serde_json::json!({"id": clause.id, "message": clause.message}))
+        .collect();
+    let wire = serde_json::json!({
+        "capabilities": capabilities,
+        "refusal_clauses": clauses,
+        "options": ["max_record_bytes", "max_records", "max_total_bytes", "max_duration_ms"],
+        "cancellation": "host-local in Rust; bindings bound work with max_records and max_duration_ms",
+        "formats": ["jsonl", "yamls", "xml", "json", "yaml", "toml", "hash"],
+    });
+    serde_json::to_string(&wire).map_err(|e| {
+        js_error(*error(
+            ErrorReason::InvalidDocument,
+            "/output",
+            e.to_string(),
+        ))
+    })
+}
+
+fn stream_jsonl_hydrate_documents(
+    runtime: &PortableRuntime,
+    model_id: &str,
+    input: &str,
+    options: crate::stream::StreamOptions,
+) -> Result<
+    (
+        Vec<serde_json::Value>,
+        Vec<String>,
+        crate::stream::StreamStats,
+    ),
+    JsValue,
+> {
+    let graph = runtime
+        .stream_graph(PlanFormat::Jsonl)
+        .map_err(|e| js_error(*e))?;
+    let executor = runtime.executor();
+    let mut warnings = Vec::new();
+    let mut warn = |message: &str| warnings.push(message.to_owned());
+    let mut reader = crate::stream::jsonl::jsonl_reader_with_warnings(
+        &executor,
+        &graph,
+        model_id,
+        std::io::Cursor::new(input.as_bytes()),
+        options,
+        &mut warn,
+    )
+    .map_err(|e| stream_js_error(&e))?;
+    let mut documents = Vec::new();
+    while let Some(record) = reader.next_record() {
+        let document = record.map_err(|e| stream_js_error(&e))?;
+        documents.push(RuntimeDocument::to_value(&document));
+    }
+    let stats = reader.stats();
+    drop(reader);
+    drop(warn);
+    Ok((documents, warnings, stats))
+}
+
+/// Hydrate a stream of records under the declaration's plan graph with
+/// bounded memory. Returns `{"format", "documents": [<document wire>],
+/// "warnings": [...], "stats": {...}}`. Refused configurations return a
+/// structured `ContractError` naming the refusal clause.
+#[wasm_bindgen]
+pub fn portable_stream_hydrate(
+    handle: u32,
+    format: &str,
+    model_id: &str,
+    input: &str,
+    options_json: &str,
+) -> Result<String, JsValue> {
+    with_runtime(handle, |runtime| {
+        let format = stream_plan_format(format).map_err(|e| js_error(*e))?;
+        let options = crate::stream::StreamOptions::from_json(options_json)
+            .map_err(|e| stream_js_error(&e))?;
+        match format {
+            PlanFormat::Jsonl => {
+                let (documents, warnings, stats) =
+                    stream_jsonl_hydrate_documents(runtime, model_id, input, options)?;
+                let wire = serde_json::json!({
+                    "format": "jsonl",
+                    "documents": documents,
+                    "warnings": warnings,
+                    "stats": stats,
+                });
+                serde_json::to_string(&wire).map_err(|e| {
+                    js_error(*error(
+                        ErrorReason::InvalidDocument,
+                        "/output",
+                        e.to_string(),
+                    ))
+                })
+            }
+            #[cfg(feature = "yaml")]
+            PlanFormat::Yamls => {
+                let graph = runtime
+                    .stream_graph(PlanFormat::Yamls)
+                    .map_err(|e| js_error(*e))?;
+                let executor = runtime.executor();
+                let mut warnings = Vec::new();
+                let mut warn = |message: &str| warnings.push(message.to_owned());
+                let mut reader = crate::stream::yamls::yamls_reader_with_warnings(
+                    &executor,
+                    &graph,
+                    model_id,
+                    input.as_bytes(),
+                    options,
+                    &mut warn,
+                )
+                .map_err(|e| stream_js_error(&e))?;
+                let mut documents = Vec::new();
+                while let Some(record) = reader.next_record() {
+                    let document = record.map_err(|e| stream_js_error(&e))?;
+                    documents.push(RuntimeDocument::to_value(&document));
+                }
+                let stats = reader.stats();
+                drop(reader);
+                drop(warn);
+                let wire = serde_json::json!({
+                    "format": "yamls",
+                    "documents": documents,
+                    "warnings": warnings,
+                    "stats": stats,
+                });
+                serde_json::to_string(&wire).map_err(|e| {
+                    js_error(*error(
+                        ErrorReason::InvalidDocument,
+                        "/output",
+                        e.to_string(),
+                    ))
+                })
+            }
+            other => Err(stream_js_error(&stream_refusal_for(other, "hydrate"))),
+        }
+    })
+}
+
+fn stream_refusal_for(format: PlanFormat, operation: &str) -> crate::stream::StreamError {
+    match crate::stream::require_stream_format(format) {
+        Err(error) => error,
+        Ok(_) => crate::stream::StreamError::Refused {
+            clause: &crate::capability::STREAM_FULL_TREE_REQUIRED,
+            detail: format!(
+                "{operation} for format {format} requires a declared record shape (XML needs an XmlStreamSpec record element); the WASM surface refuses it"
+            ),
+        },
+    }
+}
+
+fn parse_stream_documents(input: &str) -> Result<Vec<HydratedDocument>, JsValue> {
+    let wire: serde_json::Value = serde_json::from_str(input).map_err(|e| {
+        js_error(*error(
+            ErrorReason::InvalidDocument,
+            "/documents",
+            e.to_string(),
+        ))
+    })?;
+    let items = wire.as_array().ok_or_else(|| {
+        js_error(*error(
+            ErrorReason::InvalidDocument,
+            "/documents",
+            "documents must be an array of hydrated document wires",
+        ))
+    })?;
+    let mut documents = Vec::with_capacity(items.len());
+    for item in items {
+        documents.push(RuntimeDocument::from_value(item).map_err(|e| js_error(*e))?);
+    }
+    Ok(documents)
+}
+
+/// Emit hydrated documents (as produced by `portable_stream_hydrate`) back to
+/// stream text one record at a time. Returns `{"output": "...", "stats": {...}}`.
+#[wasm_bindgen]
+pub fn portable_stream_emit(
+    handle: u32,
+    format: &str,
+    model_id: &str,
+    documents_json: &str,
+    options_json: &str,
+) -> Result<String, JsValue> {
+    with_runtime(handle, |runtime| {
+        let format = stream_plan_format(format).map_err(|e| js_error(*e))?;
+        let options = crate::stream::StreamOptions::from_json(options_json)
+            .map_err(|e| stream_js_error(&e))?;
+        let documents = parse_stream_documents(documents_json)?;
+        match format {
+            PlanFormat::Jsonl => {
+                let graph = runtime
+                    .stream_graph(PlanFormat::Jsonl)
+                    .map_err(|e| js_error(*e))?;
+                let executor = runtime.executor();
+                let mut out: Vec<u8> = Vec::new();
+                let mut writer = crate::stream::jsonl::jsonl_writer(
+                    &executor, &graph, model_id, &mut out, options,
+                )
+                .map_err(|e| stream_js_error(&e))?;
+                for document in &documents {
+                    writer
+                        .write_record(document)
+                        .map_err(|e| stream_js_error(&e))?;
+                }
+                let stats = writer.finish().map_err(|e| stream_js_error(&e))?;
+                let output = String::from_utf8(out).map_err(|e| {
+                    js_error(*error(
+                        ErrorReason::InvalidDocument,
+                        "/output",
+                        e.to_string(),
+                    ))
+                })?;
+                let wire = serde_json::json!({"format": "jsonl", "output": output, "stats": stats});
+                serde_json::to_string(&wire).map_err(|e| {
+                    js_error(*error(
+                        ErrorReason::InvalidDocument,
+                        "/output",
+                        e.to_string(),
+                    ))
+                })
+            }
+            #[cfg(feature = "yaml")]
+            PlanFormat::Yamls => {
+                let graph = runtime
+                    .stream_graph(PlanFormat::Yamls)
+                    .map_err(|e| js_error(*e))?;
+                let executor = runtime.executor();
+                let mut out: Vec<u8> = Vec::new();
+                let mut writer = crate::stream::yamls::yamls_writer(
+                    &executor, &graph, model_id, &mut out, options,
+                )
+                .map_err(|e| stream_js_error(&e))?;
+                for document in &documents {
+                    writer
+                        .write_record(document)
+                        .map_err(|e| stream_js_error(&e))?;
+                }
+                let stats = writer.finish().map_err(|e| stream_js_error(&e))?;
+                let output = String::from_utf8(out).map_err(|e| {
+                    js_error(*error(
+                        ErrorReason::InvalidDocument,
+                        "/output",
+                        e.to_string(),
+                    ))
+                })?;
+                let wire = serde_json::json!({"format": "yamls", "output": output, "stats": stats});
+                serde_json::to_string(&wire).map_err(|e| {
+                    js_error(*error(
+                        ErrorReason::InvalidDocument,
+                        "/output",
+                        e.to_string(),
+                    ))
+                })
+            }
+            other => Err(stream_js_error(&stream_refusal_for(other, "emit"))),
+        }
+    })
+}
+
+/// Hydrate and re-emit a stream in one bounded-memory pass. Returns
+/// `{"format", "output", "records", "skipped", "input_bytes", "output_bytes",
+/// "peak_record_bytes", "elapsed_ms", "warnings"}`.
+#[wasm_bindgen]
+pub fn portable_stream_roundtrip(
+    handle: u32,
+    format: &str,
+    model_id: &str,
+    input: &str,
+    options_json: &str,
+) -> Result<String, JsValue> {
+    with_runtime(handle, |runtime| {
+        let format = stream_plan_format(format).map_err(|e| js_error(*e))?;
+        let options = crate::stream::StreamOptions::from_json(options_json)
+            .map_err(|e| stream_js_error(&e))?;
+        match format {
+            PlanFormat::Jsonl => {
+                let graph = runtime
+                    .stream_graph(PlanFormat::Jsonl)
+                    .map_err(|e| js_error(*e))?;
+                let executor = runtime.executor();
+                let mut warnings = Vec::new();
+                let mut warn = |message: &str| warnings.push(message.to_owned());
+                let mut reader = crate::stream::jsonl::jsonl_reader_with_warnings(
+                    &executor,
+                    &graph,
+                    model_id,
+                    std::io::Cursor::new(input.as_bytes()),
+                    options.clone(),
+                    &mut warn,
+                )
+                .map_err(|e| stream_js_error(&e))?;
+                let mut out: Vec<u8> = Vec::new();
+                let mut writer = crate::stream::jsonl::jsonl_writer(
+                    &executor, &graph, model_id, &mut out, options,
+                )
+                .map_err(|e| stream_js_error(&e))?;
+                while let Some(record) = reader.next_record() {
+                    let document = record.map_err(|e| stream_js_error(&e))?;
+                    writer
+                        .write_record(&document)
+                        .map_err(|e| stream_js_error(&e))?;
+                }
+                let reader_stats = reader.stats();
+                drop(reader);
+                drop(warn);
+                let writer_stats = writer.finish().map_err(|e| stream_js_error(&e))?;
+                let output = String::from_utf8(out).map_err(|e| {
+                    js_error(*error(
+                        ErrorReason::InvalidDocument,
+                        "/output",
+                        e.to_string(),
+                    ))
+                })?;
+                let wire = serde_json::json!({
+                    "format": "jsonl",
+                    "output": output,
+                    "records": reader_stats.records,
+                    "skipped": reader_stats.skipped,
+                    "input_bytes": reader_stats.input_bytes,
+                    "output_bytes": writer_stats.output_bytes,
+                    "peak_record_bytes": reader_stats.peak_record_bytes.max(writer_stats.peak_record_bytes),
+                    "elapsed_ms": writer_stats.elapsed_ms,
+                    "warnings": warnings,
+                });
+                serde_json::to_string(&wire).map_err(|e| {
+                    js_error(*error(
+                        ErrorReason::InvalidDocument,
+                        "/output",
+                        e.to_string(),
+                    ))
+                })
+            }
+            #[cfg(feature = "yaml")]
+            PlanFormat::Yamls => {
+                let graph = runtime
+                    .stream_graph(PlanFormat::Yamls)
+                    .map_err(|e| js_error(*e))?;
+                let executor = runtime.executor();
+                let mut warnings = Vec::new();
+                let mut warn = |message: &str| warnings.push(message.to_owned());
+                let mut reader = crate::stream::yamls::yamls_reader_with_warnings(
+                    &executor,
+                    &graph,
+                    model_id,
+                    input.as_bytes(),
+                    options.clone(),
+                    &mut warn,
+                )
+                .map_err(|e| stream_js_error(&e))?;
+                let mut out: Vec<u8> = Vec::new();
+                let mut writer = crate::stream::yamls::yamls_writer(
+                    &executor, &graph, model_id, &mut out, options,
+                )
+                .map_err(|e| stream_js_error(&e))?;
+                while let Some(record) = reader.next_record() {
+                    let document = record.map_err(|e| stream_js_error(&e))?;
+                    writer
+                        .write_record(&document)
+                        .map_err(|e| stream_js_error(&e))?;
+                }
+                let reader_stats = reader.stats();
+                drop(reader);
+                drop(warn);
+                let writer_stats = writer.finish().map_err(|e| stream_js_error(&e))?;
+                let output = String::from_utf8(out).map_err(|e| {
+                    js_error(*error(
+                        ErrorReason::InvalidDocument,
+                        "/output",
+                        e.to_string(),
+                    ))
+                })?;
+                let wire = serde_json::json!({
+                    "format": "yamls",
+                    "output": output,
+                    "records": reader_stats.records,
+                    "skipped": reader_stats.skipped,
+                    "input_bytes": reader_stats.input_bytes,
+                    "output_bytes": writer_stats.output_bytes,
+                    "peak_record_bytes": reader_stats.peak_record_bytes.max(writer_stats.peak_record_bytes),
+                    "elapsed_ms": writer_stats.elapsed_ms,
+                    "warnings": warnings,
+                });
+                serde_json::to_string(&wire).map_err(|e| {
+                    js_error(*error(
+                        ErrorReason::InvalidDocument,
+                        "/output",
+                        e.to_string(),
+                    ))
+                })
+            }
+            other => Err(stream_js_error(&stream_refusal_for(other, "roundtrip"))),
+        }
     })
 }

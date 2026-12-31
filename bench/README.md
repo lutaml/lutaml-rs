@@ -10,6 +10,13 @@ covers the native Rust crate's default feature lane and the optional `xml`
 feature lane. Python/Ruby/WASM bindings, WASM bundle size, GIL release and
 delta-put streaming are not measured here (see "Remaining gaps").
 
+The bounded-memory streaming path (issue #197) has its own report command,
+`cargo run --release --bin stream-report` (source in
+`src/bin/stream-report.rs`), which checks batch parity and a configured peak
+live-allocation ceiling for JSONL, YAMLS and XML record streams. It reuses the
+counting allocator in `src/bin/perf-ledger/alloc.rs`. See
+`docs/streaming.adoc` for the supported shapes, bounds and report options.
+
 ## Layout
 
 | Path | Purpose |
