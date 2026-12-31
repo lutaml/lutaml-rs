@@ -536,7 +536,7 @@ impl<'a> Generator<'a> {
                     namespace.uri.as_deref().unwrap_or(""),
                     namespace.prefix.as_deref().unwrap_or("")
                 );
-                if self.inline_namespace_constants.get(&key).is_some() {
+                if let Some(_) = self.inline_namespace_constants.get(&key) {
                     continue;
                 }
                 let leaf = name.split("::").last().unwrap_or(&name);
