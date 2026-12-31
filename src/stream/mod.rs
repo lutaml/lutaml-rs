@@ -173,9 +173,7 @@ impl StreamOptionsWire {
             max_record_bytes: self.max_record_bytes,
             max_records: self.max_records,
             max_total_bytes: self.max_total_bytes,
-            max_duration: self
-                .max_duration_ms
-                .map(|millis| Duration::from_millis(millis)),
+            max_duration: self.max_duration_ms.map(Duration::from_millis),
             cancel: None,
         }
     }

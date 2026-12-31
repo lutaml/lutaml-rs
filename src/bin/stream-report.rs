@@ -1027,15 +1027,8 @@ fn run(options: &Options) -> Result<(), String> {
                 fixture.xml_bytes()
             );
             println!(
-                "{:<26} {:>9} {:>11} {:>10} {:>9} {:>8} {:<12} {}",
-                "workload",
-                "records",
-                "wall_ms",
-                "peak_live",
-                "parity",
-                "cap_ok",
-                "digest",
-                "output_bytes"
+                "{:<26} {:>9} {:>11} {:>10} {:>9} {:>8} {:<12} output_bytes",
+                "workload", "records", "wall_ms", "peak_live", "parity", "cap_ok", "digest"
             );
             for workload in &workloads {
                 println!(

@@ -436,7 +436,7 @@ struct FailingWriter {
 impl Write for FailingWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         if buf.len() > self.allowed {
-            return Err(std::io::Error::new(std::io::ErrorKind::Other, "sink full"));
+            return Err(std::io::Error::other("sink full"));
         }
         self.allowed -= buf.len();
         Ok(buf.len())
@@ -755,7 +755,7 @@ fn stream_stats_and_errors_serialize_for_bindings() {
     assert!(refused
         .to_string()
         .starts_with("refused clause stream.xml.wrapper-emit: "));
-    let io = StreamError::from(std::io::Error::new(std::io::ErrorKind::Other, "boom"));
+    let io = StreamError::from(std::io::Error::other("boom"));
     assert_eq!(
         io,
         StreamError::Io {
