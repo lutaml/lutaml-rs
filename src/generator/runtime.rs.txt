@@ -127,7 +127,7 @@ fn ruby_inspect_string(text: &str) -> String {
  let mut out = String::from("\"");
  for c in text.chars() {
   match c {
-   '"' => out.push_str("\\\""),
+   '\u{22}' => out.push_str("\\\""),
    '\\' => out.push_str("\\\\"),
    '\n' => out.push_str("\\n"),
    '\r' => out.push_str("\\r"),
@@ -137,7 +137,7 @@ fn ruby_inspect_string(text: &str) -> String {
    c => out.push(c),
   }
  }
- out.push('"');
+ out.push('\u{22}');
  out
 }
 struct NeutralWire<'a>(&'a Neutral);
