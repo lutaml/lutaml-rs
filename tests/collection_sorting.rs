@@ -91,6 +91,34 @@ mod sorting {
     }
 
     #[test]
+    fn token_keys_sort_lexically_with_missing_last() {
+        let input = r#"{"items":[{"code":"u-2","name":"two"},{"name":"missing"},{"code":"u-10","name":"ten"},{"code":"u-1","name":"one"}]}"#;
+        let expected = ["one", "ten", "two", "missing"];
+        let model = read_TokenItems_json(input).unwrap();
+        assert_eq!(names(&model.items), expected);
+        let output: TokenItems = serde_json::from_str(&write_TokenItems_json(&model).unwrap()).unwrap();
+        assert_eq!(names(&output.items), expected);
+        assert_eq!(model, output);
+        let xml = br#"<token-items><item code="u-2" name="two"/><item name="missing"/><item code="u-10" name="ten"/><item code="u-1" name="one"/></token-items>"#;
+        let xml_model = read_TokenItems_xml(xml).unwrap();
+        assert_eq!(names(&xml_model.items), expected);
+        let wire = write_TokenItems_xml(&xml_model).unwrap();
+        let positions = expected.map(|name| wire.find(&format!("name=\"{name}\"")).unwrap());
+        assert!(positions.windows(2).all(|w| w[0] < w[1]), "{wire}");
+    }
+
+    #[test]
+    fn xml_numeric_keys_use_exact_signed_order_and_stable_ties() {
+        let input = br#"<numeric-items><item rank="10" name="ten"/><item rank="-0" name="zero"/><item rank="+000" name="zero2"/><item rank="2" name="two"/><item rank="-2" name="negative"/><item name="missing"/></numeric-items>"#;
+        let expected = ["negative", "zero", "zero2", "two", "ten", "missing"];
+        let model = read_NumericItems_xml(input).unwrap();
+        assert_eq!(names(&model.items), expected);
+        let wire = write_NumericItems_xml(&model).unwrap();
+        let positions = expected.map(|name| wire.find(&format!("name=\"{name}\"")).unwrap());
+        assert!(positions.windows(2).all(|w| w[0] < w[1]), "{wire}");
+    }
+
+    #[test]
     fn xml_boundaries() {
         let input = br#"<items><item name="missing"/><item id="1" name="one"/><item id="3" name="first"/><item id="3" name="second"/><plain id="1" name="one"/><plain id="3" name="first"/></items>"#;
         let expected = ["first", "second", "one", "missing"];
