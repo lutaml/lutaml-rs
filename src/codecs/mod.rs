@@ -992,7 +992,7 @@ fn emit_json_profiles(out: &mut String, name: &str, id: &str) {
             out.push_str("/// Write with the mapping's nil policy for absent fields.\n");
         }
         writeln!(out, "#[allow(non_snake_case)]\npub fn write_{name}_json{suffix}(model:&{name})->ContractResult<String>{{ write_{name}_json_profile(model,{ruby}) }}").unwrap();
-        writeln!(out, "#[allow(non_snake_case)]\npub fn write_{name}_json{suffix}_with_options(model:&{name}, options:&crate::json_options::JsonGeneratorOptions)->ContractResult<String>{{ let data=write_{name}_json_profile_value(model,{ruby})?; crate::json_options::generate_with_options(&data,options).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e)) }}", q(id)).unwrap();
+        writeln!(out, "#[allow(non_snake_case)]\npub fn write_{name}_json{suffix}_with_options(model:&{name}, options:&lutaml_rs::json_options::JsonGeneratorOptions)->ContractResult<String>{{ let data=write_{name}_json_profile_value(model,{ruby})?; lutaml_rs::json_options::generate_with_options(&data,options).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e)) }}", q(id)).unwrap();
     }
 }
 const HOOK_SUPPORT: &str = "// Handwritten serialization hooks: see the `<Model>Hooks` traits.\n";
