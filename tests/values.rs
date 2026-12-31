@@ -1,3 +1,4 @@
+#[allow(dead_code)]
 #[path = "../src/values/mod.rs"]
 mod values;
 use lutaml_rs::contracts;

@@ -7,9 +7,11 @@
 //! predicates for every recorded vector.
 #![cfg(feature = "generator")]
 
+#[allow(dead_code)]
 #[path = "../src/values/mod.rs"]
 mod values;
 
+use lutaml_rs::contracts;
 use lutaml_rs::contracts::BuiltinType;
 use serde_json::Value;
 
@@ -133,11 +135,11 @@ fn recorded_ruby_lexical_verdicts_and_serialization_match_rust() {
                     "{type_name} {input:?}: Ruby serialized differs from Rust canonical text"
                 );
             }
-            if let Some(ruby_valid) = vector["valid"].as_bool() {
+            if let Some(ruby_verdict) = vector["valid"].as_bool() {
                 let rust_valid = ruby_valid(type_name.as_str(), input)
                     .unwrap_or_else(|| panic!("{type_name}: no Rust valid? predicate recorded"));
                 assert_eq!(
-                    rust_valid, ruby_valid,
+                    rust_valid, ruby_verdict,
                     "{type_name} {input:?}: Ruby valid? differs from Rust predicate"
                 );
             }
