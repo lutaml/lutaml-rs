@@ -72,6 +72,13 @@ impl EmissionLane for TomlLane {
     }
 }
 
+/// Apply the Ruby TOML scalar serializers to an already-emitted neutral
+/// document. Shared by full lane emission and delta rendering so both render
+/// bytes identically.
+pub fn serialize_document(graph: &PlanGraph, plan_id: &str, value: Value) -> Value {
+    toml_serialize_scalars(graph, plan_id, value)
+}
+
 /// Apply the Ruby TOML type serializers: booleans render as the strings
 /// `"true"`/`"false"` and symbols as `":name:"` for scalar attributes.
 /// Hash-typed values keep their native TOML scalars.

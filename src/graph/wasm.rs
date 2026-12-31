@@ -259,6 +259,17 @@ pub fn graph_snapshot_json(handle: u32) -> Result<String, JsValue> {
     with_graph(handle, |graph| graph.to_json())
 }
 
+/// Delta put for a graph snapshot: returns the snapshot JSON bytes equal to
+/// `graph_snapshot_json`, reusing unchanged node records from `previous_json`.
+#[wasm_bindgen]
+pub fn graph_delta_put_json(handle: u32, previous_json: &str) -> Result<String, JsValue> {
+    with_graph(handle, |graph| {
+        graph
+            .delta_put_json(previous_json)
+            .map_err(|error| GraphError::new(ErrorCode::InvalidOperation, error.to_string()))
+    })
+}
+
 #[wasm_bindgen]
 pub fn graph_schema_json(handle: u32) -> Result<String, JsValue> {
     with_graph(handle, |graph| graph.schema_json())

@@ -31,6 +31,8 @@ pub mod plan;
 #[cfg(feature = "generator")]
 pub mod portable;
 pub mod registry;
+#[cfg(feature = "generator")]
+pub mod store;
 #[cfg(feature = "toml")]
 #[doc(hidden)]
 #[path = "codecs/toml.rs"]

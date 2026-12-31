@@ -52,6 +52,7 @@ pub mod model;
 pub mod node;
 pub mod path;
 pub mod protocol;
+pub mod query;
 pub mod source;
 pub mod state;
 pub mod value;
@@ -71,6 +72,7 @@ pub use path::{GraphPath, Lens, LensKind, PathStep};
 pub use protocol::{
     Address, GetResult, GraphRequest, GraphResponse, OpResult, Operation, GRAPH_WIRE_VERSION,
 };
+pub use query::{fnmatch, PathExpression, QueryTarget, Step};
 pub use source::SourceSpan;
 pub use state::{GraphSnapshot, InstanceGraph};
 pub use value::{GraphValue, InputValue};

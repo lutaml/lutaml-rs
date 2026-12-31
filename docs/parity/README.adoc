@@ -24,16 +24,16 @@ directory: 40 type files and 19 format directories remain covered.
 `promotion_evidence` under the criteria below.
 
 |partial
-|81
+|82
 |Each names its open remainder and maps to a specific tracking issue in
 `tracking_issue`; builtin and restriction rows also link the open
 `builtin-follow-ups.adoc` card from `open_task`.
 
 |missing
-|14
+|13
 |`type.metaschema-pattern`, `value-map`, `validation-framework`, `liquid`,
 `format.jsonld`, `format.yamlld`, `format.rdf`, `format.turtle`,
-`library.store`, `library.vformat`, `library.vcard`, `library.vobject`,
+`library.vformat`, `library.vcard`, `library.vobject`,
 `json.generator-options`, `adapters.engine-selection` — each maps to its
 specific tracking issue.
 
@@ -58,10 +58,15 @@ Engine parity capability records:
 
 * `xml-kv.adoc` — executable XML and key-value lane rows, Ruby fixtures, and
   named refusal clauses (#69, #70).
-* `lml-tooling.adoc` — include resolution, JSON/YAML schema generation, and
-  tooling capability probes (#74).
-* `editing.adoc` — structural path lenses, delta put, and complement residue
-  parity (#75).
+* `lml-tooling.adoc` — include resolution, JSON/YAML schema generation, the
+  LML executor, external model-schema lowering, Ruby source generation, the
+  `lutaml-lml` CLI and tooling capability probes (#74, #106, #157, #159).
+* `editing.adoc` — structural path lenses, Ruby path filters/globs/deep
+  wildcards, the Path::Patch wire, host delta put, delta rendering adapters
+  and complement residue parity (#75, #158).
+* `store.adoc` — the portable Rust `Lutaml::Store` subset (protocol,
+  integrity, manifest, registry, predicates/queries, memory store/cache) and
+  its explicit Ruby-host transport boundaries (#160).
 * `model-formats.adoc` — model/validation and format capability matrices with
   stable named refusal clauses (#72, #73).
 
@@ -517,7 +522,7 @@ not a parity-inventory feature.
 
 |#160
 |`library.store`
-|`model-formats.adoc`
+|`store.adoc`
 |===
 
 == Corpus provenance and refresh

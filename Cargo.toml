@@ -20,6 +20,11 @@ path = "src/main.rs"
 required-features = ["generator"]
 
 [[bin]]
+name = "lutaml-lml"
+path = "src/bin/lutaml-lml.rs"
+required-features = ["generator"]
+
+[[bin]]
 name = "mml-xml-codegen"
 path = "src/bin/mml-xml-codegen.rs"
 required-features = ["generator", "xml"]

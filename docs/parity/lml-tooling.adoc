@@ -8,7 +8,7 @@ in sync by asserting that every identifier appears in both places.
 
 == Scope and non-goals
 
-Implemented in this change:
+Implemented in this crate:
 
 * single-document `include` and `require` resolution with relative paths,
   missing-file diagnostics, cycle detection, flat-namespace collision
@@ -19,15 +19,25 @@ Implemented in this change:
 * parser diagnostic codes on the hand-written `.lml` parser, span-accurate
   errors, and live-model diagnostics that reuse the catalog codes and
   remedies;
+* the LML instance executor (`src/lml/executor.rs`): CSV and XML imports and
+  exports, collection validation conditions, and `LmlRuntime::run_executor`;
+* lowering of an external runtime-neutral `model_schema.json` into LML
+  documents, executable codecs and instance-graph schemas
+  (`src/lml/model_schema.rs`);
+* Ruby model source generation (`src/lml/ruby_source.rs`);
+* the binding-neutral JSON tooling dispatch (`src/lml/tooling.rs`) and its
+  wasm export `portable_lml_tooling_json`;
+* the `lutaml-lml` CLI binary (`verify`, `generate-ruby`; `export` and
+  `import` are explicit Ruby-host boundaries);
 * this capability matrix and named refusal clause list.
 
-Deliberately out of scope in this change:
+Deliberately outside this repository:
 
-* the Ruby binding (`lutaml/lutaml`) and Python binding (`lutaml/lutaml-py`)
-  were not extended, so the new include manifest and schema generation APIs
-  are not exposed to those bindings;
-* `docs/parity/inventory.yaml` was not edited;
-* the Rust CLI was not extended with the Ruby `lutaml-lml` commands;
+* the Ruby binding (`lutaml/lutaml`, `ext/lutaml_rs_native`) and Python
+  binding (`lutaml/lutaml-py`) live in their own runtime repositories and pin
+  `lutaml-rs`; their source is not part of this crate. The core APIs they wrap
+  (`LmlRuntime::include_manifest`, schema generation, and
+  `lml::tooling::tooling_json`) are exposed here;
 * XSD, RELAX NG, and schema-to-model-class generation remain unimplemented.
 
 == Capability matrix
@@ -88,17 +98,33 @@ variable or runtime probe changes the result.
 | yes
 | `lutaml-rs` binary generates and checks portable bundle artifacts.
 
+| `lml.executor`
+| yes
+| Instance executor: CSV/XML imports and exports, collection condition validation (`LmlRuntime::run_executor`).
+
+| `lml.model_schema_lowering`
+| yes
+| External `model_schema.json` lowering into LML documents, executable codecs and instance-graph schemas (`ModelSchema::lower_layer`).
+
+| `lml.ruby_source_generator`
+| yes
+| Ruby model source generation from LML documents (`ruby_source::generate_ruby_sources`).
+
+| `lml.tooling_json`
+| yes
+| Binding-neutral JSON tooling dispatch for include manifests, schema generation and Ruby source generation (`lml::tooling::tooling_json`).
+
 | `lml.cli.lutaml_lml_commands`
-| no
-| Ruby `lutaml-lml` export/verify/import/generate-ruby commands are not implemented in the Rust binary.
+| yes
+| `lutaml-lml` implements `verify` and `generate-ruby`; `export` and `import` require Ruby model constants/classes and are refused as Ruby-host boundaries.
 
 | `binding.ruby.lml_tooling`
 | no
-| The Ruby binding (`lutaml/lutaml`) is not extended with the new include-manifest or schema-generation APIs.
+| External binding repository boundary: the Ruby binding lives in `lutaml/lutaml` (`ext/lutaml_rs_native`) and pins `lutaml-rs`; this crate exposes `LmlRuntime::include_manifest`, schema generation and `lml::tooling::tooling_json` for it to wrap.
 
 | `binding.python.lml_tooling`
 | no
-| The Python binding (`lutaml/lutaml-py`) is not extended with the new include-manifest or schema-generation APIs.
+| External binding repository boundary: the Python binding lives in `lutaml/lutaml-py` and pins `lutaml-rs`; this crate exposes `LmlRuntime::include_manifest`, schema generation and `lml::tooling::tooling_json` for it to wrap.
 |===
 
 == Include and require resolution
@@ -253,17 +279,17 @@ The list below matches `tooling_refusals()` and its identifier constants.
 | live
 | JSON and YAML transfer adapters decode through serde and carry no source positions; spans cover `.lml` and XML-transfer documents.
 
-| `cli/lutaml_lml_commands`
+| `cli/lutaml_lml_ruby_host_commands`
 | cli
-| The Rust CLI exposes bundle `generate`/`check` only; the Ruby `lutaml-lml` export, verify, import, and generate-ruby commands are absent.
+| `lutaml-lml export` (Ruby model constants via `--require`) and `lutaml-lml import` (Ruby class materialization) are Ruby-host-only; the Rust binary implements `verify` and `generate-ruby`.
 
 | `binding/ruby_lml_tooling`
 | binding
-| The Ruby binding (`lutaml/lutaml`) was not extended for this parity change; the include manifest and schema generation APIs are not exposed to Ruby bindings.
+| The Ruby binding lives in the separate `lutaml/lutaml` repository (`ext/lutaml_rs_native`) and pins `lutaml-rs`; binding wiring for include manifests and schema generation is an external-repository boundary, served by `lml::tooling::tooling_json`.
 
 | `binding/python_lml_tooling`
 | binding
-| The Python binding (`lutaml/lutaml-py`) was not extended for this parity change; the include manifest and schema generation APIs are not exposed to Python bindings.
+| The Python binding lives in the separate `lutaml/lutaml-py` repository and pins `lutaml-rs`; binding wiring for include manifests and schema generation is an external-repository boundary, served by `lml::tooling::tooling_json`.
 |===
 
 == Binding and CLI gaps
@@ -274,20 +300,98 @@ The list below matches `tooling_refusals()` and its identifier constants.
 
 | Rust API (`lutaml_rs::lml`)
 | implemented
-| Document graph, parser, transfers, include resolution and manifest, JSON/YAML schema generation, live models, capabilities.
+| Document graph, parser, transfers, include resolution and manifest, JSON/YAML schema generation, live models, executor, model-schema lowering, Ruby source generation, tooling JSON dispatch and capabilities.
 
 | Ruby binding (`lutaml/lutaml`)
-| not touched
-| Named refusal `binding/ruby_lml_tooling`; no new include-manifest or schema API is exposed through the Ruby binding.
+| external repository boundary
+| Named boundary `binding/ruby_lml_tooling`; the binding crate lives in `lutaml/lutaml` and wraps the core APIs exposed here (`include_manifest`, schema generation, `tooling_json`).
 
 | Python binding (`lutaml/lutaml-py`)
-| not touched
-| Named refusal `binding/python_lml_tooling`; no new include-manifest or schema API is exposed through the Python binding.
+| external repository boundary
+| Named boundary `binding/python_lml_tooling`; the binding crate lives in `lutaml/lutaml-py` and wraps the core APIs exposed here (`include_manifest`, schema generation, `tooling_json`).
 
-| Rust CLI (`lutaml-rs`)
-| partial
-| Bundle `generate`/`check` exist; the Ruby `lutaml-lml` commands are refused by name `cli/lutaml_lml_commands`.
+| Rust CLI (`lutaml-rs`, `lutaml-lml`)
+| implemented / Ruby-host boundary
+| `lutaml-rs` generates and checks bundle artifacts. `lutaml-lml` implements `verify` and `generate-ruby`; `export`/`import` refuse by name `cli/lutaml_lml_ruby_host_commands`.
 |===
+
+== Instance executor
+
+`src/lml/executor.rs` ports `Lutaml::Lml::Executor` onto `LmlRuntime`:
+`LmlRuntime::run_executor()` runs `import { ... }` definitions, evaluates
+`collection { validation { condition "..." } }` blocks, and runs
+`export { format ... { ... } }` definitions, returning
+`ExecutionResult { instances, errors }`.
+
+* **Imports** — `csv` and `xml` are the built-in adapters; an unknown format
+  refuses with `No adapter registered for format '<name>'`. Missing files,
+  missing `map_to`, empty attribute lists and empty mappings return an empty
+  instance list. CSV maps `columns { attr = "header" }` (or direct
+  `attr = "header"` entries) over RFC 4180 headers; XML selects record
+  elements with the `where` XPath subset (default `/*/*`), renames the
+  record root to the compiled class element when needed, and hydrates through
+  `ModelCodec::from_xml`.
+* **Collection validation** — ports the Ruby `ConditionEvaluator`: count forms
+  (`count >= N`, `==`, `<=`, `>`, `<`), `all? { |i| ... }` and
+  `any? { |i| ... }` block predicates over `i.attr...` paths (including
+  `.count` on collections), integer/float/string/boolean/nil literals, and
+  the Ruby failure messages (`Validation failed: ...`, `got N`,
+  `failed for at least one instance` / `failed for all instance`).
+* **Exports** — CSV writes the compiled class's attribute names as headers
+  with RFC 4180 quoting; XML wraps each instance's `to_xml` record under
+  `root` (default `<ClassName>s`), honouring `indent true|false` and the
+  encoding attribute. Empty instance lists and missing `file` are no-ops.
+
+`tests/lml_executor.rs` ports the Ruby executor, condition-evaluator, CSV
+adapter, XML adapter and integration specs.
+
+== External model schema lowering
+
+`src/lml/model_schema.rs` lowers an external runtime-neutral
+`model_schema.json` (ceradoc issue #106) into LML documents and executable
+codecs:
+
+* `ModelSchema::parse_json` validates version 1, unique layer ids and
+  attribute records;
+* `lower_layer` / `lower_layer_prefixed` build an `LmlDocument` and
+  `LmlRuntime` plus per-class `ModelCodec`s, with scalar, nested model,
+  collection, `poly` (discriminator dispatch), `passthrough` and
+  `poly_scalar` (raw JSON `hash`) attributes;
+* the layer `wire_key` (`type`, `model`) lowers to a synthetic discriminator
+  attribute defaulting to each class's discriminator value, so emitted wire
+  JSON carries `"type": "<Class>"`; `wire_name` becomes a key-value rename;
+  `default_wire` entries become declared defaults (including `null` with
+  `render_nil`); `render_nil` becomes the LML attribute property;
+* `LoweredLayer::validate_json` / `validate_value` hydrate and validate
+  through the same codecs, and `to_graph_schema` projects the same classes and
+  attributes into an `InstanceGraph` `GraphSchema` (polymorphic/passthrough as
+  `Any`).
+
+`tests/model_schema_lowering.rs` covers lowering, discriminator emission,
+defaults/null rules, wire renames, passthrough preservation, polymorphic
+dispatch and the graph-schema projection.
+
+== CLI commands and tooling JSON
+
+`lutaml-lml` mirrors the Ruby `lutaml-lml` command surface for the portable
+commands:
+
+* `lutaml-lml verify <bundle.json>` loads a portable declaration and runs the
+  materialization round-trip gate (`verify_materialization`), exiting non-zero
+  on failure;
+* `lutaml-lml generate-ruby <source> --namespace NS -o DIR` parses LML text, a
+  file or a directory and writes the entry point, `_lutaml_base.rb` and one
+  file per model/enum (`src/lml/ruby_source.rs`);
+* `export` and `import` are explicit Ruby-host boundaries
+  (`cli/lutaml_lml_ruby_host_commands`): `export` needs Ruby model constants
+  and `import` materializes Ruby classes into a namespace.
+
+`lml::tooling::tooling_json` is the binding-neutral JSON seam for the Ruby and
+Python binding repositories (and wasm):
+`include_manifest`, `json_schema`, `yaml_schema` and `generate_ruby` commands
+return JSON results and refuse unknown options with
+`schema/unsupported_option`. `tests/lml_tooling_api.rs` covers the tooling
+dispatch, the Ruby source generator layout and the CLI commands.
 
 == Verification
 
@@ -296,5 +400,6 @@ Targeted tests for this page:
 [source,sh]
 ----
 cargo test --test lml_include --test lml_schema --test lml_tooling
+cargo test --test lml_executor --test model_schema_lowering --test lml_tooling_api
 cargo test --features grammar --test lml_tooling
 ----

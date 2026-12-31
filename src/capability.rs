@@ -1026,13 +1026,17 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
         evidence: &[
             "src/lml/mod.rs",
             "src/lml/validate/mod.rs",
+            "src/lml/executor.rs",
+            "src/lml/model_schema.rs",
             "src/portable/mod.rs",
             "src/registry/mod.rs",
             "tests/lml.rs",
             "tests/lml_pipeline.rs",
+            "tests/lml_executor.rs",
+            "tests/model_schema_lowering.rs",
             "tests/portable.rs",
         ],
-        scope: "Neutral portable-exact JSON/YAML declarations, validation, canonical identity, the executable LML document graph/parser and registry parsing.",
+        scope: "Neutral portable-exact JSON/YAML declarations, validation, canonical identity, the executable LML document graph/parser, instance executor (CSV/XML imports and exports, collection validation), external model_schema.json lowering and registry parsing.",
         aliases: &["lml", "lutaml"],
     },
     CapabilityEntry {

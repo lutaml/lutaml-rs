@@ -6,6 +6,8 @@
 //! and [`crate::graph::InstanceGraph`] (graph snapshots); both return
 //! [`DeltaError`] carrying a stable named clause from this module.
 
+pub mod patch;
+
 use crate::executor::{Executor, HydratedDocument};
 use crate::plan::{KvRow, PlanGraph};
 use crate::value::Value;
@@ -29,21 +31,12 @@ pub const RESIDUE_MOVE_UNSUPPORTED: &str = "edit.residue_move_unsupported";
 /// Removing a node discards the residue tokens attached to that node.
 pub const RESIDUE_NODE_REMOVAL: &str = "edit.residue_node_removal";
 
-/// Ruby `Lutaml::Path` filter expressions, glob patterns, and deep wildcards
-/// are outside the concrete Rust graph path parser.
-pub const PATH_FILTER_UNSUPPORTED: &str = "edit.path_filter_unsupported";
-/// Ruby `Lutaml::Path::Patch` JSON wire composition is not ported.
-pub const PATH_PATCH_WIRE_UNSUPPORTED: &str = "edit.path_patch_wire_unsupported";
-/// Plan delta put is a Rust API only; host bindings do not expose it.
-pub const HOST_DELTA_PUT_UNSUPPORTED: &str = "edit.host_delta_put_unsupported";
-
 /// Named refusal clauses for editing surfaces outside this crate's executable
-/// implementation. Each maps a stable surface key to its clause identifier.
-pub const UNSUPPORTED_SURFACES: &[(&str, &str)] = &[
-    ("path_filter", PATH_FILTER_UNSUPPORTED),
-    ("path_patch_wire", PATH_PATCH_WIRE_UNSUPPORTED),
-    ("host_delta_put", HOST_DELTA_PUT_UNSUPPORTED),
-];
+/// implementation. Filter/glob/deep-wildcard path queries live in
+/// [`crate::graph::query`], the `Path::Patch` wire lives in
+/// [`patch`], and host bindings expose delta put through the portable wasm
+/// runtime and the graph wasm surface; no refusal clause covers them.
+pub const UNSUPPORTED_SURFACES: &[(&str, &str)] = &[];
 
 /// Look up the named refusal clause for an editing surface key.
 pub fn unsupported_clause(surface: &str) -> Option<&'static str> {
@@ -175,4 +168,41 @@ pub fn delta_put_json(
     Ok(executor
         .delta_put(graph, plan_id, &previous, document)?
         .to_json_string())
+}
+
+/// Parse a previous JSON document and render the delta through the YAML lane
+/// (yeptris), producing the same bytes as a full YAML lane emission.
+#[cfg(feature = "yaml")]
+pub fn delta_put_yaml(
+    executor: &Executor,
+    graph: &PlanGraph,
+    plan_id: &str,
+    previous_json: &str,
+    document: &HydratedDocument,
+) -> Result<String, DeltaError> {
+    let previous = Value::parse_json(previous_json)
+        .map_err(|error| DeltaError::new(DELTA_UNSUPPORTED, error.to_string()))?;
+    let delta = executor.delta_put(graph, plan_id, &previous, document)?;
+    let lane = crate::lanes::convert::to_yeptris(&delta)
+        .map_err(|detail| DeltaError::new(DELTA_UNSUPPORTED, detail))?;
+    yeptris::to_string(&lane).map_err(|error| DeltaError::new(DELTA_UNSUPPORTED, error.to_string()))
+}
+
+/// Parse a previous JSON document and render the delta through the TOML lane
+/// (teptris), producing the same bytes as a full TOML lane emission.
+#[cfg(feature = "toml")]
+pub fn delta_put_toml(
+    executor: &Executor,
+    graph: &PlanGraph,
+    plan_id: &str,
+    previous_json: &str,
+    document: &HydratedDocument,
+) -> Result<String, DeltaError> {
+    let previous = Value::parse_json(previous_json)
+        .map_err(|error| DeltaError::new(DELTA_UNSUPPORTED, error.to_string()))?;
+    let delta = executor.delta_put(graph, plan_id, &previous, document)?;
+    let serialized = crate::lanes::toml_lane::serialize_document(graph, plan_id, delta);
+    let lane = crate::lanes::convert::to_teptris(&serialized)
+        .map_err(|detail| DeltaError::new(DELTA_UNSUPPORTED, detail))?;
+    teptris::dump(&lane).map_err(|error| DeltaError::new(DELTA_UNSUPPORTED, error.to_string()))
 }

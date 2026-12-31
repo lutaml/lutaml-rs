@@ -1349,6 +1349,70 @@ impl PortableRuntime {
         let document = self.hydrate_json(model_id, input)?;
         self.emit_json(&document)
     }
+
+    /// Incremental projection of a hydrated document against a previous
+    /// emitted neutral document (`Executor::delta_put`). The result equals
+    /// full emission while reusing unchanged subtrees; unsupported plan
+    /// shapes refuse with a named `edit.delta_*` clause.
+    pub fn delta_put(
+        &self,
+        format: PlanFormat,
+        model_id: &str,
+        previous: &DocValue,
+        document: &HydratedDocument,
+    ) -> ContractResult<DocValue> {
+        let graph = self.graph(format).ok_or_else(|| {
+            failure(
+                ErrorReason::UnsupportedFormat,
+                Some(model_id),
+                None,
+                "/plan",
+                crate::capability::clause_detail(
+                    &crate::capability::FORMAT_UNSUPPORTED,
+                    format!("format {format} is not executable here"),
+                ),
+            )
+        })?;
+        self.executor()
+            .delta_put(graph, model_id, previous, document)
+            .map_err(|error| {
+                let clause = error.clause.clone();
+                let mut failure = failure(
+                    ErrorReason::UnsupportedMapping,
+                    Some(model_id),
+                    None,
+                    "/delta",
+                    error.to_string(),
+                );
+                failure.rule = Some(clause);
+                failure
+            })
+    }
+
+    /// JSON-wire delta put for host bindings: `previous_json` is the previous
+    /// neutral emission and `document_json` is a hydrated document produced by
+    /// `portable_hydrate_json` (`RuntimeDocument` wire). Returns the delta JSON
+    /// bytes.
+    pub fn delta_put_json(
+        &self,
+        model_id: &str,
+        previous_json: &str,
+        document_json: &str,
+    ) -> ContractResult<String> {
+        let previous = DocValue::parse_json(previous_json).map_err(|error| {
+            failure(
+                ErrorReason::InvalidDocument,
+                Some(model_id),
+                None,
+                "/previous",
+                error.to_string(),
+            )
+        })?;
+        let document = RuntimeDocument::from_json(document_json)?;
+        Ok(self
+            .delta_put(PlanFormat::Json, model_id, &previous, &document)?
+            .to_json_string())
+    }
 }
 
 // ---------------------------------------------------------------------------

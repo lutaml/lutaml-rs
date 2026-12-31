@@ -4,7 +4,7 @@
 use lutaml_rs::graph::{Address, Operation};
 use lutaml_rs::lml::capabilities::{
     capability, refusal, tooling_capabilities, tooling_refusals, REFUSAL_BINDING_PYTHON,
-    REFUSAL_BINDING_RUBY, REFUSAL_CLI_LUTAML_LML_COMMANDS, REFUSAL_LIVE_TRANSFER_SPANS,
+    REFUSAL_BINDING_RUBY, REFUSAL_CLI_LUTAML_LML_RUBY_HOST, REFUSAL_LIVE_TRANSFER_SPANS,
     REFUSAL_LIVE_UNSUPPORTED_SHAPE, REFUSAL_SCHEMA_MODEL_CLASSES, REFUSAL_SCHEMA_RELAXNG,
     REFUSAL_SCHEMA_UNSUPPORTED_OPTION, REFUSAL_SCHEMA_XSD,
 };
@@ -37,7 +37,11 @@ fn capability_probe_reports_build_facts_and_matches_the_doc() {
     );
     assert!(capability("lml.include_resolution").unwrap().available);
     assert!(capability("lml.schema.json").unwrap().available);
-    assert!(!capability("lml.cli.lutaml_lml_commands").unwrap().available);
+    assert!(capability("lml.cli.lutaml_lml_commands").unwrap().available);
+    assert!(capability("lml.executor").unwrap().available);
+    assert!(capability("lml.model_schema_lowering").unwrap().available);
+    assert!(capability("lml.ruby_source_generator").unwrap().available);
+    assert!(capability("lml.tooling_json").unwrap().available);
     assert!(!capability("binding.ruby.lml_tooling").unwrap().available);
     assert!(!capability("binding.python.lml_tooling").unwrap().available);
     assert!(capability("lml.no_such_capability").is_none());
@@ -87,7 +91,7 @@ fn refusal_clauses_are_named_unique_and_documented() {
         REFUSAL_SCHEMA_MODEL_CLASSES,
         REFUSAL_LIVE_UNSUPPORTED_SHAPE,
         REFUSAL_LIVE_TRANSFER_SPANS,
-        REFUSAL_CLI_LUTAML_LML_COMMANDS,
+        REFUSAL_CLI_LUTAML_LML_RUBY_HOST,
         REFUSAL_BINDING_RUBY,
         REFUSAL_BINDING_PYTHON,
     ] {
