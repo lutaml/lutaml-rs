@@ -240,6 +240,24 @@ pub fn portable_round_trip_json(
     })
 }
 
+/// Delta put on the portable runtime: `previous_json` is the previous emitted
+/// JSON document and `document_json` is a hydrated document from
+/// `portable_hydrate_json`. Returns the delta JSON bytes equal to a full
+/// emission, reusing unchanged subtrees.
+#[wasm_bindgen]
+pub fn portable_delta_put_json(
+    handle: u32,
+    model_id: &str,
+    previous_json: &str,
+    document_json: &str,
+) -> Result<String, JsValue> {
+    with_runtime(handle, |runtime| {
+        runtime
+            .delta_put_json(model_id, previous_json, document_json)
+            .map_err(|e| js_error(*e))
+    })
+}
+
 /// The named serialization-hook slots of a model, or a `custom_serialization`
 /// refusal for a hook name that is not declared.
 #[wasm_bindgen]
@@ -446,6 +464,14 @@ fn lml_error(error: crate::lml::LmlError) -> JsValue {
 
 fn error_with_location(reason: ErrorReason, location: &str, detail: String) -> Box<ContractError> {
     error(reason, location, detail)
+}
+
+/// Binding-neutral LML tooling dispatch (include manifest, JSON/YAML schema
+/// generation, Ruby source generation) as JSON in / JSON out.
+#[wasm_bindgen]
+pub fn portable_lml_tooling_json(request_json: &str) -> Result<String, JsValue> {
+    require_initialized().map_err(|e| js_error(*e))?;
+    crate::lml::tooling::tooling_json(request_json).map_err(lml_error)
 }
 
 /// Parse LML text and return the document's JSON transfer.

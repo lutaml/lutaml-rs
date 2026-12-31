@@ -799,8 +799,22 @@ fn serialization_mapping_element(mapping: &LmlSerializationMapping) -> XmlNode {
         element
             .children
             .extend(opt_text_element("mode", &rule.mode));
+        element
+            .children
+            .extend(opt_text_element("discriminator", &rule.discriminator));
         if let Some(value_map) = &rule.value_map {
             element.children.push(value_map_element(value_map));
+        }
+        if !rule.polymorphic_map.is_empty() {
+            let mut map = XmlNode::element("polymorphic_map");
+            for (class, wire) in &rule.polymorphic_map {
+                map.children.push(
+                    XmlNode::element("entry")
+                        .attr("class", class.clone())
+                        .attr("wire", wire.clone()),
+                );
+            }
+            element.children.push(map);
         }
         node.children.push(element);
     }
@@ -1857,10 +1871,25 @@ fn serialization_mapping_from(node: &XmlNode) -> LmlSerializationMapping {
                 field: opt_text(rule, "field"),
                 mode: opt_text(rule, "mode"),
                 value_map: value_map_from(rule),
+                discriminator: opt_text(rule, "discriminator"),
+                polymorphic_map: polymorphic_map_from(rule),
             })
             .collect(),
         position: node.position.clone(),
     }
+}
+
+fn polymorphic_map_from(node: &XmlNode) -> std::collections::BTreeMap<String, String> {
+    let mut out = std::collections::BTreeMap::new();
+    if let Some(map) = node.child("polymorphic_map") {
+        for entry in map.children_named("entry") {
+            if let (Some(class), Some(wire)) = (entry.attr_value("class"), entry.attr_value("wire"))
+            {
+                out.insert(class.to_string(), wire.to_string());
+            }
+        }
+    }
+    out
 }
 
 fn string_format_from(node: &XmlNode) -> LmlStringFormat {

@@ -888,8 +888,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/157"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/157"
-    scope: "Generated model LML instance codecs read and write Ruby's default instance syntax, including scalars, lists and nested instances. The pinned Vase LML oracle passes byte-for-byte. The native textual LML document parser (src/lml/parser.rs) and executable runtime (src/lml/runtime.rs) exist with pipeline and live-model tests; full Ruby executor behaviour parity remains open."
-    rust_evidence: ["src/codecs/lml.rs", "src/lml/mod.rs", "src/lml/parser.rs", "src/lml/runtime.rs", "tests/parity.rs", "tests/lml.rs", "tests/lml_pipeline.rs", "tests/live_models.rs"]
+    scope: "Generated model LML instance codecs read and write Ruby's default instance syntax, including scalars, lists and nested instances (pinned Vase LML oracle byte-for-byte). The native textual LML document parser, transfers, canonical formatter, executable runtime, and the Ruby Executor surface (CSV/XML imports and exports, collection condition validation via LmlRuntime::run_executor) are implemented with Rust specs ported from Ruby. The Ruby parser's gem-wide PARG grammar edge cases and LSP tooling remain tracked under the umbrella."
+    rust_evidence: ["src/codecs/lml.rs", "src/lml/mod.rs", "src/lml/parser.rs", "src/lml/parse.rs", "src/lml/runtime.rs", "src/lml/executor.rs", "tests/parity.rs", "tests/lml.rs", "tests/lml_pipeline.rs", "tests/lml_executor.rs", "tests/live_models.rs"]
     ruby_directory: "lib/lutaml/lml"
 
   - id: "library.path"
@@ -898,8 +898,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/158"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/158"
-    scope: "Rust instance-graph path lenses (graph path addressing, host compile_path and structural operations) exist; full Ruby Lutaml::Path condition, glob and differ parity is tracked in lutaml-rs#158."
-    rust_evidence: ["src/graph/path.rs", "tests/graph.rs", "tests/graph_bindings.rs"]
+    scope: "Rust ports the Ruby Path parser, condition AST and evaluator, globs/charsets/braces and deep wildcards, neutral and instance-graph resolution, the Path::Patch version-1 JSON wire with tagged values/compose/from_entries/apply, structural diffing over neutral values, and host delta-put exposure plus YAML/TOML delta rendering adapters. Ruby-host-only boundaries: ModelExtensions#at on Serializable and Lens/View imperative mutation over Ruby model classes."
+    rust_evidence: ["src/graph/path.rs", "src/graph/query.rs", "src/edit/patch.rs", "src/edit/mod.rs", "tests/graph.rs", "tests/graph_bindings.rs", "tests/edit_path_patch.rs"]
     ruby_directory: "lib/lutaml/path"
 
   - id: "library.native-bridge"
@@ -915,11 +915,11 @@ features:
   - id: "library.store"
     area: "libraries"
     ruby_sources: ["lib/lutaml/store.rb", "lib/lutaml/store/basic_store.rb"]
-    status: "missing"
+    status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/160"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/160"
-    scope: "Storage layer (registry, composite models, adapters, cache, sources); Rust Store parity is tracked in lutaml-rs#160."
-    rust_evidence: []
+    scope: "Portable Rust Store subset implemented (docs/parity/store.adoc): protocol canonical digest, NDJSON journal, revision stamps, conditional operations, tombstones and generation epochs, journal replay; Integrity checksums/metadata/repair; Manifest enumeration; StorageKey; neutral-record ModelRegistry; predicates and chainable queries; Memory adapter, LRU cache and BasicStore. Explicit Ruby-host boundaries: filesystem/sqlite/database/package/HTTP transports, Source/Repository/Mirror, format serializer registry and compression."
+    rust_evidence: ["src/store/mod.rs", "src/store/protocol.rs", "src/store/integrity.rs", "src/store/manifest.rs", "src/store/registry.rs", "src/store/predicate.rs", "src/store/query.rs", "src/store/adapter.rs", "src/store/cache.rs", "src/store/basic_store.rs", "tests/store_parity.rs", "docs/parity/store.adoc"]
     ruby_directory: "lib/lutaml/store"
 
   - id: "library.vformat"

@@ -10,14 +10,18 @@ pub mod capabilities;
 pub mod document;
 pub mod error;
 pub mod executable;
+pub mod executor;
 pub mod formatter;
 pub mod include;
 pub mod live;
+pub mod model_schema;
 pub mod parse;
 #[cfg(all(feature = "grammar", not(test)))]
 pub mod parser;
+pub mod ruby_source;
 pub mod runtime;
 pub mod schema;
+pub mod tooling;
 pub mod transfer;
 pub(crate) mod tree;
 mod validate;
@@ -45,13 +49,19 @@ pub use document::{
 };
 pub use error::{LmlError, LmlErrorKind, LmlResult};
 pub use executable::{ModelAttribute, ModelCodec, ModelFormat, ModelInstance, ModelValue};
+pub use executor::{run_executor, ExecutionResult};
 pub use formatter::{
     format_canonical, quote_always, quote_scalar, render_assignment, render_literal_value,
     CanonicalFormatter,
 };
 pub use include::{resolve_includes, IncludeFile, ResolvedIncludes};
 pub use live::{LiveDiagnostic, LiveInstanceInfo, LiveModel};
+pub use model_schema::{
+    LoweredLayer, ModelAttributeKind, ModelAttributeSchema, ModelClassSchema, ModelSchema,
+    ModelSchemaLayer,
+};
 pub use parse::{parse_lml, parse_lml_with_bounds};
+pub use ruby_source::{generate_ruby, generate_ruby_sources, write_ruby_sources, SourceMap};
 pub use runtime::{
     compile_model, hydrate_instance, hydrate_instance_with_bounds, load_directory,
     CompiledAttribute, CompiledClass, CompiledDataType, CompiledEnum, CompiledModel,
@@ -60,6 +70,7 @@ pub use runtime::{
 pub use schema::{SchemaOptions, JSON_SCHEMA_DIALECT};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
+pub use tooling::{tooling_command, tooling_json};
 pub use transfer::{
     from_json, from_json_with_bounds, from_xml, from_xml_with_bounds, from_yaml,
     from_yaml_with_bounds, to_json, to_xml, to_xml_with_prefix, to_yaml, TRANSFER_XML_NAMESPACE,

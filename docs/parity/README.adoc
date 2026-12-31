@@ -24,17 +24,18 @@ directory: 40 type files and 19 format directories remain covered.
 `promotion_evidence` under the criteria below.
 
 |partial
-|91
+|82
 |Each names its open remainder and maps to a specific tracking issue in
 `tracking_issue`; builtin and restriction rows also link the open
-`builtin-follow-ups.adoc` card from `open_task`. Format parity rows (#150–#156)
-record portable Rust implementations with Ruby-generated fixtures and explicit
-ruby-host-only boundaries.
+`builtin-follow-ups.adoc` card from `open_task`.
 
 |missing
-|5
+|13
 |`type.metaschema-pattern`, `value-map`, `validation-framework`, `liquid`,
-`library.store` — each maps to its specific tracking issue.
+`format.jsonld`, `format.yamlld`, `format.rdf`, `format.turtle`,
+`library.vformat`, `library.vcard`, `library.vobject`,
+`json.generator-options`, `adapters.engine-selection` — each maps to its
+specific tracking issue.
 
 |ruby-host-only
 |6
@@ -43,7 +44,7 @@ ruby-host-only boundaries.
 outside the pass denominator; `transforms.ruby-proc` has no tracking issue.
 |===
 
-Total: 104 features. The 96 partial and missing rows are mapped to the
+Total: 103 features. The 95 partial and missing rows are mapped to the
 specific capability issues #113–#136 and #138–#160; #106 is a consumer
 integration request (external `model_schema.json` lowering) and has no
 inventory row. See <<tracking-issue-map>> for the issue-to-feature mapping.
@@ -57,10 +58,15 @@ Engine parity capability records:
 
 * `xml-kv.adoc` — executable XML and key-value lane rows, Ruby fixtures, and
   named refusal clauses (#69, #70).
-* `lml-tooling.adoc` — include resolution, JSON/YAML schema generation, and
-  tooling capability probes (#74).
-* `editing.adoc` — structural path lenses, delta put, and complement residue
-  parity (#75).
+* `lml-tooling.adoc` — include resolution, JSON/YAML schema generation, the
+  LML executor, external model-schema lowering, Ruby source generation, the
+  `lutaml-lml` CLI and tooling capability probes (#74, #106, #157, #159).
+* `editing.adoc` — structural path lenses, Ruby path filters/globs/deep
+  wildcards, the Path::Patch wire, host delta put, delta rendering adapters
+  and complement residue parity (#75, #158).
+* `store.adoc` — the portable Rust `Lutaml::Store` subset (protocol,
+  integrity, manifest, registry, predicates/queries, memory store/cache) and
+  its explicit Ruby-host transport boundaries (#160).
 * `model-formats.adoc` — model/validation and format capability matrices with
   stable named refusal clauses (#72, #73).
 
@@ -490,8 +496,8 @@ not a parity-inventory feature.
 |`model-formats.adoc`
 
 |#154
-|`format.serialization-profile`
-|Serialization profiles, `model-formats.adoc`.
+|—
+|Serialization profiles refusal, `model-formats.adoc`.
 
 |#155
 |`format.json`, `json.generator-options`
@@ -516,7 +522,7 @@ not a parity-inventory feature.
 
 |#160
 |`library.store`
-|`model-formats.adoc`
+|`store.adoc`
 |===
 
 == Corpus provenance and refresh

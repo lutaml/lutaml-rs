@@ -2250,6 +2250,8 @@ impl<'a> Parser<'a> {
                     field: Some(field),
                     mode: None,
                     value_map: None,
+                    discriminator: None,
+                    polymorphic_map: std::collections::BTreeMap::new(),
                 });
                 continue;
             }
@@ -2263,6 +2265,8 @@ impl<'a> Parser<'a> {
                     field: Some(field),
                     mode: None,
                     value_map: None,
+                    discriminator: None,
+                    polymorphic_map: std::collections::BTreeMap::new(),
                 });
                 continue;
             }
@@ -2276,6 +2280,8 @@ impl<'a> Parser<'a> {
                     field: Some(field),
                     mode: None,
                     value_map,
+                    discriminator: None,
+                    polymorphic_map: std::collections::BTreeMap::new(),
                 });
                 continue;
             }
@@ -2293,6 +2299,8 @@ impl<'a> Parser<'a> {
                     field: Some(field),
                     mode,
                     value_map: None,
+                    discriminator: None,
+                    polymorphic_map: std::collections::BTreeMap::new(),
                 });
                 continue;
             }
@@ -2310,6 +2318,8 @@ impl<'a> Parser<'a> {
                     field: Some(field),
                     mode,
                     value_map: None,
+                    discriminator: None,
+                    polymorphic_map: std::collections::BTreeMap::new(),
                 });
                 continue;
             }
@@ -2350,6 +2360,8 @@ impl<'a> Parser<'a> {
                         field,
                         mode: None,
                         value_map: None,
+                        discriminator: None,
+                        polymorphic_map: std::collections::BTreeMap::new(),
                     });
                 }
                 continue;
@@ -2381,6 +2393,8 @@ impl<'a> Parser<'a> {
                     field: entry.to,
                     mode: None,
                     value_map: None,
+                    discriminator: None,
+                    polymorphic_map: std::collections::BTreeMap::new(),
                 });
             }
             Ok(ParsedMapping::Serialization(mapping))

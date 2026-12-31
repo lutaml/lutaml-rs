@@ -1,0 +1,130 @@
+= Store parity: Rust counterpart for `Lutaml::Store` (portable subset)
+
+Status:: Active parity record for lutaml/lutaml-rs issue #160
+Ruby reference:: `lib/lutaml/store/{protocol,integrity,manifest,model_registry,predicate,query,adapter,config,basic_store,cache}.rb` in the pinned Ruby lutaml checkout.
+Rust surface:: `src/store/{mod,protocol,integrity,manifest,registry,predicate,query,adapter,basic_store,cache}.rs`.
+Tests:: `tests/store_parity.rs`.
+
+`lutaml-store` merged into the `lutaml` gem (0.12.23+). This crate provides
+the runtime-neutral, portable subset of `Lutaml::Store`; host transports and
+Ruby model materialization are classified explicitly below rather than
+approximated.
+
+== Capability matrix
+
+[cols="1.4,1.2,1.4,0.6,2",options="header"]
+|===
+| Capability
+| Ruby evidence
+| Rust surface
+| Status
+| Notes
+
+| Canonical digest and journal wire
+| `Protocol.digest`, `canonical_bytes`, `canonicalize`; `Protocol::Journal`, `JournalEntry`
+| `store::protocol::{digest, canonical_bytes, canonicalize, Journal, JournalEntry}`
+| parity
+| `sha256:<hex>` over the canonical serialization (string bytes, key-sorted compact JSON for hashes/arrays, `to_s` otherwise, empty for nil). NDJSON journal with key order `seq,key,digest,op,generation`, 1-based seq, file-backed append and re-open continuation, generation markers.
+
+| Revision stamps and conditional operations
+| `Protocol::Revision`, `Protocol::Store`
+| `store::protocol::{Revision, ProtocolStore, StoreAdapter}`
+| parity
+| `put`, `put_if_unchanged` (ConflictError), `get`/`get_if_changed`, `delete` tombstone, `revision`, `digest`, `journal_entries(since:)`, `bump_generation`, journal replay on open.
+
+| Integrity
+| `Integrity.calculate_checksum`, `verify_checksum`, `create_integrity_metadata`, `verify_integrity_metadata`, `repair_data`, `valid_data?`
+| `store::integrity::{calculate_checksum, verify_checksum, create_integrity_metadata, verify_integrity_metadata, repair_data, valid_data}`
+| parity
+| `sha256`, `sha512`, `sha1`, `md5` checksums; metadata checksum/algorithm/size/created_at/version `1.0`; Size mismatch (Corruption) and Checksum mismatch errors; backup preference, null-byte stripping and truncated JSON/array closing.
+
+| Manifest
+| `Manifest`, `Manifest::Entry`
+| `store::manifest::{Manifest, ManifestEntry, ManifestFormat}`
+| parity
+| `parse` (JSON/YAML), `build`, `to_json`/`to_yaml`, `keys`, `entry_for`, `key?`, `shard_of_declared?`, entry `digest_for` and `matches?` over `sha256:<hex>`.
+
+| Storage keys
+| `StorageKey`
+| `store::registry::StorageKey`
+| parity
+| Splits at the first single colon, ignoring `::` inside class names and preserving colons in key values; empty class name when no single colon.
+
+| Model registry
+| `ModelRegistration`, `ModelRegistry`
+| `store::registry::{ModelRegistration, ModelRegistry}`
+| partial
+| Registration metadata (key field, polymorphic class key, serializer, dir, composites), key extraction from neutral records, polymorphic class extraction, storage-key generation, exact-name lookup and `ModelNotRegistered` errors. Rust has no Ruby class hierarchy: subclass matching and `method_defined?` validation are Ruby-host boundaries.
+
+| Predicates
+| `Predicate::{Equal, NotEqual, GreaterThan, LessThan, GreaterThanOrEqual, LessThanOrEqual, Between, NotBetween, In, NotIn, Matches, NotMatches, Nil, NotNil}`
+| `store::predicate::Predicate`
+| parity
+| Matching, negation round trips and `build_from_hash` (Array => `In`, scalar => `Equal`; Ruby `Range` uses `Predicate::between`). Nil semantics match Ruby (ordered/membership predicates are false on nil; `NotMatches` is true on nil).
+
+| Query
+| `Query`, `Order`
+| `store::query::{Query, Order, SortDirection, QuerySource}`
+| parity
+| Immutable chains (`where_conditions`, `where_predicate`, `not_conditions`, `order`, `limit`, `offset`, `reverse_order`), `to_a`, `first`, `last`, `find_by`, `count`, `exists?`, `one?`, `many?`, `pluck`, `distinct`, `sum`, `average`, `minimum`, `maximum`; nil-last ascending sort matching `Memory#apply_sort`.
+
+| Memory adapter
+| `Adapter::Memory`
+| `store::adapter::{MemoryAdapter, MemoryConfig}`
+| parity
+| Insertion-ordered key/value store with `max_entries` eviction (oldest inserted; updates never evict), `get`/`set`/`delete`/`exists?`/`all`/`keys`/`size`/`bulk_get`/`bulk_set`/`bulk_delete`/`update`/`clear`/`close`, optional TTL (`ttl_enabled`, `default_ttl`, `set_ttl`, `get_ttl`, `cleanup_expired`) and `stats`.
+
+| LRU cache and BasicStore
+| `Cache`, `BasicStore`
+| `store::cache::Cache`, `store::basic_store::BasicStore`
+| parity
+| Insertion-order LRU with max size and TTL; BasicStore read-through cache (`get`, `set`, `update`, `delete`, `exists?`, `all`, `clear`, `size`, `keys`, `bulk_*`), event record, and model-scoped query execution over `StorageKey` entries.
+
+| Filesystem / SQLite / database / package / HTTP transports
+| `Adapter::{FileSystem, Sqlite}`, `DatabaseStore`, `PackageStore`, `HttpCache`, `Source`/`Repository`/`Mirror`, format serializers, compression
+| —
+| ruby-host-only
+| Recorded in `store::REFUSED_SURFACES` with reasons (host flock/paths, sqlite3 driver, Ruby class materialization, rubyzip transports, HTTP client integration, Ruby Marshal/YAML/XML adapters, zlib helpers). Each is a named boundary rather than a silent refusal.
+|===
+
+== Protocol wire format
+
+The journal is NDJSON with one JSON object per line and keys in the order
+`seq`, `key`, `digest`, `op`, `generation`:
+
+[source,json]
+----
+{"seq":1,"key":"RFC 8446","digest":"sha256:…","op":"put","generation":1}
+{"seq":2,"key":"RFC 8446","digest":null,"op":"delete","generation":2}
+----
+
+`ProtocolStore` records a digest and revision on every put, journals
+tombstones on delete, and journals `generation` markers on bumps. State is
+replayed from the journal on open so a reopened store continues revisions and
+generation where the previous left off.
+
+== Named boundaries
+
+These surfaces are classified outside the portable subset (see
+`store::REFUSED_SURFACES`):
+
+* `store.adapter.filesystem` — host flock/locking and percent-encoded host paths;
+* `store.adapter.sqlite` — binds the host sqlite3 driver;
+* `store.database_store` — materializes Ruby `Serializable` classes and polymorphic constants;
+* `store.package_store` — `rubyzip` and archive host IO;
+* `store.http_cache` — HTTP client integration around the Ruby Net/HTTP stack;
+* `store.source.repository` — host HTTP, directory and zip transports;
+* `store.format_serializers` — dispatch over Ruby Marshal/YAML/XML model adapters;
+* `store.compression` — host zlib/gzip stream helpers.
+
+`ModelRegistration` subclass matching and `ModelRegistration#validate!`
+(method reflection over Ruby classes) are also Ruby-host boundaries; the
+portable registry matches class names exactly and validates key fields from
+neutral record maps.
+
+== Verification
+
+[source,sh]
+----
+cargo test --test store_parity
+----

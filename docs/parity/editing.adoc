@@ -63,6 +63,30 @@ Tests:: `tests/graph.rs`, `tests/graph_bindings.rs`, `tests/live_models.rs`, and
 | `Node::residue`, `AddResidue`/`Address::Residue`, snapshot JSON, `tests/canon_lens_laws.rs`
 | parity
 | Residue tokens survive attribute, collection, child, link, snapshot, protocol, and delta-snapshot operations; plan KV unmapped extras survive the canon lens laws. Node removal is documented under `edit.residue_node_removal`.
+
+| Path filters, globs and deep wildcards
+| `Lutaml::Path.parse` / `.resolve` / `.parse_instance` (`parser.rb`, `condition.rb`, `condition_evaluator.rb`, `resolver.rb`, `element_path.rb`)
+| `graph::query::{PathExpression, Condition, Literal, AttributeRef, fnmatch}`; `PathExpression::matches_segments`; `PathExpression::resolve`; `InstanceGraph::query_path`
+| parity
+| The full Ruby path grammar: `::` base and `.` attribute steps with `\::`/`\.` escapes, `*`/`?`/`[...]`/`{a,b}` globs, `**` deep wildcard, filter conditions (`=`, `!=`, `<`, `<=`, `>`, `>=`, `in (...)`, `exists`, `!`, grouping, `&&`/`and`/`||` with Ruby precedence), single-quoted/path-literal value matching with fnmatch, and resolution over neutral values and instance-graph nodes. `tests/edit_path_patch.rs` ports the Ruby parser, element-match, resolver and condition specs.
+
+| Path::Patch JSON wire
+| `Lutaml::Path::Patch`, `PatchOperation`, `PatchCodec`/`PatchDecode`, `PatchCompiler`, `Differ` (`patch.rb`, `differ.rb`)
+| `edit::patch::{Patch, PatchOperation, PatchAction, PatchValue, patch_values}`
+| parity
+| Version-1 wire (`{"version":1,"operations":[{"op":"put"|"delete","path":...,"value":...}]}`), `from_h`/`to_h`/`from_json`/`to_json`, tagged values (`__lutaml_path_type__` symbol/date/datetime/time/hash/model), `from_entries` with Ruby delete ordering, `compose`, and `apply` over neutral values. `tests/edit_path_patch.rs` ports the Ruby patch spec cases.
+
+| Host delta put
+| `Executor::delta_put` (Rust API)
+| `PortableRuntime::delta_put` / `delta_put_json`; wasm `portable_delta_put_json`; graph wasm `graph_delta_put_json`
+| parity
+| Host bindings reach plan delta put through the portable runtime's hydrated-document wire and graph snapshots through the graph wasm surface. Unsupported plan shapes still refuse with the `edit.delta_*` clauses.
+
+| Delta YAML/TOML rendering
+| neutral delta emission over KV plans
+| `edit::delta_put_yaml` (`yaml` feature), `edit::delta_put_toml` (`toml` feature)
+| parity
+| Delta values render through the yeptris/teptris lane conversions so bytes equal a full lane emission; `tests/plan_executor.rs` covers delta value/JSON parity across edits and `tests/edit_path_patch.rs` covers the host delta wire.
 |===
 
 == Path syntax
@@ -153,25 +177,30 @@ including residue ordering and round trips.
 * `edit.residue_node_removal` — documented transition rather than a refusal:
   removing a node discards the residue tokens attached to that node; no
   cross-node residue transfer is supported.
-* `edit.path_filter_unsupported` — Ruby `Lutaml::Path` filter expressions,
-  glob patterns, and deep wildcards (`[a='1']`, `*`, `**`) are outside the
-  concrete Rust graph path parser.
-* `edit.path_patch_wire_unsupported` — Ruby `Lutaml::Path::Patch` JSON wire
-  composition is not ported; graph protocol operations are the Rust mutation
-  wire.
-* `edit.host_delta_put_unsupported` — plan delta put is a Rust API only in this
-  change; host bindings do not expose `Executor::delta_put`.
+No refusal clause remains for path filters/globs/deep wildcards, the
+`Path::Patch` wire, or host delta put: they are implemented in
+`graph::query`, `edit::patch` and the portable/graph wasm surfaces.
 
-== Remaining gaps
+== Remaining boundaries
 
-* Ruby's filter conditions, glob patterns, and deep wildcards (`[a='1']`,
-  `*`, `**`) in `Lutaml::Path` are not implemented by the Rust graph path
-  parser; the Rust parser stays concrete.
-* Ruby `Lutaml::Path::Patch` JSON wire composition (`put`/`delete`, model
-  value codec) is not ported; graph protocol operations are the Rust mutation
-  wire.
-* Plan delta put is a Rust API only in this change; graph snapshots expose
-  `delta_put`/`delta_put_json` and host bindings receive the structural lens
-  metadata through their existing `compile_path` surface.
-* Delta tests exercise neutral documents and JSON bytes; native YAML/TOML
-  rendering adapters are outside this card.
+* Ruby `Lutaml::Path::ModelExtensions#at` monkey-patches `Lutaml::Model::Serializable`
+  instances; it is a Ruby host extension and has no portable counterpart. The
+  neutral-value equivalents are `PathExpression::resolve`, `Patch::apply` and
+  `edit::patch::patch_values`.
+* `Lutaml::Path::Lens`/`View` mutations directly on Ruby `Serializable` objects
+  (and `ComparableModel` `StructuralDiff` entries) use Ruby class reflection;
+  the portable equivalents operate on neutral values and instance-graph
+  lenses. Model-valued patch payloads travel as tagged wire values and are
+  rehydrated by the Ruby host.
+* The concrete graph path compiler (`GraphPath`) remains single-address and
+  unchanged; filtered/glob/deep queries resolve through
+  `InstanceGraph::query_path` to possibly-multiple `QueryTarget` values.
+
+== Verification
+
+[source,sh]
+----
+cargo test --test graph --test edit_path_patch --test plan_executor
+cargo test --features yaml,toml --test edit_path_patch
+cargo test --features wasm --lib
+----

@@ -35,6 +35,8 @@ pub mod portable;
 pub mod rdf;
 pub mod registry;
 pub mod resolution;
+#[cfg(feature = "generator")]
+pub mod store;
 #[cfg(feature = "toml")]
 #[doc(hidden)]
 #[path = "codecs/toml.rs"]
