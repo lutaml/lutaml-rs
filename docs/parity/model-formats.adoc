@@ -379,7 +379,7 @@ Evidence: `src/plan/xml.rs`, `src/executor/xml.rs`, `src/xml/tree.rs`,
 `src/lanes/leptris_lane.rs`, `src/lml/xml_transfer.rs`, `src/xml/mod.rs`,
 `src/xml/moxml_binding.rs`, `src/xml/writer_emitter.rs`,
 `tests/serialization_lanes.rs`, `tests/xml_runtime.rs`,
-`tests/fixtures/xml_document_options/cases.json`,
+`tests/xml_options_unit.rs`, `tests/fixtures/xml_document_options/cases.json`,
 `tests/lml_pipeline.rs`, `tests/lml_executable.rs`, `tests/live_models.rs`,
 `tests/capability_parity.rs`.
 
@@ -562,7 +562,8 @@ rules, `map_processing_instruction` declarations and namespace-class
 (ruby-host-only); root/no_root type-only models refuse as in Ruby and
 `map_all_attributes` travels as `any_attribute`.
 Evidence: `src/xml/moxml_binding.rs`, `src/xml/writer_emitter.rs`,
-`tests/xml_runtime.rs`, `tests/fixtures/xml_document_options/cases.json`.
+`tests/xml_runtime.rs`, `tests/xml_options_unit.rs`,
+`tests/fixtures/xml_document_options/cases.json`.
 
 |`format.engine-selection`
 |`partial`
@@ -650,5 +651,6 @@ Ruby-generated fixtures and their focused tests cover the implemented format
 boundaries: `tests/fixtures/content_lines_parity` (`tests/content_lines_parity.rs`),
 `tests/fixtures/rdf_parity` (`tests/rdf_parity.rs`),
 `tests/fixtures/json_generator_options` (`tests/json_generator_options.rs`),
-`tests/fixtures/xml_document_options` (`tests/xml_runtime.rs`),
-`tests/profiles.rs` and `tests/adapters_parity.rs`.
+`tests/fixtures/xml_document_options` (`tests/xml_runtime.rs`,
+`tests/xml_options_unit.rs`), `tests/profiles.rs` and
+`tests/adapters_parity.rs`.

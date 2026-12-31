@@ -829,7 +829,7 @@ features:
     open_task: "https://github.com/lutaml/lutaml-rs/issues/156"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/156"
     scope: "Generated XML codecs, moxml binding, XML plan rows and the leptris lane exist. Ruby to_xml document options (declaration, encoding, standalone, doctype, omit_doctype, indentation, line endings) are implemented and byte-verified against Ruby in tests/fixtures/xml_document_options. Mapping options with Rust tests and Ruby corpus/oracle coverage: namespaces, mixed content, ordered content/tokens, CDATA, attributes/content, map_all_attributes (any_attribute). Out-of-wire Ruby host boundaries: parsed declaration/encoding/doctype state preservation, raw element rules, map_processing_instruction declarations, and namespace-class schema_location/form metadata (the Ruby LML v2 exporter does not project them)."
-    rust_evidence: ["src/xml/reader_emitter.rs", "src/xml/writer_emitter.rs", "src/xml/moxml_binding.rs", "tests/xml_runtime.rs", "tests/xml_cdata_oracle.rs", "tests/fixtures/xml_document_options/cases.json", "tests/fixtures/xml_document_options/generate.rb"]
+    rust_evidence: ["src/xml/reader_emitter.rs", "src/xml/writer_emitter.rs", "src/xml/moxml_binding.rs", "tests/xml_runtime.rs", "tests/xml_options_unit.rs", "tests/xml_cdata_oracle.rs", "tests/fixtures/xml_document_options/cases.json", "tests/fixtures/xml_document_options/generate.rb"]
     ruby_directory: "lib/lutaml/xml"
 
   - id: "format.jsonld"
@@ -1013,7 +1013,7 @@ features:
     open_task: "https://github.com/lutaml/lutaml-rs/issues/156"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/156"
     scope: "Ruby to_xml document options implemented and byte-verified against Ruby (tests/fixtures/xml_document_options): declaration true/false/version, encoding including declaration forcing, standalone yes/no/text, doctype name/public/system, omit_doctype, indentation including compact 0 and line endings on the declaration/doctype path. root/no_root type-only models refuse as in Ruby; attributes/content and map_all_attributes travel as XML rules/any_attribute. Open remainder: parsed declaration/encoding/doctype state preservation in generated models, mapping-level raw rules, map_processing_instruction declarations and namespace-class schema_location/form metadata, all outside the LML v2 wire (ruby-host-only)."
-    rust_evidence: ["src/xml/moxml_binding.rs", "src/xml/writer_emitter.rs", "tests/xml_runtime.rs", "tests/fixtures/xml_document_options/cases.json", "tests/fixtures/xml_document_options/generate.rb"]
+    rust_evidence: ["src/xml/moxml_binding.rs", "src/xml/writer_emitter.rs", "tests/xml_runtime.rs", "tests/xml_options_unit.rs", "tests/fixtures/xml_document_options/cases.json", "tests/fixtures/xml_document_options/generate.rb"]
 
   - id: "adapters.engine-selection"
     area: "adapters"
