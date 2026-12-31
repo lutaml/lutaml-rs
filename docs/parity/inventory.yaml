@@ -7,8 +7,8 @@ baseline:
   ruby_release: "v0.12.73"
   rust_repository: "https://github.com/lutaml/lutaml-rs"
   rust_ref: "origin/main"
-  rust_main_commit: "9c4f91215bd787a33ddb5462f971924f6dc6aa1f"
-  rust_crate_version: "0.1.9"
+  rust_main_commit: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
+  rust_crate_version: "0.1.10"
   refreshed: "2026-12-31"
   rust_pr8_ref: "issue-1033/rust-lml"
   rust_pr8_commit: "2b29c9bf8af641707faac1653e7dfc8ebe69e941"
@@ -412,7 +412,7 @@ features:
     rust_evidence: ["src/generator/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/collection_sorting.rs", "tests/support/parity_collections.rs"]
     promotion_evidence:
       verified: "2026-12-31"
-      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "9c4f91215bd787a33ddb5462f971924f6dc6aa1f"}
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
       corpus_cases: ["collection-sorting/descending-id"]
       fixtures: ["tests/fixtures/collection_sorting.json"]
       ruby_fixture: "spec/lutaml/model/custom_collection_spec.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
@@ -517,7 +517,7 @@ features:
     rust_evidence: ["tests/json.rs", "tests/xml_defaults.rs", "tests/parity.rs"]
     promotion_evidence:
       verified: "2026-12-31"
-      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "9c4f91215bd787a33ddb5462f971924f6dc6aa1f"}
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
       corpus_cases: ["preservation/state-absent", "preservation/state-empty"]
       fixtures: ["tests/fixtures/lutaml_corpus/preservation/index.json", "tests/fixtures/lutaml_corpus/preservation/schema.json"]
       tests: ["tests/json.rs", "tests/xml_defaults.rs", "tests/parity.rs"]
