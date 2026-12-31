@@ -10,7 +10,7 @@ Do not rename an ID when its implementation or status changes.
 
 Refreshed 2026-12-31 against Ruby `lutaml` v0.12.73
 (`e8da9859c01dfe0634dd925493380293795aa9e3`, `origin/main`) and Rust
-`lutaml-rs` 0.1.8 (`a0e6536440530a30b634dbd1032aa5b4d0f57478`, `origin/main`).
+`lutaml-rs` 0.1.9 (`9c4f91215bd787a33ddb5462f971924f6dc6aa1f`, `origin/main`).
 The source-coverage diff adds and removes no type file or top-level format
 directory: 40 type files and 19 format directories remain covered.
 
@@ -73,7 +73,7 @@ below.
 
 The `baseline` object pins the refreshed Ruby release and main line
 (`v0.12.73` at `e8da9859c01dfe0634dd925493380293795aa9e3`) and Rust `origin/main`
-(`a0e6536440530a30b634dbd1032aa5b4d0f57478`, crate `0.1.8`), recorded under
+(`9c4f91215bd787a33ddb5462f971924f6dc6aa1f`, crate `0.1.9`), recorded under
 `ruby_commit`, `ruby_release`, `rust_main_commit`, `rust_crate_version` and
 `refreshed`. The historical `rust_pr8_*` scalars preserve the
 https://github.com/lutaml/lutaml-rs/pull/8[PR #8] provenance referenced by the

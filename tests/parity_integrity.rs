@@ -64,7 +64,7 @@ fn inventory_rows_map_to_existing_tracking_issues() {
     );
     assert_eq!(
         baseline["rust_crate_version"].as_str(),
-        Some("0.1.8"),
+        Some("0.1.9"),
         "Rust baseline must name the current crate version"
     );
     for key in ["ruby_commit", "rust_main_commit"] {
