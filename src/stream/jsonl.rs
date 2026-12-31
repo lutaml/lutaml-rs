@@ -68,7 +68,7 @@ pub fn jsonl_reader_with_warnings<'a, R: BufRead>(
     })
 }
 
-impl<'a, R: BufRead> JsonlReader<'a, R> {
+impl<R: BufRead> JsonlReader<'_, R> {
     /// Read one `\n`-delimited line without ever growing the line buffer past
     /// `max_record_bytes`. Returns `None` at end of input.
     fn read_line(&mut self) -> Result<Option<Vec<u8>>, StreamError> {
