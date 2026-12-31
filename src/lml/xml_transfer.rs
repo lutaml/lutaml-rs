@@ -638,12 +638,12 @@ fn operation_element(operation: &LmlOperation) -> XmlNode {
     }
     node.children.extend(opt_text_element("id", &operation.id));
     node.children
-        .extend(opt_text_element("return_type", &operation.return_type))
-        .extend(operation.return_cardinality.as_ref().map(|cardinality| {
-            let mut element = cardinality_element(cardinality);
-            element.name = "return_cardinality".into();
-            element
-        }));
+        .extend(opt_text_element("return_type", &operation.return_type));
+    if let Some(cardinality) = &operation.return_cardinality {
+        let mut element = cardinality_element(cardinality);
+        element.name = "return_cardinality".into();
+        node.children.push(element);
+    }
     node.children.extend(opt_text_element(
         "parameter_type",
         &operation.parameter_type,
