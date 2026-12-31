@@ -2892,6 +2892,10 @@ impl<'a> Parser<'a> {
             }
             return Ok(AssignmentValue::Literal(LmlLiteral::array(literals)));
         }
+        if self.looks_like_instance_header() {
+            let instance = self.parse_instance_decl(false)?;
+            return Ok(AssignmentValue::Instances(vec![instance]));
+        }
         Ok(AssignmentValue::Literal(self.parse_literal_value()?))
     }
 
