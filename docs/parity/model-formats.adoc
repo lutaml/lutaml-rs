@@ -370,23 +370,30 @@ serializer keeps its direct writer: the moxml `Document::build` +
 source spans (required by the live-model contract) until moxml-rs exposes
 source ranges. The host plan writer remains a flat-arena guard because
 moxml-rs builds documents up to its 1024-level build depth while the
-executor contract stays heap-bounded at 20,000 levels. Ruby XML
-document/content options remain separately refused.
+executor contract stays heap-bounded at 20,000 levels. Ruby XML document
+options are implemented through `XmlSerializeOptions` and generated
+`write_*_xml_with_options` and Ruby-byte-verified; parsed declaration/doctype
+state and mapping-level raw/processing-instruction declarations remain outside
+the LML v2 wire.
 Evidence: `src/plan/xml.rs`, `src/executor/xml.rs`, `src/xml/tree.rs`,
 `src/lanes/leptris_lane.rs`, `src/lml/xml_transfer.rs`, `src/xml/mod.rs`,
+`src/xml/moxml_binding.rs`, `src/xml/writer_emitter.rs`,
 `tests/serialization_lanes.rs`, `tests/xml_runtime.rs`,
+`tests/fixtures/xml_document_options/cases.json`,
 `tests/lml_pipeline.rs`, `tests/lml_executable.rs`, `tests/live_models.rs`,
 `tests/capability_parity.rs`.
 
 |`format.json`
 |`supported`
 |—
-|JSON mapping declarations, key-value plan rows, generated JSON codecs and the
-`yeptris` lane behind the `yaml` feature. Ruby generator options remain
-separately refused.
+|JSON mapping declarations, key-value plan rows, generated JSON codecs, the
+`yeptris` lane behind the `yaml` feature and Ruby-compatible JSON generator
+options via `json_options`. Calendar types and parser `allow_duplicate_key`
+remain open.
 Evidence: `src/plan/mod.rs`, `src/portable/plan.rs`,
-`src/lanes/yeptris_lane.rs`, `src/codecs/mod.rs`, `tests/json.rs`,
-`tests/portable.rs`, `tests/parity.rs`, `tests/capability_parity.rs`.
+`src/lanes/yeptris_lane.rs`, `src/codecs/mod.rs`, `src/json_options.rs`,
+`tests/json.rs`, `tests/json_generator_options.rs`, `tests/portable.rs`,
+`tests/parity.rs`, `tests/capability_parity.rs`.
 
 |`format.yaml`
 |`supported`
@@ -448,84 +455,150 @@ yeptris codec.
 Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`.
 
 |`format.jsonld`
-|`refused`
-|`format.jsonld`
-|Linked-data contexts, IDs, type terms and configured JSON adapter options are
-not implemented.
-Evidence: `src/plan/mod.rs`, `src/registry/mod.rs`.
+|`partial`
+|—
+|Portable JSON-LD adapter and linked-data transform over RDF mappings
+(contexts, `@id`, `@type`, predicates, `@graph` members, keyword stripping,
+language maps) with Ruby-generated fixtures; JSON-LD generation accepts
+`JsonGeneratorOptions` (pretty and the full generator option set). Ruby LML v2
+has no RDF mapping wire and subject Procs are ruby-host-only; Rust mappings use
+explicit `RdfMapping` declarations with `{attribute}` subject templates.
+Evidence: `src/rdf/mod.rs`, `src/jsonld/mod.rs`, `tests/rdf_parity.rs`,
+`tests/fixtures/rdf_parity/cases.json`.
 
 |`format.yamlld`
-|`refused`
-|`format.yamlld`
-|Linked-data YAML mappings and representation options are not implemented.
-Evidence: `src/plan/mod.rs`, `src/registry/mod.rs`.
+|`partial`
+|—
+|Portable YAML-LD adapter over strict YAML safe loading (anchors/tags and
+malformed YAML refused) and the shared linked-data transform, with
+Ruby-generated fixtures. Emission uses the YAML serializer rather than Psych
+byte formatting and Psych dump/representation options remain ruby-host-only;
+Ruby LML v2 has no RDF mapping wire.
+Evidence: `src/rdf/mod.rs`, `src/yamlld/mod.rs`, `tests/rdf_parity.rs`,
+`tests/fixtures/rdf_parity/cases.json`.
 
 |`format.rdf`
-|`refused`
-|`format.rdf`
-|RDF graph statements, IRIs, literals, language/datatype tags, namespaces and
-member mappings are not implemented.
-Evidence: `src/plan/mod.rs`, `src/registry/mod.rs`.
+|`partial`
+|—
+|Portable RDF namespaces/namespace sets, IRIs, literals (language/datatype
+tags and Turtle/JSON-LD terms), predicate/member rules and linked-data
+transforms with Ruby-generated fixtures. Ruby LML v2 cannot carry RDF
+graph/predicate mappings; the Ruby class-bound `rdf do` DSL remains host-side.
+Evidence: `src/rdf/mod.rs`, `tests/rdf_parity.rs`,
+`tests/fixtures/rdf_parity/cases.json`.
 
 |`format.turtle`
-|`refused`
-|`format.turtle`
-|RDF/Turtle graph parsing, emission, register selection and adapter options are
-not implemented.
-Evidence: `src/plan/mod.rs`, `src/registry/mod.rs`.
+|`partial`
+|—
+|Portable Turtle parser/writer and RDF graph serialization/deserialization
+(prefixes, compact names, blank nodes/property lists, language/datatype
+literals, numbers/booleans, member links), Ruby-verified by graph equivalence
+and attribute round trips. Writer formatting is deterministic Rust output
+rather than RDF::Turtle bytes; Ruby adapter options are ignored in Ruby itself
+and accepted here as no options.
+Evidence: `src/rdf/mod.rs`, `src/turtle/mod.rs`, `tests/rdf_parity.rs`,
+`tests/fixtures/rdf_parity/cases.json`.
 
 |`format.vformat`
-|`refused`
-|`format.vformat`
-|The structured-property VFormat codec and mappings are not implemented.
-Evidence: `src/plan/mod.rs`, `src/registry/mod.rs`.
+|`partial`
+|—
+|Portable vObject content-line tokenizer/serializer and VFormat codec (RFC 6868
+parameters, text/list escaping, structured fields, 75-octet folding,
+source-byte preservation) with Ruby-matched fixtures. The Ruby `vformat do`
+mapping DSL registers `lml_export: false`, so generic model mapping
+declarations are host-side; typed vCard models cover the shipped mappings.
+Evidence: `src/vobject/mod.rs`, `src/vformat/mod.rs`, `src/vcard/mod.rs`,
+`tests/content_lines_parity.rs`,
+`tests/fixtures/content_lines_parity/cases.json`.
 
 |`format.custom-adapter`
-|`refused`
-|`format.custom-adapter`
-|Registry declarations remain detection/selection metadata only; arbitrary
-adapter registration is refused.
-Evidence: `src/registry/mod.rs`.
+|`partial`
+|—
+|Portable `CustomAdapter` trait bound to `FormatKind::Custom` registry
+declarations for parse and emit, alongside grammar-lens declarations; an
+unbound custom declaration refuses with the inherited `format.custom-adapter`
+clause marker. Ruby runtime adapter-class registration is ruby-host-only.
+Evidence: `src/registry/mod.rs`, `src/contracts.rs`, `src/xml/contract.rs`,
+`tests/adapters_parity.rs`.
 
 |`format.serialization-profile`
-|`refused`
-|`format.serialization-profile`
-|Ruby #176 mapping/serialization profiles are not represented in compiled
-plans.
-Evidence: `src/plan/mod.rs`, `src/registry/mod.rs`.
+|`partial`
+|—
+|Rust-native named mapping profiles (declare/resolve/remove/list, per-format
+selection, Ruby `UnknownMappingError` message, base-mapping isolation and
+root-only plan substitution keeping child base mappings, XML profile
+compilation). Ruby LML v2 does not export named profiles; Ruby DSL
+declarations, runtime mapping objects and per-call selection on Ruby objects
+are ruby-host-only, and Hash profiles have no compiled plan slot.
+Evidence: `src/portable/profiles.rs`, `tests/profiles.rs`.
 
 |`format.json.generator-options`
-|`refused`
-|`format.json.generator-options`
-|`pretty`, `allow_duplicate_key`, `allow_nan`, `array_nl`, `as_json`,
-`ascii_only` and `buffer_initial_length` options are refused.
-Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`.
+|`supported`
+|—
+|Ruby JSON generator options: `pretty`, `indent`, `space`, `space_before`,
+`object_nl`, `array_nl`, `sort_keys`, `ascii_only`, `script_safe` with the
+`escape_slash` alias, `allow_nan`, `allow_duplicate_key`, `as_json`,
+`buffer_initial_length`, `depth`, `max_nesting`, `strict` and derived
+`rfc8785`, byte-verified against Ruby's json 3.2.0 generator. Executable
+`as_json`/`sort_keys` Procs are ruby-host-only (truthy non-Proc `as_json`
+refuses with Ruby's TypeError message); `allow_nan` has no effect because
+serde_json values cannot hold non-finite numbers; parser `allow_duplicate_key`
+is separate.
+Evidence: `src/json_options.rs`, `src/codecs/mod.rs`,
+`tests/json_generator_options.rs`, `tests/json.rs`,
+`tests/fixtures/json_generator_options/cases.json`.
 
 |`format.xml.document-options`
-|`refused`
-|`format.xml.document-options`
-|XML declaration, encoding, doctype, indentation and root/no-root option sets
-are refused.
-Evidence: `src/plan/mod.rs`, `src/plan/xml.rs`.
+|`partial`
+|—
+|Ruby `to_xml` document options implemented and Ruby byte-verified via
+`XmlSerializeOptions` and generated `write_*_xml_with_options`: declaration
+true/false/version, encoding (including declaration forcing), standalone
+yes/no/text, doctype name/public/system, `omit_doctype`, indentation including
+compact 0 and line endings on the declaration/doctype path. Parsed
+declaration/encoding/doctype preservation in model state, mapping-level raw
+rules, `map_processing_instruction` declarations and namespace-class
+`schema_location`/form metadata remain outside the LML v2 wire
+(ruby-host-only); root/no_root type-only models refuse as in Ruby and
+`map_all_attributes` travels as `any_attribute`.
+Evidence: `src/xml/moxml_binding.rs`, `src/xml/writer_emitter.rs`,
+`tests/xml_runtime.rs`, `tests/fixtures/xml_document_options/cases.json`.
 
 |`format.engine-selection`
-|`refused`
-|`format.engine-selection`
-|Lane selection is compile-time through Cargo features and is never
-environment- or config-driven.
-Evidence: `src/lanes/mod.rs`.
+|`partial`
+|—
+|Explicit request-time engine selection maps Ruby adapter names
+(`standard`/`standard_json`/`multi_json`/`oj`/`yeptris`, YAML
+`standard`/`yeptris`, TOML `teptris`/`tomlib`/`toml_rb`, XML
+`moxml`/`leptris`/`nokogiri`/`rexml`, Hash `standard`) onto compiled lanes or
+host codecs, returning named `Unavailable` selections for Ruby-gem-only or
+uncompiled engines and Ruby-shaped `UnknownAdapterType` errors for unknown
+names. Selection never reads environment variables or config files; Ruby
+adapter classes themselves are ruby-host-only.
+Evidence: `src/lanes/engine.rs`, `tests/adapters_parity.rs`.
 
 |`format.vcard`
-|`refused`
-|`format.vcard`
-|The vCard format namespace and mappings are not implemented.
-Evidence: `src/plan/mod.rs`, `src/registry/mod.rs`.
+|`partial`
+|—
+|Portable vCard 3.0/4.0 models (`Card`, `Property`, `Name`, `Organization`,
+`Address`) with `from_vobject`/`to_vobject` over the vObject codec, structured
+fields, parameter preservation, scalar metadata and Ruby-verified fixtures.
+Ruby vCard classes and the `vobject do` DSL mapping registration are host-side
+model definitions.
+Evidence: `src/vcard/mod.rs`, `src/vobject/mod.rs`,
+`tests/content_lines_parity.rs`,
+`tests/fixtures/content_lines_parity/cases.json`.
 
 |`format.vobject`
-|`refused`
-|`format.vobject`
-|The vObject format namespace and mappings are not implemented.
-Evidence: `src/plan/mod.rs`, `src/registry/mod.rs`.
+|`partial`
+|—
+|Portable vObject parser/serializer (line unfolding, grouped properties,
+quoted parameters, nested components in document order, 75-octet folding,
+escape-preserving text values and Ruby-matching error messages) with
+Ruby-matched fixtures. The Ruby `vobject do` mapping compiler is host-side; the
+shipped vCard mappings are implemented as typed models.
+Evidence: `src/vobject/mod.rs`, `tests/content_lines_parity.rs`,
+`tests/fixtures/content_lines_parity/cases.json`.
 |===
 
 == Execution feature matrix
@@ -567,7 +640,15 @@ validation hooks from the same bundle identity. Evidence:
 * Refusal-clause coverage for Liquid, consolidations, organizations,
   executable constructs, delegates, derived attributes, `when_attribute`,
   `value_map`, runtime registers/namespace bindings and unsupported rule keys.
-* Round trips for XML/JSON/YAML/TOML/Hash and named-clause refusal for JSONL,
-  YAMLS, JSON-LD, YAML-LD, RDF, Turtle, VFormat, custom adapters,
-  serialization profiles and missing options, including the registry wrapper
-  and the custom-adapter clause.
+* Round trips for XML/JSON/YAML/TOML/Hash and named-clause refusal for JSONL
+  and YAMLS; the narrowed `format.custom-adapter` clause for unbound custom
+  declarations; implemented-boundary statuses for JSON-LD, YAML-LD, RDF,
+  Turtle, VFormat, vCard, vObject, custom adapters, serialization profiles,
+  JSON generator options, XML document options and engine selection.
+
+Ruby-generated fixtures and their focused tests cover the implemented format
+boundaries: `tests/fixtures/content_lines_parity` (`tests/content_lines_parity.rs`),
+`tests/fixtures/rdf_parity` (`tests/rdf_parity.rs`),
+`tests/fixtures/json_generator_options` (`tests/json_generator_options.rs`),
+`tests/fixtures/xml_document_options` (`tests/xml_runtime.rs`),
+`tests/profiles.rs` and `tests/adapters_parity.rs`.

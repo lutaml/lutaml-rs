@@ -1,0 +1,2122 @@
+{
+  "generator": "tests/fixtures/rdf_parity/generate.rb",
+  "ruby_commit": "f58b3e3ce87f1a995807e5d66524782d39651053",
+  "namespace_cases": [
+    {
+      "namespaces": [
+        {
+          "uri": "http://www.w3.org/2004/02/skos/core#",
+          "prefix": "skos"
+        },
+        {
+          "uri": "http://example.org/",
+          "prefix": "ex"
+        }
+      ],
+      "expand": [
+        {
+          "input": "skos:prefLabel",
+          "output": "http://www.w3.org/2004/02/skos/core#prefLabel"
+        },
+        {
+          "input": "ex:name",
+          "output": "http://example.org/name"
+        },
+        {
+          "input": "http://example.org/x",
+          "output": "http://example.org/x"
+        },
+        {
+          "input": "other:x",
+          "output": "other:x"
+        }
+      ],
+      "compact": [
+        {
+          "input": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "output": "skos:prefLabel"
+        },
+        {
+          "input": "http://example.org/name",
+          "output": "ex:name"
+        },
+        {
+          "input": "http://unknown.org/x",
+          "output": null
+        }
+      ]
+    }
+  ],
+  "literal_cases": [
+    {
+      "name": "plain",
+      "value": "hello",
+      "datatype": null,
+      "language": null,
+      "turtle": "\"hello\"",
+      "jsonld": "hello"
+    },
+    {
+      "name": "language",
+      "value": "hello",
+      "datatype": null,
+      "language": "en",
+      "turtle": "\"hello\"@en",
+      "jsonld": {
+        "@value": "hello",
+        "@language": "en"
+      }
+    },
+    {
+      "name": "datatype",
+      "value": "2024-01-01",
+      "datatype": "http://www.w3.org/2001/XMLSchema#date",
+      "language": null,
+      "turtle": "\"2024-01-01\"^^<http://www.w3.org/2001/XMLSchema#date>",
+      "jsonld": {
+        "@value": "2024-01-01",
+        "@type": "http://www.w3.org/2001/XMLSchema#date"
+      }
+    },
+    {
+      "name": "escapes",
+      "value": "has \"quotes\"\nline1\tback\\slash",
+      "datatype": null,
+      "language": null,
+      "turtle": "\"has \\\"quotes\\\"\\nline1\\tback\\\\slash\"",
+      "jsonld": "has \"quotes\"\nline1\tback\\slash"
+    }
+  ],
+  "transforms": [
+    {
+      "name": "basic",
+      "attrs": {
+        "name": "test",
+        "description": "A test concept"
+      },
+      "jsonld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "ex": "http://example.org/",
+          "name": "http://example.org/name",
+          "description": "http://example.org/description"
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/test",
+        "name": "test",
+        "description": "A test concept"
+      },
+      "jsonld_output": "{\"@context\":{\"skos\":\"http://www.w3.org/2004/02/skos/core#\",\"ex\":\"http://example.org/\",\"name\":\"http://example.org/name\",\"description\":\"http://example.org/description\"},\"@type\":\"skos:Concept\",\"@id\":\"http://example.org/test\",\"name\":\"test\",\"description\":\"A test concept\"}",
+      "from_jsonld": {
+        "name": "test",
+        "description": "A test concept"
+      },
+      "yamlld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "ex": "http://example.org/",
+          "name": "http://example.org/name",
+          "description": "http://example.org/description"
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/test",
+        "name": "test",
+        "description": "A test concept"
+      },
+      "yamlld_output": "---\n\"@context\":\n  skos: http://www.w3.org/2004/02/skos/core#\n  ex: http://example.org/\n  name: http://example.org/name\n  description: http://example.org/description\n\"@type\": skos:Concept\n\"@id\": http://example.org/test\nname: test\ndescription: A test concept\n",
+      "from_yamlld": {
+        "name": "test",
+        "description": "A test concept"
+      },
+      "turtle_output": "@prefix ex: <http://example.org/> .\n@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n\nex:test a skos:Concept;\n  ex:description \"A test concept\";\n  ex:name \"test\" .",
+      "turtle_graph": [
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/test"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Concept"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/test"
+          },
+          "predicate": "http://example.org/description",
+          "object": {
+            "kind": "literal",
+            "value": "A test concept",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/test"
+          },
+          "predicate": "http://example.org/name",
+          "object": {
+            "kind": "literal",
+            "value": "test",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        }
+      ],
+      "turtle_read": {
+        "name": "test",
+        "description": "A test concept"
+      }
+    },
+    {
+      "name": "basic_nil",
+      "attrs": {
+        "name": "test",
+        "description": null
+      },
+      "jsonld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "ex": "http://example.org/",
+          "name": "http://example.org/name",
+          "description": "http://example.org/description"
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/test",
+        "name": "test"
+      },
+      "jsonld_output": "{\"@context\":{\"skos\":\"http://www.w3.org/2004/02/skos/core#\",\"ex\":\"http://example.org/\",\"name\":\"http://example.org/name\",\"description\":\"http://example.org/description\"},\"@type\":\"skos:Concept\",\"@id\":\"http://example.org/test\",\"name\":\"test\"}",
+      "from_jsonld": {
+        "name": "test",
+        "description": null
+      },
+      "yamlld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "ex": "http://example.org/",
+          "name": "http://example.org/name",
+          "description": "http://example.org/description"
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/test",
+        "name": "test"
+      },
+      "yamlld_output": "---\n\"@context\":\n  skos: http://www.w3.org/2004/02/skos/core#\n  ex: http://example.org/\n  name: http://example.org/name\n  description: http://example.org/description\n\"@type\": skos:Concept\n\"@id\": http://example.org/test\nname: test\n",
+      "from_yamlld": {
+        "name": "test",
+        "description": null
+      },
+      "turtle_output": "@prefix ex: <http://example.org/> .\n@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n\nex:test a skos:Concept;\n  ex:name \"test\" .",
+      "turtle_graph": [
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/test"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Concept"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/test"
+          },
+          "predicate": "http://example.org/name",
+          "object": {
+            "kind": "literal",
+            "value": "test",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        }
+      ],
+      "turtle_read": {
+        "name": "test",
+        "description": null
+      }
+    },
+    {
+      "name": "minimal",
+      "attrs": {
+        "value": "x"
+      },
+      "jsonld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "notation": "http://www.w3.org/2004/02/skos/core#notation"
+        },
+        "notation": "x"
+      },
+      "jsonld_output": "{\"@context\":{\"skos\":\"http://www.w3.org/2004/02/skos/core#\",\"notation\":\"http://www.w3.org/2004/02/skos/core#notation\"},\"notation\":\"x\"}",
+      "from_jsonld": {
+        "value": "x"
+      },
+      "yamlld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "notation": "http://www.w3.org/2004/02/skos/core#notation"
+        },
+        "notation": "x"
+      },
+      "yamlld_output": "---\n\"@context\":\n  skos: http://www.w3.org/2004/02/skos/core#\n  notation: http://www.w3.org/2004/02/skos/core#notation\nnotation: x\n",
+      "from_yamlld": {
+        "value": "x"
+      },
+      "turtle_error": "Lutaml::Turtle::MissingSubjectError: Turtle mapping requires a subject block"
+    },
+    {
+      "name": "typed",
+      "attrs": {
+        "label": "test",
+        "count": 42,
+        "active": true
+      },
+      "jsonld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "prefLabel": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "notation": "http://www.w3.org/2004/02/skos/core#notation",
+          "note": "http://www.w3.org/2004/02/skos/core#note"
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/1",
+        "prefLabel": "test",
+        "notation": 42,
+        "note": true
+      },
+      "jsonld_output": "{\"@context\":{\"skos\":\"http://www.w3.org/2004/02/skos/core#\",\"prefLabel\":\"http://www.w3.org/2004/02/skos/core#prefLabel\",\"notation\":\"http://www.w3.org/2004/02/skos/core#notation\",\"note\":\"http://www.w3.org/2004/02/skos/core#note\"},\"@type\":\"skos:Concept\",\"@id\":\"http://example.org/1\",\"prefLabel\":\"test\",\"notation\":42,\"note\":true}",
+      "from_jsonld": {
+        "label": "test",
+        "count": 42,
+        "active": true
+      },
+      "yamlld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "prefLabel": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "notation": "http://www.w3.org/2004/02/skos/core#notation",
+          "note": "http://www.w3.org/2004/02/skos/core#note"
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/1",
+        "prefLabel": "test",
+        "notation": 42,
+        "note": true
+      },
+      "yamlld_output": "---\n\"@context\":\n  skos: http://www.w3.org/2004/02/skos/core#\n  prefLabel: http://www.w3.org/2004/02/skos/core#prefLabel\n  notation: http://www.w3.org/2004/02/skos/core#notation\n  note: http://www.w3.org/2004/02/skos/core#note\n\"@type\": skos:Concept\n\"@id\": http://example.org/1\nprefLabel: test\nnotation: 42\nnote: true\n",
+      "from_yamlld": {
+        "label": "test",
+        "count": 42,
+        "active": true
+      },
+      "turtle_output": "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n\n<http://example.org/1> a skos:Concept;\n  skos:notation 42;\n  skos:note true;\n  skos:prefLabel \"test\" .",
+      "turtle_graph": [
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/1"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Concept"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/1"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#notation",
+          "object": {
+            "kind": "literal",
+            "value": "42",
+            "datatype": "http://www.w3.org/2001/XMLSchema#integer",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/1"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#note",
+          "object": {
+            "kind": "literal",
+            "value": "true",
+            "datatype": "http://www.w3.org/2001/XMLSchema#boolean",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/1"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "object": {
+            "kind": "literal",
+            "value": "test",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        }
+      ],
+      "turtle_read": {
+        "label": "test",
+        "count": 42,
+        "active": true
+      }
+    },
+    {
+      "name": "collection",
+      "attrs": {
+        "tags": [
+          "en",
+          "fr"
+        ]
+      },
+      "jsonld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "notation": "http://www.w3.org/2004/02/skos/core#notation"
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/1",
+        "notation": [
+          "en",
+          "fr"
+        ]
+      },
+      "jsonld_output": "{\"@context\":{\"skos\":\"http://www.w3.org/2004/02/skos/core#\",\"notation\":\"http://www.w3.org/2004/02/skos/core#notation\"},\"@type\":\"skos:Concept\",\"@id\":\"http://example.org/1\",\"notation\":[\"en\",\"fr\"]}",
+      "from_jsonld": {
+        "tags": [
+          "en",
+          "fr"
+        ]
+      },
+      "yamlld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "notation": "http://www.w3.org/2004/02/skos/core#notation"
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/1",
+        "notation": [
+          "en",
+          "fr"
+        ]
+      },
+      "yamlld_output": "---\n\"@context\":\n  skos: http://www.w3.org/2004/02/skos/core#\n  notation: http://www.w3.org/2004/02/skos/core#notation\n\"@type\": skos:Concept\n\"@id\": http://example.org/1\nnotation:\n- en\n- fr\n",
+      "from_yamlld": {
+        "tags": [
+          "en",
+          "fr"
+        ]
+      },
+      "turtle_output": "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n\n<http://example.org/1> a skos:Concept;\n  skos:notation \"en\",\n    \"fr\" .",
+      "turtle_graph": [
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/1"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Concept"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/1"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#notation",
+          "object": {
+            "kind": "literal",
+            "value": "en",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/1"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#notation",
+          "object": {
+            "kind": "literal",
+            "value": "fr",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        }
+      ],
+      "turtle_read": {
+        "tags": [
+          "en",
+          "fr"
+        ]
+      }
+    },
+    {
+      "name": "uri_ref",
+      "attrs": {
+        "name": "test",
+        "related": [
+          "skos:other"
+        ]
+      },
+      "jsonld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "ex": "http://example.org/",
+          "name": "http://example.org/name",
+          "related": {
+            "@id": "http://www.w3.org/2004/02/skos/core#related",
+            "@type": "@id"
+          }
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/test",
+        "name": "test",
+        "related": [
+          {
+            "@id": "skos:other"
+          }
+        ]
+      },
+      "jsonld_output": "{\"@context\":{\"skos\":\"http://www.w3.org/2004/02/skos/core#\",\"ex\":\"http://example.org/\",\"name\":\"http://example.org/name\",\"related\":{\"@id\":\"http://www.w3.org/2004/02/skos/core#related\",\"@type\":\"@id\"}},\"@type\":\"skos:Concept\",\"@id\":\"http://example.org/test\",\"name\":\"test\",\"related\":[{\"@id\":\"skos:other\"}]}",
+      "from_jsonld": {
+        "name": "test",
+        "related": [
+          {
+            "@id": "skos:other"
+          }
+        ]
+      },
+      "yamlld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "ex": "http://example.org/",
+          "name": "http://example.org/name",
+          "related": {
+            "@id": "http://www.w3.org/2004/02/skos/core#related",
+            "@type": "@id"
+          }
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/test",
+        "name": "test",
+        "related": [
+          {
+            "@id": "skos:other"
+          }
+        ]
+      },
+      "yamlld_output": "---\n\"@context\":\n  skos: http://www.w3.org/2004/02/skos/core#\n  ex: http://example.org/\n  name: http://example.org/name\n  related:\n    \"@id\": http://www.w3.org/2004/02/skos/core#related\n    \"@type\": \"@id\"\n\"@type\": skos:Concept\n\"@id\": http://example.org/test\nname: test\nrelated:\n- \"@id\": skos:other\n",
+      "from_yamlld": {
+        "name": "test",
+        "related": [
+          {
+            "@id": "skos:other"
+          }
+        ]
+      },
+      "turtle_output": "@prefix ex: <http://example.org/> .\n@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n\nex:test a skos:Concept;\n  ex:name \"test\";\n  skos:related skos:other .",
+      "turtle_graph": [
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/test"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Concept"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/test"
+          },
+          "predicate": "http://example.org/name",
+          "object": {
+            "kind": "literal",
+            "value": "test",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/test"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#related",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#other"
+          }
+        }
+      ],
+      "turtle_read": {
+        "name": "test",
+        "related": [
+          "skos:other"
+        ]
+      }
+    },
+    {
+      "name": "uri_ref_full",
+      "attrs": {
+        "name": "test",
+        "related": [
+          "http://example.org/foo"
+        ]
+      },
+      "jsonld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "ex": "http://example.org/",
+          "name": "http://example.org/name",
+          "related": {
+            "@id": "http://www.w3.org/2004/02/skos/core#related",
+            "@type": "@id"
+          }
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/test",
+        "name": "test",
+        "related": [
+          {
+            "@id": "http://example.org/foo"
+          }
+        ]
+      },
+      "jsonld_output": "{\"@context\":{\"skos\":\"http://www.w3.org/2004/02/skos/core#\",\"ex\":\"http://example.org/\",\"name\":\"http://example.org/name\",\"related\":{\"@id\":\"http://www.w3.org/2004/02/skos/core#related\",\"@type\":\"@id\"}},\"@type\":\"skos:Concept\",\"@id\":\"http://example.org/test\",\"name\":\"test\",\"related\":[{\"@id\":\"http://example.org/foo\"}]}",
+      "from_jsonld": {
+        "name": "test",
+        "related": [
+          {
+            "@id": "http://example.org/foo"
+          }
+        ]
+      },
+      "yamlld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "ex": "http://example.org/",
+          "name": "http://example.org/name",
+          "related": {
+            "@id": "http://www.w3.org/2004/02/skos/core#related",
+            "@type": "@id"
+          }
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/test",
+        "name": "test",
+        "related": [
+          {
+            "@id": "http://example.org/foo"
+          }
+        ]
+      },
+      "yamlld_output": "---\n\"@context\":\n  skos: http://www.w3.org/2004/02/skos/core#\n  ex: http://example.org/\n  name: http://example.org/name\n  related:\n    \"@id\": http://www.w3.org/2004/02/skos/core#related\n    \"@type\": \"@id\"\n\"@type\": skos:Concept\n\"@id\": http://example.org/test\nname: test\nrelated:\n- \"@id\": http://example.org/foo\n",
+      "from_yamlld": {
+        "name": "test",
+        "related": [
+          {
+            "@id": "http://example.org/foo"
+          }
+        ]
+      },
+      "turtle_output": "@prefix ex: <http://example.org/> .\n@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n\nex:test a skos:Concept;\n  ex:name \"test\";\n  skos:related ex:foo .",
+      "turtle_graph": [
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/test"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Concept"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/test"
+          },
+          "predicate": "http://example.org/name",
+          "object": {
+            "kind": "literal",
+            "value": "test",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/test"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#related",
+          "object": {
+            "kind": "iri",
+            "value": "http://example.org/foo"
+          }
+        }
+      ],
+      "turtle_read": {
+        "name": "test",
+        "related": [
+          "ex:foo"
+        ]
+      }
+    },
+    {
+      "name": "uri_ref_single",
+      "attrs": {
+        "name": "test",
+        "link": "skos:something"
+      },
+      "jsonld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "ex": "http://example.org/",
+          "name": "http://example.org/name",
+          "related": {
+            "@id": "http://www.w3.org/2004/02/skos/core#related",
+            "@type": "@id"
+          }
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/test",
+        "name": "test",
+        "related": {
+          "@id": "skos:something"
+        }
+      },
+      "jsonld_output": "{\"@context\":{\"skos\":\"http://www.w3.org/2004/02/skos/core#\",\"ex\":\"http://example.org/\",\"name\":\"http://example.org/name\",\"related\":{\"@id\":\"http://www.w3.org/2004/02/skos/core#related\",\"@type\":\"@id\"}},\"@type\":\"skos:Concept\",\"@id\":\"http://example.org/test\",\"name\":\"test\",\"related\":{\"@id\":\"skos:something\"}}",
+      "from_jsonld": {
+        "name": "test",
+        "link": {
+          "@id": "skos:something"
+        }
+      },
+      "yamlld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "ex": "http://example.org/",
+          "name": "http://example.org/name",
+          "related": {
+            "@id": "http://www.w3.org/2004/02/skos/core#related",
+            "@type": "@id"
+          }
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/test",
+        "name": "test",
+        "related": {
+          "@id": "skos:something"
+        }
+      },
+      "yamlld_output": "---\n\"@context\":\n  skos: http://www.w3.org/2004/02/skos/core#\n  ex: http://example.org/\n  name: http://example.org/name\n  related:\n    \"@id\": http://www.w3.org/2004/02/skos/core#related\n    \"@type\": \"@id\"\n\"@type\": skos:Concept\n\"@id\": http://example.org/test\nname: test\nrelated:\n  \"@id\": skos:something\n",
+      "from_yamlld": {
+        "name": "test",
+        "link": {
+          "@id": "skos:something"
+        }
+      },
+      "turtle_output": "@prefix ex: <http://example.org/> .\n@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n\nex:test a skos:Concept;\n  ex:name \"test\";\n  skos:related skos:something .",
+      "turtle_graph": [
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/test"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Concept"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/test"
+          },
+          "predicate": "http://example.org/name",
+          "object": {
+            "kind": "literal",
+            "value": "test",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/test"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#related",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#something"
+          }
+        }
+      ],
+      "turtle_read": {
+        "name": "test",
+        "link": "skos:something"
+      }
+    },
+    {
+      "name": "multi_type",
+      "attrs": {
+        "name": "multi"
+      },
+      "jsonld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "dcterms": "http://purl.org/dc/terms/",
+          "name": "http://example.org/name"
+        },
+        "@type": [
+          "skos:Concept",
+          "dcterms:Agent"
+        ],
+        "@id": "http://example.org/multi",
+        "name": "multi"
+      },
+      "jsonld_output": "{\"@context\":{\"skos\":\"http://www.w3.org/2004/02/skos/core#\",\"dcterms\":\"http://purl.org/dc/terms/\",\"name\":\"http://example.org/name\"},\"@type\":[\"skos:Concept\",\"dcterms:Agent\"],\"@id\":\"http://example.org/multi\",\"name\":\"multi\"}",
+      "from_jsonld": {
+        "name": "multi"
+      },
+      "yamlld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "dcterms": "http://purl.org/dc/terms/",
+          "name": "http://example.org/name"
+        },
+        "@type": [
+          "skos:Concept",
+          "dcterms:Agent"
+        ],
+        "@id": "http://example.org/multi",
+        "name": "multi"
+      },
+      "yamlld_output": "---\n\"@context\":\n  skos: http://www.w3.org/2004/02/skos/core#\n  dcterms: http://purl.org/dc/terms/\n  name: http://example.org/name\n\"@type\":\n- skos:Concept\n- dcterms:Agent\n\"@id\": http://example.org/multi\nname: multi\n",
+      "from_yamlld": {
+        "name": "multi"
+      },
+      "turtle_output": "@prefix dcterms: <http://purl.org/dc/terms/> .\n@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n\n<http://example.org/multi> a skos:Concept,\n    dcterms:Agent;\n  <http://example.org/name> \"multi\" .",
+      "turtle_graph": [
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/multi"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Concept"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/multi"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://purl.org/dc/terms/Agent"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/multi"
+          },
+          "predicate": "http://example.org/name",
+          "object": {
+            "kind": "literal",
+            "value": "multi",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        }
+      ],
+      "turtle_read": {
+        "name": "multi"
+      }
+    },
+    {
+      "name": "full_uri_type",
+      "attrs": {
+        "name": "test"
+      },
+      "jsonld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "prefLabel": "http://www.w3.org/2004/02/skos/core#prefLabel"
+        },
+        "@type": "http://example.org/MyType",
+        "@id": "http://example.org/test",
+        "prefLabel": "test"
+      },
+      "jsonld_output": "{\"@context\":{\"skos\":\"http://www.w3.org/2004/02/skos/core#\",\"prefLabel\":\"http://www.w3.org/2004/02/skos/core#prefLabel\"},\"@type\":\"http://example.org/MyType\",\"@id\":\"http://example.org/test\",\"prefLabel\":\"test\"}",
+      "from_jsonld": {
+        "name": "test"
+      },
+      "yamlld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "prefLabel": "http://www.w3.org/2004/02/skos/core#prefLabel"
+        },
+        "@type": "http://example.org/MyType",
+        "@id": "http://example.org/test",
+        "prefLabel": "test"
+      },
+      "yamlld_output": "---\n\"@context\":\n  skos: http://www.w3.org/2004/02/skos/core#\n  prefLabel: http://www.w3.org/2004/02/skos/core#prefLabel\n\"@type\": http://example.org/MyType\n\"@id\": http://example.org/test\nprefLabel: test\n",
+      "from_yamlld": {
+        "name": "test"
+      },
+      "turtle_output": "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n\n<http://example.org/test> a <http://example.org/MyType>;\n  skos:prefLabel \"test\" .",
+      "turtle_graph": [
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/test"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://example.org/MyType"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/test"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "object": {
+            "kind": "literal",
+            "value": "test",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        }
+      ],
+      "turtle_read": {
+        "name": "test"
+      }
+    },
+    {
+      "name": "no_type",
+      "attrs": {
+        "name": "test"
+      },
+      "jsonld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "prefLabel": "http://www.w3.org/2004/02/skos/core#prefLabel"
+        },
+        "@id": "http://example.org/test",
+        "prefLabel": "test"
+      },
+      "jsonld_output": "{\"@context\":{\"skos\":\"http://www.w3.org/2004/02/skos/core#\",\"prefLabel\":\"http://www.w3.org/2004/02/skos/core#prefLabel\"},\"@id\":\"http://example.org/test\",\"prefLabel\":\"test\"}",
+      "from_jsonld": {
+        "name": "test"
+      },
+      "yamlld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "prefLabel": "http://www.w3.org/2004/02/skos/core#prefLabel"
+        },
+        "@id": "http://example.org/test",
+        "prefLabel": "test"
+      },
+      "yamlld_output": "---\n\"@context\":\n  skos: http://www.w3.org/2004/02/skos/core#\n  prefLabel: http://www.w3.org/2004/02/skos/core#prefLabel\n\"@id\": http://example.org/test\nprefLabel: test\n",
+      "from_yamlld": {
+        "name": "test"
+      },
+      "turtle_output": "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n\n<http://example.org/test> skos:prefLabel \"test\" .",
+      "turtle_graph": [
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/test"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "object": {
+            "kind": "literal",
+            "value": "test",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        }
+      ],
+      "turtle_read": {
+        "name": null
+      }
+    },
+    {
+      "name": "lang_tagged",
+      "attrs": {
+        "name": "hello"
+      },
+      "jsonld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "prefLabel": {
+            "@id": "http://www.w3.org/2004/02/skos/core#prefLabel",
+            "@container": "@language"
+          }
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/hello",
+        "prefLabel": "hello"
+      },
+      "jsonld_output": "{\"@context\":{\"skos\":\"http://www.w3.org/2004/02/skos/core#\",\"prefLabel\":{\"@id\":\"http://www.w3.org/2004/02/skos/core#prefLabel\",\"@container\":\"@language\"}},\"@type\":\"skos:Concept\",\"@id\":\"http://example.org/hello\",\"prefLabel\":\"hello\"}",
+      "from_jsonld": {
+        "name": "hello"
+      },
+      "yamlld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "prefLabel": {
+            "@id": "http://www.w3.org/2004/02/skos/core#prefLabel",
+            "@container": "@language"
+          }
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/hello",
+        "prefLabel": "hello"
+      },
+      "yamlld_output": "---\n\"@context\":\n  skos: http://www.w3.org/2004/02/skos/core#\n  prefLabel:\n    \"@id\": http://www.w3.org/2004/02/skos/core#prefLabel\n    \"@container\": \"@language\"\n\"@type\": skos:Concept\n\"@id\": http://example.org/hello\nprefLabel: hello\n",
+      "from_yamlld": {
+        "name": "hello"
+      },
+      "turtle_output": "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n\n<http://example.org/hello> a skos:Concept;\n  skos:prefLabel \"hello\" .",
+      "turtle_graph": [
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/hello"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Concept"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/hello"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "object": {
+            "kind": "literal",
+            "value": "hello",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        }
+      ],
+      "turtle_read": {
+        "name": "hello"
+      }
+    },
+    {
+      "name": "turtle_spec",
+      "attrs": {
+        "name": "test concept",
+        "description": "A test description",
+        "code": "2119"
+      },
+      "jsonld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "dcterms": "http://purl.org/dc/terms/",
+          "prefLabel": {
+            "@id": "http://www.w3.org/2004/02/skos/core#prefLabel",
+            "@container": "@language"
+          },
+          "definition": "http://www.w3.org/2004/02/skos/core#definition",
+          "notation": "http://www.w3.org/2004/02/skos/core#notation"
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/concept/2119",
+        "prefLabel": "test concept",
+        "definition": "A test description",
+        "notation": "2119"
+      },
+      "jsonld_output": "{\"@context\":{\"skos\":\"http://www.w3.org/2004/02/skos/core#\",\"dcterms\":\"http://purl.org/dc/terms/\",\"prefLabel\":{\"@id\":\"http://www.w3.org/2004/02/skos/core#prefLabel\",\"@container\":\"@language\"},\"definition\":\"http://www.w3.org/2004/02/skos/core#definition\",\"notation\":\"http://www.w3.org/2004/02/skos/core#notation\"},\"@type\":\"skos:Concept\",\"@id\":\"http://example.org/concept/2119\",\"prefLabel\":\"test concept\",\"definition\":\"A test description\",\"notation\":\"2119\"}",
+      "from_jsonld": {
+        "name": "test concept",
+        "description": "A test description",
+        "code": "2119"
+      },
+      "yamlld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "dcterms": "http://purl.org/dc/terms/",
+          "prefLabel": {
+            "@id": "http://www.w3.org/2004/02/skos/core#prefLabel",
+            "@container": "@language"
+          },
+          "definition": "http://www.w3.org/2004/02/skos/core#definition",
+          "notation": "http://www.w3.org/2004/02/skos/core#notation"
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/concept/2119",
+        "prefLabel": "test concept",
+        "definition": "A test description",
+        "notation": "2119"
+      },
+      "yamlld_output": "---\n\"@context\":\n  skos: http://www.w3.org/2004/02/skos/core#\n  dcterms: http://purl.org/dc/terms/\n  prefLabel:\n    \"@id\": http://www.w3.org/2004/02/skos/core#prefLabel\n    \"@container\": \"@language\"\n  definition: http://www.w3.org/2004/02/skos/core#definition\n  notation: http://www.w3.org/2004/02/skos/core#notation\n\"@type\": skos:Concept\n\"@id\": http://example.org/concept/2119\nprefLabel: test concept\ndefinition: A test description\nnotation: '2119'\n",
+      "from_yamlld": {
+        "name": "test concept",
+        "description": "A test description",
+        "code": "2119"
+      },
+      "turtle_output": "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n\n<http://example.org/concept/2119> a skos:Concept;\n  skos:definition \"A test description\";\n  skos:notation \"2119\";\n  skos:prefLabel \"test concept\" .",
+      "turtle_graph": [
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/concept/2119"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Concept"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/concept/2119"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#definition",
+          "object": {
+            "kind": "literal",
+            "value": "A test description",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/concept/2119"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#notation",
+          "object": {
+            "kind": "literal",
+            "value": "2119",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/concept/2119"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "object": {
+            "kind": "literal",
+            "value": "test concept",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        }
+      ],
+      "turtle_read": {
+        "name": "test concept",
+        "description": "A test description",
+        "code": "2119"
+      }
+    },
+    {
+      "name": "turtle_escapes",
+      "attrs": {
+        "name": "has \"quotes\" and\nnewlines",
+        "description": "back\\slash",
+        "code": "1"
+      },
+      "jsonld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "dcterms": "http://purl.org/dc/terms/",
+          "prefLabel": {
+            "@id": "http://www.w3.org/2004/02/skos/core#prefLabel",
+            "@container": "@language"
+          },
+          "definition": "http://www.w3.org/2004/02/skos/core#definition",
+          "notation": "http://www.w3.org/2004/02/skos/core#notation"
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/concept/1",
+        "prefLabel": "has \"quotes\" and\nnewlines",
+        "definition": "back\\slash",
+        "notation": "1"
+      },
+      "jsonld_output": "{\"@context\":{\"skos\":\"http://www.w3.org/2004/02/skos/core#\",\"dcterms\":\"http://purl.org/dc/terms/\",\"prefLabel\":{\"@id\":\"http://www.w3.org/2004/02/skos/core#prefLabel\",\"@container\":\"@language\"},\"definition\":\"http://www.w3.org/2004/02/skos/core#definition\",\"notation\":\"http://www.w3.org/2004/02/skos/core#notation\"},\"@type\":\"skos:Concept\",\"@id\":\"http://example.org/concept/1\",\"prefLabel\":\"has \\\"quotes\\\" and\\nnewlines\",\"definition\":\"back\\\\slash\",\"notation\":\"1\"}",
+      "from_jsonld": {
+        "name": "has \"quotes\" and\nnewlines",
+        "description": "back\\slash",
+        "code": "1"
+      },
+      "yamlld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "dcterms": "http://purl.org/dc/terms/",
+          "prefLabel": {
+            "@id": "http://www.w3.org/2004/02/skos/core#prefLabel",
+            "@container": "@language"
+          },
+          "definition": "http://www.w3.org/2004/02/skos/core#definition",
+          "notation": "http://www.w3.org/2004/02/skos/core#notation"
+        },
+        "@type": "skos:Concept",
+        "@id": "http://example.org/concept/1",
+        "prefLabel": "has \"quotes\" and\nnewlines",
+        "definition": "back\\slash",
+        "notation": "1"
+      },
+      "yamlld_output": "---\n\"@context\":\n  skos: http://www.w3.org/2004/02/skos/core#\n  dcterms: http://purl.org/dc/terms/\n  prefLabel:\n    \"@id\": http://www.w3.org/2004/02/skos/core#prefLabel\n    \"@container\": \"@language\"\n  definition: http://www.w3.org/2004/02/skos/core#definition\n  notation: http://www.w3.org/2004/02/skos/core#notation\n\"@type\": skos:Concept\n\"@id\": http://example.org/concept/1\nprefLabel: |-\n  has \"quotes\" and\n  newlines\ndefinition: back\\slash\nnotation: '1'\n",
+      "from_yamlld": {
+        "name": "has \"quotes\" and\nnewlines",
+        "description": "back\\slash",
+        "code": "1"
+      },
+      "turtle_output": "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n\n<http://example.org/concept/1> a skos:Concept;\n  skos:definition \"back\\\\slash\";\n  skos:notation \"1\";\n  skos:prefLabel \"\"\"has \\\"quotes\\\" and\nnewlines\"\"\" .",
+      "turtle_graph": [
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/concept/1"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Concept"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/concept/1"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#definition",
+          "object": {
+            "kind": "literal",
+            "value": "back\\slash",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/concept/1"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#notation",
+          "object": {
+            "kind": "literal",
+            "value": "1",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/concept/1"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "object": {
+            "kind": "literal",
+            "value": "has \"quotes\" and\nnewlines",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        }
+      ],
+      "turtle_read": {
+        "name": "has \"quotes\" and\nnewlines",
+        "description": "back\\slash",
+        "code": "1"
+      }
+    },
+    {
+      "name": "members",
+      "attrs": {
+        "name": "grp1",
+        "children": [
+          {
+            "cid": "a",
+            "label": "Alpha"
+          },
+          {
+            "cid": "b",
+            "label": "Beta"
+          }
+        ]
+      },
+      "jsonld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "ex": "http://example.org/",
+          "prefLabel": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "member": {
+            "@id": "http://www.w3.org/2004/02/skos/core#member",
+            "@type": "@id"
+          }
+        },
+        "@graph": [
+          {
+            "@type": "skos:Collection",
+            "@id": "http://example.org/group/grp1",
+            "prefLabel": "grp1",
+            "member": [
+              {
+                "@id": "http://example.org/item/a"
+              },
+              {
+                "@id": "http://example.org/item/b"
+              }
+            ]
+          },
+          {
+            "@type": "skos:Concept",
+            "@id": "http://example.org/item/a",
+            "prefLabel": "Alpha"
+          },
+          {
+            "@type": "skos:Concept",
+            "@id": "http://example.org/item/b",
+            "prefLabel": "Beta"
+          }
+        ]
+      },
+      "jsonld_output": "{\"@context\":{\"skos\":\"http://www.w3.org/2004/02/skos/core#\",\"ex\":\"http://example.org/\",\"prefLabel\":\"http://www.w3.org/2004/02/skos/core#prefLabel\",\"member\":{\"@id\":\"http://www.w3.org/2004/02/skos/core#member\",\"@type\":\"@id\"}},\"@graph\":[{\"@type\":\"skos:Collection\",\"@id\":\"http://example.org/group/grp1\",\"prefLabel\":\"grp1\",\"member\":[{\"@id\":\"http://example.org/item/a\"},{\"@id\":\"http://example.org/item/b\"}]},{\"@type\":\"skos:Concept\",\"@id\":\"http://example.org/item/a\",\"prefLabel\":\"Alpha\"},{\"@type\":\"skos:Concept\",\"@id\":\"http://example.org/item/b\",\"prefLabel\":\"Beta\"}]}",
+      "from_jsonld": {
+        "name": "grp1",
+        "children": null
+      },
+      "yamlld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "ex": "http://example.org/",
+          "prefLabel": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "member": {
+            "@id": "http://www.w3.org/2004/02/skos/core#member",
+            "@type": "@id"
+          }
+        },
+        "@graph": [
+          {
+            "@type": "skos:Collection",
+            "@id": "http://example.org/group/grp1",
+            "prefLabel": "grp1",
+            "member": [
+              {
+                "@id": "http://example.org/item/a"
+              },
+              {
+                "@id": "http://example.org/item/b"
+              }
+            ]
+          },
+          {
+            "@type": "skos:Concept",
+            "@id": "http://example.org/item/a",
+            "prefLabel": "Alpha"
+          },
+          {
+            "@type": "skos:Concept",
+            "@id": "http://example.org/item/b",
+            "prefLabel": "Beta"
+          }
+        ]
+      },
+      "yamlld_output": "---\n\"@context\":\n  skos: http://www.w3.org/2004/02/skos/core#\n  ex: http://example.org/\n  prefLabel: http://www.w3.org/2004/02/skos/core#prefLabel\n  member:\n    \"@id\": http://www.w3.org/2004/02/skos/core#member\n    \"@type\": \"@id\"\n\"@graph\":\n- \"@type\": skos:Collection\n  \"@id\": http://example.org/group/grp1\n  prefLabel: grp1\n  member:\n  - \"@id\": http://example.org/item/a\n  - \"@id\": http://example.org/item/b\n- \"@type\": skos:Concept\n  \"@id\": http://example.org/item/a\n  prefLabel: Alpha\n- \"@type\": skos:Concept\n  \"@id\": http://example.org/item/b\n  prefLabel: Beta\n",
+      "from_yamlld": {
+        "name": "grp1",
+        "children": null
+      },
+      "turtle_output": "@prefix ex: <http://example.org/> .\n@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n\nex:group\\/grp1 a skos:Collection;\n  skos:member ex:item\\/a,\n    ex:item\\/b;\n  skos:prefLabel \"grp1\" .\n\nex:item\\/a a skos:Concept;\n  skos:prefLabel \"Alpha\" .\n\nex:item\\/b a skos:Concept;\n  skos:prefLabel \"Beta\" .",
+      "turtle_graph": [
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/group/grp1"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Collection"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/group/grp1"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#member",
+          "object": {
+            "kind": "iri",
+            "value": "http://example.org/item/a"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/group/grp1"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#member",
+          "object": {
+            "kind": "iri",
+            "value": "http://example.org/item/b"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/group/grp1"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "object": {
+            "kind": "literal",
+            "value": "grp1",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/item/a"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Concept"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/item/a"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "object": {
+            "kind": "literal",
+            "value": "Alpha",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/item/b"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Concept"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/item/b"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "object": {
+            "kind": "literal",
+            "value": "Beta",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        }
+      ],
+      "turtle_read": {
+        "name": "grp1",
+        "children": null
+      }
+    },
+    {
+      "name": "link_members",
+      "attrs": {
+        "name": "grp1",
+        "children": [
+          {
+            "cid": "a",
+            "label": "Alpha"
+          },
+          {
+            "cid": "b",
+            "label": "Beta"
+          }
+        ]
+      },
+      "jsonld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "ex": "http://example.org/",
+          "prefLabel": "http://www.w3.org/2004/02/skos/core#prefLabel"
+        },
+        "@graph": [
+          {
+            "@type": "skos:Collection",
+            "@id": "http://example.org/group/grp1",
+            "prefLabel": "grp1",
+            "member": [
+              {
+                "@id": "http://example.org/item/a"
+              },
+              {
+                "@id": "http://example.org/item/b"
+              }
+            ]
+          },
+          {
+            "@type": "skos:Concept",
+            "@id": "http://example.org/item/a",
+            "prefLabel": "Alpha"
+          },
+          {
+            "@type": "skos:Concept",
+            "@id": "http://example.org/item/b",
+            "prefLabel": "Beta"
+          }
+        ]
+      },
+      "jsonld_output": "{\"@context\":{\"skos\":\"http://www.w3.org/2004/02/skos/core#\",\"ex\":\"http://example.org/\",\"prefLabel\":\"http://www.w3.org/2004/02/skos/core#prefLabel\"},\"@graph\":[{\"@type\":\"skos:Collection\",\"@id\":\"http://example.org/group/grp1\",\"prefLabel\":\"grp1\",\"member\":[{\"@id\":\"http://example.org/item/a\"},{\"@id\":\"http://example.org/item/b\"}]},{\"@type\":\"skos:Concept\",\"@id\":\"http://example.org/item/a\",\"prefLabel\":\"Alpha\"},{\"@type\":\"skos:Concept\",\"@id\":\"http://example.org/item/b\",\"prefLabel\":\"Beta\"}]}",
+      "from_jsonld": {
+        "name": "grp1",
+        "children": null
+      },
+      "yamlld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "ex": "http://example.org/",
+          "prefLabel": "http://www.w3.org/2004/02/skos/core#prefLabel"
+        },
+        "@graph": [
+          {
+            "@type": "skos:Collection",
+            "@id": "http://example.org/group/grp1",
+            "prefLabel": "grp1",
+            "member": [
+              {
+                "@id": "http://example.org/item/a"
+              },
+              {
+                "@id": "http://example.org/item/b"
+              }
+            ]
+          },
+          {
+            "@type": "skos:Concept",
+            "@id": "http://example.org/item/a",
+            "prefLabel": "Alpha"
+          },
+          {
+            "@type": "skos:Concept",
+            "@id": "http://example.org/item/b",
+            "prefLabel": "Beta"
+          }
+        ]
+      },
+      "yamlld_output": "---\n\"@context\":\n  skos: http://www.w3.org/2004/02/skos/core#\n  ex: http://example.org/\n  prefLabel: http://www.w3.org/2004/02/skos/core#prefLabel\n\"@graph\":\n- \"@type\": skos:Collection\n  \"@id\": http://example.org/group/grp1\n  prefLabel: grp1\n  member:\n  - \"@id\": http://example.org/item/a\n  - \"@id\": http://example.org/item/b\n- \"@type\": skos:Concept\n  \"@id\": http://example.org/item/a\n  prefLabel: Alpha\n- \"@type\": skos:Concept\n  \"@id\": http://example.org/item/b\n  prefLabel: Beta\n",
+      "from_yamlld": {
+        "name": "grp1",
+        "children": null
+      },
+      "turtle_output": "@prefix ex: <http://example.org/> .\n@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n\nex:group\\/grp1 a skos:Collection;\n  skos:member ex:item\\/a,\n    ex:item\\/b;\n  skos:prefLabel \"grp1\" .\n\nex:item\\/a a skos:Concept;\n  skos:prefLabel \"Alpha\" .\n\nex:item\\/b a skos:Concept;\n  skos:prefLabel \"Beta\" .",
+      "turtle_graph": [
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/group/grp1"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Collection"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/group/grp1"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#member",
+          "object": {
+            "kind": "iri",
+            "value": "http://example.org/item/a"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/group/grp1"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#member",
+          "object": {
+            "kind": "iri",
+            "value": "http://example.org/item/b"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/group/grp1"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "object": {
+            "kind": "literal",
+            "value": "grp1",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/item/a"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Concept"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/item/a"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "object": {
+            "kind": "literal",
+            "value": "Alpha",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/item/b"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Concept"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/item/b"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "object": {
+            "kind": "literal",
+            "value": "Beta",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        }
+      ],
+      "turtle_read": {
+        "name": "grp1",
+        "children": null
+      }
+    },
+    {
+      "name": "graph_container",
+      "attrs": {
+        "id": "test",
+        "items": [
+          {
+            "code": "1",
+            "name": "First"
+          },
+          {
+            "code": "2",
+            "name": "Second"
+          }
+        ]
+      },
+      "jsonld": {
+        "@context": {
+          "ex": "http://example.org/",
+          "prefLabel": "http://example.org/prefLabel",
+          "notation": "http://example.org/notation"
+        },
+        "@graph": [
+          {
+            "@type": "ex:Container",
+            "@id": "http://example.org/container/test",
+            "prefLabel": "test"
+          },
+          {
+            "@type": "ex:Item",
+            "notation": "1",
+            "prefLabel": "First"
+          },
+          {
+            "@type": "ex:Item",
+            "notation": "2",
+            "prefLabel": "Second"
+          }
+        ]
+      },
+      "jsonld_output": "{\"@context\":{\"ex\":\"http://example.org/\",\"prefLabel\":\"http://example.org/prefLabel\",\"notation\":\"http://example.org/notation\"},\"@graph\":[{\"@type\":\"ex:Container\",\"@id\":\"http://example.org/container/test\",\"prefLabel\":\"test\"},{\"@type\":\"ex:Item\",\"notation\":\"1\",\"prefLabel\":\"First\"},{\"@type\":\"ex:Item\",\"notation\":\"2\",\"prefLabel\":\"Second\"}]}",
+      "from_jsonld": {
+        "id": "test",
+        "items": null
+      },
+      "yamlld": {
+        "@context": {
+          "ex": "http://example.org/",
+          "prefLabel": "http://example.org/prefLabel",
+          "notation": "http://example.org/notation"
+        },
+        "@graph": [
+          {
+            "@type": "ex:Container",
+            "@id": "http://example.org/container/test",
+            "prefLabel": "test"
+          },
+          {
+            "@type": "ex:Item",
+            "notation": "1",
+            "prefLabel": "First"
+          },
+          {
+            "@type": "ex:Item",
+            "notation": "2",
+            "prefLabel": "Second"
+          }
+        ]
+      },
+      "yamlld_output": "---\n\"@context\":\n  ex: http://example.org/\n  prefLabel: http://example.org/prefLabel\n  notation: http://example.org/notation\n\"@graph\":\n- \"@type\": ex:Container\n  \"@id\": http://example.org/container/test\n  prefLabel: test\n- \"@type\": ex:Item\n  notation: '1'\n  prefLabel: First\n- \"@type\": ex:Item\n  notation: '2'\n  prefLabel: Second\n",
+      "from_yamlld": {
+        "id": "test",
+        "items": null
+      },
+      "turtle_output": "@prefix ex: <http://example.org/> .\n\nex:container\\/test a ex:Container;\n  ex:prefLabel \"test\" .\n\n [\n    a ex:Item;\n    ex:notation \"1\";\n    ex:prefLabel \"First\"\n  ] .\n\n [\n    a ex:Item;\n    ex:notation \"2\";\n    ex:prefLabel \"Second\"\n  ] .",
+      "turtle_graph": [
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/container/test"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://example.org/Container"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/container/test"
+          },
+          "predicate": "http://example.org/prefLabel",
+          "object": {
+            "kind": "literal",
+            "value": "test",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "blank",
+            "value": "b0"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://example.org/Item"
+          }
+        },
+        {
+          "subject": {
+            "kind": "blank",
+            "value": "b0"
+          },
+          "predicate": "http://example.org/notation",
+          "object": {
+            "kind": "literal",
+            "value": "1",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "blank",
+            "value": "b0"
+          },
+          "predicate": "http://example.org/prefLabel",
+          "object": {
+            "kind": "literal",
+            "value": "First",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "blank",
+            "value": "b1"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://example.org/Item"
+          }
+        },
+        {
+          "subject": {
+            "kind": "blank",
+            "value": "b1"
+          },
+          "predicate": "http://example.org/notation",
+          "object": {
+            "kind": "literal",
+            "value": "2",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "blank",
+            "value": "b1"
+          },
+          "predicate": "http://example.org/prefLabel",
+          "object": {
+            "kind": "literal",
+            "value": "Second",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        }
+      ],
+      "turtle_read": {
+        "id": "test",
+        "items": null
+      }
+    },
+    {
+      "name": "recursive",
+      "attrs": {
+        "title": "r1",
+        "mids": [
+          {
+            "label": "m1",
+            "mid": "a",
+            "leaves": [
+              {
+                "value": "l1",
+                "lid": "x"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "prefLabel": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "ex": "http://example.org/",
+          "name": "http://example.org/name"
+        },
+        "@graph": [
+          {
+            "@type": "skos:Collection",
+            "@id": "http://example.org/root/r1",
+            "prefLabel": "r1",
+            "member": [
+              {
+                "@id": "http://example.org/mid/a"
+              }
+            ]
+          },
+          {
+            "@type": "skos:Concept",
+            "@id": "http://example.org/mid/a",
+            "prefLabel": "m1",
+            "member": [
+              {
+                "@id": "http://example.org/leaf/x"
+              }
+            ]
+          },
+          {
+            "@type": "ex:Leaf",
+            "@id": "http://example.org/leaf/x",
+            "name": "l1"
+          }
+        ]
+      },
+      "jsonld_output": "{\"@context\":{\"skos\":\"http://www.w3.org/2004/02/skos/core#\",\"prefLabel\":\"http://www.w3.org/2004/02/skos/core#prefLabel\",\"ex\":\"http://example.org/\",\"name\":\"http://example.org/name\"},\"@graph\":[{\"@type\":\"skos:Collection\",\"@id\":\"http://example.org/root/r1\",\"prefLabel\":\"r1\",\"member\":[{\"@id\":\"http://example.org/mid/a\"}]},{\"@type\":\"skos:Concept\",\"@id\":\"http://example.org/mid/a\",\"prefLabel\":\"m1\",\"member\":[{\"@id\":\"http://example.org/leaf/x\"}]},{\"@type\":\"ex:Leaf\",\"@id\":\"http://example.org/leaf/x\",\"name\":\"l1\"}]}",
+      "from_jsonld": {
+        "title": "r1",
+        "mids": null
+      },
+      "yamlld": {
+        "@context": {
+          "skos": "http://www.w3.org/2004/02/skos/core#",
+          "prefLabel": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "ex": "http://example.org/",
+          "name": "http://example.org/name"
+        },
+        "@graph": [
+          {
+            "@type": "skos:Collection",
+            "@id": "http://example.org/root/r1",
+            "prefLabel": "r1",
+            "member": [
+              {
+                "@id": "http://example.org/mid/a"
+              }
+            ]
+          },
+          {
+            "@type": "skos:Concept",
+            "@id": "http://example.org/mid/a",
+            "prefLabel": "m1",
+            "member": [
+              {
+                "@id": "http://example.org/leaf/x"
+              }
+            ]
+          },
+          {
+            "@type": "ex:Leaf",
+            "@id": "http://example.org/leaf/x",
+            "name": "l1"
+          }
+        ]
+      },
+      "yamlld_output": "---\n\"@context\":\n  skos: http://www.w3.org/2004/02/skos/core#\n  prefLabel: http://www.w3.org/2004/02/skos/core#prefLabel\n  ex: http://example.org/\n  name: http://example.org/name\n\"@graph\":\n- \"@type\": skos:Collection\n  \"@id\": http://example.org/root/r1\n  prefLabel: r1\n  member:\n  - \"@id\": http://example.org/mid/a\n- \"@type\": skos:Concept\n  \"@id\": http://example.org/mid/a\n  prefLabel: m1\n  member:\n  - \"@id\": http://example.org/leaf/x\n- \"@type\": ex:Leaf\n  \"@id\": http://example.org/leaf/x\n  name: l1\n",
+      "from_yamlld": {
+        "title": "r1",
+        "mids": null
+      },
+      "turtle_output": "@prefix ex: <http://example.org/> .\n@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n\nex:root\\/r1 a skos:Collection;\n  skos:member ex:mid\\/a;\n  skos:prefLabel \"r1\" .\n\nex:leaf\\/x a ex:Leaf;\n  ex:name \"l1\" .\n\nex:mid\\/a a skos:Concept;\n  skos:member ex:leaf\\/x;\n  skos:prefLabel \"m1\" .",
+      "turtle_graph": [
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/root/r1"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Collection"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/root/r1"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#member",
+          "object": {
+            "kind": "iri",
+            "value": "http://example.org/mid/a"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/root/r1"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "object": {
+            "kind": "literal",
+            "value": "r1",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/leaf/x"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://example.org/Leaf"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/leaf/x"
+          },
+          "predicate": "http://example.org/name",
+          "object": {
+            "kind": "literal",
+            "value": "l1",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/mid/a"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Concept"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/mid/a"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#member",
+          "object": {
+            "kind": "iri",
+            "value": "http://example.org/leaf/x"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/mid/a"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "object": {
+            "kind": "literal",
+            "value": "m1",
+            "datatype": "http://www.w3.org/2001/XMLSchema#string",
+            "language": null
+          }
+        }
+      ],
+      "turtle_read": {
+        "title": "r1",
+        "mids": null
+      }
+    }
+  ],
+  "no_subject_turtle": {
+    "error": "Lutaml::Turtle::MissingSubjectError: Turtle mapping requires a subject block"
+  },
+  "from_cases": {
+    "jsonld_basic": {
+      "input": "{\"@context\":{\"ex\":\"http://example.org/\"},\"@type\":\"skos:Concept\",\"@id\":\"http://example.org/test\",\"name\":\"from_jsonld\",\"description\":\"Loaded from JSON-LD\"}",
+      "attrs": {
+        "name": "from_jsonld",
+        "description": "Loaded from JSON-LD"
+      }
+    },
+    "jsonld_graph": {
+      "input": "{\"@context\":{\"ex\":\"http://example.org/\"},\"@graph\":[{\"@type\":\"skos:Concept\",\"name\":\"first\",\"description\":\"one\"}]}",
+      "attrs": {
+        "name": "first",
+        "description": "one"
+      }
+    },
+    "jsonld_lang_tagged": {
+      "input": "{\"@context\":{\"prefLabel\":{\"@id\":\"http://www.w3.org/2004/02/skos/core#prefLabel\",\"@container\":\"@language\"}},\"prefLabel\":{\"en\":\"hello\",\"fr\":\"bonjour\"}}",
+      "attrs": {
+        "name": [
+          "hello",
+          "bonjour"
+        ]
+      }
+    },
+    "turtle_basic": {
+      "input": "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n@prefix dcterms: <http://purl.org/dc/terms/> .\n\n<http://example.org/concept/2119> a skos:Concept ;\n  skos:prefLabel \"test concept\"@en ;\n  skos:definition \"A test description\" ;\n  skos:notation \"2119\" .\n",
+      "attrs": {
+        "name": "test concept",
+        "description": "A test description",
+        "code": "2119"
+      }
+    },
+    "turtle_graph_container": {
+      "input": "@prefix ex: <http://example.org/> .\n\nex:container\\/test a ex:Container;\n  ex:prefLabel \"test\" .\n\n [\n    a ex:Item;\n    ex:notation \"1\";\n    ex:prefLabel \"First\"\n  ] .\n\n [\n    a ex:Item;\n    ex:notation \"2\";\n    ex:prefLabel \"Second\"\n  ] .",
+      "attrs": {
+        "id": "test",
+        "items": null
+      }
+    }
+  },
+  "turtle_parse_cases": {
+    "valid": {
+      "input": "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n<http://example.org/1> a skos:Concept ;\n  skos:prefLabel \"test\"@en .\n",
+      "graph": [
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/1"
+          },
+          "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+          "object": {
+            "kind": "iri",
+            "value": "http://www.w3.org/2004/02/skos/core#Concept"
+          }
+        },
+        {
+          "subject": {
+            "kind": "iri",
+            "value": "http://example.org/1"
+          },
+          "predicate": "http://www.w3.org/2004/02/skos/core#prefLabel",
+          "object": {
+            "kind": "literal",
+            "value": "test",
+            "datatype": "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString",
+            "language": "en"
+          }
+        }
+      ]
+    },
+    "invalid_lenient": {
+      "input": "not valid turtle !!!",
+      "count": 0
+    },
+    "string_passthrough": {
+      "input": "some turtle content",
+      "output": "some turtle content"
+    }
+  }
+}

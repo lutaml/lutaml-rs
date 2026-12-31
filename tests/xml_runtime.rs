@@ -93,6 +93,32 @@ fn full_bundle() -> Bundle {
     );
     marked["ordered_content"] = json!({"member": "__lml_content", "version": 1});
     models.insert("Marked@default".into(), marked);
+    models.insert(
+        "OptChild@default".into(),
+        doc_model(
+            "OptChild",
+            json!({"root": {"element": "child"}, "rules": [element("label", "label", json!({"mode": "inherit"}))]}),
+            vec![str_attr("label")],
+        ),
+    );
+    models.insert(
+        "OptDoc@default".into(),
+        doc_model(
+            "OptDoc",
+            json!({"root": {"element": "doc"}, "rules": [
+                {"kind": "attribute", "name": ["id"], "to": "id", "namespace": {"mode": "inherit"}},
+                element("title", "title", json!({"mode": "inherit"})),
+                element("body", "body", json!({"mode": "inherit"})),
+                element("child", "child", json!({"mode": "inherit"}))]}),
+            vec![
+                str_attr("id"),
+                str_attr("title"),
+                str_attr("body"),
+                json!({"name": "child", "type": {"kind": "model", "id": "OptChild@default"}, "required": false,
+                    "collection": false, "default": {"present": false}, "initialize_empty": false}),
+            ],
+        ),
+    );
     serde_json::from_value(raw).unwrap()
 }
 
@@ -125,10 +151,10 @@ fn build_consumer() -> Consumer {
         }
         let n = &names[id];
         read_arms += &format!("{id:?} => res(xml_codecs::read_{n}_xml(xml.as_bytes()).and_then(|m| serde_json::to_value(&m).map_err(|e| Box::new(ContractError {{ reason: ErrorReason::NotSerializable, model_id: None, attribute: None, format: Some(\"xml\".into()), rule: None, location: String::new(), klass: None, detail: Some(e.to_string()) }})))),\n");
-        write_arms += &format!("{id:?} => match serde_json::from_value::<models::{n}>(op[\"data\"].clone()) {{ Ok(m) => res(xml_codecs::write_{n}_xml(&m).map(Value::String)), Err(e) => json!({{\"bad_data\": e.to_string()}}) }},\n");
+        write_arms += &format!("{id:?} => match serde_json::from_value::<models::{n}>(op[\"data\"].clone()) {{ Ok(m) => match op.get(\"options\") {{ None => res(xml_codecs::write_{n}_xml(&m).map(Value::String)), Some(options) => match serde_json::from_value::<xml_rt::moxml_binding::XmlSerializeOptions>(options.clone()) {{ Ok(options) => res(xml_codecs::write_{n}_xml_with_options(&m, &options).map(Value::String)), Err(e) => json!({{\"bad_options\": e.to_string()}}) }} }}, Err(e) => json!({{\"bad_data\": e.to_string()}}) }},\n");
     }
     let main = format!(
-        "use generated_xml_consumer::{{contracts::*, models, xml_codecs}};\nuse serde_json::{{json, Value}};\nuse std::io::Read;\n\
+        "use generated_xml_consumer::{{contracts::*, models, xml_codecs, xml_rt}};\nuse serde_json::{{json, Value}};\nuse std::io::Read;\n\
 fn res(r: Result<Value, Box<ContractError>>) -> Value {{ match r {{ Ok(v) => json!({{\"ok\": v}}), Err(e) => json!({{\"err\": serde_json::to_value(&*e).unwrap()}}) }} }}\n\
 fn main() {{\n let mut input = String::new();\n std::io::stdin().read_to_string(&mut input).unwrap();\n let ops: Vec<Value> = serde_json::from_str(&input).unwrap();\n let mut out = Vec::new();\n for op in ops {{\n  let model = op[\"model\"].as_str().unwrap().to_string();\n  let xml = op[\"xml\"].as_str().unwrap_or(\"\").to_string();\n  let v = if op[\"op\"] == \"read\" {{ match model.as_str() {{\n{read_arms} other => panic!(\"no model {{other}}\") }} }} else {{ match model.as_str() {{\n{write_arms} other => panic!(\"no model {{other}}\") }} }};\n  out.push(v);\n }}\n print!(\"{{}}\", serde_json::to_string(&out).unwrap());\n}}\n"
     );
@@ -194,6 +220,13 @@ fn read(model: &str, xml: &str) -> Value {
 
 fn write(model: &str, data: &Value) -> Value {
     run(vec![json!({"op": "write", "model": model, "data": data})]).remove(0)
+}
+
+fn write_with_options(model: &str, data: &Value, options: &Value) -> Value {
+    run(vec![
+        json!({"op": "write", "model": model, "data": data, "options": options}),
+    ])
+    .remove(0)
 }
 
 fn ok(v: &Value) -> &Value {
@@ -827,6 +860,20 @@ fn any_attribute_projection_refuses_what_ruby_refuses() {
     assert_eq!(e.reason, ErrorReason::UnsupportedMapping);
     let e = refused(&|m| m["mappings"]["xml"]["rules"][1]["name"] = json!(["x"]));
     assert_eq!(e.reason, ErrorReason::UnsupportedMapping);
+}
+
+#[test]
+fn document_options_match_ruby_bytes() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/xml_document_options/cases.json")).unwrap();
+    let data = fixture["data"].clone();
+    for case in fixture["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        assert!(case.get("error").is_none(), "{name}: unexpected Ruby error");
+        let result = write_with_options("OptDoc@default", &data, &case["options"]);
+        let output = ok(&result).as_str().unwrap();
+        assert_eq!(output, case["output"].as_str().unwrap(), "{name}");
+    }
 }
 
 #[test]

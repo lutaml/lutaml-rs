@@ -231,31 +231,31 @@ pub(super) fn emit_writer(out: &mut String, p: &Plan) {
     };
     writeln!(
         out,
-        "fn write_{name}_root{g}(v: &{name}, order: Option<&[super::contracts::ContentToken]>{cp}) -> ContractResult<String> {{\n v.validate_shape().map_err(|e| rt::fail(ErrorReason::NotSerializable, e.model_id, (!e.attribute.is_empty()).then_some(e.attribute), None, \"/output\", e.reason))?;\n {sort}let el = {{ {root} }}?;\n rt::to_xml({id}, el)\n}}"
+        "fn write_{name}_root{g}(v: &{name}, order: Option<&[super::contracts::ContentToken]>{cp}, options: &rt::XmlSerializeOptions) -> ContractResult<String> {{\n v.validate_shape().map_err(|e| rt::fail(ErrorReason::NotSerializable, e.model_id, (!e.attribute.is_empty()).then_some(e.attribute), None, \"/output\", e.reason))?;\n {sort}let el = {{ {root} }}?;\n rt::to_xml_with_options({id}, el, options)\n}}"
     )
     .unwrap();
     if p.hooked {
         writeln!(
             out,
-            "pub fn write_{name}_xml(v: &{name}) -> ContractResult<String> {{\n write_{name}_xml_with(v, &NoXmlHooks, &mut ())\n}}\npub fn write_{name}_xml_with<S, H: XmlHooks<S>>(v: &{name}, hooks: &H, state: &mut S) -> ContractResult<String> {{\n write_{name}_root(v, None, &mut XmlCx {{ hooks, state }})\n}}"
+            "pub fn write_{name}_xml(v: &{name}) -> ContractResult<String> {{\n write_{name}_xml_with(v, &NoXmlHooks, &mut ())\n}}\npub fn write_{name}_xml_with<S, H: XmlHooks<S>>(v: &{name}, hooks: &H, state: &mut S) -> ContractResult<String> {{\n write_{name}_root(v, None, &mut XmlCx {{ hooks, state }}, &rt::XmlSerializeOptions::default())\n}}\npub fn write_{name}_xml_with_options<S, H: XmlHooks<S>>(v: &{name}, hooks: &H, state: &mut S, options: &rt::XmlSerializeOptions) -> ContractResult<String> {{\n write_{name}_root(v, None, &mut XmlCx {{ hooks, state }}, options)\n}}"
         )
         .unwrap();
     } else {
         writeln!(
             out,
-            "pub fn write_{name}_xml(v: &{name}) -> ContractResult<String> {{\n write_{name}_root(v, None)\n}}"
+            "pub fn write_{name}_xml(v: &{name}) -> ContractResult<String> {{\n write_{name}_root(v, None, &rt::XmlSerializeOptions::default())\n}}\npub fn write_{name}_xml_with_options(v: &{name}, options: &rt::XmlSerializeOptions) -> ContractResult<String> {{\n write_{name}_root(v, None, options)\n}}"
         )
         .unwrap();
     }
     let (read_call, write_call) = if p.hooked {
         (
             format!("read_{name}_xml(&input)"),
-            format!("write_{name}_root(model, order, &mut XmlCx {{ hooks: &NoXmlHooks, state: &mut () }})"),
+            format!("write_{name}_root(model, order, &mut XmlCx {{ hooks: &NoXmlHooks, state: &mut () }}, &rt::XmlSerializeOptions::default())"),
         )
     } else {
         (
             format!("read_{name}_xml(&input)"),
-            format!("write_{name}_root(model, order)"),
+            format!("write_{name}_root(model, order, &rt::XmlSerializeOptions::default())"),
         )
     };
     writeln!(

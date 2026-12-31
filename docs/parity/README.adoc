@@ -24,18 +24,17 @@ directory: 40 type files and 19 format directories remain covered.
 `promotion_evidence` under the criteria below.
 
 |partial
-|81
+|91
 |Each names its open remainder and maps to a specific tracking issue in
 `tracking_issue`; builtin and restriction rows also link the open
-`builtin-follow-ups.adoc` card from `open_task`.
+`builtin-follow-ups.adoc` card from `open_task`. Format parity rows (#150–#156)
+record portable Rust implementations with Ruby-generated fixtures and explicit
+ruby-host-only boundaries.
 
 |missing
-|14
+|5
 |`type.metaschema-pattern`, `value-map`, `validation-framework`, `liquid`,
-`format.jsonld`, `format.yamlld`, `format.rdf`, `format.turtle`,
-`library.store`, `library.vformat`, `library.vcard`, `library.vobject`,
-`json.generator-options`, `adapters.engine-selection` — each maps to its
-specific tracking issue.
+`library.store` — each maps to its specific tracking issue.
 
 |ruby-host-only
 |6
@@ -44,7 +43,7 @@ specific tracking issue.
 outside the pass denominator; `transforms.ruby-proc` has no tracking issue.
 |===
 
-Total: 103 features. The 95 partial and missing rows are mapped to the
+Total: 104 features. The 96 partial and missing rows are mapped to the
 specific capability issues #113–#136 and #138–#160; #106 is a consumer
 integration request (external `model_schema.json` lowering) and has no
 inventory row. See <<tracking-issue-map>> for the issue-to-feature mapping.
@@ -491,8 +490,8 @@ not a parity-inventory feature.
 |`model-formats.adoc`
 
 |#154
-|—
-|Serialization profiles refusal, `model-formats.adoc`.
+|`format.serialization-profile`
+|Serialization profiles, `model-formats.adoc`.
 
 |#155
 |`format.json`, `json.generator-options`
