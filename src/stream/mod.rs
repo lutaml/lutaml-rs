@@ -617,9 +617,9 @@ pub(crate) fn check_plan(
         return Ok(());
     }
     if !matches!(plan.format, PlanFormat::Jsonl | PlanFormat::Yamls) {
+        let found = plan.format;
         return Err(full_tree_refusal(format!(
-            "plan {plan_id} has single-document format {}; the {expected} streaming lane requires a {expected} plan",
-            plan.format
+            "plan {plan_id} has single-document format {found}; the {expected} streaming lane requires a {expected} plan"
         )));
     }
     Err(StreamError::PlanFormat {
@@ -657,10 +657,6 @@ impl RunState {
 
     pub(crate) fn note_skipped(&mut self) {
         self.stats.skipped += 1;
-    }
-
-    pub(crate) fn note_stopped(&mut self) {
-        self.stats.stopped = true;
     }
 
     pub(crate) fn record_delivered(&mut self) {
@@ -727,6 +723,7 @@ impl RunState {
     }
 
     /// Record a whole-buffer input (YAMLS, XML) and enforce `max_total_bytes`.
+    #[cfg(any(feature = "yaml", feature = "leptris"))]
     pub(crate) fn set_input_bytes(&mut self, bytes: usize) -> Result<(), StreamError> {
         if let Some(limit) = self.options.max_total_bytes {
             if bytes > limit {

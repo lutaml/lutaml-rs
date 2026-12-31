@@ -203,12 +203,16 @@ emit as standalone XML documents separated by a single `\n`.
 * `portable_stream_capabilities()` — per-format capability probe, options
   fields and refusal clauses.
 * `portable_stream_hydrate(handle, format, model_id, input, options_json)` —
-  hydrates JSONL (always) and YAMLS (when the `yaml` feature is compiled in),
-  returning document wires, warnings and stats.
+  hydrates JSONL (always) and YAMLS (when the `yaml` feature is compiled in)
+  and returns `{"format", "documents": [<document wire>], "warnings": [...],
+  "stats": {...}}`.
 * `portable_stream_emit(handle, format, model_id, documents_json,
-  options_json)` — emits records one at a time.
+  options_json)` — emits records one at a time and returns `{"format",
+  "output", "stats"}`.
 * `portable_stream_roundtrip(handle, format, model_id, input, options_json)` —
-  one bounded-memory hydrate/emit pass.
+  one bounded-memory hydrate/emit pass returning `{"format", "output",
+  "records", "skipped", "input_bytes", "output_bytes", "peak_record_bytes",
+  "elapsed_ms", "warnings"}`.
 
 Formats with no record boundary return a structured `ContractError` whose
 detail carries `refused clause stream.full-tree-required: ...`; a lane not
@@ -226,7 +230,9 @@ on the fly (no committed large fixture), runs the batch path and the streaming
 path over the same data, and checks:
 
 * byte parity: full-output digests for JSONL and YAMLS; per-record batch-lane
-  digests for XML;
+  digests for XML (the report's XML streaming run hydrates each record's
+  standalone document through the batch lane inside the stream and checks the
+  streaming writer's bytes against it record for record);
 * peak live allocation of the streaming pipeline against `--memory-cap-bytes`
   (default 4 MiB) using the perf-ledger counting allocator;
 * bounds on the streaming path (`--max-record-bytes`, `--max-records`,
@@ -246,6 +252,31 @@ cargo run --release --bin stream-report -- --format json --out target/stream-rep
 
 The command exits nonzero on a parity mismatch or a memory-cap breach.
 
+=== Reported results
+
+`tests/streaming_memory.rs` (debug test build, 8192 records x 256 bytes,
+2.1 MiB input, 512 KiB cap): streaming peak live allocation 68,654 bytes
+versus batch peak 14,910,583 bytes, output digest equal to the batch path.
+
+`stream-report --target-mb 1` (debug build, 4080 records x 256 bytes; run on a
+heavily loaded shared host, so wall times are not comparable across runs; the
+allocation counters and digests are the meaningful figures):
+
+[cols="2,2,2,1,1",options="header"]
+|===
+|Workload |Records |Peak live bytes |Parity |Cap ok
+
+|`stream.jsonl.batch` |4080 |7,426,743 |- |-
+|`stream.jsonl.streaming` |4080 |68,654 |yes |yes
+|`stream.yamls.batch` |4080 |8,393,769 |- |-
+|`stream.yamls.streaming` |4080 |4,343 |yes |yes
+|`stream.xml.batch` |4080 |22,373,810 |- |-
+|`stream.xml.streaming` |4080 |9,588 |yes |yes
+|===
+
+The configured memory cap of 4,194,304 bytes (4 MiB) passed for every
+streaming workload.
+
 == Tests
 
 * `tests/streaming.rs` — JSONL parity with the batch semantics and edge-case
@@ -256,7 +287,8 @@ The command exits nonzero on a parity mismatch or a memory-cap breach.
   refusal, capability probes and wire helpers.
 * `tests/streaming_memory.rs` — 8192 x 256-byte (about 2.1 MiB) generated
   JSONL stream processed under a 512 KiB peak live-allocation cap with output
-  equal to the batch path, contrasted with the batch path's peak allocation.
+  equal to the batch path. Measured in the debug test build: streaming peak
+  live allocation 68,654 bytes versus batch peak 14,910,583 bytes.
 * `tests/capability_parity.rs` — the capability matrix invariants include the
   `execution.streaming` and stream refusal entries.
 

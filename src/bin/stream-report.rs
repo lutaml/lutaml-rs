@@ -206,20 +206,9 @@ impl Digest {
     }
 
     fn label(&self) -> String {
-        format!("fnv1a64:{:016x}:{}", self.hash, self.len)
-    }
-}
-
-struct DigestWriter(Digest);
-
-impl Write for DigestWriter {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.update(buf);
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
+        let hash = self.hash;
+        let len = self.len;
+        format!("fnv1a64:{hash:016x}:{len}")
     }
 }
 
@@ -561,7 +550,7 @@ fn jsonl_streaming_run(
     let (reader_stats, writer_stats) = result?;
     let digest = *shared.borrow();
     let parity = digest.label() == batch.digest;
-    let cap_ok = alloc_stats.peak_live_bytes <= options.memory_cap_bytes;
+    let cap_ok = alloc_stats.peak_live_bytes <= options.memory_cap_bytes as u64;
     Ok(WorkloadRecord {
         name: "stream.jsonl.streaming",
         format: "jsonl",
@@ -589,7 +578,7 @@ fn jsonl_streaming_run(
 fn yamls_batch(
     executor: &Executor,
     graph: &PlanGraph,
-    fixture: &Fixture,
+    _fixture: &Fixture,
     input: &[u8],
 ) -> Result<WorkloadRecord, String> {
     alloc::start();
@@ -697,7 +686,7 @@ fn yamls_streaming(
                 .max(writer_stats.peak_record_bytes),
         ),
         parity: Some(digest.label() == batch.digest),
-        memory_cap_ok: Some(alloc_stats.peak_live_bytes <= options.memory_cap_bytes),
+        memory_cap_ok: Some(alloc_stats.peak_live_bytes <= options.memory_cap_bytes as u64),
     })
 }
 
@@ -752,7 +741,7 @@ mod xml_workload {
         graph
     }
 
-    fn xml_input(fixture: &Fixture) -> Vec<u8> {
+    pub fn xml_input(fixture: &Fixture) -> Vec<u8> {
         let mut input = String::with_capacity(fixture.xml_bytes());
         input.push_str("<records>");
         for index in 0..fixture.records {
@@ -894,7 +883,7 @@ mod xml_workload {
             peak_live_bytes: alloc_stats.peak_live_bytes,
             peak_record_bytes: Some(writer_stats.peak_record_bytes),
             parity: Some(parity),
-            memory_cap_ok: Some(alloc_stats.peak_live_bytes <= options.memory_cap_bytes),
+            memory_cap_ok: Some(alloc_stats.peak_live_bytes <= options.memory_cap_bytes as u64),
         })
     }
 }
@@ -1079,9 +1068,9 @@ fn run(options: &Options) -> Result<(), String> {
         return fail("streaming output does not match the batch path".into());
     }
     if !memory_cap_ok {
+        let cap = options.memory_cap_bytes;
         return fail(format!(
-            "streaming peak live bytes exceeded the memory cap of {} bytes",
-            options.memory_cap_bytes
+            "streaming peak live bytes exceeded the memory cap of {cap} bytes"
         ));
     }
     Ok(())

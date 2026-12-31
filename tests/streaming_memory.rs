@@ -198,12 +198,14 @@ fn large_jsonl_streams_under_a_configured_memory_cap_with_batch_parity() {
                 .write_record(&document)
                 .map_err(|error| error.to_string())?;
         }
+        let reader_stats = reader.stats();
+        drop(reader);
         let stats = writer.finish().map_err(|error| error.to_string())?;
         Ok((
             stats.records,
             stats.output_bytes,
-            stats.peak_record_bytes,
-            stats.input_bytes,
+            reader_stats.peak_record_bytes.max(stats.peak_record_bytes),
+            reader_stats.input_bytes,
         ))
     })();
     let stream_wall = started.elapsed();
@@ -225,6 +227,8 @@ fn large_jsonl_streams_under_a_configured_memory_cap_with_batch_parity() {
         stream_alloc.peak_live_bytes,
         MEMORY_CAP_BYTES
     );
+    assert!(stream_alloc.alloc_count > 0);
+    assert!(stream_alloc.alloc_bytes >= stream_alloc.peak_live_bytes);
 
     // Batch path for contrast: the same bytes materialized, hydrated and
     // emitted in memory peak far above the streaming ceiling.
@@ -278,7 +282,12 @@ fn large_jsonl_streams_under_a_configured_memory_cap_with_batch_parity() {
         "batch peak {batch_peak} should exceed the streaming cap {MEMORY_CAP_BYTES}"
     );
     eprintln!(
-        "streaming peak {} bytes vs batch peak {} bytes (cap {} bytes), stream wall {:?}",
-        stream_alloc.peak_live_bytes, batch_peak, MEMORY_CAP_BYTES, stream_wall
+        "streaming peak {} bytes ({} allocations, {} bytes total) vs batch peak {} bytes (cap {} bytes), stream wall {:?}",
+        stream_alloc.peak_live_bytes,
+        stream_alloc.alloc_count,
+        stream_alloc.alloc_bytes,
+        batch_peak,
+        MEMORY_CAP_BYTES,
+        stream_wall
     );
 }

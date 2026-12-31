@@ -14,7 +14,7 @@ use lutaml_rs::stream::jsonl::{
 };
 use lutaml_rs::stream::{
     capabilities, capability as stream_capability, pump, refusal_clauses, require_stream_format,
-    CancelToken, Flow, RecordStream, StreamError, StreamFormat, StreamOptions,
+    CancelToken, Flow, StreamError, StreamFormat, StreamOptions,
 };
 use lutaml_rs::value::Value;
 use std::collections::BTreeSet;
@@ -139,7 +139,15 @@ fn stream_roundtrip(
         let document = record?;
         writer.write_record(&document)?;
     }
-    let writer_stats = writer.finish()?;
+    let reader_stats = reader.stats();
+    drop(reader);
+    let mut writer_stats = writer.finish()?;
+    writer_stats.records = reader_stats.records;
+    writer_stats.skipped = reader_stats.skipped;
+    writer_stats.input_bytes = reader_stats.input_bytes;
+    writer_stats.peak_record_bytes = reader_stats
+        .peak_record_bytes
+        .max(writer_stats.peak_record_bytes);
     Ok((String::from_utf8(out).unwrap(), writer_stats))
 }
 
@@ -1260,11 +1268,10 @@ mod xml {
         assert_eq!(stats.records, 2);
         assert_eq!(records.len(), 2);
         for (index, document) in records.iter().enumerate() {
-            let expected = format!(
-                "<record xmlns=\"urn:test\" id=\"{}\"><title>{}</title></record>",
-                index + 1,
-                ["one", "two"][index]
-            );
+            let id = index + 1;
+            let title = ["one", "two"][index];
+            let expected =
+                format!("<record xmlns=\"urn:test\" id=\"{id}\"><title>{title}</title></record>");
             let batch = executor
                 .hydrate_lane(&graph, "record@default", expected.as_bytes())
                 .unwrap();

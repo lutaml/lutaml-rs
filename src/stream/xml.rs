@@ -112,10 +112,11 @@ fn validate_spec(
     })?;
     let root = plan.root_element_name();
     if root != spec.record_element {
+        let record_plan = &spec.record_plan;
+        let record_element = &spec.record_element;
         return Err(StreamError::Config {
             detail: format!(
-                "record plan {} roots at element <{root}>, not record element <{}>",
-                spec.record_plan, spec.record_element
+                "record plan {record_plan} roots at element <{root}>, not record element <{record_element}>"
             ),
         });
     }
@@ -124,10 +125,11 @@ fn validate_spec(
         .as_ref()
         .map(|namespace| namespace.uri.clone());
     if plan_namespace != spec.record_namespace {
+        let record_plan = &spec.record_plan;
+        let record_namespace = &spec.record_namespace;
         return Err(StreamError::Config {
             detail: format!(
-                "record plan {} expects namespace {:?}, record element declares {:?}",
-                spec.record_plan, plan_namespace, spec.record_namespace
+                "record plan {record_plan} expects namespace {plan_namespace:?}, record element declares {record_namespace:?}"
             ),
         });
     }
@@ -308,10 +310,10 @@ where
                     self.record_bytes = size;
                     self.building.push(element);
                 } else {
+                    let wire = element_name.wire_name();
+                    let record_element = self.spec.record_element.clone();
                     self.root_content_refusal(format!(
-                        "root child element <{}> is not the record element <{}>; non-record root content and nested record paths require whole-tree resolution",
-                        element_name.wire_name(),
-                        self.spec.record_element
+                        "root child element <{wire}> is not the record element <{record_element}>; non-record root content and nested record paths require whole-tree resolution"
                     ));
                 }
             }

@@ -83,7 +83,10 @@ impl<'a, R: BufRead> JsonlReader<'a, R> {
             }
             let newline = available.iter().position(|&byte| byte == b'\n');
             let chunk_len = newline.unwrap_or(available.len());
-            let consumed = chunk_len + usize::from(newline.is_some());
+            let consumed = match newline {
+                Some(_) => chunk_len + 1,
+                None => chunk_len,
+            };
             let new_len = line.len() + chunk_len;
             if let Some(limit) = self.state.options().max_record_bytes {
                 if new_len > limit {
