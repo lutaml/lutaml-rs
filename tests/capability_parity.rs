@@ -815,7 +815,10 @@ fn unsupported_formats_refuse_and_implemented_boundaries_are_recorded() {
         let entry = lookup(name).unwrap_or_else(|| panic!("missing entry for {name}"));
         assert_eq!(entry.status, CapabilityStatus::Supported, "{name}");
         assert!(entry.clause.is_none(), "{name}");
-        assert!(lutaml_rs::capability::format_refusal(name).is_none(), "{name}");
+        assert!(
+            lutaml_rs::capability::format_refusal(name).is_none(),
+            "{name}"
+        );
         assert_eq!(capability_plan_format(name).unwrap(), plan_format, "{name}");
     }
 
