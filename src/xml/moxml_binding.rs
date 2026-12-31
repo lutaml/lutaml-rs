@@ -13,11 +13,11 @@ use crate::contracts::{ContentToken, ContractError, ContractResult, ErrorReason,
 pub use moxml;
 use moxml::document::{
     Attribute, ContentRow, ContentSpec, Document, ElementRow, ElementSpec, ParserPolicy, QName,
-    SerializeOptions, XML_NS,
+    SerializeOptions,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::HashMap;
 
 /// Same limit as the TS runtime: larger inputs never reach the parser.
@@ -222,23 +222,6 @@ impl Doc {
                     && accepts(ns, a.name.namespace.as_deref().unwrap_or(""))
             })
             .map(|a| a.value.as_str())
-    }
-
-    fn in_scope(&self, mut ord: usize, prefix: Option<&str>) -> Option<String> {
-        if prefix == Some("xml") {
-            return Some(XML_NS.into());
-        }
-        loop {
-            let row = &self.rows[ord];
-            if let Some(d) = row
-                .namespaces
-                .iter()
-                .find(|d| d.prefix.as_deref() == prefix)
-            {
-                return Some(d.uri.clone());
-            }
-            ord = row.parent?;
-        }
     }
 }
 
