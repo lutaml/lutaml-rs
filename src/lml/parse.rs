@@ -2298,16 +2298,18 @@ impl<'a> Parser<'a> {
             if self.peek_keyword("map_key") {
                 self.consume_keyword_now("map_key");
                 let first = self.read_scalar()?;
-                let (mode, field) = if first == "to_instance" || first == "as_attribute" {
-                    (Some(first), self.read_scalar()?)
+                let field = if first == "to_instance" || first == "as_attribute" {
+                    self.read_scalar()?
                 } else {
-                    (None, first)
+                    first
                 };
+                // The Ruby model does not carry a mode for `map_key`; the
+                // canonical form always renders `map_key to_instance <field>`.
                 mapping.rules.push(LmlMappingRule {
                     kind: Some("key".into()),
                     wire: None,
                     field: Some(field),
-                    mode,
+                    mode: None,
                     value_map: None,
                     discriminator: None,
                     polymorphic_map: std::collections::BTreeMap::new(),
