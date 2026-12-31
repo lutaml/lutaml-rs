@@ -326,7 +326,13 @@ fn facet_bound_text(value: &Node) -> Option<String> {
 }
 pub(super) fn value_type(n: &Node, at: &str) -> ContractResult<()> {
     keys(n, &["base", "facets"], at)?;
-    builtin(field(n, "base", at)?, &pointer(at, "base"))?;
+    let base_node = field(n, "base", at)?;
+    builtin(base_node, &pointer(at, "base"))?;
+    let base_name = base_node.string().unwrap_or("");
+    let temporal_base = matches!(
+        base_name,
+        "date" | "date_with_timezone" | "date_time" | "date_time_with_timezone" | "time"
+    );
     let facets = field(n, "facets", at)?;
     for (key, value) in object(facets, &pointer(at, "facets"))? {
         let loc = pointer(&pointer(at, "facets"), key);
@@ -349,7 +355,13 @@ pub(super) fn value_type(n: &Node, at: &str) -> ContractResult<()> {
                 // Ruby ValueDeclarations accepts a safe integer or a plain
                 // decimal string; the exporter carries integer bounds verbatim.
                 let ok = match value {
-                    Node::String(s) => exact(s, true),
+                    Node::String(s) => {
+                        if temporal_base {
+                            crate::values::facets::temporal_parse_ok(s)
+                        } else {
+                            exact(s, true)
+                        }
+                    }
                     Node::Number(n) => {
                         n.as_u64().is_some_and(|v| v <= MAX_INTEGER)
                             || n.as_i64().is_some_and(|v| v.unsigned_abs() <= MAX_INTEGER)
@@ -359,7 +371,11 @@ pub(super) fn value_type(n: &Node, at: &str) -> ContractResult<()> {
                 if !ok {
                     return Err(invalid(
                         &loc,
-                        "exact facet bound requires a bounded integer or decimal string",
+                        if temporal_base {
+                            "temporal facet bound requires a date/time string"
+                        } else {
+                            "exact facet bound requires a bounded integer or decimal string"
+                        },
                     ));
                 }
             }
@@ -411,9 +427,25 @@ pub(super) fn value_type(n: &Node, at: &str) -> ContractResult<()> {
                 facets.get(lower).and_then(facet_bound_text),
                 facets.get(upper).and_then(facet_bound_text),
             ) {
-                let lo = crate::values::parse_decimal(&lo)?;
-                let hi = crate::values::parse_decimal(&hi)?;
-                if lo > hi || (lo == hi && (lower == "min_exclusive" || upper == "max_exclusive")) {
+                let (lo_after, hi_after) = if temporal_base {
+                    let ordering =
+                        crate::values::facets::temporal_compare(&lo, &hi).ok_or_else(|| {
+                            invalid(
+                                &pointer(at, "facets"),
+                                "temporal facet bound requires a date/time string",
+                            )
+                        })?;
+                    (
+                        ordering == std::cmp::Ordering::Greater,
+                        ordering == std::cmp::Ordering::Equal,
+                    )
+                } else {
+                    let lo = crate::values::parse_decimal(&lo)?;
+                    let hi = crate::values::parse_decimal(&hi)?;
+                    (lo > hi, lo == hi)
+                };
+                if lo_after || (hi_after && (lower == "min_exclusive" || upper == "max_exclusive"))
+                {
                     return Err(invalid(
                         &pointer(at, "facets"),
                         "ordered bounds define an empty interval",

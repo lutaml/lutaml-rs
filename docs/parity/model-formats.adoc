@@ -84,10 +84,13 @@ Evidence: `src/lml/validate/defaults.rs`, `src/generator/named_values.rs`,
 |`supported`
 |—
 |Pattern, `white_space` (preserve/replace/collapse), length bounds, digit
-facets, ordered bounds and enumeration facets validate declarations and
-checked defaults.
+facets, ordered numeric/temporal bounds and enumeration facets validate
+declarations and checked defaults, and generated named values enforce them at
+runtime with cast-time `white_space` normalization.
 Evidence: `src/portable/mod.rs`, `src/lml/validate/defaults.rs`,
-`tests/portable.rs`, `tests/lml.rs`, `tests/capability_parity.rs`.
+`src/values/facets.rs`, `src/generator/named_values.rs`,
+`tests/portable.rs`, `tests/lml.rs`, `tests/values.rs`, `tests/parity.rs`,
+`tests/capability_parity.rs`.
 
 |`model.constraints`
 |`supported`
@@ -214,10 +217,11 @@ Evidence: `src/contracts.rs`, `src/portable/bindings.rs`, `src/plan/mod.rs`,
 |`partial`
 |—
 |Builtin, model, named value and register IDs resolve and validate references;
-custom Ruby `TypeResolver`/`TypeContext` fallback chains are refused
-separately.
+unbound facet-backed named values realize as generated newtypes while explicit
+trusted bindings take precedence; custom Ruby `TypeResolver`/`TypeContext`
+fallback chains are refused separately.
 Evidence: `src/lml/validate/graph.rs`, `src/portable/mod.rs`,
-`src/generator/mod.rs`.
+`src/generator/mod.rs`, `src/generator/named_values.rs`, `tests/parity.rs`.
 
 |`model.custom-collection`
 |`partial`

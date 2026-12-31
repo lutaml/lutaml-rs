@@ -696,8 +696,8 @@ fn replay_corpus() {
         let _ = fs::remove_file(directory.join(file));
     }
     let mut packages = packages();
-    packages.extend(parity_collections::packages(&feature_inventory()));
     packages.extend(parity_builtins::packages(&feature_inventory()));
+    packages.extend(parity_collections::packages(&feature_inventory()));
     let mut results = Vec::new();
     let mut refusals = Vec::new();
     let mut serial = 0;
@@ -819,6 +819,14 @@ fn replay_corpus() {
             row["status"], "passing",
             "collection/choice regression: {row}"
         );
+    }
+    for row in report["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["package"] == "builtin-parity")
+    {
+        assert_eq!(row["status"], "passing", "builtin parity regression: {row}");
     }
     #[cfg(feature = "yaml")]
     for id in [

@@ -627,3 +627,136 @@ fn ruby_pattern_scalars_match_ruby() {
         );
     }
 }
+
+/// #122: identifier list tokenization matches Ruby's IDREF/NMTOKEN patterns,
+/// including Ruby's ASCII `\s` separators and leading/trailing rejection.
+#[test]
+fn identifier_list_tokenization_matches_ruby() {
+    use values::lexical::{tokenize_idrefs, tokenize_nmtokens, valid_idrefs, valid_nmtokens};
+    for (text, members) in [
+        ("a1 b2", vec!["a1", "b2"]),
+        ("a1  b2", vec!["a1", "b2"]),
+        ("a1\tb2\nc3", vec!["a1", "b2", "c3"]),
+        ("a1\x0cb2\u{000b}c3", vec!["a1", "b2", "c3"]),
+        ("a.b-c_d", vec!["a.b-c_d"]),
+    ] {
+        assert_eq!(tokenize_idrefs(text), Some(members.clone()), "{text}");
+        assert!(valid_idrefs(text), "{text}");
+    }
+    for bad in ["", " a1", "a1 ", "1a", "a1,b2", "a1\u{00a0}b2"] {
+        assert_eq!(tokenize_idrefs(bad), None, "{bad}");
+        assert!(!valid_idrefs(bad), "{bad}");
+    }
+    for (text, members) in [
+        ("en-US de-DE", vec!["en-US", "de-DE"]),
+        ("a.b:c-d  x_1", vec!["a.b:c-d", "x_1"]),
+        ("a\tb\nc", vec!["a", "b", "c"]),
+    ] {
+        assert_eq!(tokenize_nmtokens(text), Some(members.clone()), "{text}");
+        assert!(valid_nmtokens(text), "{text}");
+    }
+    for bad in ["", " en-US", "en-US ", "a,b", "é", "a\u{00a0}b"] {
+        assert_eq!(tokenize_nmtokens(bad), None, "{bad}");
+        assert!(!valid_nmtokens(bad), "{bad}");
+    }
+}
+
+/// #123/#124/#125: the Ruby-native coercion helpers match the pinned Ruby
+/// baseline's cast/serialization behavior.
+#[test]
+fn ruby_native_cast_helpers_match_ruby() {
+    use values::facets::{
+        canonical_integer_text, decimal_f_spelling, ruby_bigdecimal_to_s, ruby_boolean_value,
+        ruby_decimal_value, ruby_float_to_s, ruby_hash_value, ruby_integer_cast,
+        ruby_integer_encode_text, ruby_json_text_value, ruby_string_to_f, ruby_symbol_name,
+        ruby_symbol_wire, ruby_to_s,
+    };
+    // Ruby Type::Integer.cast
+    assert_eq!(ruby_integer_cast("0123").as_deref(), Some("83"));
+    assert_eq!(ruby_integer_cast("08").as_deref(), Some("8"));
+    assert_eq!(ruby_integer_cast(" 123 ").as_deref(), Some("123"));
+    assert_eq!(ruby_integer_cast("1_0").as_deref(), Some("10"));
+    assert_eq!(ruby_integer_cast("123.45").as_deref(), Some("123"));
+    assert_eq!(ruby_integer_cast("-1.9").as_deref(), Some("-1"));
+    assert_eq!(ruby_integer_cast("1.23e2").as_deref(), Some("123"));
+    assert_eq!(ruby_integer_cast("0x10"), None);
+    assert_eq!(ruby_integer_cast("not an integer"), None);
+    assert_eq!(
+        ruby_integer_encode_text("900719925474099312345678901234567890").as_deref(),
+        Some("900719925474099312345678901234567890")
+    );
+    assert_eq!(canonical_integer_text("-000").as_deref(), Some("0"));
+    // Ruby Type::Float.cast / String#to_f
+    assert_eq!(ruby_string_to_f("abc"), 0.0);
+    assert_eq!(ruby_string_to_f(" 1.50 "), 1.5);
+    assert_eq!(ruby_string_to_f("1.2e2x"), 120.0);
+    assert_eq!(ruby_float_to_s(1e-5), "1.0e-05");
+    assert_eq!(ruby_float_to_s(1e20), "1.0e+20");
+    // Ruby Type::Decimal.cast / BigDecimal#to_s / to_s("F")
+    assert_eq!(decimal_f_spelling("0.15e1").as_deref(), Some("1.5"));
+    assert_eq!(decimal_f_spelling("1.2300").as_deref(), Some("1.23"));
+    assert_eq!(decimal_f_spelling("0").as_deref(), Some("0.0"));
+    assert_eq!(ruby_bigdecimal_to_s("123.45").as_deref(), Some("0.12345e3"));
+    assert_eq!(
+        ruby_decimal_value(&serde_json::json!(0.15)).as_deref(),
+        Some("0.15")
+    );
+    assert_eq!(
+        ruby_decimal_value(&serde_json::json!("0.12345e3")).as_deref(),
+        Some("123.45")
+    );
+    // Ruby Type::Boolean.cast
+    assert_eq!(ruby_boolean_value(&serde_json::json!("TRUE")), Ok(true));
+    assert_eq!(ruby_boolean_value(&serde_json::json!("n")), Ok(false));
+    assert_eq!(ruby_boolean_value(&serde_json::json!(1)), Ok(true));
+    assert_eq!(ruby_boolean_value(&serde_json::json!(0)), Ok(false));
+    assert!(ruby_boolean_value(&serde_json::json!("other")).is_err());
+    // Ruby Type::Symbol cast/serialization
+    assert_eq!(ruby_symbol_name(":test:").as_deref(), Some("test"));
+    assert_eq!(ruby_symbol_name("plain").as_deref(), Some("plain"));
+    assert_eq!(ruby_symbol_name(""), None);
+    assert_eq!(ruby_symbol_wire("plain"), ":plain:");
+    // Ruby Hostname/String object-to-string coercion (Ruby 4.0 inspect form)
+    assert_eq!(ruby_to_s(&serde_json::json!(123)), "123");
+    assert_eq!(ruby_to_s(&serde_json::json!(["a", 1])), "[\"a\", 1]");
+    assert_eq!(ruby_to_s(&serde_json::json!({"a": 1})), "{\"a\" => 1}");
+    // Ruby Hash.cast Array#to_h, and the JSON-text resolution of wrapped
+    // Value subclasses (lutaml#1394).
+    assert_eq!(
+        ruby_hash_value(&serde_json::json!([["a", 1], ["b", 2]])),
+        Some(serde_json::json!({"a": 1, "b": 2}))
+    );
+    assert_eq!(ruby_json_text_value("123"), Some(serde_json::json!(123)));
+    assert_eq!(ruby_json_text_value("true"), Some(serde_json::json!(true)));
+    assert_eq!(ruby_json_text_value("abc"), None);
+}
+
+/// #123: Ruby Token uses Unicode General_Category Letter/Number, not Rust's
+/// broader `char::is_alphabetic` (combining marks are excluded).
+#[test]
+fn token_pattern_uses_ruby_unicode_categories() {
+    use values::lexical::valid_token;
+    for ok in ["simple", "_private.v2-final", "label3", "é1", "\u{00e9}"] {
+        assert!(valid_token(ok), "{ok}");
+    }
+    for bad in ["3rd", "with space", "", "e\u{0301}", "a\u{00a0}b"] {
+        assert!(!valid_token(bad), "{bad}");
+    }
+}
+
+/// #128: temporal ordered facets compare canonical instants across offsets.
+#[test]
+fn temporal_facet_helpers_compare_instants() {
+    use values::facets::{temporal_compare, temporal_parse_ok};
+    assert!(temporal_parse_ok("2020-01-01"));
+    assert!(temporal_parse_ok("2020-01-01T01:00:00+01:00"));
+    assert!(!temporal_parse_ok("2020-02-30"));
+    assert_eq!(
+        temporal_compare("2020-01-01T01:00:00+01:00", "2020-01-01T00:00:00+00:00"),
+        Some(std::cmp::Ordering::Equal)
+    );
+    assert_eq!(
+        temporal_compare("1999-12-31", "2000-01-01"),
+        Some(std::cmp::Ordering::Less)
+    );
+}

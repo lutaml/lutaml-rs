@@ -983,14 +983,16 @@ pub fn valid_hostname(text: &str) -> bool {
 }
 
 pub fn valid_token(text: &str) -> bool {
-    let mut chars = text.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    if !(first.is_alphabetic() || first == '_') {
-        return false;
-    }
-    chars.all(|ch| ch.is_alphabetic() || ch.is_numeric() || matches!(ch, '.' | '-' | '_'))
+    // Ruby Type::Token PATTERN: /\A(\p{L}|_)(\p{L}|\p{N}|[.\-_])*\z/.
+    // Rust's `char::is_alphabetic` includes Other_Alphabetic marks that Ruby's
+    // General_Category Letter class excludes, so use the same Unicode classes
+    // as the regex engine.
+    static TOKEN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    TOKEN
+        .get_or_init(|| {
+            regex::Regex::new(r"\A[\p{L}_][\p{L}\p{N}.\-_]*\z").expect("valid token regex")
+        })
+        .is_match(text)
 }
 
 pub fn valid_ipv4(text: &str) -> bool {
@@ -1234,32 +1236,6 @@ pub fn valid_g_day(text: &str) -> bool {
     }
 }
 
-fn is_ascii_space(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
-}
-
-fn valid_space_separated(text: &str, token: impl Fn(&str) -> bool) -> bool {
-    let bytes = text.as_bytes();
-    if bytes.is_empty() || is_ascii_space(bytes[0]) || is_ascii_space(bytes[bytes.len() - 1]) {
-        return false;
-    }
-    let mut start = 0usize;
-    let mut index = 0usize;
-    while index <= bytes.len() {
-        if index == bytes.len() || is_ascii_space(bytes[index]) {
-            if !token(&text[start..index]) {
-                return false;
-            }
-            while index < bytes.len() && is_ascii_space(bytes[index]) {
-                index += 1;
-            }
-            start = index;
-        }
-        index += 1;
-    }
-    true
-}
-
 fn valid_idref_token(token: &str) -> bool {
     let mut bytes = token.bytes();
     let Some(first) = bytes.next() else {
@@ -1271,8 +1247,12 @@ fn valid_idref_token(token: &str) -> bool {
     bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
 }
 
+pub fn tokenize_idrefs(text: &str) -> Option<Vec<&str>> {
+    crate::values::facets::split_list(text, valid_idref_token)
+}
+
 pub fn valid_idrefs(text: &str) -> bool {
-    valid_space_separated(text, valid_idref_token)
+    tokenize_idrefs(text).is_some()
 }
 
 fn valid_nmtoken_token(token: &str) -> bool {
@@ -1282,8 +1262,12 @@ fn valid_nmtoken_token(token: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-'))
 }
 
+pub fn tokenize_nmtokens(text: &str) -> Option<Vec<&str>> {
+    crate::values::facets::split_list(text, valid_nmtoken_token)
+}
+
 pub fn valid_nmtokens(text: &str) -> bool {
-    valid_space_separated(text, valid_nmtoken_token)
+    tokenize_nmtokens(text).is_some()
 }
 
 pub fn canonical_builtin_text(builtin: &BuiltinType, text: &str) -> Result<String, String> {

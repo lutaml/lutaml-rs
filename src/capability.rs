@@ -420,11 +420,15 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         evidence: &[
             "src/portable/mod.rs",
             "src/lml/validate/defaults.rs",
+            "src/values/facets.rs",
+            "src/generator/named_values.rs",
             "tests/portable.rs",
             "tests/lml.rs",
+            "tests/values.rs",
+            "tests/parity.rs",
             "tests/capability_parity.rs",
         ],
-        scope: "Pattern, white_space (preserve/replace/collapse), length/min_length/max_length, total/fraction digits, ordered bounds and enumeration facets validate declarations and checked default values.",
+        scope: "Pattern, white_space (preserve/replace/collapse), length/min_length/max_length, total/fraction digits, ordered numeric/temporal bounds and enumeration facets validate declarations and checked defaults and are enforced at runtime by generated named values (with cast-time white_space normalization).",
         aliases: &[
             "facets",
             "restriction",
@@ -696,8 +700,10 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
             "src/lml/validate/graph.rs",
             "src/portable/mod.rs",
             "src/generator/mod.rs",
+            "src/generator/named_values.rs",
+            "tests/parity.rs",
         ],
-        scope: "Builtin, model, named value and register IDs resolve and validate refs; Ruby custom TypeResolver/TypeContext fallback chains and live context lookups are refused separately.",
+        scope: "Builtin, model, named value and register IDs resolve and validate refs; unbound facet-backed named values realize as generated newtypes while explicit trusted bindings take precedence; Ruby custom TypeResolver/TypeContext fallback chains and live context lookups are refused separately.",
         aliases: &["type-resolution", "type-resolver"],
     },
     CapabilityEntry {
