@@ -375,8 +375,27 @@ fn ruby_calendar_scalars_canonicalize_like_ruby() {
         (
             B::DateWithTimezone,
             "2024-01-01+24:00",
-            "2024-01-01T00:00:00+00:00",
+            "2024-01-01T00:00:00+24:00",
         ),
+        (B::DateWithTimezone, "2024-01-01", "2024-01-01"),
+        (
+            B::DateWithTimezone,
+            "2024-01-01+25:00",
+            "2024-01-01T00:00:00+25:00",
+        ),
+        (
+            B::DateTimeWithTimezone,
+            "2024-01-01T12:00:00",
+            "2024-01-01T12:00:00+00:00",
+        ),
+        (B::DateTime, "2024-01-01+08:00", "2024-01-01T08:00:00+00:00"),
+        (
+            B::Time,
+            "2024-01-01T12:00:00+00:00",
+            "2024-01-01T12:00:00+00:00",
+        ),
+        (B::Time, "2024-01-01T12:00:00-00:00", "2024-01-01T12:00:00Z"),
+        (B::TimeWithoutDate, "2024-01-01T24:00:00", "00:00:00"),
         (
             B::DateTime,
             "2024-01-01T12:00:00Z",
@@ -440,11 +459,7 @@ fn ruby_calendar_scalars_canonicalize_like_ruby() {
     let invalid: &[(B, &str)] = &[
         (B::Date, "2023-02-29"),
         (B::Date, "2024-13-01"),
-        (B::DateWithTimezone, "2024-01-01"),
-        (B::DateWithTimezone, "2024-01-01+25:00"),
         (B::DateTime, "not a date"),
-        (B::DateTimeWithTimezone, "2024-01-01T12:00:00"),
-        (B::TimeWithoutDate, "24:00:00"),
         (B::TimeWithoutDate, "12:60:00"),
         (B::TimeWithoutDate, "12:00:61"),
     ];
@@ -493,7 +508,9 @@ fn ruby_duration_g_day_and_list_scalars_match_ruby() {
             "{builtin:?} {input}"
         );
     }
-    let invalid: &[(B, &str)] = &[
+    // Ruby's string-backed builtins cast and serialize any string verbatim;
+    // their valid? predicates carry the pattern verdicts.
+    let echoed: &[(B, &str)] = &[
         (B::Duration, "P"),
         (B::Duration, "PT"),
         (B::Duration, "P1.5D"),
@@ -507,6 +524,24 @@ fn ruby_duration_g_day_and_list_scalars_match_ruby() {
         (B::GMonth, "--00"),
         (B::GMonthDay, "--11-32"),
         (B::GDay, "---00"),
+    ];
+    for (builtin, input) in echoed {
+        assert_eq!(
+            values::lexical::canonical_builtin_text(builtin, input).unwrap(),
+            *input,
+            "{builtin:?} {input}"
+        );
+    }
+    assert!(!values::lexical::valid_day_time_duration("P1Y"));
+    assert!(!values::lexical::valid_day_time_duration("P1DT"));
+    assert!(values::lexical::valid_day_time_duration("P1DT2H"));
+    assert!(!values::lexical::valid_year_month_duration("P1D"));
+    assert!(values::lexical::valid_year_month_duration("P1Y6M"));
+    assert!(!values::lexical::valid_g_year("26"));
+    assert!(!values::lexical::valid_g_month("--13"));
+    assert!(!values::lexical::valid_g_month_day("--11-32"));
+    assert!(!values::lexical::valid_g_day("---00"));
+    let invalid: &[(B, &str)] = &[
         (B::IdRefs, "1a"),
         (B::IdRefs, " a1"),
         (B::NmTokens, "a,b"),
@@ -546,20 +581,44 @@ fn ruby_pattern_scalars_match_ruby() {
             "{builtin:?} {input}"
         );
     }
+    // Ruby's string-backed pattern types cast and serialize verbatim; the
+    // pattern rejection lives in their valid? predicates and generated model
+    // validation (matching Ruby's pattern facets).
     for (builtin, input) in [
-        (B::Token, "1token"),
-        (B::Token, "a b"),
         (B::EmailAddress, "@b"),
         (B::EmailAddress, "a@"),
         (B::IpV6Address, "xyz"),
         (B::UriReference, ""),
         (B::UriReference, " https://x"),
         (B::UriReference, " relative/path "),
-        (B::Hostname, " host"),
-        (B::Hostname, "a\nb"),
         (B::Uuid, "123e4567-e89b-12d3-a456-426614174000"),
         (B::Base64Binary, "abc"),
         (B::HexBinary, "abc"),
+    ] {
+        assert_eq!(
+            values::lexical::canonical_builtin_text(&builtin, input).unwrap(),
+            input,
+            "{builtin:?} {input}"
+        );
+    }
+    assert!(!values::lexical::valid_email_address("@b"));
+    assert!(!values::lexical::valid_email_address("a@"));
+    assert!(!values::lexical::valid_ipv6("xyz"));
+    assert!(!values::lexical::valid_ipv6("fe80:1::2%eth0"));
+    assert!(values::lexical::valid_ipv6("fe80:::1%eth0"));
+    assert!(!values::lexical::valid_uri_reference(""));
+    assert!(!values::lexical::valid_uri_reference(" https://x"));
+    assert!(!values::lexical::valid_uri_reference(" relative/path "));
+    assert!(!values::lexical::valid_uuid(
+        "123e4567-e89b-12d3-a456-426614174000"
+    ));
+    assert!(!values::lexical::valid_base64("abc"));
+    assert!(!values::lexical::valid_hex("abc"));
+    for (builtin, input) in [
+        (B::Token, "1token"),
+        (B::Token, "a b"),
+        (B::Hostname, " host"),
+        (B::Hostname, "a\nb"),
     ] {
         assert!(
             values::lexical::canonical_builtin_text(&builtin, input).is_err(),

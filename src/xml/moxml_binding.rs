@@ -629,25 +629,25 @@ pub fn scan(doc: &Doc, ord: usize, spec: &ModelSpec, loc: &str) -> ContractResul
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Str,
+    Temporal,
     Bool,
     Int,
     Decimal,
     Float,
-    QName,
 }
 
 /// Decodes XML text into the member type. `None` is nil: an empty value of any
 /// kind but `Str`.
 pub fn decode<T: DeserializeOwned>(
-    doc: &Doc,
-    ord: usize,
+    _doc: &Doc,
+    _ord: usize,
     kind: Kind,
     text: &str,
     at: &Where<'_>,
 ) -> ContractResult<Option<T>> {
     let t = text.trim();
     let value = match kind {
-        Kind::Str => Value::String(text.into()),
+        Kind::Str | Kind::Temporal => Value::String(text.into()),
         _ if t.is_empty() => return Ok(None),
         Kind::Bool => match t {
             "true" | "1" => Value::Bool(true),
@@ -662,26 +662,6 @@ pub fn decode<T: DeserializeOwned>(
             Value::String(t.strip_prefix('+').unwrap_or(t).into())
         }
         Kind::Decimal | Kind::Float => Value::String(t.into()),
-        Kind::QName => {
-            let (prefix, local) = match t.split_once(':') {
-                Some((p, l)) => (Some(p), l),
-                None => (None, t),
-            };
-            if local.is_empty() || local.contains(':') {
-                return Err(at.fail(ErrorReason::InvalidDocument, "expected a QName"));
-            }
-            let uri = match doc.in_scope(ord, prefix) {
-                Some(uri) => uri,
-                None if prefix.is_none() => String::new(),
-                None => {
-                    return Err(at.fail(
-                        ErrorReason::InvalidDocument,
-                        format!("QName prefix {} is not bound", prefix.unwrap_or("")),
-                    ))
-                }
-            };
-            json!({ "namespace": uri, "local": local })
-        }
     };
     serde_json::from_value(value)
         .map(Some)
@@ -1110,18 +1090,12 @@ pub fn encode<T: Serialize>(x: &T, kind: Kind, id: &str, member: &str) -> Contra
     };
     let value = serde_json::to_value(x).map_err(|e| bad(&e.to_string()))?;
     match (kind, value) {
+        (Kind::Temporal, Value::String(s)) => Ok(s
+            .strip_suffix("+00:00")
+            .map_or_else(|| s.clone(), |prefix| format!("{prefix}Z"))),
         (_, Value::String(s)) => Ok(s),
         (_, Value::Bool(b)) => Ok(b.to_string()),
         (_, Value::Number(n)) => Ok(n.to_string()),
-        (Kind::QName, Value::Object(o)) => match (o.get("namespace"), o.get("local")) {
-            (Some(Value::String(ns)), Some(Value::String(local))) if ns.is_empty() => {
-                Ok(local.clone())
-            }
-            (Some(Value::String(_)), Some(Value::String(_))) => Err(bad(
-                "a namespaced QName needs a prefix binding that no mapping declares",
-            )),
-            _ => Err(bad("malformed QName value")),
-        },
         _ => Err(bad("value has no XML text form")),
     }
 }

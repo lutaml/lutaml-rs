@@ -692,6 +692,7 @@ fn ruby_builtin_names_map_to_target_types() {
     assert!(generate(BuiltinType::Reference).is_ok());
     for (name, target) in [
         (BuiltinType::EmailAddress, "LutamlEmailAddress"),
+        (BuiltinType::Qname, "LutamlQname"),
         (BuiltinType::IpV4Address, "LutamlIpV4Address"),
         (BuiltinType::IpV6Address, "LutamlIpV6Address"),
         (BuiltinType::Uuid, "LutamlUuid"),

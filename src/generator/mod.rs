@@ -313,6 +313,7 @@ fn lexical_scalar_type(t: &BuiltinType) -> Option<&'static str> {
         BuiltinType::UriReference => "LutamlUriReference",
         BuiltinType::Email => "LutamlEmail",
         BuiltinType::EmailAddress => "LutamlEmailAddress",
+        BuiltinType::Qname => "LutamlQname",
         BuiltinType::Ip => "LutamlIp",
         BuiltinType::IpV4Address => "LutamlIpV4Address",
         BuiltinType::IpV6Address => "LutamlIpV6Address",
@@ -339,6 +340,17 @@ fn lexical_scalar_type(t: &BuiltinType) -> Option<&'static str> {
     })
 }
 
+fn lexical_validate_kind(t: &BuiltinType) -> Option<&'static str> {
+    match t {
+        // Ruby's NIST pattern-facet types validate through model `validate`.
+        BuiltinType::UriReference => Some("uri_reference"),
+        BuiltinType::EmailAddress => Some("email_address"),
+        BuiltinType::IpV6Address => Some("ip_v6_address"),
+        BuiltinType::Uuid => Some("uuid"),
+        _ => None,
+    }
+}
+
 fn builtin(t: &BuiltinType, id: &str, field: &str) -> ContractResult<String> {
     if let Some(ty) = lexical_scalar_type(t) {
         return Ok(ty.into());
@@ -350,7 +362,6 @@ fn builtin(t: &BuiltinType, id: &str, field: &str) -> ContractResult<String> {
         t if t.is_integer() => "ExactInteger",
         BuiltinType::Decimal | BuiltinType::Rational => "ExactDecimal",
         BuiltinType::Float => "PortableFloat",
-        BuiltinType::Qname => "QName",
         // An ordered map of neutral JSON values (also the XML catch-all attribute target).
         BuiltinType::Hash => "NeutralHash",
         _ => {
@@ -467,6 +478,9 @@ struct AttrPlan {
     /// Some(true) requires a positive integer; Some(false) permits zero.
     integer_min: Option<bool>,
     hostname: bool,
+    /// Lexical predicate this attribute's `validate`/`validate_shape` asks
+    /// `__lml_valid_lexical` for, matching Ruby's pattern-facet validation.
+    lexical_check: Option<&'static str>,
     nested_validate: bool,
     /// Wire-form JSON of the default, when one is declared.
     default_wire: Option<String>,
@@ -826,6 +840,16 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                         }
                     )
                     && builtin_binding(&BuiltinType::Hostname, bindings).is_none(),
+                lexical_check: if a.enumeration.is_none() && a.reference.is_none() {
+                    match &a.value_type {
+                        TypeRef::Builtin { name } if builtin_binding(name, bindings).is_none() => {
+                            lexical_validate_kind(name)
+                        }
+                        _ => None,
+                    }
+                } else {
+                    None
+                },
                 bounds: if choice_attribute(m, &a.name) {
                     None
                 } else {
@@ -1275,6 +1299,19 @@ fn emit_model(output: &mut String, model: &ModelPlan, optional_serde: bool, has_
                     || bytes.last().is_none_or(|byte| whitespace(*byte))
                     || bytes.contains(&b'\n') {{ return Err({err}); }}"
             );
+            if a.bounded {
+                writeln!(output, "if let Presence::Value(values)=&self.{field} {{ for v in values {{ {check} }} }}").unwrap();
+            } else {
+                writeln!(
+                    output,
+                    "if let Presence::Value(v)=&self.{field} {{ {check} }}"
+                )
+                .unwrap();
+            }
+        }
+        if let Some(kind) = a.lexical_check {
+            let check =
+                format!("if !__lml_valid_lexical({kind:?}, v.as_str()) {{ return Err({err}); }}");
             if a.bounded {
                 writeln!(output, "if let Presence::Value(values)=&self.{field} {{ for v in values {{ {check} }} }}").unwrap();
             } else {
@@ -2285,12 +2322,8 @@ fn scalar_codecs() {
     assert_eq!(back["token"], "token_1");
     for (field, bad) in [
         ("token", "a b"),
-        ("uuid", "123e4567-e89b-12d3-a456-426614174000"),
         ("date", "2023-02-29"),
-        ("g_month", "--13"),
         ("idrefs", "1a"),
-        ("ip_v6_address", "xyz"),
-        ("base64_binary", "abc"),
     ] {
         let mut bad_wire = wire.clone();
         bad_wire[field] = serde_json::json!(bad);
@@ -2298,6 +2331,28 @@ fn scalar_codecs() {
             serde_json::from_value::<scalars::Scalars>(bad_wire).is_err(),
             "{field} {bad}"
         );
+    }
+    // Ruby's string-backed builtins cast verbatim; pattern-facet types report
+    // invalid forms from validate/validate_shape.
+    for (field, bad) in [
+        ("email_address", "missing-at"),
+        ("uri_reference", " bad "),
+        ("ip_v6_address", "xyz"),
+        ("uuid", "123e4567-e89b-12d3-a456-426614174000"),
+    ] {
+        let mut bad_wire = wire.clone();
+        bad_wire[field] = serde_json::json!(bad);
+        let model: scalars::Scalars = serde_json::from_value(bad_wire)
+            .unwrap_or_else(|error| panic!("{field} {bad}: {error}"));
+        assert_eq!(serde_json::to_value(&model).unwrap()[field], bad);
+        assert!(model.validate_shape().is_err(), "{field} {bad}");
+    }
+    for (field, bad) in [("g_month", "--13"), ("base64_binary", "abc")] {
+        let mut bad_wire = wire.clone();
+        bad_wire[field] = serde_json::json!(bad);
+        let model: scalars::Scalars = serde_json::from_value(bad_wire).unwrap();
+        assert_eq!(serde_json::to_value(&model).unwrap()[field], bad);
+        model.validate_shape().unwrap();
     }
 }
 

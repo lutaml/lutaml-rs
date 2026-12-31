@@ -1034,7 +1034,15 @@ fn scalar_to_text(value: &HydratedValue) -> Option<String> {
     match value {
         HydratedValue::Null => None,
         HydratedValue::Scalar(super::ScalarValue::Boolean(flag)) => Some(flag.to_string()),
-        HydratedValue::Scalar(super::ScalarValue::Text { value, .. }) => Some(value.clone()),
+        HydratedValue::Scalar(super::ScalarValue::Text { builtin, value }) => Some(match builtin {
+            BuiltinType::Date
+            | BuiltinType::DateWithTimezone
+            | BuiltinType::DateTime
+            | BuiltinType::DateTimeWithTimezone => value
+                .strip_suffix("+00:00")
+                .map_or_else(|| value.clone(), |prefix| format!("{prefix}Z")),
+            _ => value.clone(),
+        }),
         HydratedValue::Raw(value @ Value::String(_))
         | HydratedValue::Raw(value @ Value::Number(_)) => scalar_text(value).ok(),
         HydratedValue::Raw(value @ Value::Bool(_)) => scalar_text(value).ok(),

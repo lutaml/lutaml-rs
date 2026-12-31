@@ -39,8 +39,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#binary"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/116"
-    scope: "Generated models emit a validated newtype over the shared binary codec (RFC 4648 alphabet, padded to a multiple of four). Ruby casts any string without validating it, so the rejection-policy difference is unresolved; Ruby JSON/XML corpus cases for encoded bytes, padding and invalid data remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "The wire representation is the encoded text string whose Ruby cast/serialize is verbatim (invalid encodings, padding variants and empty omitted render included); generated models now match that permissive wire and keep valid_* (RFC 4648 padded alphabet / even hex digits) predicates. Recorded JSON/XML builtin-scalars cases pass for encoded bytes, padding and invalid data, and tests/builtins_parity.rs matches every recorded cast verdict. Remaining: Ruby encode/decode helper methods and strict_decode64 rejection are not exposed as Rust helpers; promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.boolean"
     area: "types"
@@ -57,8 +57,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/113"
-    scope: "Generated models emit a validated newtype over the shared Ruby-compatible calendar codec; the plan executor renders UTC offsets as +00:00 and Ruby iso8601 fractional seconds. Ruby-derived lexical vectors pass in tests/values.rs. The recorded parity/person-scalars-json corpus case passes. Timezone boundary and invalid-lexeme Ruby corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs", "tests/parity.rs"]
+    scope: "Generated models emit a Ruby-compatible date newtype that mirrors Ruby Date.cast/serialize: date-only text, bare-date offsets preserved and normalized (including +24:00 and +24:60 -> +25:00), ISO dateTime with offsets and fractional seconds, lowercase-z/time-bearing forms dropped to the date, and Ruby cast nil becoming a parse error. Recorded baseline vectors (valid, invalid-cast and timezone boundary lexemes) pass tests/builtins_parity.rs, and the recorded parity/person-scalars-json plus JSON/XML builtin-scalars cases pass. Remaining: Ruby Date.parse/Time.parse grammar beyond the recorded ISO, slash, compact and month-name forms is not implemented; Ruby cast nil omits the field while the Rust newtype rejects it; promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.date-time"
     area: "types"
@@ -66,8 +66,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/113"
-    scope: "Generated models emit a validated newtype over the shared Ruby-compatible calendar codec; the plan executor renders UTC offsets as +00:00 and Ruby iso8601 fractional seconds. Ruby-derived lexical vectors pass in tests/values.rs. The recorded parity/person-scalars-json corpus case passes. Timezone boundary and invalid-lexeme Ruby corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs", "tests/parity.rs"]
+    scope: "Generated models mirror Ruby DateTime.parse for the recorded forms: optional T/space separator, Z/z and fixed offsets (out-of-range offsets ignored to +00:00), date-only and date+offset hour/minute quirk, comma/dot fractional seconds truncated to six digits with Ruby trailing-000 trimming, and Ruby cast nil becoming a parse error. Recorded valid and invalid-cast baseline vectors pass tests/builtins_parity.rs and the JSON/XML builtin-scalars cases. Remaining: Ruby Date.parse/Time.parse grammar beyond the recorded ISO, slash, compact and month-name forms is not implemented; Ruby cast nil omits the field while the Rust newtype rejects it; promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.date-time-with-timezone"
     area: "types"
@@ -75,8 +75,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/113"
-    scope: "Generated models emit a validated newtype over the shared Ruby-compatible calendar codec; the plan executor renders UTC offsets as +00:00 and Ruby iso8601 fractional seconds. Ruby-derived lexical vectors pass in tests/values.rs. Timezone boundary and invalid-lexeme Ruby corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "Generated models now mirror Ruby DateTimeWithTimezone, which inherits DateTime.cast/serialize without requiring a timezone on the wire; valid_date_time_with_timezone mirrors the Ruby suffix pattern. Recorded timezone-boundary and no-timezone baseline vectors pass tests/builtins_parity.rs and the JSON/XML builtin-scalars cases. Remaining: Ruby Date.parse/Time.parse grammar beyond the recorded ISO, slash, compact and month-name forms is not implemented; Ruby cast nil omits the field while the Rust newtype rejects it; promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.date-with-timezone"
     area: "types"
@@ -84,8 +84,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/113"
-    scope: "Generated models emit a validated newtype over the shared Ruby-compatible calendar codec; the plan executor renders UTC offsets as +00:00 and Ruby iso8601 fractional seconds. Ruby-derived lexical vectors pass in tests/values.rs. Timezone boundary and invalid-lexeme Ruby corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "Generated models now mirror Ruby DateWithTimezone, which inherits Date.cast/serialize without requiring a timezone on the wire; valid_date_with_timezone mirrors the Ruby suffix pattern (Z or +/-HH:MM). Recorded timezone-boundary and no-timezone baseline vectors pass tests/builtins_parity.rs and the JSON/XML builtin-scalars cases. Remaining: Ruby Date.parse/Time.parse grammar beyond the recorded ISO, slash, compact and month-name forms is not implemented; Ruby cast nil omits the field while the Rust newtype rejects it; promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.day-time-duration"
     area: "types"
@@ -93,8 +93,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#durations"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/115"
-    scope: "Generated models emit a validated newtype over the shared duration codec, which validates component syntax and the day-time/year-month subtype restrictions; Ruby-derived vectors pass in tests/values.rs. Ruby round-trip corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "Generated models echo the wire text like Ruby cast/serialize, and valid_* mirrors the Ruby subtype PATTERN across recorded valid/invalid lexemes; Ruby declares no pattern facet so model validate reports nothing (Rust matches). Recorded JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded cast and valid? verdict. Remaining: promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.decimal"
     area: "types"
@@ -111,8 +111,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#durations"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/115"
-    scope: "Generated models emit a validated newtype over the shared duration codec, which validates component syntax and the day-time/year-month subtype restrictions; Ruby-derived vectors pass in tests/values.rs. Ruby round-trip corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "Generated models echo the wire text like Ruby Duration.cast/serialize, and valid_duration mirrors Ruby Duration.valid_duration? component syntax (Ruby exposes no public valid? or pattern facet for the base type). Recorded valid/invalid JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded cast verdict. Remaining: Ruby Duration component accessors (years/months/days/hours/minutes/seconds) are not modeled as Rust accessors; promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.email-address"
     area: "types"
@@ -120,8 +120,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#email"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/119"
-    scope: "Generated models emit a validated newtype over the shared email-address codec, which enforces the Ruby metaschema .+@.+ pattern (text on both sides of the at-sign, no newline). Ruby wire corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "Generated models echo the wire text like Ruby cast/serialize; valid_email_address mirrors the Ruby .+@.+ pattern and generated validate/validate_shape rejects non-conforming values like Ruby's pattern facet. Recorded valid/invalid JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded cast and valid? verdict. Remaining: promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.float"
     area: "types"
@@ -138,8 +138,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#partial-calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/114"
-    scope: "Declared in the contract and LML vocabulary; generated models emit a validated newtype over the shared partial-calendar codec, with timezone-bearing lexemes covered in tests/values.rs. Ruby corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "Declared in the contract and LML vocabulary; generated models cast and serialize the wire text verbatim like Ruby G*.cast/serialize (invalid lexemes included), and valid_g_* mirrors the Ruby PATTERN across valid, invalid and timezone-bearing lexemes recorded in tests/builtins_parity.rs. Ruby G* types declare no pattern facet, so model validate reports nothing and Rust matches; pure-integer years whose Ruby JSON writer emits numbers are checked at the type level. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.g-month"
     area: "types"
@@ -147,8 +147,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#partial-calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/114"
-    scope: "Declared in the contract and LML vocabulary; generated models emit a validated newtype over the shared partial-calendar codec, with timezone-bearing lexemes covered in tests/values.rs. Ruby corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "Declared in the contract and LML vocabulary; generated models cast and serialize the wire text verbatim like Ruby G*.cast/serialize (invalid lexemes included), and valid_g_* mirrors the Ruby PATTERN across valid, invalid and timezone-bearing lexemes recorded in tests/builtins_parity.rs. Ruby G* types declare no pattern facet, so model validate reports nothing and Rust matches; pure-integer years whose Ruby JSON writer emits numbers are checked at the type level. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.g-month-day"
     area: "types"
@@ -156,8 +156,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#partial-calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/114"
-    scope: "Declared in the contract and LML vocabulary; generated models emit a validated newtype over the shared partial-calendar codec, with timezone-bearing lexemes covered in tests/values.rs. Ruby corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "Declared in the contract and LML vocabulary; generated models cast and serialize the wire text verbatim like Ruby G*.cast/serialize (invalid lexemes included), and valid_g_* mirrors the Ruby PATTERN across valid, invalid and timezone-bearing lexemes recorded in tests/builtins_parity.rs. Ruby G* types declare no pattern facet, so model validate reports nothing and Rust matches; pure-integer years whose Ruby JSON writer emits numbers are checked at the type level. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.g-year"
     area: "types"
@@ -165,8 +165,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#partial-calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/114"
-    scope: "Declared in the contract and LML vocabulary; generated models emit a validated newtype over the shared partial-calendar codec, with timezone-bearing lexemes covered in tests/values.rs. Ruby corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "Declared in the contract and LML vocabulary; generated models cast and serialize the wire text verbatim like Ruby G*.cast/serialize (invalid lexemes included), and valid_g_* mirrors the Ruby PATTERN across valid, invalid and timezone-bearing lexemes recorded in tests/builtins_parity.rs. Ruby G* types declare no pattern facet, so model validate reports nothing and Rust matches; pure-integer years whose Ruby JSON writer emits numbers are checked at the type level. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.g-year-month"
     area: "types"
@@ -174,8 +174,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#partial-calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/114"
-    scope: "Declared in the contract and LML vocabulary; generated models emit a validated newtype over the shared partial-calendar codec, with timezone-bearing lexemes covered in tests/values.rs. Ruby corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "Declared in the contract and LML vocabulary; generated models cast and serialize the wire text verbatim like Ruby G*.cast/serialize (invalid lexemes included), and valid_g_* mirrors the Ruby PATTERN across valid, invalid and timezone-bearing lexemes recorded in tests/builtins_parity.rs. Ruby G* types declare no pattern facet, so model validate reports nothing and Rust matches; pure-integer years whose Ruby JSON writer emits numbers are checked at the type level. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.hash"
     area: "types"
@@ -192,8 +192,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#binary"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/116"
-    scope: "Generated models emit a validated newtype over the shared binary codec (even-length hexadecimal digits). Ruby casts any string without validating it, so the rejection-policy difference is unresolved; Ruby JSON/XML corpus cases for encoded bytes, padding and invalid data remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "The wire representation is the encoded text string whose Ruby cast/serialize is verbatim (invalid encodings, padding variants and empty omitted render included); generated models now match that permissive wire and keep valid_* (RFC 4648 padded alphabet / even hex digits) predicates. Recorded JSON/XML builtin-scalars cases pass for encoded bytes, padding and invalid data, and tests/builtins_parity.rs matches every recorded cast verdict. Remaining: Ruby encode/decode helper methods and strict_decode64 rejection are not exposed as Rust helpers; promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.hostname"
     area: "types"
@@ -228,8 +228,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#ip"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/120"
-    scope: "Generated models emit a validated newtype over the shared IPv4 codec (dotted-quad octets, no leading zeros). Ruby pattern corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "Generated models echo the wire text like Ruby cast/serialize; valid_ipv4 mirrors the Ruby OCTET pattern (dotted quad, no leading zeros) over recorded accepted and rejected lexemes. Ruby IpV4Address declares no pattern facet so model validate reports nothing and Rust matches. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.ip-v6-address"
     area: "types"
@@ -237,8 +237,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#ip"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/120"
-    scope: "Generated models emit a validated newtype over the shared IPv6 codec (RFC3513 text forms and embedded IPv4; a zone id is accepted only on the fe80::/10 link-local prefix). Ruby pattern corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "Generated models echo the wire text like Ruby cast/serialize; valid_ipv6 mirrors the full Ruby GROUPS pattern, including embedded IPv4 forms, the fe80 link-local zone alternative (fe80:%eth0 and fe80:::1%eth0 accepted; fe80:1::2%eth0 rejected) and malformed colon sequences. Generated validate/validate_shape rejects non-conforming values like Ruby's pattern facet. Recorded valid/invalid JSON/XML builtin-scalars cases pass. Remaining: promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.metaschema-pattern"
     area: "types"
@@ -282,8 +282,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#qname"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/118"
-    scope: "Generated models emit a validated newtype over the shared QName codec (optional prefix and NCName local part). Namespace resolution and Ruby corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "Ruby QName.cast/serialize treat the wire as plain text (namespace resolution is not part of the Ruby wire; prefix/local parsing is an object accessor) and accept invalid NCName text; generated JSON and XML models now match that plain-text wire, removing the incompatible {namespace, local} object representation. Recorded valid and invalid name cases pass in builtin-scalars JSON/XML. Remaining: Ruby QName object accessors (prefix/local_name/from_parts) are not modeled in Rust; promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "src/xml/reader_emitter.rs", "src/xml/moxml_binding.rs", "tests/values.rs", "tests/xml_runtime.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.reference"
     area: "types"
@@ -318,8 +318,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/113"
-    scope: "Generated models emit a validated newtype over the shared Ruby-compatible calendar codec; the plan executor renders UTC offsets as +00:00 and Ruby iso8601 fractional seconds. Ruby-derived lexical vectors pass in tests/values.rs. Timezone boundary and invalid-lexeme Ruby corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "Generated models mirror Ruby Time.parse/iso8601 on recorded full date-time forms: Z/z and -00:00 render as Z while +00:00 and no-zone text (recorded TZ=UTC) render +00:00, fixed offsets normalize (+08:60 -> +09:00) and reject >=24h, fractions keep six digits for UTC and trim trailing 000 for numeric offsets, lenient day normalization accepts day 1-31, and second 60 / hour 24:00:00 carry. Recorded baseline vectors pass tests/builtins_parity.rs and the JSON/XML builtin-scalars cases. Remaining: Ruby time-only inputs depend on the host date (Rust passes the lexical text through unchanged); no-zone inputs depend on the Ruby host timezone (the recorded profile pins UTC); promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.time-without-date"
     area: "types"
@@ -327,8 +327,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/113"
-    scope: "Generated models emit a validated newtype over the shared Ruby-compatible calendar codec; the plan executor renders UTC offsets as +00:00 and Ruby iso8601 fractional seconds. Ruby-derived lexical vectors pass in tests/values.rs. The recorded parity/person-scalars-json corpus case passes. Timezone boundary and invalid-lexeme Ruby corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs", "tests/parity.rs"]
+    scope: "Generated models mirror Ruby TimeWithoutDate.parse_time/serialize: time-only hours >=24 reject, date-time hour 24:00:00 carries to 00:00:00, second 60 carries, fractions are dropped from output, dates accept day 1-31 with lenient normalization, and offsets validate then drop from output. parity/person-scalars-json and recorded valid/invalid builtin-scalars JSON/XML cases pass; tests/builtins_parity.rs matches every recorded Ruby cast verdict. Remaining: promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.token"
     area: "types"
@@ -354,8 +354,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#uri"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/117"
-    scope: "Generated models emit a validated newtype over the shared URI codec, which rejects control characters, whitespace and empty text. Ruby parsing, serialization and invalid-input corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "Ruby Uri.cast/serialize echo any string; generated models now match that wire and record absolute URIs, relative references and invalid inputs in baseline JSON/XML builtin-scalars cases that pass. tests/builtins_parity.rs matches every recorded cast verdict. Remaining: Ruby Uri.valid_uri? (URI.parse) is not yet mirrored by a Rust predicate; promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.uri-reference"
     area: "types"
@@ -363,8 +363,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#uri"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/117"
-    scope: "Generated models emit a validated newtype over the shared URI-reference codec, which requires trimmed non-empty text without newlines. Ruby parsing, serialization and invalid-input corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "Generated models echo the wire text like Ruby cast/serialize; valid_uri_reference mirrors the Ruby PATTERN and generated validate/validate_shape rejects non-conforming values like Ruby's pattern facet. Recorded valid/invalid JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded cast and valid? verdict. Remaining: promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.uuid"
     area: "types"
@@ -372,8 +372,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#uuid"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/121"
-    scope: "Generated models emit a validated newtype over the shared UUID codec, which enforces the Ruby metaschema pattern (versions 4 and 5, standard variant) and preserves wire spelling. Ruby corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "Generated models echo the wire text like Ruby cast/serialize, preserving spelling; valid_uuid mirrors the Ruby pattern (versions 4 and 5, standard variant) and generated validate/validate_shape rejects non-conforming versions and variants like Ruby's pattern facet. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "type.value"
     area: "types"
@@ -390,8 +390,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#durations"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/115"
-    scope: "Generated models emit a validated newtype over the shared duration codec, which validates component syntax and the day-time/year-month subtype restrictions; Ruby-derived vectors pass in tests/values.rs. Ruby round-trip corpus cases remain unrecorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
+    scope: "Generated models echo the wire text like Ruby cast/serialize, and valid_* mirrors the Ruby subtype PATTERN across recorded valid/invalid lexemes; Ruby declares no pattern facet so model validate reports nothing (Rust matches). Recorded JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded cast and valid? verdict. Remaining: promotion evidence awaits the merged baseline."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
 
   - id: "collections"
     area: "collections"
