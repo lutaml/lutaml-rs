@@ -220,6 +220,61 @@ fn refused_ruby_host_declarations_never_fall_back_silently() {
     }
 }
 
+#[test]
+fn ruby_resolution_fixtures_resolve_as_ruby_does() {
+    use lutaml_rs::contracts::TypeRef;
+    let substitution = lutaml_rs::lml::load_bundle(
+        include_bytes!("fixtures/type_substitution.json"),
+        lutaml_rs::InputFormat::Json,
+    )
+    .unwrap();
+    let person = &substitution.models["Person@default"];
+    assert_eq!(
+        person.attributes[0].value_type,
+        TypeRef::Model {
+            id: "EnhancedContactInfo@default".into()
+        },
+        "the bundle substitution rewrites the Person contact target"
+    );
+    assert!(substitution
+        .models
+        .contains_key("EnhancedContactInfo@default"));
+
+    let register = lutaml_rs::lml::load_bundle(
+        include_bytes!("fixtures/register_resolution.json"),
+        lutaml_rs::InputFormat::Json,
+    )
+    .unwrap();
+    let one = &register.models["Catalog::Item@one"];
+    let two = &register.models["Catalog::Item@two"];
+    assert_eq!(one.register, "one");
+    assert_eq!(two.register, "two");
+    assert_eq!(
+        one.mappings.json.as_ref().unwrap().rules[0].key,
+        vec!["original".to_string()]
+    );
+    assert_eq!(
+        two.mappings.json.as_ref().unwrap().rules[0].key,
+        vec!["second".to_string()]
+    );
+    let one_xml = one.mappings.xml.as_ref().unwrap();
+    let two_xml = two.mappings.xml.as_ref().unwrap();
+    assert_eq!(
+        one_xml.namespace,
+        lutaml_rs::contracts::Namespace::Uri {
+            uri: "urn:one".into(),
+            prefix: Some("a".into())
+        }
+    );
+    assert_eq!(
+        two_xml.namespace,
+        lutaml_rs::contracts::Namespace::Uri {
+            uri: "urn:two".into(),
+            prefix: Some("b".into())
+        }
+    );
+}
+
 fn ordered_model() -> lutaml_rs::contracts::ModelDocument {
     serde_json::from_value(json!({
         "lml": 2,

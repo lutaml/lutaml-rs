@@ -421,7 +421,16 @@ fn model_schema(schema: &Value, id: &str) -> Value {
     }
     let mut selected = schema.clone();
     let mut ids = std::collections::BTreeSet::new();
-    references(&json!(id), schema["models"].as_object().unwrap(), &mut ids);
+    let models = schema["models"].as_object().unwrap();
+    references(&json!(id), models, &mut ids);
+    // A type substitution is part of the model graph: its source and target
+    // models both participate in validation and generation.
+    if let Some(table) = schema.get("type_substitutions").and_then(Value::as_object) {
+        for (source, target) in table {
+            references(&json!(source), models, &mut ids);
+            references(target, models, &mut ids);
+        }
+    }
     selected["models"]
         .as_object_mut()
         .unwrap()

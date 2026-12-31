@@ -404,14 +404,14 @@ features:
     promotion_evidence:
       verified: "2026-12-31"
       baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "9c4f91215bd787a33ddb5462f971924f6dc6aa1f"}
-      corpus_cases: ["preservation/cardinality-valid", "preservation/cardinality-missing", "preservation/state-absent", "parity/sample-yaml"]
+      corpus_cases: ["preservation/cardinality-valid", "preservation/cardinality-missing", "preservation/state-absent"]
       fixtures: ["tests/fixtures/lutaml_corpus/preservation/index.json", "tests/fixtures/lutaml_corpus/preservation/schema.json", "tests/fixtures/lutaml_corpus/parity/index.json"]
       ruby_fixture: "spec/lutaml/model/lazy_collection_spec.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
       tests: ["tests/collections_lazy.rs", "tests/collection_sorting.rs", "tests/support/parity.rs", "tests/parity.rs", "tests/generator.rs"]
       test_cases:
         - "tests/collections_lazy.rs::unread_collections_stay_absent_and_initialize_empty_is_isolated_per_instance"
         - "tests/collections_lazy.rs::custom_collection_classes_require_a_trusted_binding_and_stay_host_bound"
-        - "tests/parity.rs::replay_corpus (preservation/cardinality-*, parity/sample-yaml)"
+        - "tests/parity.rs::replay_corpus (preservation/cardinality-*, preservation/state-absent)"
       commands:
         - "cargo test --locked --features xml --test parity replay_corpus"
         - "cargo test --test collections_lazy"
@@ -718,7 +718,7 @@ features:
     status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/139"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/139"
-    scope: "Collection organization metadata names a Ruby Collection class attribute and group class; it requires Rails collection classes and refuses by clause model.organization."
+    scope: "Collection organization metadata names a Ruby Collection class attribute and group class; it requires Ruby collection classes and refuses by clause model.organization."
     rust_evidence: ["src/lml/validate/mod.rs", "src/capability.rs", "tests/model_semantics_parity.rs"]
 
   - id: "imperative-element-order"
