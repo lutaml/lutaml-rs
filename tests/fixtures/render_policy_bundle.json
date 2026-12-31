@@ -132,7 +132,7 @@
               ],
               "to": "a",
               "render": {
-                "nil": "as_nil",
+                "nil": "omit",
                 "empty": "as_empty",
                 "default": false
               }
@@ -155,7 +155,7 @@
               "to": "c",
               "render": {
                 "nil": "omit",
-                "empty": "as_nil",
+                "empty": "omit",
                 "default": false
               }
             }
