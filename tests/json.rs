@@ -49,6 +49,7 @@ fn model(name: &str, attributes: Vec<Attribute>, rules: Vec<KeyRule>) -> ModelDo
         ordered_content: None,
         choices: None,
         custom_initialize: false,
+        evolution: None,
     }
 }
 fn rule(
@@ -104,6 +105,7 @@ fn fixture() -> Bundle {
     selected.discriminator = Some(Discriminator {
         attribute: "kind".into(),
         cases: BTreeMap::from([("item".into(), "Item@default".into())]),
+        strict: false,
     });
     let mut record = model(
         "Record",
@@ -1118,8 +1120,73 @@ fn hooked_consumer_compiles_and_executes_hook_behavior() {
     );
     assert!(stdout.contains("7 passed"), "{stdout}");
 }
+const NESTED_HOOKS_BUNDLE: &str = include_str!("fixtures/nested_hooks_bundle.json");
+/// Ruby baseline output for the nested hooked model:
+/// `Nested::Holder.new(child: Nested::Child.new(amount: 1, category: "abc"),
+/// children: [Nested::Child.new(amount: 2, category: "xyz")]).to_json`
+/// writes the child write hooks at both occurrences.
+const NESTED_HOOKS_CONSUMER: &str = r##"
+#[cfg(test)]
+mod tests {
+    use super::contracts::{ContractResult, ErrorReason};
+    use super::json_codecs::*;
+    use super::models::*;
+    use serde_json::{json, Map, Value};
+    struct Hooks;
+    impl Nested_ChildHooks<()> for Hooks {
+        fn category_from_kv(&self, model: &mut Nested_Child, value: &Value, _state: &mut ()) -> ContractResult<()> {
+            model.category = Presence::Value(value.as_str().unwrap().to_lowercase());
+            Ok(())
+        }
+        fn category_to_kv(&self, model: &Nested_Child, document: &mut Map<String, Value>, _state: &mut ()) -> ContractResult<()> {
+            if let Presence::Value(c) = &model.category {
+                document.insert("category".into(), Value::String(c.to_uppercase()));
+            }
+            Ok(())
+        }
+    }
+    // The Ruby baseline wire profile writes integer members as JSON numbers;
+    // portable-exact carries exact integers as lexical strings (the same
+    // split as the corpus ruby-native-v1 / portable-exact-v1 profiles).
+    #[test]
+    fn nested_read_applies_child_read_hooks() {
+        let input = r#"{"child":{"amount":"1","category":"ABC"},"children":[{"amount":"2","category":"XYZ"}]}"#;
+        let model = read_Nested_Holder_json_with(input, &Hooks, &mut ()).unwrap();
+        match &model.child {
+            Presence::Value(c) => {
+                assert_eq!(c.amount, Presence::Value(ExactInteger::parse("1").unwrap()));
+                assert_eq!(c.category, Presence::Value("abc".to_string()));
+            }
+            other => panic!("unexpected child {other:?}"),
+        }
+        match &model.children {
+            Presence::Value(items) => {
+                assert_eq!(items.len(), 1);
+                assert_eq!(items[0].category, Presence::Value("xyz".to_string()));
+            }
+            other => panic!("unexpected children {other:?}"),
+        }
+    }
+    #[test]
+    fn nested_write_applies_child_write_hooks() {
+        let input = r#"{"child":{"amount":"1","category":"abc"},"children":[{"amount":"2","category":"xyz"}]}"#;
+        let model = read_Nested_Holder_json_with(input, &Hooks, &mut ()).unwrap();
+        let out = write_Nested_Holder_json_with(&model, &Hooks, &mut ()).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&out).unwrap(),
+            json!({"child":{"amount":"1","category":"ABC"},"children":[{"amount":"2","category":"XYZ"}]})
+        );
+    }
+    #[test]
+    fn nested_without_hooks_fails_by_name() {
+        let error = read_Nested_Holder_json(r#"{"child":{"category":"ABC"}}"#).unwrap_err();
+        assert_eq!(error.reason, ErrorReason::CustomSerialization);
+        assert_eq!(error.location, "/category");
+    }
+}
+"##;
 #[test]
-fn unhooked_bundles_emit_no_hook_code_and_nested_hooked_models_are_refused() {
+fn unhooked_bundles_emit_no_hook_code_and_nested_hooked_models_carry_hooks() {
     let b: Bundle = serde_json::from_str(HOOKS_BUNDLE).unwrap();
     let hooked = RustJsonEmitter
         .generate_json_codecs(&b, &TypeBindings::new())
@@ -1141,21 +1208,29 @@ fn unhooked_bundles_emit_no_hook_code_and_nested_hooked_models_are_refused() {
         .unwrap()["json_codecs.rs"]
         .clone();
     assert!(!text.contains("Hooks") && !text.contains("custom_serialization"));
-    // a model that holds the hooked model as a member cannot carry the hooks
-    let mut nested = b.clone();
-    let mut holder = nested.models["Example::Measure@default"].clone();
-    holder.model = "Holder".into();
-    let mut member = attribute("m", BuiltinType::String);
-    member.value_type = TypeRef::Model {
-        id: "Example::Measure@default".into(),
-    };
-    holder.attributes = vec![member];
-    holder.mappings = Mappings::default();
-    nested.models.insert("Holder@default".into(), holder);
-    let error = RustJsonEmitter
+    // A model that holds the hooked model as a member threads the hook context;
+    // hooks run at every occurrence, matching Ruby's methods on the child class.
+    let nested: Bundle = serde_json::from_str(NESTED_HOOKS_BUNDLE).unwrap();
+    let generated = RustJsonEmitter
         .generate_json_codecs(&nested, &TypeBindings::new())
-        .unwrap_err();
-    assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+        .unwrap();
+    let source = &generated["json_codecs.rs"];
+    assert!(source.contains("pub trait JsonHooks<S>: Nested_ChildHooks<S>"));
+    assert!(source.contains("fn encode_Nested_Holder_json_with_hooks"));
+    assert!(source.contains("fn decode_Nested_Child_json_with_hooks"));
+    let out = run_consumer(
+        "json-nested-hooks-consumer",
+        &nested,
+        NESTED_HOOKS_CONSUMER,
+        &["test"],
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(stdout.contains("7 passed"), "{stdout}");
 }
 
 /// Default provenance matrix. Ruby (probe /private/tmp/lml-1033-default-policy-probe.rb, ordinary Serializable
@@ -1523,4 +1598,112 @@ fn applied_defaults_are_declared_only_when_read() {
         rendered.contains("data.remove(\"__lml_applied\")"),
         "{rendered}"
     );
+}
+
+/// Generated key-value codecs hoist a model's class-level `polymorphic_map`
+/// into the referencing attribute's discriminator, so typed member fields
+/// survive; the case expectations are Ruby baseline output.
+#[test]
+fn generated_json_codecs_dispatch_class_level_polymorphic_map() {
+    let bundle: Bundle =
+        serde_json::from_str(include_str!("fixtures/polymorphic_map_bundle.json")).unwrap();
+    let models = generator::RustEmitter
+        .generate_models(&bundle, &TypeBindings::new())
+        .unwrap();
+    let codecs = RustJsonEmitter
+        .generate_json_codecs(&bundle, &TypeBindings::new())
+        .unwrap();
+    assert!(models["models.rs"].contains("ParityPoly_RefSet_references_Union"));
+    assert!(codecs["json_codecs.rs"].contains("decode_ParityPoly_DocRef"));
+    let cases = include_str!("fixtures/polymorphic_map_cases.json");
+    let consumer = format!(
+        r##"
+const CASES: &str = {:?};
+#[cfg(test)]
+mod tests {{
+    use super::contracts::ErrorReason;
+    use super::json_codecs::*;
+    use super::CASES;
+    use serde_json::Value;
+    #[test]
+    fn polymorphic_map_cases_match_ruby() {{
+        let cases: Value = serde_json::from_str(CASES).unwrap();
+        for case in cases["cases"].as_array().unwrap() {{
+            let id = case["id"].as_str().unwrap();
+            let input = case["input"].as_str().unwrap();
+            let result = read_ParityPoly_RefSet_json(input);
+            if case["status"] == "ok" {{
+                let model = result.unwrap_or_else(|e| panic!("{{id}}: {{e}}"));
+                let out = write_ParityPoly_RefSet_json(&model).unwrap();
+                let expected: Value = serde_json::from_str(case["output"].as_str().unwrap()).unwrap();
+                let actual: Value = serde_json::from_str(&out).unwrap();
+                assert_eq!(actual, expected, "{{id}}: {{out}}");
+            }} else {{
+                let error = result.expect_err(id);
+                assert!(
+                    matches!(error.reason, ErrorReason::UnknownDiscriminator | ErrorReason::InvalidDocument),
+                    "{{id}}: {{error}}"
+                );
+            }}
+        }}
+    }}
+}}
+"##,
+        cases
+    );
+    let out = run_consumer(
+        "json-polymorphic-map-consumer",
+        &bundle,
+        &consumer,
+        &["test"],
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(stdout.contains("5 passed"), "{stdout}");
+}
+
+/// Generated JSON codecs honor the resolved `render` policy (`render_nil`,
+/// `render_empty` and the Ruby value_map-to-render normalization).
+#[test]
+fn generated_json_codecs_match_ruby_render_policy_cases() {
+    let bundle: Bundle =
+        serde_json::from_str(include_str!("fixtures/render_policy_bundle.json")).unwrap();
+    let cases = include_str!("fixtures/render_policy_cases.json");
+    let consumer = format!(
+        r##"
+const CASES: &str = {:?};
+#[cfg(test)]
+mod tests {{
+    use super::json_codecs::*;
+    use super::CASES;
+    use serde_json::Value;
+    #[test]
+    fn render_policy_cases_match_ruby() {{
+        let cases: Value = serde_json::from_str(CASES).unwrap();
+        for case in cases["cases"].as_array().unwrap() {{
+            let id = case["id"].as_str().unwrap();
+            let input = case["input"].as_str().unwrap();
+            let model = read_ParityRender_json_ruby(input).unwrap_or_else(|e| panic!("{{id}}: {{e}}"));
+            let out = write_ParityRender_json_ruby(&model).unwrap();
+            let expected: Value = serde_json::from_str(case["json"].as_str().unwrap()).unwrap();
+            let actual: Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(actual, expected, "{{id}}: {{out}}");
+        }}
+    }}
+}}
+"##,
+        cases
+    );
+    let out = run_consumer("json-render-policy-consumer", &bundle, &consumer, &["test"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(stdout.contains("5 passed"), "{stdout}");
 }

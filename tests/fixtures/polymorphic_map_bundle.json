@@ -1,0 +1,530 @@
+{
+  "lml_bundle": 1,
+  "roots": [
+    "ParityPoly::RefSet@default"
+  ],
+  "models": {
+    "ParityPoly::Ref@default": {
+      "lml": 2,
+      "model": "ParityPoly::Ref",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "_class",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "name",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "_class"
+              ],
+              "to": "_class",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              },
+              "polymorphic_map": {
+                "Document": "ParityPoly::DocRef",
+                "Anchor": "ParityPoly::AnchorRef",
+                "Self": "ParityPoly::Ref"
+              }
+            },
+            {
+              "key": [
+                "name"
+              ],
+              "to": "name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "yaml": {
+          "rules": [
+            {
+              "key": [
+                "_class"
+              ],
+              "to": "_class",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              },
+              "polymorphic_map": {
+                "Document": "ParityPoly::DocRef",
+                "Anchor": "ParityPoly::AnchorRef",
+                "Self": "ParityPoly::Ref"
+              }
+            },
+            {
+              "key": [
+                "name"
+              ],
+              "to": "name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "toml": {
+          "rules": [
+            {
+              "key": [
+                "_class"
+              ],
+              "to": "_class",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              },
+              "polymorphic_map": {
+                "Document": "ParityPoly::DocRef",
+                "Anchor": "ParityPoly::AnchorRef",
+                "Self": "ParityPoly::Ref"
+              }
+            },
+            {
+              "key": [
+                "name"
+              ],
+              "to": "name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    "ParityPoly::RefSet@default": {
+      "lml": 2,
+      "model": "ParityPoly::RefSet",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "references",
+          "type": {
+            "kind": "model",
+            "id": "ParityPoly::Ref@default"
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "references"
+              ],
+              "to": "references",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "yaml": {
+          "rules": [
+            {
+              "key": [
+                "references"
+              ],
+              "to": "references",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "toml": {
+          "rules": [
+            {
+              "key": [
+                "references"
+              ],
+              "to": "references",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    "ParityPoly::DocRef@default": {
+      "lml": 2,
+      "model": "ParityPoly::DocRef",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "_class",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "name",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "document_id",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "_class"
+              ],
+              "to": "_class",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "name"
+              ],
+              "to": "name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "document_id"
+              ],
+              "to": "document_id",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "yaml": {
+          "rules": [
+            {
+              "key": [
+                "_class"
+              ],
+              "to": "_class",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "name"
+              ],
+              "to": "name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "document_id"
+              ],
+              "to": "document_id",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "toml": {
+          "rules": [
+            {
+              "key": [
+                "_class"
+              ],
+              "to": "_class",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "name"
+              ],
+              "to": "name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "document_id"
+              ],
+              "to": "document_id",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    "ParityPoly::AnchorRef@default": {
+      "lml": 2,
+      "model": "ParityPoly::AnchorRef",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "_class",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "name",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "anchor_id",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "_class"
+              ],
+              "to": "_class",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "name"
+              ],
+              "to": "name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "anchor_id"
+              ],
+              "to": "anchor_id",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "yaml": {
+          "rules": [
+            {
+              "key": [
+                "_class"
+              ],
+              "to": "_class",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "name"
+              ],
+              "to": "name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "anchor_id"
+              ],
+              "to": "anchor_id",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "toml": {
+          "rules": [
+            {
+              "key": [
+                "_class"
+              ],
+              "to": "_class",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "name"
+              ],
+              "to": "name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "anchor_id"
+              ],
+              "to": "anchor_id",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "value_types": {},
+  "capabilities": [
+    "json",
+    "toml",
+    "yaml"
+  ]
+}

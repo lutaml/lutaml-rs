@@ -9,7 +9,7 @@ coverage parity). The machine-readable source of truth is
 entries. `docs/parity/inventory.yaml` remains the separate reviewed inventory
 and is intentionally not rewritten here.
 
-Every matrix row has one of three statuses:
+Every matrix row has one of four statuses:
 
 [cols="1,4",options="header"]
 |===
@@ -26,6 +26,11 @@ stated in the row.
 |`refused`
 |Not implemented. The row carries a stable named refusal clause id; unsupported
 input refuses with that clause and never falls back silently.
+
+|`ruby-host-only`
+|Intrinsically a Ruby host mechanism (executable Ruby code or live class and
+registry objects). The row carries the stable named refusal clause that rejects
+its portable spellings.
 |===
 
 == Named refusal clauses
@@ -56,7 +61,8 @@ members, executable defaults and rules, bundle runtime
 declarations, and unsupported mapping formats. The plan executor and portable
 runtime use them for serialization hooks, runtime `value_map` overrides and
 unsupported formats; the registry uses the custom-adapter clause when a
-metadata-only custom declaration is parsed.
+metadata-only custom declaration is parsed. Rows marked `ruby-host-only` keep
+their clause so their executable Ruby spellings refuse by name.
 
 == Model architecture and validation matrix
 
@@ -137,11 +143,15 @@ Evidence: `src/portable/mod.rs`, `src/plan/xml.rs`,
 |`model.polymorphism`
 |`supported`
 |—
-|Declared and rule-level discriminator case maps, static class maps and
-trusted dynamic polymorphic bindings hydrate and emit through plan rows.
+|Declared and rule-level discriminator case maps, static class maps, class-level
+key-value `polymorphic_map` forms (concrete member plans and hoisted typed
+discriminators, with Ruby-strict missing/unknown rejection) and trusted dynamic
+polymorphic bindings hydrate and emit through plan rows. XML class-level
+`polymorphic_map` rows remain refused by name.
 Evidence: `src/lml/validate/graph.rs`, `src/portable/bindings.rs`,
-`src/plan/mod.rs`, `tests/portable.rs`, `tests/generator.rs`, `tests/parity.rs`,
-`tests/capability_parity.rs`.
+`src/portable/plan.rs`, `src/plan/mod.rs`, `tests/portable.rs`,
+`tests/generator.rs`, `tests/parity.rs`, `tests/capability_parity.rs`,
+`tests/fixtures/polymorphic_map_bundle.json`.
 
 |`model.custom-initialize`
 |`supported`
@@ -206,9 +216,14 @@ Evidence: `src/contracts.rs`, `src/plan/mod.rs`, `src/portable/plan.rs`,
 |`supported`
 |—
 |Hook names travel without bodies; every declared directional hook slot
-refuses by key and name until the consumer installs it.
+refuses by key and name until the consumer installs it. Nested hooked models
+carry the aggregate hook context in generated JSON (`JsonHooks`) and XML
+(`XmlHooks`) codecs; hook bodies remain consumer/Ruby host code.
 Evidence: `src/contracts.rs`, `src/portable/bindings.rs`, `src/plan/mod.rs`,
-`tests/portable.rs`, `tests/lml.rs`.
+`src/codecs/mod.rs`, `src/xml/emitter.rs`, `tests/portable.rs`, `tests/lml.rs`,
+`tests/json.rs`, `tests/xml_hooks.rs`,
+`tests/fixtures/nested_hooks_bundle.json`,
+`tests/fixtures/nested_xml_hooks_bundle.json`.
 
 |`model.type-resolution`
 |`partial`
@@ -227,24 +242,29 @@ binding; Ruby collection methods and unbound custom classes refuse.
 Evidence: `src/portable/mod.rs`, `src/portable/plan.rs`, `tests/parity.rs`.
 
 |`model.executable-default`
-|`refused`
+|`ruby-host-only`
 |`model.executable-default`
-|Proc/lambda/delegated defaults have no declarative form; supply constants
+|Proc, lambda and delegated defaults execute Ruby code and have no declarative
+form (Ruby's v2 exporter refuses them as `lambda_default`); supply constants
 through `DefaultBindings`.
-Evidence: `src/lml/validate/defaults.rs`, `src/lml/validate/mod.rs`.
+Evidence: `src/lml/validate/defaults.rs`, `src/lml/validate/mod.rs`,
+`src/portable/bindings.rs`, `tests/capability_parity.rs`.
 
 |`model.custom-method`
-|`refused`
+|`ruby-host-only`
 |`model.custom-method`
-|Executable `with:`/method/callback hooks refuse by name; only declared
-`custom` hook names are portable.
-Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`.
+|Executable `with:`/method/callback bodies are Ruby host code and refuse by
+name; only declared `custom` hook names travel.
+Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`,
+`tests/capability_parity.rs`.
 
 |`model.value-transformer`
-|`refused`
+|`ruby-host-only`
 |`model.value-transformer`
-|`ValueTransformer` classes and executable transform rules refuse by name at
-declaration and rule level.
+|`ValueTransformer` classes, proc/hash transforms and executable transform
+rules are Ruby code (Ruby's v2 exporter refuses them by name); declaration and
+rule transform keys refuse by name. Value maps travel as the resolved `render`
+policy (`model.value-map`).
 Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`,
 `tests/parity.rs`.
 
@@ -277,50 +297,88 @@ Evidence: `src/lml/validate/mod.rs`.
 Evidence: `src/lml/validate/mod.rs`.
 
 |`model.delegate`
-|`refused`
+|`ruby-host-only`
 |`model.delegate`
-|Delegated attribute mappings require Ruby host objects.
-Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`.
+|Delegated attribute mappings read and write live Ruby host objects and refuse
+by name; Ruby's v2 exporter refuses the `delegate` attribute option as
+`unsupported_mapping`.
+Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`,
+`tests/capability_parity.rs`.
 
 |`model.derived-attribute`
-|`refused`
+|`ruby-host-only`
 |`model.derived-attribute`
-|Derived (method-backed) attributes require Ruby host readers.
-Evidence: `src/lml/validate/mod.rs`.
+|Derived (method-backed) attributes require Ruby host readers and refuse by
+name.
+Evidence: `src/lml/validate/mod.rs`, `tests/capability_parity.rs`.
 
 |`model.when-attribute`
 |`refused`
 |`model.when-attribute`
-|`when_attribute` partition rules are not implemented; use a declared
+|Ruby partitions XML elements and key-value occurrences from live mapping
+rules, and the Ruby v2 LML exporter drops the declaration (its validator has
+no rule key), so the portable contract has no spelling yet; use a declared
 discriminator (polymorphism).
 Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`.
 
 |`model.value-map`
-|`refused`
-|`model.value-map`
-|`value_map` conversions have no portable declaration and runtime overrides
-refuse.
-Evidence: `src/lml/validate/mod.rs`, `src/plan/mod.rs`,
-`src/portable/plan.rs`.
+|`partial`
+|—
+|Ruby's v2 exporter resolves from/to `value_map` declarations into a rule
+`render` policy (nil/empty/default); the portable KV plan and generated JSON
+codecs execute that policy and match Ruby baseline cases. Static `value_map`
+from/to tables also execute on KV plan rows, and runtime override requests
+refuse with `kv.runtime_value_map_override`. A raw rule-level `value_map` key
+is not part of Ruby's v2 contract and refuses with `model.value-map`.
+Evidence: `src/contracts.rs`, `src/plan/mod.rs`, `src/portable/plan.rs`,
+`src/executor/hydrate.rs`, `src/executor/emit.rs`, `src/codecs/mod.rs`,
+`tests/portable.rs`, `tests/json.rs`,
+`tests/fixtures/render_policy_bundle.json`.
 
 |`model.inheritance-merge`
-|`refused`
-|`model.inheritance-merge`
-|Ruby inheritance and mapping-merge policies are not portable.
-Evidence: `src/lml/validate/mod.rs`.
+|`partial`
+|—
+|Ruby class inheritance and mapping merge resolve before export: the Ruby v2
+exporter flattens inherited attributes and rules into the child model
+declaration, which Rust validates, materializes, plans and emits (Ruby-matched
+fixture). Direct `inherits`/`parent`/`mapping_merge` declarations refuse by
+name with `model.inheritance-merge`; live Ruby class inheritance remains
+host-side.
+Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`,
+`src/portable/plan.rs`, `tests/fixtures/inheritance_bundle.json`,
+`tests/portable.rs`.
 
 |`model.evolution`
-|`refused`
-|`model.evolution`
-|Model evolution and versioning steps require Ruby host metadata.
-Evidence: `src/lml/validate/mod.rs`.
+|`partial`
+|—
+|Declarative `evolution` descriptors (`wire_rename`, `wire_move`,
+`wire_merge` over hash values, `wire_drop`), evolution chains and the
+`PortableRuntime` evolve/evolve_json path execute and match Ruby baseline
+cases; the caller's source document is never mutated. Executable
+`wire_merge with:` blocks and `detect_version` blocks are Ruby-host-only.
+Evidence: `src/contracts.rs`, `src/lml/validate/mod.rs`,
+`src/lml/validate/graph.rs`, `src/portable/evolution.rs`,
+`src/portable/plan.rs`, `tests/portable.rs`,
+`tests/fixtures/evolution_bundle.json`, `tests/fixtures/evolution_cases.json`.
+
+|`model.evolution-executable`
+|`ruby-host-only`
+|`model.evolution-executable`
+|`wire_merge with:` blocks and `detect_version` blocks execute Ruby code;
+declare static wire steps instead.
+Evidence: `src/lml/validate/mod.rs`, `tests/capability_parity.rs`.
 
 |`model.validation-framework`
-|`refused`
-|`model.validation-framework`
-|The Ruby validation profile/rule/report/remediation framework is not
-implemented.
-Evidence: `src/lml/validate/mod.rs`.
+|`partial`
+|—
+|The portable `lutaml_rs::validation` module ports Issue, LayerResult, Report,
+RemediationResult, Context, Registry, YAML Profile loading and import/cycle
+resolution, the Rule and Remediation traits, and validate/validate_with_profile
+with strict error aggregation; wire shapes match Ruby baseline JSON. Ruby
+subclass file auto-discovery is host-only, and the LML document member
+`validation_framework` refuses with `model.validation-framework`.
+Evidence: `src/validation.rs`, `tests/validation_framework.rs`,
+`tests/fixtures/validation_framework/expected.json`.
 
 |`model.runtime-register`
 |`refused`

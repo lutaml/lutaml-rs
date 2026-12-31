@@ -497,9 +497,12 @@ fn resolve_model_plan(
     if let Some(fallthrough) = &poly.fallthrough {
         return Ok(fallthrough.clone());
     }
-    Err(ExecutionError::Fallback {
+    Err(ExecutionError::UnknownDiscriminator {
         plan_id: owner.to_owned(),
-        detail: "polymorphic discriminator did not resolve to a plan".into(),
+        detail: format!(
+            "discriminator {:?} does not match any polymorphic map case",
+            poly.discriminator
+        ),
     })
 }
 

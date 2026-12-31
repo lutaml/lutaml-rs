@@ -246,6 +246,11 @@ impl<'de> Deserialize<'de> for ScalarCollection {
 pub struct Discriminator {
     pub attribute: String,
     pub cases: BTreeMap<String, ModelId>,
+    /// A hoisted class-level `polymorphic_map` requires the discriminator on
+    /// the wire (Ruby raises for a missing map key); rule-level discriminators
+    /// fall back to the declared base model when the tag is absent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strict: bool,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Attribute {
@@ -633,6 +638,45 @@ pub struct ModelDocument {
     pub custom_initialize: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choices: Option<ModelChoices>,
+    /// Declarative wire-level evolution from a former model version
+    /// (`evolution from:` in Ruby; the Ruby v2 exporter does not emit it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evolution: Option<ModelEvolution>,
+}
+
+/// Declarative model evolution: wire-level migration steps from `from`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelEvolution {
+    pub from: ModelId,
+    #[serde(default)]
+    pub steps: Vec<EvolutionStep>,
+}
+
+/// One wire-level evolution step.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum EvolutionStep {
+    WireRename { from: String, to: String },
+    WireMove { from: String, to: WirePath },
+    WireMerge { from: Vec<String>, to: String },
+    WireDrop { keys: Vec<String> },
+}
+
+/// A `wire_move` target: a dot path or a segment array.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum WirePath {
+    Path(String),
+    Segments(Vec<String>),
+}
+
+impl WirePath {
+    pub fn segments(&self) -> Vec<String> {
+        match self {
+            Self::Path(path) => path.split('.').map(str::to_owned).collect(),
+            Self::Segments(segments) => segments.clone(),
+        }
+    }
 }
 /// Versioned class-level choice validation, deliberately deferred until validate().
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -663,6 +707,26 @@ pub struct Bundle {
     pub capabilities: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provenance: Option<BTreeMap<String, NeutralValue>>,
+}
+
+impl Bundle {
+    /// Resolve a Ruby class path (as carried in a rule's `polymorphic_map`
+    /// values) to a declared model in `register`, falling back to a unique
+    /// model name across registers.
+    pub fn resolve_model_class(&self, class_path: &str, register: &str) -> Option<&ModelId> {
+        self.models
+            .iter()
+            .find(|(_, model)| model.model == class_path && model.register == register)
+            .map(|(id, _)| id)
+            .or_else(|| {
+                let mut matches = self
+                    .models
+                    .iter()
+                    .filter(|(_, model)| model.model == class_path);
+                let first = matches.next()?;
+                matches.next().is_none().then_some(first.0)
+            })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

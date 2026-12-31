@@ -441,8 +441,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/130"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/130"
-    scope: "Declared and rule-level model discriminators work; polymorphic-map forms still refuse."
-    rust_evidence: ["src/codecs/mod.rs", "tests/json.rs", "tests/parity.rs"]
+    scope: "Declared and rule-level model discriminators work, and key-value class-level polymorphic_map forms resolve concrete member classes (plan rows and generated codecs) with Ruby-strict missing/unknown rejection. XML class-level polymorphic_map rows remain refused by name."
+    rust_evidence: ["src/codecs/mod.rs", "src/generator/mod.rs", "src/portable/plan.rs", "tests/json.rs", "tests/portable.rs", "tests/parity.rs", "tests/fixtures/polymorphic_map_bundle.json", "tests/fixtures/polymorphic_map_cases.json"]
 
   - id: "union"
     area: "compositors"
@@ -468,8 +468,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/130"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/130"
-    scope: "XML projection lowers sequence groups; full Ruby compositor parity remains unverified."
-    rust_evidence: ["src/xml/projection.rs", "tests/xml_projection.rs"]
+    scope: "XML sequence/choice compositor declarations validate and lower into ordered XML plan rows, and XML projection preserves sequence groups and nested choice bounds. Ruby Sequence positional order validation (IncorrectSequenceError) on hydrated XML remains open."
+    rust_evidence: ["src/xml/projection.rs", "src/lml/validate/mapping.rs", "tests/xml_projection.rs", "tests/lml.rs"]
 
   - id: "defaults"
     area: "values"
@@ -534,20 +534,20 @@ features:
   - id: "value-map"
     area: "transforms"
     ruby_sources: ["lib/lutaml/model/serialize/value_mapping.rb", "spec/lutaml/model/value_map_spec.rb"]
-    status: "missing"
+    status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/132"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/132"
-    scope: "Ruby from/to value_map conversion needs an LML representation. The with declaration returns UnsupportedMapping pending Transforms and value maps: LML bundle representation, validator and Rust emitter support."
-    rust_evidence: ["src/contracts.rs", "src/codecs/mod.rs"]
+    scope: "Ruby's v2 exporter resolves from/to value_map declarations into a rule render policy (nil/empty/default); the portable KV plan and generated JSON codecs execute that policy and match Ruby baseline cases. Static value_map from/to tables execute on KV plan rows; runtime override requests refuse with kv.runtime_value_map_override. A raw rule-level value_map key is not in Ruby's v2 contract and refuses with model.value-map."
+    rust_evidence: ["src/contracts.rs", "src/plan/mod.rs", "src/portable/plan.rs", "src/executor/hydrate.rs", "src/executor/emit.rs", "src/codecs/mod.rs", "tests/portable.rs", "tests/json.rs", "tests/fixtures/render_policy_bundle.json", "tests/fixtures/render_policy_cases.json"]
 
   - id: "transforms"
     area: "transforms"
     ruby_sources: ["lib/lutaml/model/value_transformer.rb", "spec/lutaml/model/value_transformation_comprehensive_spec.rb"]
-    status: "partial"
+    status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/132"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/132"
-    scope: "Declarative transforms need an LML representation and return UnsupportedMapping pending Transforms and value maps: LML bundle representation, validator and Rust emitter support."
-    rust_evidence: ["src/contracts.rs", "src/codecs/README.md"]
+    scope: "ValueTransformer classes, hash-proc transforms and symbol-method transforms are executable Ruby code; Ruby's v2 exporter refuses transform declarations by name (unsupported_mapping), so no declarative transform exists to port. Named serialization hooks (serialization-hooks) are the portable seam; declaration and rule transform keys refuse with model.value-transformer."
+    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "src/capability.rs", "tests/capability_parity.rs", "tests/parity.rs"]
 
   - id: "transforms.ruby-proc"
     area: "transforms"
@@ -564,8 +564,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/133"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/133"
-    scope: "PR #8 JSON/XML hooks exist; nested hooked JSON models are refused."
-    rust_evidence: ["tests/json.rs", "tests/xml_hooks.rs"]
+    scope: "Hook names travel without bodies and every declared directional slot refuses until a consumer installs it. Generated JSON and XML codecs thread an aggregate hook context so nested hooked models run hooks at every occurrence (Ruby-matched nested fixtures); hook bodies stay consumer/Ruby host code, and the portable plan runtime refuses uninstalled hooks by design. Corpus replay cannot install hook bodies, so the row is not promoted."
+    rust_evidence: ["src/codecs/mod.rs", "src/xml/emitter.rs", "tests/json.rs", "tests/xml_hooks.rs", "tests/portable.rs", "tests/fixtures/nested_hooks_bundle.json", "tests/fixtures/nested_xml_hooks_bundle.json"]
 
   - id: "validation"
     area: "validation"
@@ -573,17 +573,89 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/136"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/136"
-    scope: "Generated required/type/cardinality validation exists; full Ruby validation behavior needs coverage."
-    rust_evidence: ["src/generator/mod.rs", "tests/generator.rs"]
+    scope: "Generated required/type/cardinality/enum/choice validation exists; Ruby validation behavior beyond the replay corpus (custom validations blocks, sequence order on hydrated XML) remains uncovered."
+    rust_evidence: ["src/generator/mod.rs", "tests/generator.rs", "tests/validation_framework.rs"]
 
   - id: "validation-framework"
     area: "validation"
     ruby_sources: ["lib/lutaml/model/validation_framework.rb", "spec/lutaml/model/validation/validation_framework_spec.rb"]
-    status: "missing"
+    status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/136"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/136"
-    scope: "Profiles, rules, reports and remediation framework have no portable implementation."
-    rust_evidence: []
+    scope: "Portable lutaml_rs::validation ports Issue, LayerResult, Report, RemediationResult, Context, Registry, YAML Profile load/import/cycle resolution, Rule and Remediation traits, and validate/strict error aggregation; wire shapes match Ruby baseline JSON. Ruby subclass file auto-discovery is host-only; the LML document member validation_framework refuses with model.validation-framework."
+    rust_evidence: ["src/validation.rs", "tests/validation_framework.rs", "tests/fixtures/validation_framework/expected.json"]
+
+  - id: "when-attribute"
+    area: "mapping"
+    ruby_sources: ["lib/lutaml/xml/mapping.rb", "spec/lutaml/xml/when_attribute_spec.rb"]
+    status: "missing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/131"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/131"
+    scope: "Ruby partitions XML elements and key-value occurrences by sibling attribute values from live mapping rules (the grouped DSL form expands at definition time; unmatched policy :drop/:raise). The Ruby v2 LML exporter drops when_attribute and its validator has no rule key, so the portable declaration has no spelling yet and LML refuses the key with model.when-attribute."
+    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "src/capability.rs"]
+
+  - id: "executable-default"
+    area: "values"
+    ruby_sources: ["lib/lutaml/model/attribute.rb", "spec/lutaml/model/mutable_default_spec.rb"]
+    status: "ruby-host-only"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/134"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/134"
+    scope: "Proc, lambda and delegated attribute defaults execute Ruby code; the Ruby v2 exporter refuses them as lambda_default. Supply constants through DefaultBindings instead."
+    rust_evidence: ["src/lml/validate/defaults.rs", "src/portable/bindings.rs", "tests/capability_parity.rs"]
+
+  - id: "custom-method"
+    area: "transforms"
+    ruby_sources: ["lib/lutaml/model/mapping/mapping_rule.rb", "spec/lutaml/model/custom_serialization_spec.rb"]
+    status: "ruby-host-only"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/134"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/134"
+    scope: "Executable with:/method/callback bodies are Ruby methods; only declared custom hook names travel in the portable contract (serialization-hooks). Executable bodies refuse by name with model.custom-method."
+    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "tests/capability_parity.rs"]
+
+  - id: "delegate"
+    area: "mapping"
+    ruby_sources: ["lib/lutaml/model/mapping/mapping_rule.rb", "spec/lutaml/model/custom_model_spec.rb"]
+    status: "ruby-host-only"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/134"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/134"
+    scope: "Delegated attribute mappings read and write live Ruby host objects; the Ruby v2 exporter refuses the delegate option as unsupported_mapping and LML refuses the key with model.delegate."
+    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "tests/capability_parity.rs"]
+
+  - id: "derived-attribute"
+    area: "mapping"
+    ruby_sources: ["lib/lutaml/model/attribute.rb", "spec/lutaml/model/derived_attribute_serialization_spec.rb"]
+    status: "ruby-host-only"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/134"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/134"
+    scope: "Derived method-backed attributes require Ruby host readers; LML refuses the key with model.derived-attribute."
+    rust_evidence: ["src/lml/validate/mod.rs", "tests/capability_parity.rs"]
+
+  - id: "inheritance-merge"
+    area: "mapping"
+    ruby_sources: ["lib/lutaml/model/serialize.rb", "spec/lutaml/model/serializable_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/135"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/135"
+    scope: "Ruby class inheritance and mapping merge resolve before export: the Ruby v2 exporter flattens inherited attributes and rules into the child model declaration, which Rust validates, materializes, plans and emits (Ruby-matched fixture). Direct inherits/parent/mapping_merge declarations refuse by name with model.inheritance-merge; live Ruby class inheritance policies remain host-side."
+    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "tests/fixtures/inheritance_bundle.json", "tests/fixtures/inheritance_cases.json", "tests/portable.rs"]
+
+  - id: "evolution"
+    area: "mapping"
+    ruby_sources: ["lib/lutaml/model/evolution_steps.rb", "spec/lutaml/model/evolution_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/135"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/135"
+    scope: "Declarative evolution descriptors (wire_rename, wire_move, wire_merge over hash values, wire_drop), evolution chains and the PortableRuntime evolve/evolve_json path execute and match Ruby baseline cases without mutating the caller's document. Executable wire_merge with: blocks and detect_version blocks remain Ruby host code and refuse by name (evolution-executable)."
+    rust_evidence: ["src/contracts.rs", "src/lml/validate/mod.rs", "src/lml/validate/graph.rs", "src/portable/evolution.rs", "src/portable/plan.rs", "tests/portable.rs", "tests/fixtures/evolution_bundle.json", "tests/fixtures/evolution_cases.json"]
+
+  - id: "evolution-executable"
+    area: "mapping"
+    ruby_sources: ["lib/lutaml/model/evolution_steps.rb", "spec/lutaml/model/evolution_spec.rb"]
+    status: "ruby-host-only"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/135"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/135"
+    scope: "wire_merge with: blocks and detect_version blocks execute Ruby code; declare static wire steps instead."
+    rust_evidence: ["src/lml/validate/mod.rs", "tests/capability_parity.rs"]
 
   - id: "register"
     area: "resolution"

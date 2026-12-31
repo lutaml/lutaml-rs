@@ -620,6 +620,11 @@ pub enum ExecutionError {
         plan_id: String,
         detail: String,
     },
+    /// A polymorphic member document carried no matching discriminator value.
+    UnknownDiscriminator {
+        plan_id: String,
+        detail: String,
+    },
     Cast {
         builtin: String,
         value: String,
@@ -674,6 +679,9 @@ impl fmt::Display for ExecutionError {
             }
             Self::Fallback { plan_id, detail } => {
                 write!(f, "plan {plan_id}: fallback to interpretive walk: {detail}")
+            }
+            Self::UnknownDiscriminator { plan_id, detail } => {
+                write!(f, "plan {plan_id}: unknown discriminator: {detail}")
             }
             Self::Cast {
                 builtin,

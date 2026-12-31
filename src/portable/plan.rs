@@ -10,6 +10,7 @@
 //! XML emitter).
 
 use super::bindings::SerializationHooks;
+use super::evolution;
 use super::{
     failure, MaterializeOptions, MaterializedDeclaration, PortableDeclaration,
     VerifiedMaterialization,
@@ -160,6 +161,13 @@ fn execution_error(error: ExecutionError) -> Box<ContractError> {
         ),
         ExecutionError::Fallback { plan_id, detail } => failure(
             ErrorReason::UnsupportedMapping,
+            Some(&plan_id),
+            None,
+            "/input",
+            detail,
+        ),
+        ExecutionError::UnknownDiscriminator { plan_id, detail } => failure(
+            ErrorReason::UnknownDiscriminator,
             Some(&plan_id),
             None,
             "/input",
@@ -906,6 +914,71 @@ fn mapping_keyed_target(
     Ok(index)
 }
 
+/// Class-level discriminator declared by a model's own key-value mapping rule
+/// (`polymorphic_map: { wire value => class path }`). Ruby resolves the
+/// concrete class of every member of that type from the member document; a
+/// missing or unknown key is an error for key-value formats, so there is no
+/// fallthrough.
+fn class_level_polymorphic_map(
+    bundle: &Bundle,
+    format: PlanFormat,
+    child_id: &str,
+) -> ContractResult<Option<PolymorphicMap>> {
+    let Some(child) = bundle.models.get(child_id) else {
+        return Ok(None);
+    };
+    let mapping = match format {
+        PlanFormat::Json => child.mappings.json.as_ref(),
+        PlanFormat::Yaml => child.mappings.yaml.as_ref(),
+        PlanFormat::Toml => child.mappings.toml.as_ref(),
+        _ => None,
+    };
+    let Some(mapping) = mapping else {
+        return Ok(None);
+    };
+    let mut found: Option<PolymorphicMap> = None;
+    for rule in &mapping.rules {
+        let Some(map) = rule.polymorphic_map.as_ref().filter(|map| !map.is_empty()) else {
+            continue;
+        };
+        let key = rule.key.first().cloned().unwrap_or_else(|| rule.to.clone());
+        let mut cases = BTreeMap::new();
+        for (wire, class_path) in map {
+            let target = bundle
+                .resolve_model_class(class_path, &child.register)
+                .ok_or_else(|| {
+                    failure(
+                        ErrorReason::DanglingReference,
+                        Some(child_id),
+                        Some(&key),
+                        "/mappings",
+                        format!("polymorphic_map class {class_path} is not in the bundle"),
+                    )
+                })?;
+            cases.insert(wire.clone(), target.clone());
+        }
+        let candidate = PolymorphicMap {
+            discriminator: key,
+            cases,
+            fallthrough: None,
+        };
+        if found
+            .as_ref()
+            .is_some_and(|existing| existing != &candidate)
+        {
+            return Err(failure(
+                ErrorReason::UnsupportedMapping,
+                Some(child_id),
+                None,
+                "/mappings",
+                "class-level polymorphic_map disagrees across rules",
+            ));
+        }
+        found.get_or_insert(candidate);
+    }
+    Ok(found)
+}
+
 fn compile_model(
     id: &str,
     model: &ModelDocument,
@@ -1106,13 +1179,16 @@ fn compile_model(
                     .discriminator
                     .clone()
                     .or_else(|| attribute.discriminator.clone());
-                let polymorphic_map = discriminator.map(|discriminator| PolymorphicMap {
-                    discriminator: discriminator.attribute,
-                    cases: discriminator.cases,
-                    // Ruby's `resolve_polymorphic_class` keeps the declared type
-                    // when the discriminator is missing or unknown.
-                    fallthrough: Some(target.clone()),
-                });
+                let polymorphic_map = match discriminator {
+                    Some(discriminator) => Some(PolymorphicMap {
+                        discriminator: discriminator.attribute,
+                        cases: discriminator.cases,
+                        // Ruby's `resolve_polymorphic_class` keeps the declared
+                        // type when the discriminator is missing or unknown.
+                        fallthrough: Some(target.clone()),
+                    }),
+                    None => class_level_polymorphic_map(bundle, format, target)?,
+                };
                 rows.push(KvRow::Model {
                     wire,
                     attribute: attribute.name.clone(),
@@ -1347,6 +1423,44 @@ impl PortableRuntime {
 
     pub fn round_trip_json(&self, model_id: &str, input: &str) -> ContractResult<String> {
         let document = self.hydrate_json(model_id, input)?;
+        self.emit_json(&document)
+    }
+
+    /// Evolve a source wire document from `from_model_id` into
+    /// `target_model_id` through the declared `evolution` chain and hydrate
+    /// the evolved document under the target model.
+    pub fn evolve(
+        &self,
+        target_model_id: &str,
+        from_model_id: &str,
+        input: &DocValue,
+    ) -> ContractResult<HydratedDocument> {
+        let evolved = evolution::evolve_value(
+            self.declaration.bundle(),
+            target_model_id,
+            from_model_id,
+            input,
+        )?;
+        self.hydrate(PlanFormat::Json, target_model_id, &evolved)
+    }
+
+    /// Evolve a JSON wire document and emit the target model as JSON.
+    pub fn evolve_json(
+        &self,
+        target_model_id: &str,
+        from_model_id: &str,
+        input: &str,
+    ) -> ContractResult<String> {
+        let value = DocValue::parse_json(input).map_err(|error| {
+            failure(
+                ErrorReason::InvalidDocument,
+                Some(target_model_id),
+                None,
+                "/input",
+                error.to_string(),
+            )
+        })?;
+        let document = self.evolve(target_model_id, from_model_id, &value)?;
         self.emit_json(&document)
     }
 }

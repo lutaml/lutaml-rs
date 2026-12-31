@@ -24,27 +24,29 @@ directory: 40 type files and 19 format directories remain covered.
 `promotion_evidence` under the criteria below.
 
 |partial
-|81
+|84
 |Each names its open remainder and maps to a specific tracking issue in
 `tracking_issue`; builtin and restriction rows also link the open
 `builtin-follow-ups.adoc` card from `open_task`.
 
 |missing
-|14
-|`type.metaschema-pattern`, `value-map`, `validation-framework`, `liquid`,
+|13
+|`type.metaschema-pattern`, `when-attribute`, `liquid`,
 `format.jsonld`, `format.yamlld`, `format.rdf`, `format.turtle`,
 `library.store`, `library.vformat`, `library.vcard`, `library.vobject`,
 `json.generator-options`, `adapters.engine-selection` — each maps to its
 specific tracking issue.
 
 |ruby-host-only
-|6
-|`type.uninitialized-class-guard`, `custom-collections`, `transforms.ruby-proc`,
-`register.runtime`, `namespace.ruby-binding`, `library.native-bridge` — kept
-outside the pass denominator; `transforms.ruby-proc` has no tracking issue.
+|12
+|`type.uninitialized-class-guard`, `custom-collections`, `transforms`,
+`transforms.ruby-proc`, `executable-default`, `custom-method`, `delegate`,
+`derived-attribute`, `evolution-executable`, `register.runtime`,
+`namespace.ruby-binding`, `library.native-bridge` — kept outside the pass
+denominator; `transforms.ruby-proc` has no tracking issue.
 |===
 
-Total: 103 features. The 95 partial and missing rows are mapped to the
+Total: 111 features. The 97 partial and missing rows are mapped to the
 specific capability issues #113–#136 and #138–#160; #106 is a consumer
 integration request (external `model_schema.json` lowering) and has no
 inventory row. See <<tracking-issue-map>> for the issue-to-feature mapping.
@@ -402,7 +404,7 @@ not a parity-inventory feature.
 |`model-formats.adoc`
 
 |#131
-|—
+|`when-attribute`
 |`when_attribute` refusal, `model-formats.adoc`.
 
 |#132
@@ -414,11 +416,11 @@ not a parity-inventory feature.
 |`model-formats.adoc`
 
 |#134
-|—
+|`executable-default`, `custom-method`, `delegate`, `derived-attribute`
 |Executable/host-backed model constructs, `model-formats.adoc`.
 
 |#135
-|—
+|`inheritance-merge`, `evolution`, `evolution-executable`
 |Inheritance merge and model evolution, `model-formats.adoc`.
 
 |#136
@@ -535,7 +537,11 @@ Feature IDs read from lutaml-rs `docs/parity/inventory.yaml` @
 The exporter index retains its original inventory revision; the harness validates
 all exported tags and refusals against this checkout's authoritative inventory.
 The 2026-12-31 refresh changed baseline, status, tracking and promotion-evidence
-fields only: feature IDs and vendored corpus bytes are unchanged.
+fields only: feature IDs and vendored corpus bytes are unchanged. The
+model-semantics classification update adds rows for `when-attribute`,
+`executable-default`, `custom-method`, `delegate`, `derived-attribute`,
+`inheritance-merge`, `evolution` and `evolution-executable`; existing feature
+IDs and vendored corpus bytes are unchanged.
 The older core/preservation packages have no tags, so `tests/support/parity.rs`
 contains explicit case-to-inventory associations. Unknown new cases or tags fail
 validation; this association table is not a replacement inventory.

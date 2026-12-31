@@ -1,0 +1,69 @@
+{
+  "lml_bundle": 1,
+  "roots": ["NestedXmlHookFixtures::Holder@default"],
+  "models": {
+    "NestedXmlHookFixtures::Leaf@default": {
+      "lml": 2,
+      "model": "NestedXmlHookFixtures::Leaf",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "name",
+          "type": {"kind": "builtin", "name": "string"},
+          "required": false,
+          "collection": false,
+          "default": {"present": false},
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "xml": {
+          "root": {"element": "leaf"},
+          "namespace": {"mode": "inherit"},
+          "rules": [
+            {
+              "kind": "element",
+              "name": ["name"],
+              "to": "name",
+              "custom": {"from": "name_from_xml", "to": "name_to_xml"},
+              "render": {"nil": "omit", "empty": "omit", "default": false},
+              "namespace": {"mode": "inherit"}
+            }
+          ]
+        }
+      }
+    },
+    "NestedXmlHookFixtures::Holder@default": {
+      "lml": 2,
+      "model": "NestedXmlHookFixtures::Holder",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "child",
+          "type": {"kind": "model", "id": "NestedXmlHookFixtures::Leaf@default"},
+          "required": false,
+          "collection": false,
+          "default": {"present": false},
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "xml": {
+          "root": {"element": "holder"},
+          "namespace": {"mode": "inherit"},
+          "rules": [
+            {
+              "kind": "element",
+              "name": ["child"],
+              "to": "child",
+              "render": {"nil": "omit", "empty": "omit", "default": false},
+              "namespace": {"mode": "inherit"}
+            }
+          ]
+        }
+      }
+    }
+  },
+  "value_types": {},
+  "capabilities": ["xml"]
+}

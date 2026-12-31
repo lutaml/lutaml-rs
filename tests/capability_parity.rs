@@ -81,7 +81,10 @@ fn capability_matrices_are_complete_and_lookup_by_alias_and_clause() {
         assert!(!entry.scope.is_empty(), "{}", entry.id);
         assert!(!entry.evidence.is_empty(), "{}", entry.id);
         assert_eq!(
-            entry.status == CapabilityStatus::Refused,
+            matches!(
+                entry.status,
+                CapabilityStatus::Refused | CapabilityStatus::RubyHostOnly
+            ),
             entry.clause.is_some(),
             "{} refusal clause invariant",
             entry.id
@@ -458,12 +461,6 @@ fn unsupported_model_features_refuse_with_stable_named_clauses() {
             "model.value-map",
         ),
         (
-            "evolution",
-            json!(["v2"]),
-            ErrorReason::UnsupportedMapping,
-            "model.evolution",
-        ),
-        (
             "validation_framework",
             json!({"profiles": []}),
             ErrorReason::UnsupportedMapping,
@@ -530,6 +527,12 @@ fn unsupported_model_features_refuse_with_stable_named_clauses() {
             json!({"class": "Drop"}),
             ErrorReason::UnsupportedMapping,
             "model.liquid",
+        ),
+        (
+            "evolution",
+            json!(["v2"]),
+            ErrorReason::UnsupportedMapping,
+            "model.evolution",
         ),
     ];
     for (key, value, reason, clause) in attribute_cases {
@@ -869,4 +872,103 @@ fn unsupported_formats_refuse_with_named_clauses_without_silent_fallback() {
         }
         other => panic!("unexpected custom parse error: {other:?}"),
     }
+}
+
+#[test]
+fn model_semantics_host_only_and_partial_classifications_are_explicit() {
+    use lutaml_rs::capability::{check_feature, clause_by_id, refusal_for};
+
+    // Implemented declarative subsets: partial without a refusal clause.
+    for (query, id) in [
+        ("value-map", "model.value-map"),
+        ("validation-framework", "model.validation-framework"),
+        ("inheritance", "model.inheritance-merge"),
+        ("evolution", "model.evolution"),
+    ] {
+        let entry = lookup(query).unwrap_or_else(|| panic!("missing {query}"));
+        assert_eq!(entry.id, id, "{query}");
+        assert_eq!(entry.status, CapabilityStatus::Partial, "{id}");
+        assert!(entry.clause.is_none(), "{id}");
+        assert!(refusal_for(query).is_none(), "{id}");
+    }
+    // Executable Ruby constructs: ruby-host-only with their stable clauses.
+    for (query, id, clause) in [
+        (
+            "lambda_default",
+            "model.executable-default",
+            "model.executable-default",
+        ),
+        ("with", "model.custom-method", "model.custom-method"),
+        (
+            "value_transformer",
+            "model.value-transformer",
+            "model.value-transformer",
+        ),
+        ("delegate", "model.delegate", "model.delegate"),
+        (
+            "derived",
+            "model.derived-attribute",
+            "model.derived-attribute",
+        ),
+        (
+            "evolution-executable",
+            "model.evolution-executable",
+            "model.evolution-executable",
+        ),
+    ] {
+        let entry = lookup(query).unwrap_or_else(|| panic!("missing {query}"));
+        assert_eq!(entry.id, id, "{query}");
+        assert_eq!(entry.status, CapabilityStatus::RubyHostOnly, "{id}");
+        assert_eq!(entry.clause.unwrap().id, clause, "{id}");
+        assert!(refusal_for(query).is_some(), "{id}");
+        assert!(check_feature(query).is_err(), "{id}");
+        assert!(clause_by_id(clause).is_some(), "{id}");
+        assert!(refuse(query, "probe")
+            .unwrap()
+            .line()
+            .contains(&format!("refused clause {clause}:")));
+    }
+    // Detached stable clauses still parse and resolve for LML member refusals.
+    for clause in [
+        "model.when-attribute",
+        "model.value-map",
+        "model.inheritance-merge",
+        "model.evolution",
+        "model.validation-framework",
+    ] {
+        assert!(clause_by_id(clause).is_some(), "{clause}");
+    }
+    let mut when_bundle = base_bundle();
+    when_bundle["models"]["Example::Node@default"]["attributes"][0]["when_attribute"] =
+        json!({"type": "x"});
+    assert_eq!(
+        load_error(&when_bundle).refusal_clause(),
+        Some("model.when-attribute")
+    );
+
+    // Declarative evolution is accepted; malformed descriptors and executable
+    // `wire_merge with:` blocks are rejected by name.
+    let mut bundle = base_bundle();
+    bundle["models"]["Example::Node@default"]["evolution"] = json!({
+        "from": "Example::Node@default",
+        "steps": [
+            {"kind": "wire_rename", "from": "old", "to": "value"},
+            {"kind": "wire_move", "from": "value", "to": "nested.value"},
+            {"kind": "wire_merge", "from": ["a", "b"], "to": "merged"},
+            {"kind": "wire_drop", "keys": ["old"]}
+        ]
+    });
+    assert!(PortableDeclaration::load_json(&bundle.to_string()).is_ok());
+    let mut malformed = bundle.clone();
+    malformed["models"]["Example::Node@default"]["evolution"]["steps"][2]["with"] = json!("proc");
+    let error = load_error(&malformed);
+    assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+    assert_eq!(error.refusal_clause(), Some("model.evolution-executable"));
+    let mut bad_shape = base_bundle();
+    bad_shape["models"]["Example::Node@default"]["evolution"] = json!(["v2"]);
+    assert_eq!(load_error(&bad_shape).reason, ErrorReason::InvalidDocument);
+    let mut dangling = bundle.clone();
+    dangling["models"]["Example::Node@default"]["evolution"]["from"] = json!("Missing@default");
+    let error = load_error(&dangling);
+    assert_eq!(error.reason, ErrorReason::DanglingReference);
 }

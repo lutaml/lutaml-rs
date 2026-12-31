@@ -1,0 +1,229 @@
+{
+  "lml_bundle": 1,
+  "roots": [
+    "ParityRender@default"
+  ],
+  "models": {
+    "ParityRender@default": {
+      "lml": 2,
+      "model": "ParityRender",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "a",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "b",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "c",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "a"
+              ],
+              "to": "a",
+              "render": {
+                "nil": "as_nil",
+                "empty": "as_empty",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "b"
+              ],
+              "to": "b",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "c"
+              ],
+              "to": "c",
+              "render": {
+                "nil": "omit",
+                "empty": "as_nil",
+                "default": false
+              }
+            }
+          ]
+        },
+        "yaml": {
+          "rules": [
+            {
+              "key": [
+                "a"
+              ],
+              "to": "a",
+              "render": {
+                "nil": "as_nil",
+                "empty": "as_empty",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "b"
+              ],
+              "to": "b",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "c"
+              ],
+              "to": "c",
+              "render": {
+                "nil": "omit",
+                "empty": "as_nil",
+                "default": false
+              }
+            }
+          ]
+        },
+        "toml": {
+          "rules": [
+            {
+              "key": [
+                "a"
+              ],
+              "to": "a",
+              "render": {
+                "nil": "as_nil",
+                "empty": "as_empty",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "b"
+              ],
+              "to": "b",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "c"
+              ],
+              "to": "c",
+              "render": {
+                "nil": "omit",
+                "empty": "as_nil",
+                "default": false
+              }
+            }
+          ]
+        },
+        "xml": {
+          "root": {
+            "element": "parityRender"
+          },
+          "rules": [
+            {
+              "kind": "element",
+              "name": [
+                "a"
+              ],
+              "to": "a",
+              "render": {
+                "nil": "as_nil",
+                "empty": "as_empty",
+                "default": false
+              },
+              "namespace": {
+                "mode": "inherit"
+              }
+            },
+            {
+              "kind": "element",
+              "name": [
+                "b"
+              ],
+              "to": "b",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              },
+              "namespace": {
+                "mode": "inherit"
+              }
+            },
+            {
+              "kind": "element",
+              "name": [
+                "c"
+              ],
+              "to": "c",
+              "render": {
+                "nil": "omit",
+                "empty": "as_nil",
+                "default": false
+              },
+              "namespace": {
+                "mode": "inherit"
+              }
+            }
+          ],
+          "namespace": {
+            "mode": "inherit"
+          }
+        }
+      }
+    }
+  },
+  "value_types": {},
+  "capabilities": [
+    "json",
+    "toml",
+    "xml",
+    "yaml"
+  ]
+}

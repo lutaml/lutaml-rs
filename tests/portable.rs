@@ -575,6 +575,7 @@ fn polymorphic_bindings_fill_dynamic_maps_and_refuse_static_maps() {
                     "LmlSerializationHookFixtures::Square@default".into()
                 ),
             ]),
+            strict: false,
         }
     );
 
@@ -1335,4 +1336,145 @@ fn per_key_hook_refusals_and_installed_slots_match_the_plan_gate() {
         hooks.install("ghost").unwrap_err().reason,
         ErrorReason::CustomSerialization
     );
+}
+
+/// Class-level key-value `polymorphic_map` forms: Ruby's
+/// `PolymorphicSpec::Base` model graph with the class-level rule declarations
+/// the Ruby v2 exporter omits. Expected JSON comes from the Ruby baseline
+/// (`tests/fixtures/polymorphic_map_cases.json`); a missing or unknown
+/// discriminator is a rejection, like Ruby's `Object.const_get(nil)`.
+#[test]
+fn class_level_polymorphic_map_resolves_concrete_members_and_rejects_unknown() {
+    let declaration =
+        PortableDeclaration::load_json(include_str!("fixtures/polymorphic_map_bundle.json"))
+            .unwrap();
+    let runtime = PortableRuntime::new(declaration, MaterializeOptions::default()).unwrap();
+    let cases: Value =
+        serde_json::from_str(include_str!("fixtures/polymorphic_map_cases.json")).unwrap();
+    for case in cases["cases"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap();
+        let input = case["input"].as_str().unwrap();
+        let result = runtime.round_trip_json("ParityPoly::RefSet@default", input);
+        if case["status"] == "ok" {
+            let output = result.unwrap_or_else(|error| panic!("{id}: {error}"));
+            let expected: Value = serde_json::from_str(case["output"].as_str().unwrap()).unwrap();
+            let actual: Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(actual, expected, "{id}: {output}");
+        } else {
+            let error = result.expect_err(id);
+            assert_eq!(
+                error.reason,
+                ErrorReason::UnknownDiscriminator,
+                "{id}: {error}"
+            );
+        }
+    }
+}
+
+/// `value_map` / `render` policy forms resolved by Ruby's v2 exporter:
+/// `render_nil: true`, `render_empty: true` and `value_map: { to: { empty: :nil } }`
+/// lower to KV plan render policies. Cases and expected JSON come from the
+/// Ruby baseline (`tests/fixtures/render_policy_cases.json`).
+#[test]
+fn render_policies_and_value_map_to_render_match_ruby_cases() {
+    let declaration =
+        PortableDeclaration::load_json(include_str!("fixtures/render_policy_bundle.json")).unwrap();
+    let runtime = PortableRuntime::new(declaration, MaterializeOptions::default()).unwrap();
+    let cases: Value =
+        serde_json::from_str(include_str!("fixtures/render_policy_cases.json")).unwrap();
+    for case in cases["cases"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap();
+        assert!(
+            case.get("error").is_none(),
+            "{id}: ruby error {:?}",
+            case["error"]
+        );
+        let output = runtime
+            .round_trip_json("ParityRender@default", case["input"].as_str().unwrap())
+            .unwrap_or_else(|error| panic!("{id}: {error}"));
+        let expected: Value = serde_json::from_str(case["json"].as_str().unwrap()).unwrap();
+        let actual: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(actual, expected, "{id}: {output}");
+    }
+}
+
+/// Declarative `evolution from:` wire steps (wire_rename, wire_move,
+/// wire_merge over hash values, wire_drop) and chains, matched against the
+/// Ruby baseline cases in `tests/fixtures/evolution_cases.json`. Executable
+/// `wire_merge with:` blocks and `detect_version` stay Ruby host code.
+#[test]
+fn declarative_evolution_steps_match_ruby_cases() {
+    let declaration =
+        PortableDeclaration::load_json(include_str!("fixtures/evolution_bundle.json")).unwrap();
+    let runtime = PortableRuntime::new(declaration, MaterializeOptions::default()).unwrap();
+    let cases: Value = serde_json::from_str(include_str!("fixtures/evolution_cases.json")).unwrap();
+    for case in cases["cases"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap();
+        let target = format!("{}@default", case["target"].as_str().unwrap());
+        let from = format!("{}@default", case["from"].as_str().unwrap());
+        let input = case["input"].clone();
+        let result = runtime.evolve_json(&target, &from, &input.to_string());
+        if let Some(json) = case.get("json") {
+            let output = result.unwrap_or_else(|error| panic!("{id}: {error}"));
+            let expected: Value = serde_json::from_str(json.as_str().unwrap()).unwrap();
+            let actual: Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(actual, expected, "{id}: {output}");
+        } else {
+            let error = result.expect_err(id);
+            let detail = error.detail.as_deref().unwrap_or("");
+            assert!(
+                detail.contains("no evolution path") || detail.contains("wire_merge"),
+                "{id}: {error}"
+            );
+        }
+        let before = input.clone();
+        let input_value = lutaml_rs::value::Value::parse_json(&input.to_string()).unwrap();
+        let _ = lutaml_rs::portable::evolution::evolve_value(
+            runtime.declaration().bundle(),
+            &target,
+            &from,
+            &input_value,
+        );
+        assert_eq!(input, before, "{id}: caller input changed");
+    }
+    // `wire_rename` keeps both keys when the target key already appears.
+    let evolved = lutaml_rs::portable::evolution::evolve_value(
+        runtime.declaration().bundle(),
+        "Evol::V2@default",
+        "Evol::V1@default",
+        &lutaml_rs::value::Value::parse_json(r#"{"author":"from","creator":"kept","x":{},"y":{}}"#)
+            .unwrap(),
+    )
+    .unwrap();
+    let evolved: Value = serde_json::from_str(&evolved.to_json_string()).unwrap();
+    assert_eq!(evolved["author"], "from");
+    assert_eq!(evolved["creator"], "kept");
+}
+
+/// Ruby class inheritance and mapping merge resolve before export: the child
+/// model declaration carries every inherited attribute and mapping rule.
+#[test]
+fn ruby_flattened_inheritance_bundle_materializes_and_round_trips() {
+    let declaration =
+        PortableDeclaration::load_json(include_str!("fixtures/inheritance_bundle.json")).unwrap();
+    let materialized = declaration.materialize().unwrap();
+    let child = materialized.model("Inherit::Child@default").unwrap();
+    assert_eq!(
+        child
+            .attributes
+            .iter()
+            .map(|attribute| attribute.name.as_str())
+            .collect::<Vec<_>>(),
+        ["id", "extra"]
+    );
+    let runtime = PortableRuntime::new(declaration, MaterializeOptions::default()).unwrap();
+    let cases: Value =
+        serde_json::from_str(include_str!("fixtures/inheritance_cases.json")).unwrap();
+    for case in cases["cases"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap();
+        let output = runtime
+            .round_trip_json("Inherit::Child@default", case["input"].as_str().unwrap())
+            .unwrap_or_else(|error| panic!("{id}: {error}"));
+        assert_eq!(output, case["json"].as_str().unwrap(), "{id}");
+    }
 }
