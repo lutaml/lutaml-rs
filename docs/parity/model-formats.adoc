@@ -763,6 +763,20 @@ Evidence: `src/lanes/mod.rs`, `src/lanes/leptris_lane.rs`,
 validation hooks from the same bundle identity.
 Evidence: `src/generator/mod.rs`, `src/codecs/mod.rs`, `src/xml/mod.rs`,
 `tests/generator.rs`, `tests/json.rs`, `tests/xml_runtime.rs`.
+
+|`execution.streaming`
+|`partial`
+|Record-at-a-time streaming over the plan executor with explicit
+record/byte/time bounds, cooperative cancellation, pull backpressure and
+per-record complement preservation: JSONL incrementally from any `BufRead`,
+YAMLS document-at-a-time over the yeptris stream iterator, XML record
+elements over the leptris SAX parser. Single-document formats and
+wrapper-framed XML emission refuse with named clauses
+(`stream.full-tree-required`, `stream.lane-unavailable`,
+`stream.xml.unsupported-root-content`, `stream.xml.wrapper-emit`). Evidence:
+`src/stream/mod.rs`, `src/stream/jsonl.rs`, `src/stream/yamls.rs`,
+`src/stream/xml.rs`, `src/bin/stream-report.rs`, `tests/streaming.rs`,
+`tests/streaming_memory.rs`, `docs/streaming.adoc`.
 |===
 
 == Tests

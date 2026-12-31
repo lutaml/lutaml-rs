@@ -39,6 +39,10 @@ name = "perf-ledger"
 path = "src/bin/perf-ledger/main.rs"
 required-features = ["generator"]
 
+[[bin]]
+name = "stream-report"
+path = "src/bin/stream-report.rs"
+
 [features]
 default = ["generator"]
 # Host-only loading, canonical identity, and artifact production. The shared
