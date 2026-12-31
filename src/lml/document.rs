@@ -222,6 +222,10 @@ pub(crate) mod skip {
         value.is_empty()
     }
 
+    pub fn is_empty_map<K: Ord, V>(value: &std::collections::BTreeMap<K, V>) -> bool {
+        value.is_empty()
+    }
+
     pub fn is_false(value: &bool) -> bool {
         !*value
     }
@@ -1125,6 +1129,15 @@ pub struct LmlMappingRule {
     pub mode: Option<String>,
     #[serde(default, skip_serializing_if = "skip::is_none")]
     pub value_map: Option<LmlValueMap>,
+    /// Discriminator wire key for a polymorphic model attribute (`type`,
+    /// `model`). When set with a non-empty `polymorphic_map`, the rule's
+    /// target attribute dispatches child plans by that key on the wire.
+    #[serde(default, skip_serializing_if = "skip::is_none")]
+    pub discriminator: Option<String>,
+    /// Polymorphic dispatch cases: lowered class name (`PlanId`) to the
+    /// discriminator wire value that selects it.
+    #[serde(default, skip_serializing_if = "skip::is_empty_map")]
+    pub polymorphic_map: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

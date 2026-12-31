@@ -98,6 +98,13 @@ pub(super) fn bundle(n: &Node) -> ContractResult<Option<Node>> {
                     "model.choices.v1 capability required",
                 ));
             }
+            if let Some(evolution) = m.get("evolution") {
+                target(
+                    models,
+                    evolution.get("from").unwrap().string().unwrap(),
+                    &format!("{at}/evolution/from"),
+                )?;
+            }
             for (format, mapping) in m.get("mappings").and_then(Node::object).unwrap_or(&[]) {
                 if !caps
                     .array()

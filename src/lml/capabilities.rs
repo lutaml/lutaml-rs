@@ -18,7 +18,7 @@ pub const REFUSAL_SCHEMA_RELAXNG: &str = "schema/unsupported_relaxng";
 pub const REFUSAL_SCHEMA_MODEL_CLASSES: &str = "schema/unsupported_model_classes";
 pub const REFUSAL_LIVE_UNSUPPORTED_SHAPE: &str = "live/unsupported_shape";
 pub const REFUSAL_LIVE_TRANSFER_SPANS: &str = "live/transfer_spans_unpositioned";
-pub const REFUSAL_CLI_LUTAML_LML_COMMANDS: &str = "cli/lutaml_lml_commands";
+pub const REFUSAL_CLI_LUTAML_LML_RUBY_HOST: &str = "cli/lutaml_lml_ruby_host_commands";
 pub const REFUSAL_BINDING_RUBY: &str = "binding/ruby_lml_tooling";
 pub const REFUSAL_BINDING_PYTHON: &str = "binding/python_lml_tooling";
 
@@ -118,19 +118,39 @@ pub fn tooling_capabilities() -> Vec<ToolingCapability> {
             detail: detail("`lutaml-rs` binary generates and checks portable bundle artifacts."),
         },
         ToolingCapability {
+            id: "lml.executor".into(),
+            available: true,
+            detail: detail("Instance executor: csv/xml imports and exports, collection condition validation (`LmlRuntime::run_executor`)."),
+        },
+        ToolingCapability {
+            id: "lml.model_schema_lowering".into(),
+            available: true,
+            detail: detail("External `model_schema.json` lowering into LML documents, executable codecs and instance-graph schemas (`ModelSchema::lower_layer`)."),
+        },
+        ToolingCapability {
+            id: "lml.ruby_source_generator".into(),
+            available: true,
+            detail: detail("Ruby model source generation from LML documents (`ruby_source::generate_ruby_sources`)."),
+        },
+        ToolingCapability {
+            id: "lml.tooling_json".into(),
+            available: true,
+            detail: detail("Binding-neutral JSON tooling dispatch for include manifests, schema generation and Ruby source generation (`lml::tooling::tooling_json`)."),
+        },
+        ToolingCapability {
             id: "lml.cli.lutaml_lml_commands".into(),
-            available: false,
-            detail: detail("Ruby `lutaml-lml` export/verify/import/generate-ruby commands are not implemented in the Rust binary."),
+            available: true,
+            detail: detail("`lutaml-lml` implements `verify` and `generate-ruby`; `export` and `import` require Ruby model constants/classes and are refused as Ruby-host boundaries."),
         },
         ToolingCapability {
             id: "binding.ruby.lml_tooling".into(),
             available: false,
-            detail: detail("The Ruby binding (`lutaml/lutaml`) is not extended with the new include-manifest or schema-generation APIs."),
+            detail: detail("External binding repository boundary: the Ruby binding lives in `lutaml/lutaml` (`ext/lutaml_rs_native`) and pins `lutaml-rs`; this crate exposes `LmlRuntime::include_manifest`, schema generation and `lml::tooling::tooling_json` for it to wrap."),
         },
         ToolingCapability {
             id: "binding.python.lml_tooling".into(),
             available: false,
-            detail: detail("The Python binding (`lutaml/lutaml-py`) is not extended with the new include-manifest or schema-generation APIs."),
+            detail: detail("External binding repository boundary: the Python binding lives in `lutaml/lutaml-py` and pins `lutaml-rs`; this crate exposes `LmlRuntime::include_manifest`, schema generation and `lml::tooling::tooling_json` for it to wrap."),
         },
     ]
 }
@@ -184,19 +204,19 @@ pub fn tooling_refusals() -> Vec<ToolingRefusal> {
             "JSON and YAML transfer adapters decode through serde and carry no source positions; spans cover `.lml` and XML-transfer documents.",
         ),
         entry(
-            REFUSAL_CLI_LUTAML_LML_COMMANDS,
+            REFUSAL_CLI_LUTAML_LML_RUBY_HOST,
             "cli",
-            "The Rust CLI exposes bundle `generate`/`check` only; the Ruby `lutaml-lml` export, verify, import, and generate-ruby commands are absent.",
+            "`lutaml-lml export` (Ruby model constants via --require) and `lutaml-lml import` (Ruby class materialization) are Ruby-host-only; the Rust binary implements `verify` and `generate-ruby`.",
         ),
         entry(
             REFUSAL_BINDING_RUBY,
             "binding",
-            "The Ruby binding (`lutaml/lutaml`) was not extended for this parity change; the include manifest and schema generation APIs are not exposed to Ruby bindings.",
+            "The Ruby binding lives in the separate `lutaml/lutaml` repository (`ext/lutaml_rs_native`) and pins `lutaml-rs`; binding wiring for include manifests and schema generation is an external-repository boundary, served by `lml::tooling::tooling_json`.",
         ),
         entry(
             REFUSAL_BINDING_PYTHON,
             "binding",
-            "The Python binding (`lutaml/lutaml-py`) was not extended for this parity change; the include manifest and schema generation APIs are not exposed to Python bindings.",
+            "The Python binding lives in the separate `lutaml/lutaml-py` repository and pins `lutaml-rs`; binding wiring for include manifests and schema generation is an external-repository boundary, served by `lml::tooling::tooling_json`.",
         ),
     ]
 }

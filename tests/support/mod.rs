@@ -46,40 +46,53 @@ pub fn consumer_output(
     );
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let dir = root.join("target").join(crate_name);
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let mut files: Vec<(std::path::PathBuf, Vec<u8>)> = Vec::new();
     for (path, source) in &artifacts.files {
         if path != "manifest.json" && path != "mod.rs" {
-            std::fs::write(dir.join("src").join(path), source).unwrap();
+            files.push((dir.join("src").join(path), source.as_bytes().to_vec()));
         }
     }
     for (name, text) in extra {
-        std::fs::write(dir.join("src").join(name), text).unwrap();
+        files.push((dir.join("src").join(name), text.as_bytes().to_vec()));
     }
     let mut lib = artifacts.files["mod.rs"].clone();
     lib.push_str(tail);
-    std::fs::write(dir.join("src/lib.rs"), lib).unwrap();
-    std::fs::write(
+    files.push((dir.join("src/lib.rs"), lib.into_bytes()));
+    files.push((
         dir.join("Cargo.toml"),
         format!(
             "[package]\nname=\"{crate_name}\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nlutaml-rs={{path={},features=[{features}]}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\",\"preserve_order\"]}}\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\n",
             serde_json::to_string(root.to_str().unwrap()).unwrap()
-        ),
-    )
-    .unwrap();
+        )
+        .into_bytes(),
+    ));
     let pins: Vec<(String, String)> = artifacts
         .manifest
         .files
         .iter()
         .map(|f| (f.path.clone(), f.sha256.clone()))
         .collect();
-    std::fs::write(
+    files.push((
         dir.join("artifact-pins.json"),
         serde_json::to_vec_pretty(&pins).unwrap(),
-    )
-    .unwrap();
+    ));
+    // Preserve the sources and their timestamps when the generated crate is
+    // byte-identical so cargo reuses its compiled artifact across replays.
+    let unchanged = files
+        .iter()
+        .all(|(path, bytes)| std::fs::read(path).ok().as_deref() == Some(bytes.as_slice()));
+    if !unchanged {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        for (path, bytes) in &files {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(path, bytes).unwrap();
+        }
+    }
     let result = std::process::Command::new(env!("CARGO"))
-        .args(["test", "--offline", "--manifest-path"])
+        .args(["test", "--offline", "--lib", "--manifest-path"])
         .arg(dir.join("Cargo.toml"))
         .args(["--", "--nocapture", "--test-threads=1"])
         .env("CARGO_BUILD_JOBS", "1")

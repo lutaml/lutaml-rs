@@ -3,7 +3,7 @@
 //! these rules.
 
 use crate::contracts::BuiltinType;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::IpAddr;
 use std::str::FromStr;
 
 fn failure(detail: impl Into<String>) -> String {
@@ -14,6 +14,26 @@ fn ascii_digit(byte: u8) -> bool {
     byte.is_ascii_digit()
 }
 
+fn is_ruby_space(ch: char) -> bool {
+    matches!(ch, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c')
+}
+
+fn trim_ruby_space(text: &str) -> &str {
+    text.trim_matches(is_ruby_space)
+}
+
+fn digits_only(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(ascii_digit)
+}
+
+fn parse_small_u32(text: &str, min_len: usize, max_len: usize) -> Result<u32, String> {
+    if text.len() < min_len || text.len() > max_len || !digits_only(text) {
+        return Err(failure("expected digits"));
+    }
+    text.parse::<u32>()
+        .map_err(|_| failure("numeric component is out of range"))
+}
+
 fn parse_two_digits(text: &str) -> Result<u32, String> {
     if text.len() != 2 || !text.bytes().all(ascii_digit) {
         return Err(failure("expected two digits"));
@@ -21,67 +41,186 @@ fn parse_two_digits(text: &str) -> Result<u32, String> {
     Ok(text.parse::<u32>().expect("validated digits"))
 }
 
-fn parse_unsigned(text: &str) -> Result<u32, String> {
-    if text.is_empty() || !text.bytes().all(ascii_digit) {
-        return Err(failure("expected digits"));
+fn parse_year_digits(text: &str) -> Result<i32, String> {
+    if text.len() < 4 || !digits_only(text) {
+        return Err(failure("expected a four-digit year"));
     }
-    text.parse::<u32>()
-        .map_err(|_| failure("numeric component is out of range"))
+    text.parse::<i32>()
+        .map_err(|_| failure("year is out of range"))
 }
 
-fn year_leap(year: &str) -> bool {
-    let digits = year.trim_start_matches('-');
-    let mut modulo = 0u32;
-    for byte in digits.bytes() {
-        modulo = (modulo * 10 + u32::from(byte - b'0')) % 400;
+fn days_in_month(year: i32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+            if leap {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 0,
     }
-    (modulo % 4 == 0 && modulo % 100 != 0) || modulo % 400 == 0
 }
 
+#[derive(Clone, Copy, Debug)]
 struct DateParts {
-    year: String,
+    year: i32,
     month: u32,
     day: u32,
 }
 
-fn parse_date(text: &str) -> Result<DateParts, String> {
-    let bytes = text.as_bytes();
-    let sign_len = usize::from(bytes.first() == Some(&b'-'));
-    let rest = &text[sign_len..];
-    let separator = rest
-        .find('-')
-        .ok_or_else(|| failure("expected an ISO date YYYY-MM-DD"))?;
-    let year_digits = &rest[..separator];
-    if year_digits.len() < 4 || !year_digits.bytes().all(ascii_digit) {
-        return Err(failure("expected an ISO date YYYY-MM-DD"));
+impl DateParts {
+    fn render(&self) -> String {
+        if self.year < 0 {
+            format!("-{:04}-{:02}-{:02}", -self.year, self.month, self.day)
+        } else {
+            format!("{:04}-{:02}-{:02}", self.year, self.month, self.day)
+        }
     }
-    let after_year = &rest[separator + 1..];
-    if after_year.len() != 5 || after_year.as_bytes()[2] != b'-' {
-        return Err(failure("expected an ISO date YYYY-MM-DD"));
+
+    fn from_parts(year: i32, month: u32, day: u32, lenient_day: bool) -> Result<Self, String> {
+        if !(1..=12).contains(&month) {
+            return Err(failure("month is out of range"));
+        }
+        if day == 0 || day > 31 {
+            return Err(failure("day is out of range"));
+        }
+        if day <= days_in_month(year, month) {
+            return Ok(DateParts { year, month, day });
+        }
+        if !lenient_day {
+            return Err(failure("day is out of range"));
+        }
+        let value = DateParts {
+            year,
+            month,
+            day: 1,
+        };
+        value.add_days(i64::from(day) - 1)
     }
-    let month = parse_two_digits(&after_year[..2])?;
-    let day = parse_two_digits(&after_year[3..])?;
-    if !(1..=12).contains(&month) {
-        return Err(failure("month is out of range"));
+
+    fn add_days(self, days: i64) -> Result<Self, String> {
+        let mut year = self.year;
+        let mut month = self.month;
+        let mut day = i64::from(self.day) + days;
+        let mut guard = 0;
+        while day < 1 {
+            guard += 1;
+            if guard > 1_000_000 {
+                return Err(failure("date arithmetic limit exceeded"));
+            }
+            if month == 1 {
+                month = 12;
+                year -= 1;
+            } else {
+                month -= 1;
+            }
+            day += i64::from(days_in_month(year, month));
+        }
+        while day > i64::from(days_in_month(year, month)) {
+            guard += 1;
+            if guard > 1_000_000 {
+                return Err(failure("date arithmetic limit exceeded"));
+            }
+            day -= i64::from(days_in_month(year, month));
+            month += 1;
+            if month > 12 {
+                month = 1;
+                year += 1;
+            }
+        }
+        Ok(DateParts {
+            year,
+            month,
+            day: day as u32,
+        })
     }
-    let leap = year_leap(&text[..sign_len + year_digits.len()]);
-    let max_day = match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if leap => 29,
-        2 => 28,
-        _ => unreachable!(),
-    };
-    if !(1..=max_day).contains(&day) {
-        return Err(failure("day is out of range"));
-    }
-    Ok(DateParts {
-        year: format!("{}{}", &text[..sign_len], year_digits),
-        month,
-        day,
-    })
 }
 
+fn month_from_name(token: &str) -> Option<u32> {
+    let letters: String = token
+        .chars()
+        .filter(|ch| ch.is_ascii_alphabetic())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if letters.len() < 3 {
+        return None;
+    }
+    match &letters[..3] {
+        "jan" => Some(1),
+        "feb" => Some(2),
+        "mar" => Some(3),
+        "apr" => Some(4),
+        "may" => Some(5),
+        "jun" => Some(6),
+        "jul" => Some(7),
+        "aug" => Some(8),
+        "sep" => Some(9),
+        "oct" => Some(10),
+        "nov" => Some(11),
+        "dec" => Some(12),
+        _ => None,
+    }
+}
+
+/// Ruby `Date.parse` subset: ISO extended/basic forms, slash dates and
+/// English month names. Day validity is strict unless the caller asks for
+/// Time's lenient normalization.
+fn parse_date_parts(text: &str, lenient_day: bool) -> Result<DateParts, String> {
+    let text = trim_ruby_space(text);
+    if text.is_empty() {
+        return Err(failure("expected a date"));
+    }
+    if text.bytes().all(ascii_digit) {
+        if text.len() == 8 {
+            let year = parse_year_digits(&text[..4])?;
+            let month = parse_small_u32(&text[4..6], 2, 2)?;
+            let day = parse_small_u32(&text[6..], 2, 2)?;
+            return DateParts::from_parts(year, month, day, lenient_day);
+        }
+        return Err(failure("expected a date"));
+    }
+    if let Some(parts) = text.split_once('/') {
+        let mut fields = text.split('/');
+        let first = fields.next().unwrap_or("");
+        let second = fields.next().unwrap_or("");
+        let third = fields.next().unwrap_or("");
+        if fields.next().is_some() || parts.1.is_empty() {
+            return Err(failure("expected a date"));
+        }
+        let (year_text, month_text, day_text) = if first.len() >= 4 {
+            (first, second, third)
+        } else {
+            (third, first, second)
+        };
+        let year = parse_year_digits(year_text)?;
+        let month = parse_small_u32(month_text, 1, 2)?;
+        let day = parse_small_u32(day_text, 1, 2)?;
+        return DateParts::from_parts(year, month, day, lenient_day);
+    }
+    let dash_fields: Vec<&str> = text.split('-').collect();
+    if dash_fields.len() == 3 {
+        let year = parse_year_digits(dash_fields[0])?;
+        let month = parse_small_u32(dash_fields[1], 1, 2)?;
+        let day = parse_small_u32(dash_fields[2], 1, 2)?;
+        return DateParts::from_parts(year, month, day, lenient_day);
+    }
+    let normalized = text.replace(',', " ");
+    let tokens: Vec<&str> = normalized.split_whitespace().collect();
+    if tokens.len() == 3 {
+        if let Some(month) = month_from_name(tokens[0]) {
+            let day = parse_small_u32(tokens[1], 1, 2)?;
+            let year = parse_year_digits(tokens[2])?;
+            return DateParts::from_parts(year, month, day, lenient_day);
+        }
+    }
+    Err(failure("expected a date"))
+}
+
+#[derive(Clone, Debug)]
 struct TimeParts {
     hour: u32,
     minute: u32,
@@ -89,13 +228,14 @@ struct TimeParts {
     fraction: String,
 }
 
-fn parse_time(text: &str) -> Result<TimeParts, String> {
-    let (clock, fraction) = match text.split_once('.') {
-        Some((clock, fraction)) => {
-            if fraction.is_empty() || !fraction.bytes().all(ascii_digit) {
+fn parse_time_core(text: &str) -> Result<TimeParts, String> {
+    let (clock, fraction) = match text.find(['.', ',']) {
+        Some(index) => {
+            let fraction = &text[index + 1..];
+            if !digits_only(fraction) {
                 return Err(failure("fraction has no digits"));
             }
-            (clock, fraction.to_owned())
+            (&text[..index], fraction.to_owned())
         }
         None => (text, String::new()),
     };
@@ -103,22 +243,16 @@ fn parse_time(text: &str) -> Result<TimeParts, String> {
     if fields.len() != 2 && fields.len() != 3 {
         return Err(failure("expected an ISO time HH:MM:SS"));
     }
-    let hour = parse_unsigned(fields[0])?;
-    let minute = parse_unsigned(fields[1])?;
+    if !digits_only(fields[0]) || !digits_only(fields[1]) || fields[0].len() > 3 {
+        return Err(failure("expected an ISO time HH:MM:SS"));
+    }
+    let hour = parse_small_u32(fields[0], 1, 3)?;
+    let minute = parse_small_u32(fields[1], 1, 2)?;
     let second = if fields.len() == 3 {
-        parse_unsigned(fields[2])?
+        parse_small_u32(fields[2], 1, 2)?
     } else {
         0
     };
-    if hour > 23 {
-        return Err(failure("hour is out of range"));
-    }
-    if minute > 59 {
-        return Err(failure("minute is out of range"));
-    }
-    if second > 60 {
-        return Err(failure("second is out of range"));
-    }
     Ok(TimeParts {
         hour,
         minute,
@@ -127,39 +261,57 @@ fn parse_time(text: &str) -> Result<TimeParts, String> {
     })
 }
 
-fn strip_offset(text: &str) -> Result<(&str, Option<i32>), String> {
-    if let Some(body) = text.strip_suffix('Z').or_else(|| text.strip_suffix('z')) {
-        return Ok((body, Some(0)));
-    }
-    if text.len() >= 6 {
-        let tail = &text[text.len() - 6..];
-        let bytes = tail.as_bytes();
-        if (bytes[0] == b'+' || bytes[0] == b'-')
-            && bytes[3] == b':'
-            && bytes[1..3].iter().all(|b| ascii_digit(*b))
-            && bytes[4..6].iter().all(|b| ascii_digit(*b))
-        {
-            let hours = parse_two_digits(&tail[1..3])?;
-            let minutes = parse_two_digits(&tail[4..6])?;
-            if minutes > 59 || hours > 24 || (hours == 24 && minutes != 0) {
-                return Err(failure("timezone offset is out of range"));
-            }
-            let total = if hours == 24 {
-                0
-            } else {
-                (hours * 60 + minutes) as i32 * 60
-            };
-            let signed = if bytes[0] == b'-' { -total } else { total };
-            return Ok((&text[..text.len() - 6], Some(signed)));
+/// Splits a trailing signed offset: `+HH:MM`, `-HH:MM`, `+H:MM` or `-H:MM`.
+fn split_signed_offset(text: &str) -> Option<(&str, bool, u32, u32)> {
+    let bytes = text.as_bytes();
+    let len = bytes.len();
+    for total in [6usize, 5] {
+        if len <= total {
+            continue;
         }
+        let start = len - total;
+        let sign = bytes[start];
+        if sign != b'+' && sign != b'-' {
+            continue;
+        }
+        let hour_len = total - 4;
+        let colon = start + 1 + hour_len;
+        if bytes[colon] != b':' {
+            continue;
+        }
+        let hours = &text[start + 1..colon];
+        let minutes = &text[colon + 1..];
+        if !digits_only(hours) || hours.len() > 2 || minutes.len() != 2 || !digits_only(minutes) {
+            continue;
+        }
+        let Ok(hh) = hours.parse::<u32>() else {
+            continue;
+        };
+        let Ok(mm) = minutes.parse::<u32>() else {
+            continue;
+        };
+        return Some((&text[..start], sign == b'-', hh, mm));
     }
-    Ok((text, None))
+    None
 }
 
-fn format_offset(offset: i32) -> String {
+/// Ruby `Date::TIMEZONE_RE` suffix: uppercase `Z` or exactly `[+-]\d{2}:\d{2}`.
+fn split_date_timezone(text: &str) -> Option<(&str, i32)> {
+    if let Some(body) = text.strip_suffix('Z') {
+        return Some((body, 0));
+    }
+    let (body, negative, hours, minutes) = split_signed_offset(text)?;
+    if text.len() - body.len() != 6 || hours > 99 || minutes > 99 {
+        return None;
+    }
+    let total = (hours * 60 + minutes) as i32;
+    Some((body, if negative { -total } else { total }))
+}
+
+fn format_offset_minutes(offset: i32) -> String {
     let sign = if offset < 0 { '-' } else { '+' };
     let abs = offset.unsigned_abs();
-    format!("{sign}{:02}:{:02}", abs / 3600, (abs % 3600) / 60)
+    format!("{sign}{:02}:{:02}", abs / 60, abs % 60)
 }
 
 fn format_datetime_fraction(fraction: &str) -> String {
@@ -190,131 +342,324 @@ fn format_time_fraction(fraction: &str, utc: bool) -> String {
     format!(".{digits}")
 }
 
-struct Calendar {
-    date: Option<DateParts>,
-    time: TimeParts,
-    offset: Option<i32>,
+#[derive(Clone, Copy, Debug)]
+enum Zone {
+    Utc,
+    Fixed(i32),
+    Local,
 }
 
-fn parse_calendar(text: &str) -> Result<Calendar, String> {
-    let (body, offset) = strip_offset(text)?;
-    if !body.contains('-') {
-        let time = parse_time(body)?;
-        return Ok(Calendar {
-            date: None,
-            time,
-            offset,
+#[derive(Clone, Debug)]
+struct CalendarTime {
+    date: DateParts,
+    time: TimeParts,
+    zone: Zone,
+}
+
+fn midnight() -> TimeParts {
+    TimeParts {
+        hour: 0,
+        minute: 0,
+        second: 0,
+        fraction: String::new(),
+    }
+}
+
+fn render_datetime_value(date: &DateParts, time: &TimeParts, offset_minutes: i32) -> String {
+    let fraction = format_datetime_fraction(&time.fraction);
+    let zone = format_offset_minutes(offset_minutes);
+    format!(
+        "{}T{:02}:{:02}:{:02}{fraction}{zone}",
+        date.render(),
+        time.hour,
+        time.minute,
+        time.second
+    )
+}
+
+/// Ruby `DateTime.parse` semantics for the supported ISO/slash forms.
+fn parse_datetime_value(text: &str) -> Result<(DateParts, TimeParts, i32), String> {
+    let text = trim_ruby_space(text);
+    if text.is_empty() {
+        return Err(failure("expected a date and time"));
+    }
+    let separator = text
+        .char_indices()
+        .find(|(_, ch)| matches!(ch, 'T' | 't' | ' '));
+    if let Some((index, _)) = separator {
+        let date = parse_date_parts(&text[..index], false)?;
+        let time_text = &text[index + 1..];
+        let mut offset = 0i32;
+        let mut body = time_text;
+        if let Some(stripped) = time_text
+            .strip_suffix('Z')
+            .or_else(|| time_text.strip_suffix('z'))
+        {
+            body = stripped;
+        } else if let Some((prefix, negative, hours, minutes)) = split_signed_offset(time_text) {
+            body = prefix;
+            if hours <= 23 && minutes <= 59 {
+                let total = (hours * 60 + minutes) as i32;
+                offset = if negative { -total } else { total };
+            }
+        }
+        let mut time = parse_time_core(body)?;
+        if time.minute > 59 || time.second > 59 {
+            return Err(failure("time is out of range"));
+        }
+        let carry_days = i64::from(time.hour / 24);
+        time.hour %= 24;
+        let date = date.add_days(carry_days)?;
+        return Ok((date, time, offset));
+    }
+    if let Some(body) = text.strip_suffix('Z').or_else(|| text.strip_suffix('z')) {
+        let date = parse_date_parts(body, false)?;
+        return Ok((date, midnight(), 0));
+    }
+    if let Some((body, _negative, hours, minutes)) = split_signed_offset(text) {
+        if let Ok(date) = parse_date_parts(body, false) {
+            let mut time = TimeParts {
+                hour: hours,
+                minute: minutes,
+                second: 0,
+                fraction: String::new(),
+            };
+            let mut carry = i64::from(time.hour / 24);
+            time.hour %= 24;
+            carry += i64::from(time.minute / 60);
+            time.minute %= 60;
+            let date = date.add_days(carry)?;
+            return Ok((date, time, 0));
+        }
+    }
+    let date = parse_date_parts(text, false)?;
+    Ok((date, midnight(), 0))
+}
+
+/// Ruby `Time.parse` semantics: lenient day normalization, local-time
+/// fallback (recorded under UTC), and the Z / fixed-offset distinction.
+fn parse_time_value(text: &str) -> Result<CalendarTime, String> {
+    let text = trim_ruby_space(text);
+    if text.is_empty() {
+        return Err(failure("expected a time"));
+    }
+    let separator = text
+        .char_indices()
+        .find(|(_, ch)| matches!(ch, 'T' | 't' | ' '));
+    if let Some((index, _)) = separator {
+        let date = parse_date_parts(&text[..index], true)?;
+        let time_text = &text[index + 1..];
+        let mut body = time_text;
+        let mut zone = Zone::Local;
+        if let Some(stripped) = time_text
+            .strip_suffix('Z')
+            .or_else(|| time_text.strip_suffix('z'))
+        {
+            body = stripped;
+            zone = Zone::Utc;
+        } else if let Some((prefix, negative, hours, minutes)) = split_signed_offset(time_text) {
+            body = prefix;
+            let total = (hours * 60 + minutes) as i32;
+            if total >= 1440 {
+                return Err(failure("timezone offset is out of range"));
+            }
+            if total == 0 && negative {
+                zone = Zone::Utc;
+            } else if total == 0 {
+                zone = Zone::Fixed(0);
+            } else {
+                zone = Zone::Fixed(if negative { -total } else { total });
+            }
+        }
+        let mut time = parse_time_core(body)?;
+        if time.hour > 24 || time.minute > 59 || time.second > 60 {
+            return Err(failure("time is out of range"));
+        }
+        if time.hour == 24 && (time.minute != 0 || time.second != 0) {
+            return Err(failure("time is out of range"));
+        }
+        let mut carry_days = i64::from(time.hour / 24);
+        time.hour %= 24;
+        if time.second == 60 {
+            time.second = 0;
+            time.minute += 1;
+            if time.minute == 60 {
+                time.minute = 0;
+                time.hour += 1;
+            }
+        }
+        if time.hour >= 24 {
+            carry_days += i64::from(time.hour / 24);
+            time.hour %= 24;
+        }
+        let date = date.add_days(carry_days)?;
+        return Ok(CalendarTime { date, time, zone });
+    }
+    if let Some(body) = text.strip_suffix('Z').or_else(|| text.strip_suffix('z')) {
+        let date = parse_date_parts(body, true)?;
+        return Ok(CalendarTime {
+            date,
+            time: midnight(),
+            zone: Zone::Local,
         });
     }
-    let (date_part, time_part) = match body.find(['T', 't', ' ']) {
-        Some(index) => (&body[..index], Some(&body[index + 1..])),
-        None => (body, None),
-    };
-    let date = parse_date(date_part)?;
-    let time = match time_part {
-        Some(time) => parse_time(time)?,
-        None => TimeParts {
-            hour: 0,
-            minute: 0,
-            second: 0,
-            fraction: String::new(),
-        },
-    };
-    Ok(Calendar {
-        date: Some(date),
-        time,
-        offset,
+    if let Some((body, _negative, hours, minutes)) = split_signed_offset(text) {
+        if let Ok(date) = parse_date_parts(body, true) {
+            let mut time = TimeParts {
+                hour: hours,
+                minute: minutes,
+                second: 0,
+                fraction: String::new(),
+            };
+            if time.minute > 59 {
+                return Err(failure("time is out of range"));
+            }
+            let carry = i64::from(time.hour / 24);
+            time.hour %= 24;
+            let date = date.add_days(carry)?;
+            return Ok(CalendarTime {
+                date,
+                time,
+                zone: Zone::Local,
+            });
+        }
+    }
+    let date = parse_date_parts(text, true)?;
+    Ok(CalendarTime {
+        date,
+        time: midnight(),
+        zone: Zone::Local,
     })
 }
 
-fn render_datetime(calendar: &Calendar, offset: i32, time_style_offset: bool) -> String {
-    let DateParts { year, month, day } = calendar
-        .date
-        .as_ref()
-        .expect("calendar rendering requires a date");
-    let TimeParts {
-        hour,
-        minute,
-        second,
-        fraction,
-    } = &calendar.time;
-    let fraction = if time_style_offset {
-        format_time_fraction(fraction, offset == 0)
-    } else {
-        format_datetime_fraction(fraction)
+fn render_time_value(value: &CalendarTime) -> String {
+    let utc = matches!(value.zone, Zone::Utc);
+    let fraction = format_time_fraction(&value.time.fraction, utc);
+    let zone = match value.zone {
+        Zone::Utc => "Z".to_owned(),
+        Zone::Fixed(minutes) => format_offset_minutes(minutes),
+        Zone::Local => format_offset_minutes(0),
     };
-    let zone = if time_style_offset && offset == 0 {
-        "Z".to_owned()
-    } else {
-        format_offset(offset)
-    };
-    format!("{year}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}{fraction}{zone}")
+    format!(
+        "{}T{:02}:{:02}:{:02}{fraction}{zone}",
+        value.date.render(),
+        value.time.hour,
+        value.time.minute,
+        value.time.second
+    )
 }
 
-fn rendered_date(calendar: &Calendar) -> Result<String, String> {
-    let date = calendar
-        .date
-        .as_ref()
-        .ok_or_else(|| failure("expected an ISO date"))?;
-    Ok(format!("{}-{:02}-{:02}", date.year, date.month, date.day))
+fn parse_date_only_for_date_type(text: &str) -> Result<DateParts, String> {
+    if let Ok(date) = parse_date_parts(text, false) {
+        return Ok(date);
+    }
+    if let Some((index, _)) = text.char_indices().find(|(_, ch)| matches!(ch, 'T' | 't')) {
+        if let Ok(date) = parse_date_parts(&text[..index], false) {
+            return Ok(date);
+        }
+    }
+    if let Some((date_text, _)) = text.split_once(' ') {
+        if let Ok(date) = parse_date_parts(date_text, false) {
+            return Ok(date);
+        }
+    }
+    Err(failure("expected a date"))
 }
 
 pub fn canonical_date(text: &str) -> Result<String, String> {
-    let calendar = parse_calendar(text)?;
-    if let Some(offset) = calendar.offset {
-        Ok(render_datetime(&calendar, offset, false))
-    } else {
-        rendered_date(&calendar)
+    let text = trim_ruby_space(text);
+    if let Some((body, offset)) = split_date_timezone(text) {
+        if body.contains(':') {
+            let (date, time, offset) = parse_datetime_value(text)?;
+            return Ok(render_datetime_value(&date, &time, offset));
+        }
+        let date = parse_date_parts(body, false)?;
+        return Ok(render_datetime_value(&date, &midnight(), offset));
     }
+    let date = parse_date_only_for_date_type(text)?;
+    Ok(date.render())
 }
 
 pub fn canonical_date_with_timezone(text: &str) -> Result<String, String> {
-    let calendar = parse_calendar(text)?;
-    let offset = calendar
-        .offset
-        .ok_or_else(|| failure("date requires a timezone"))?;
-    Ok(render_datetime(&calendar, offset, false))
+    canonical_date(text)
 }
 
-pub fn canonical_datetime(text: &str, require_zone: bool) -> Result<String, String> {
-    let calendar = parse_calendar(text)?;
-    if calendar.date.is_none() {
-        return Err(failure("expected a date and time"));
-    }
-    match (calendar.offset, require_zone) {
-        (None, true) => Err(failure("date-time requires a timezone offset")),
-        (offset, _) => Ok(render_datetime(&calendar, offset.unwrap_or(0), false)),
-    }
+pub fn canonical_datetime(text: &str, _require_zone: bool) -> Result<String, String> {
+    let (date, time, offset) = parse_datetime_value(text)?;
+    Ok(render_datetime_value(&date, &time, offset))
+}
+
+fn looks_like_time_only(text: &str) -> bool {
+    let Some(colon) = text.find(':') else {
+        return false;
+    };
+    let prefix = &text[..colon];
+    !prefix.is_empty() && prefix.len() <= 2 && digits_only(prefix)
 }
 
 pub fn canonical_time(text: &str) -> Result<String, String> {
-    let calendar = parse_calendar(text)?;
-    if calendar.date.is_some() {
-        Ok(render_datetime(
-            &calendar,
-            calendar.offset.unwrap_or(0),
-            true,
-        ))
-    } else {
-        Ok(text.to_owned())
+    let text = trim_ruby_space(text);
+    if looks_like_time_only(text) {
+        return Ok(text.to_owned());
     }
+    Ok(render_time_value(&parse_time_value(text)?))
 }
 
 pub fn canonical_time_without_date(text: &str) -> Result<String, String> {
-    let calendar = parse_calendar(text)?;
-    let TimeParts {
-        mut hour,
-        mut minute,
-        mut second,
-        ..
-    } = calendar.time;
+    let text = trim_ruby_space(text);
+    let value = if looks_like_time_only(text) {
+        let Some(colon) = text.find(':') else {
+            return Err(failure("expected a time"));
+        };
+        let hour_text = &text[..colon];
+        let hour: u32 = hour_text
+            .parse()
+            .map_err(|_| failure("time is out of range"))?;
+        if hour >= 24 {
+            return Err(failure("time is out of range"));
+        }
+        let mut body = text;
+        let mut zone_valid = true;
+        if let Some(stripped) = text.strip_suffix('Z').or_else(|| text.strip_suffix('z')) {
+            body = stripped;
+        } else if let Some((prefix, negative, hours, minutes)) = split_signed_offset(text) {
+            body = prefix;
+            let total = (hours * 60 + minutes) as i32;
+            zone_valid = total < 1440;
+            let _ = negative;
+        }
+        if !zone_valid {
+            return Err(failure("timezone offset is out of range"));
+        }
+        let time = parse_time_core(body)?;
+        if time.minute > 59 || time.second > 60 || time.hour >= 24 {
+            return Err(failure("time is out of range"));
+        }
+        CalendarTime {
+            date: DateParts {
+                year: 1,
+                month: 1,
+                day: 1,
+            },
+            time,
+            zone: Zone::Local,
+        }
+    } else {
+        parse_time_value(text)?
+    };
+    let mut hour = value.time.hour;
+    let mut minute = value.time.minute;
+    let mut second = value.time.second;
     if second == 60 {
         second = 0;
         minute += 1;
         if minute == 60 {
             minute = 0;
-            hour = (hour + 1) % 24;
+            hour += 1;
         }
+    }
+    if hour >= 24 {
+        hour %= 24;
     }
     if hour > 23 || minute > 59 || second > 59 {
         return Err(failure("time is out of range"));
@@ -322,185 +667,198 @@ pub fn canonical_time_without_date(text: &str) -> Result<String, String> {
     Ok(format!("{hour:02}:{minute:02}:{second:02}"))
 }
 
-pub fn validate_duration(text: &str) -> Result<(), String> {
-    if !text.starts_with('P') {
-        return Err(failure("duration must start with P"));
+fn take_digits(text: &str) -> (&str, &str) {
+    let index = text
+        .bytes()
+        .position(|byte| !ascii_digit(byte))
+        .unwrap_or(text.len());
+    (&text[..index], &text[index..])
+}
+
+fn strip_component(text: &str, marker: char) -> Option<&str> {
+    let (digits, after) = take_digits(text);
+    if digits.is_empty() {
+        return None;
     }
-    let rest = &text[1..];
+    after.strip_prefix(marker)
+}
+
+fn valid_opt_seconds(rest: &str) -> bool {
     if rest.is_empty() {
-        return Err(failure("duration has no components"));
+        return true;
     }
+    let (digits, after) = take_digits(rest);
+    if digits.is_empty() {
+        return false;
+    }
+    let after = if let Some(fraction) = after.strip_prefix('.') {
+        let (digits, after) = take_digits(fraction);
+        if digits.is_empty() {
+            return false;
+        }
+        after
+    } else {
+        after
+    };
+    after.strip_prefix('S').is_some_and(|tail| tail.is_empty())
+}
+
+fn valid_opt_minutes_then_seconds(rest: &str) -> bool {
+    let (digits, after) = take_digits(rest);
+    if !digits.is_empty() {
+        if let Some(after_marker) = after.strip_prefix('M') {
+            return valid_opt_seconds(after_marker);
+        }
+    }
+    valid_opt_seconds(rest)
+}
+
+fn valid_elapsed_time(text: &str) -> bool {
+    let (digits, after) = take_digits(text);
+    if digits.is_empty() {
+        return false;
+    }
+    if let Some(rest) = after.strip_prefix('H') {
+        return valid_opt_minutes_then_seconds(rest);
+    }
+    if let Some(rest) = after.strip_prefix('M') {
+        return valid_opt_seconds(rest);
+    }
+    if let Some(fraction) = after.strip_prefix('.') {
+        let (digits, after) = take_digits(fraction);
+        if digits.is_empty() {
+            return false;
+        }
+        return after.strip_prefix('S').is_some_and(|tail| tail.is_empty());
+    }
+    after.strip_prefix('S').is_some_and(|tail| tail.is_empty())
+}
+
+/// Ruby `Duration.valid_duration?`: `P[nY][nM][nD][T[nH][nM][nS]]`.
+pub fn valid_duration(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix('P') else {
+        return false;
+    };
     let (date_part, time_part) = match rest.split_once('T') {
         Some((date, time)) => (date, Some(time)),
         None => (rest, None),
     };
-    if date_part.is_empty() && time_part.is_none() {
-        return Err(failure("duration has no components"));
+    let mut remaining = date_part;
+    if let Some(rest) = strip_component(remaining, 'Y') {
+        remaining = rest;
     }
-    let mut seen = [false; 3];
-    let mut any_date = false;
-    parse_duration_components(date_part, &mut seen, "YMD", &mut any_date)?;
+    if let Some(rest) = strip_component(remaining, 'M') {
+        remaining = rest;
+    }
+    if let Some(rest) = strip_component(remaining, 'D') {
+        remaining = rest;
+    }
+    if !remaining.is_empty() {
+        return false;
+    }
     if let Some(time) = time_part {
-        if time.is_empty() {
-            return Err(failure("duration T has no time components"));
+        let mut remaining = time;
+        if let Some(rest) = strip_component(remaining, 'H') {
+            remaining = rest;
         }
-        let mut any_time = false;
-        parse_time_duration_components(time, &mut any_time)?;
-        if !any_time {
-            return Err(failure("duration T has no time components"));
+        if let Some(rest) = strip_component(remaining, 'M') {
+            remaining = rest;
         }
-    } else if !any_date {
-        return Err(failure("duration has no components"));
-    }
-    Ok(())
-}
-
-fn parse_duration_components(
-    text: &str,
-    seen: &mut [bool; 3],
-    markers: &str,
-    any: &mut bool,
-) -> Result<(), String> {
-    let bytes = text.as_bytes();
-    let mut index = 0;
-    let mut last_marker = 0usize;
-    while index < bytes.len() {
-        let start = index;
-        while index < bytes.len() && bytes[index].is_ascii_digit() {
-            index += 1;
-        }
-        if index == start || index >= bytes.len() {
-            return Err(failure("invalid duration component"));
-        }
-        let marker = bytes[index] as char;
-        let Some(position) = markers.find(marker) else {
-            return Err(failure("invalid duration component marker"));
-        };
-        if position < last_marker || seen[position] {
-            return Err(failure("duration components out of order"));
-        }
-        seen[position] = true;
-        last_marker = position;
-        *any = true;
-        index += 1;
-    }
-    Ok(())
-}
-
-fn parse_time_duration_components(text: &str, any: &mut bool) -> Result<(), String> {
-    let bytes = text.as_bytes();
-    let mut index = 0;
-    let mut stage = 0u8;
-    while index < bytes.len() {
-        let start = index;
-        while index < bytes.len() && bytes[index].is_ascii_digit() {
-            index += 1;
-        }
-        if index == start {
-            return Err(failure("invalid time duration component"));
-        }
-        if index < bytes.len() && bytes[index] == b'.' {
-            index += 1;
-            let frac_start = index;
-            while index < bytes.len() && bytes[index].is_ascii_digit() {
-                index += 1;
+        if !remaining.is_empty() {
+            let (digits, after) = take_digits(remaining);
+            if digits.is_empty() {
+                return false;
             }
-            if index == frac_start {
-                return Err(failure("invalid duration fraction"));
+            let after = if let Some(fraction) = after.strip_prefix('.') {
+                let (digits, after) = take_digits(fraction);
+                if digits.is_empty() {
+                    return false;
+                }
+                after
+            } else {
+                after
+            };
+            let Some(tail) = after.strip_prefix('S') else {
+                return false;
+            };
+            if !tail.is_empty() {
+                return false;
             }
         }
-        if index >= bytes.len() {
-            return Err(failure("missing duration unit"));
-        }
-        let marker = bytes[index] as char;
-        let next = match marker {
-            'H' => 1,
-            'M' => 2,
-            'S' => 3,
-            _ => return Err(failure("invalid time duration unit")),
-        };
-        if next <= stage {
-            return Err(failure("time duration components out of order"));
-        }
-        if marker != 'S' && index > start && bytes[start..index].contains(&b'.') {
-            return Err(failure("only seconds may carry a fraction"));
-        }
-        stage = next;
-        *any = true;
-        index += 1;
     }
-    Ok(())
+    true
+}
+
+/// Ruby `DayTimeDuration::PATTERN`.
+pub fn valid_day_time_duration(text: &str) -> bool {
+    let rest = text.strip_prefix('-').unwrap_or(text);
+    let Some(rest) = rest.strip_prefix('P') else {
+        return false;
+    };
+    if let Some((date, time)) = rest.split_once('T') {
+        if date.is_empty() {
+            return valid_elapsed_time(time);
+        }
+        let Some(days) = date.strip_suffix('D') else {
+            return false;
+        };
+        if !digits_only(days) {
+            return false;
+        }
+        valid_elapsed_time(time)
+    } else {
+        let Some(days) = rest.strip_suffix('D') else {
+            return false;
+        };
+        digits_only(days)
+    }
+}
+
+/// Ruby `YearMonthDuration::PATTERN`.
+pub fn valid_year_month_duration(text: &str) -> bool {
+    let rest = text.strip_prefix('-').unwrap_or(text);
+    let Some(rest) = rest.strip_prefix('P') else {
+        return false;
+    };
+    let (digits, after) = take_digits(rest);
+    if digits.is_empty() {
+        return false;
+    }
+    if let Some(rest) = after.strip_prefix('Y') {
+        if rest.is_empty() {
+            return true;
+        }
+        let (digits, after) = take_digits(rest);
+        if digits.is_empty() {
+            return false;
+        }
+        return after.strip_prefix('M').is_some_and(|tail| tail.is_empty());
+    }
+    after.strip_prefix('M').is_some_and(|tail| tail.is_empty())
+}
+
+pub fn validate_duration(text: &str) -> Result<(), String> {
+    if valid_duration(text) {
+        Ok(())
+    } else {
+        Err(failure("invalid duration"))
+    }
 }
 
 pub fn validate_day_time_duration(text: &str) -> Result<(), String> {
-    let rest = text.strip_prefix('-').unwrap_or(text);
-    let Some(rest) = rest.strip_prefix('P') else {
-        return Err(failure("day-time duration must start with P"));
-    };
-    if rest.is_empty() {
-        return Err(failure("day-time duration has no components"));
+    if valid_day_time_duration(text) {
+        Ok(())
+    } else {
+        Err(failure("invalid day-time duration"))
     }
-    let (date, time) = match rest.split_once('T') {
-        Some((date, time)) => (date, Some(time)),
-        None => (rest, None),
-    };
-    let mut days = false;
-    if !date.is_empty() {
-        let Some(number) = date.strip_suffix('D') else {
-            return Err(failure("day-time duration only allows D before T"));
-        };
-        if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(failure("invalid day component"));
-        }
-        days = true;
-    }
-    if let Some(time) = time {
-        if time.is_empty() {
-            return Err(failure("T has no time components"));
-        }
-        let mut seen = false;
-        parse_time_duration_components(time, &mut seen)?;
-        if !seen {
-            return Err(failure("T has no time components"));
-        }
-    } else if !days {
-        return Err(failure("day-time duration has no components"));
-    }
-    Ok(())
 }
 
 pub fn validate_year_month_duration(text: &str) -> Result<(), String> {
-    let rest = text.strip_prefix('-').unwrap_or(text);
-    let Some(rest) = rest.strip_prefix('P') else {
-        return Err(failure("year-month duration must start with P"));
-    };
-    if rest.is_empty() {
-        return Err(failure("year-month duration has no components"));
+    if valid_year_month_duration(text) {
+        Ok(())
+    } else {
+        Err(failure("invalid year-month duration"))
     }
-    let bytes = rest.as_bytes();
-    let mut index = 0;
-    let mut stage = 0u8;
-    while index < bytes.len() {
-        let start = index;
-        while index < bytes.len() && bytes[index].is_ascii_digit() {
-            index += 1;
-        }
-        if index == start || index >= bytes.len() {
-            return Err(failure("invalid year-month component"));
-        }
-        let marker = bytes[index] as char;
-        let next = match marker {
-            'Y' => 1u8,
-            'M' => 2u8,
-            _ => return Err(failure("year-month duration allows only Y and M")),
-        };
-        if next <= stage {
-            return Err(failure("year-month components out of order"));
-        }
-        stage = next;
-        index += 1;
-    }
-    Ok(())
 }
 
 pub fn valid_uuid(text: &str) -> bool {
@@ -625,31 +983,169 @@ pub fn valid_hostname(text: &str) -> bool {
 }
 
 pub fn valid_token(text: &str) -> bool {
-    let mut chars = text.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    if !(first.is_alphabetic() || first == '_') {
-        return false;
-    }
-    chars.all(|ch| ch.is_alphabetic() || ch.is_numeric() || matches!(ch, '.' | '-' | '_'))
+    // Ruby Type::Token PATTERN: /\A(\p{L}|_)(\p{L}|\p{N}|[.\-_])*\z/.
+    // Rust's `char::is_alphabetic` includes Other_Alphabetic marks that Ruby's
+    // General_Category Letter class excludes, so use the same Unicode classes
+    // as the regex engine.
+    static TOKEN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    TOKEN
+        .get_or_init(|| {
+            regex::Regex::new(r"\A[\p{L}_][\p{L}\p{N}.\-_]*\z").expect("valid token regex")
+        })
+        .is_match(text)
 }
 
 pub fn valid_ipv4(text: &str) -> bool {
-    Ipv4Addr::from_str(text).is_ok()
+    let parts: Vec<&str> = text.split('.').collect();
+    if parts.len() != 4 {
+        return false;
+    }
+    parts.iter().all(|part| {
+        if part.is_empty() || part.len() > 3 || !digits_only(part) {
+            return false;
+        }
+        if part.len() > 1 && part.starts_with('0') {
+            return false;
+        }
+        part.parse::<u32>().is_ok_and(|value| value <= 255)
+    })
+}
+
+fn is_hex4(text: &str) -> bool {
+    !text.is_empty() && text.len() <= 4 && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn valid_ipv6_zone(text: &str) -> bool {
+    let Some(percent) = text.find('%') else {
+        return false;
+    };
+    let (address, zone) = text.split_at(percent);
+    let zone = &zone[1..];
+    if zone.is_empty() || !zone.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return false;
+    }
+    let bytes = address.as_bytes();
+    if bytes.len() < 5
+        || !matches!(bytes[0], b'f' | b'F')
+        || !matches!(bytes[1], b'e' | b'E')
+        || bytes[2] != b'8'
+        || bytes[3] != b'0'
+        || bytes[4] != b':'
+    {
+        return false;
+    }
+    let mut rest = &address[5..];
+    let mut groups = 0;
+    while !rest.is_empty() {
+        if groups == 4 {
+            return false;
+        }
+        let Some(after_colon) = rest.strip_prefix(':') else {
+            return false;
+        };
+        let hex_len = after_colon
+            .bytes()
+            .take_while(|b| b.is_ascii_hexdigit())
+            .count();
+        if hex_len > 4 {
+            return false;
+        }
+        rest = &after_colon[hex_len..];
+        groups += 1;
+    }
+    true
 }
 
 pub fn valid_ipv6(text: &str) -> bool {
-    if let Some((address, zone)) = text.split_once('%') {
-        if zone.is_empty() || !zone.bytes().all(|b| b.is_ascii_alphanumeric()) {
+    if text.contains('%') {
+        return valid_ipv6_zone(text);
+    }
+    if let Some(position) = text.find("::") {
+        let left = &text[..position];
+        let right = &text[position + 2..];
+        if right.contains("::") {
             return false;
         }
-        let Ok(parsed) = address.parse::<Ipv6Addr>() else {
+        if right.contains('.') {
+            let mut tokens: Vec<&str> = if right.is_empty() {
+                Vec::new()
+            } else {
+                right.split(':').collect()
+            };
+            let Some(last) = tokens.pop() else {
+                return false;
+            };
+            if !valid_ipv4(last) {
+                return false;
+            }
+            if left.is_empty() {
+                return match tokens.as_slice() {
+                    [] => true,
+                    [prefix] => prefix.eq_ignore_ascii_case("ffff"),
+                    [prefix, zeros] => {
+                        prefix.eq_ignore_ascii_case("ffff")
+                            && !zeros.is_empty()
+                            && zeros.len() <= 4
+                            && zeros.bytes().all(|b| b == b'0')
+                    }
+                    _ => false,
+                };
+            }
+            if !tokens.is_empty() {
+                return false;
+            }
+            let groups: Vec<&str> = left.split(':').collect();
+            return (1..=4).contains(&groups.len()) && groups.iter().all(|g| is_hex4(g));
+        }
+        let left_ok = left.is_empty() || left.split(':').all(is_hex4);
+        let right_ok = right.is_empty() || right.split(':').all(is_hex4);
+        if !left_ok || !right_ok {
             return false;
+        }
+        let left_count = if left.is_empty() {
+            0
+        } else {
+            left.split(':').count()
         };
-        return parsed.segments()[0] == 0xfe80;
+        let right_count = if right.is_empty() {
+            0
+        } else {
+            right.split(':').count()
+        };
+        return left_count + right_count <= 7;
     }
-    Ipv6Addr::from_str(text).is_ok()
+    if text.contains('.') {
+        return false;
+    }
+    let groups: Vec<&str> = text.split(':').collect();
+    groups.len() == 8 && groups.iter().all(|g| is_hex4(g))
+}
+
+fn has_date_timezone_suffix(text: &str) -> bool {
+    if text.ends_with('Z') {
+        return true;
+    }
+    let bytes = text.as_bytes();
+    if bytes.len() < 6 {
+        return false;
+    }
+    let tail = &bytes[bytes.len() - 6..];
+    (tail[0] == b'+' || tail[0] == b'-')
+        && tail[3] == b':'
+        && tail[1..3].iter().all(|b| ascii_digit(*b))
+        && tail[4..6].iter().all(|b| ascii_digit(*b))
+}
+
+pub fn valid_date_with_timezone(text: &str) -> bool {
+    has_date_timezone_suffix(text)
+}
+
+pub fn valid_date_time_with_timezone(text: &str) -> bool {
+    has_date_timezone_suffix(text)
+}
+
+pub fn valid_uri_reference(text: &str) -> bool {
+    valid_trimmed_text(text)
 }
 
 pub fn valid_ip(text: &str) -> bool {
@@ -740,32 +1236,6 @@ pub fn valid_g_day(text: &str) -> bool {
     }
 }
 
-fn is_ascii_space(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
-}
-
-fn valid_space_separated(text: &str, token: impl Fn(&str) -> bool) -> bool {
-    let bytes = text.as_bytes();
-    if bytes.is_empty() || is_ascii_space(bytes[0]) || is_ascii_space(bytes[bytes.len() - 1]) {
-        return false;
-    }
-    let mut start = 0usize;
-    let mut index = 0usize;
-    while index <= bytes.len() {
-        if index == bytes.len() || is_ascii_space(bytes[index]) {
-            if !token(&text[start..index]) {
-                return false;
-            }
-            while index < bytes.len() && is_ascii_space(bytes[index]) {
-                index += 1;
-            }
-            start = index;
-        }
-        index += 1;
-    }
-    true
-}
-
 fn valid_idref_token(token: &str) -> bool {
     let mut bytes = token.bytes();
     let Some(first) = bytes.next() else {
@@ -777,8 +1247,12 @@ fn valid_idref_token(token: &str) -> bool {
     bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
 }
 
+pub fn tokenize_idrefs(text: &str) -> Option<Vec<&str>> {
+    crate::values::facets::split_list(text, valid_idref_token)
+}
+
 pub fn valid_idrefs(text: &str) -> bool {
-    valid_space_separated(text, valid_idref_token)
+    tokenize_idrefs(text).is_some()
 }
 
 fn valid_nmtoken_token(token: &str) -> bool {
@@ -788,8 +1262,12 @@ fn valid_nmtoken_token(token: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-'))
 }
 
+pub fn tokenize_nmtokens(text: &str) -> Option<Vec<&str>> {
+    crate::values::facets::split_list(text, valid_nmtoken_token)
+}
+
 pub fn valid_nmtokens(text: &str) -> bool {
-    valid_space_separated(text, valid_nmtoken_token)
+    tokenize_nmtokens(text).is_some()
 }
 
 pub fn canonical_builtin_text(builtin: &BuiltinType, text: &str) -> Result<String, String> {
@@ -800,16 +1278,26 @@ pub fn canonical_builtin_text(builtin: &BuiltinType, text: &str) -> Result<Strin
         BuiltinType::DateTimeWithTimezone => canonical_datetime(text, true),
         BuiltinType::Time => canonical_time(text),
         BuiltinType::TimeWithoutDate => canonical_time_without_date(text),
-        BuiltinType::Duration => {
-            validate_duration(text)?;
-            Ok(text.to_owned())
-        }
-        BuiltinType::DayTimeDuration => {
-            validate_day_time_duration(text)?;
-            Ok(text.to_owned())
-        }
-        BuiltinType::YearMonthDuration => {
-            validate_year_month_duration(text)?;
+        BuiltinType::Duration
+        | BuiltinType::DayTimeDuration
+        | BuiltinType::YearMonthDuration
+        | BuiltinType::Uri
+        | BuiltinType::UriReference
+        | BuiltinType::EmailAddress
+        | BuiltinType::IpV4Address
+        | BuiltinType::IpV6Address
+        | BuiltinType::Uuid
+        | BuiltinType::Base64Binary
+        | BuiltinType::HexBinary
+        | BuiltinType::Qname
+        | BuiltinType::GYear
+        | BuiltinType::GYearMonth
+        | BuiltinType::GMonth
+        | BuiltinType::GMonthDay
+        | BuiltinType::GDay => {
+            // Ruby's string-backed builtins cast and serialize any string
+            // verbatim; lexical acceptance is exposed by the valid_* predicates
+            // (and generated validation for the pattern-facet types).
             Ok(text.to_owned())
         }
         BuiltinType::Token => {
@@ -819,29 +1307,8 @@ pub fn canonical_builtin_text(builtin: &BuiltinType, text: &str) -> Result<Strin
                 Err(failure("invalid token"))
             }
         }
-        BuiltinType::Uri => {
-            if text.is_empty() || text.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
-                Err(failure("invalid URI text"))
-            } else {
-                Ok(text.to_owned())
-            }
-        }
-        BuiltinType::UriReference => {
-            if valid_trimmed_text(text) {
-                Ok(text.to_owned())
-            } else {
-                Err(failure("invalid URI reference"))
-            }
-        }
         BuiltinType::Email => {
             if valid_email(text) {
-                Ok(text.to_owned())
-            } else {
-                Err(failure("invalid email address"))
-            }
-        }
-        BuiltinType::EmailAddress => {
-            if valid_email_address(text) {
                 Ok(text.to_owned())
             } else {
                 Err(failure("invalid email address"))
@@ -859,83 +1326,6 @@ pub fn canonical_builtin_text(builtin: &BuiltinType, text: &str) -> Result<Strin
                 Ok(text.to_owned())
             } else {
                 Err(failure("invalid IP address"))
-            }
-        }
-        BuiltinType::IpV4Address => {
-            if valid_ipv4(text) {
-                Ok(text.to_owned())
-            } else {
-                Err(failure("invalid IPv4 address"))
-            }
-        }
-        BuiltinType::IpV6Address => {
-            if valid_ipv6(text) {
-                Ok(text.to_owned())
-            } else {
-                Err(failure("invalid IPv6 address"))
-            }
-        }
-        BuiltinType::Uuid => {
-            if valid_uuid(text) {
-                Ok(text.to_owned())
-            } else {
-                Err(failure("invalid UUID"))
-            }
-        }
-        BuiltinType::Base64Binary => {
-            if valid_base64(text) {
-                Ok(text.to_owned())
-            } else {
-                Err(failure("invalid base64 text"))
-            }
-        }
-        BuiltinType::HexBinary => {
-            if valid_hex(text) {
-                Ok(text.to_owned())
-            } else {
-                Err(failure("invalid hexadecimal text"))
-            }
-        }
-        BuiltinType::Qname => {
-            if valid_qname(text) {
-                Ok(text.to_owned())
-            } else {
-                Err(failure("invalid QName"))
-            }
-        }
-        BuiltinType::GYear => {
-            if valid_g_year(text) {
-                Ok(text.to_owned())
-            } else {
-                Err(failure("invalid gYear"))
-            }
-        }
-        BuiltinType::GYearMonth => {
-            if valid_g_year_month(text) {
-                Ok(text.to_owned())
-            } else {
-                Err(failure("invalid gYearMonth"))
-            }
-        }
-        BuiltinType::GMonth => {
-            if valid_g_month(text) {
-                Ok(text.to_owned())
-            } else {
-                Err(failure("invalid gMonth"))
-            }
-        }
-        BuiltinType::GMonthDay => {
-            if valid_g_month_day(text) {
-                Ok(text.to_owned())
-            } else {
-                Err(failure("invalid gMonthDay"))
-            }
-        }
-        BuiltinType::GDay => {
-            if valid_g_day(text) {
-                Ok(text.to_owned())
-            } else {
-                Err(failure("invalid gDay"))
             }
         }
         BuiltinType::IdRefs => {

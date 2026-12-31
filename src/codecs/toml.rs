@@ -44,61 +44,204 @@ pub fn dump(input: &str, id: &str) -> ContractResult<String> {
     let value = serde_json::from_str(input).map_err(|e| invalid(id, "/output", e))?;
     let table = to_toml(value).map_err(|e| invalid(id, "/output", e))?;
     let text = teptris::dump(&table).map_err(|e| invalid(id, "/output", e))?;
-    Ok(ruby_toml_quotes(&text))
+    Ok(strip_implicit_parent_tables(&ruby_toml_quotes(&text)))
 }
 
 /// Ruby's TOML emitter writes ordinary string literals with basic double
-/// quotes; teptris prefers literal single quotes when it can.
+/// quotes; teptris prefers literal single quotes when it can, and emits
+/// implicit parent tables for nested tables that Ruby omits.
 fn ruby_toml_quotes(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::new();
     let mut i = 0usize;
     while i < chars.len() {
-        if chars[i] != '\'' {
-            out.push(chars[i]);
-            i += 1;
-            continue;
-        }
-        if chars.get(i..i + 3).is_some_and(|s| s == ['\'', '\'', '\'']) {
-            let start = i;
-            i += 3;
-            while i < chars.len() {
+        match chars[i] {
+            '"' => {
+                if chars.get(i..i + 3).is_some_and(|s| s == ['"', '"', '"']) {
+                    let (content, end) = toml_multiline_basic(&chars, i);
+                    out.push('"');
+                    for c in content.chars() {
+                        toml_escape_basic(&mut out, c);
+                    }
+                    out.push('"');
+                    i = end;
+                } else {
+                    let start = i;
+                    i += 1;
+                    while i < chars.len() {
+                        if chars[i] == '\\' {
+                            i += 2;
+                        } else if chars[i] == '"' {
+                            i += 1;
+                            break;
+                        } else {
+                            i += 1;
+                        }
+                    }
+                    out.extend(chars[start..i.min(chars.len())].iter());
+                }
+            }
+            '\'' => {
                 if chars.get(i..i + 3).is_some_and(|s| s == ['\'', '\'', '\'']) {
-                    i += 3;
-                    break;
+                    let mut j = i + 3;
+                    if chars.get(j) == Some(&'\n') {
+                        j += 1;
+                    }
+                    let start = j;
+                    while j < chars.len() {
+                        if chars.get(j..j + 3).is_some_and(|s| s == ['\'', '\'', '\'']) {
+                            break;
+                        }
+                        j += 1;
+                    }
+                    let end = if j < chars.len() { j + 3 } else { j };
+                    out.push('"');
+                    for c in &chars[start..j] {
+                        toml_escape_basic(&mut out, *c);
+                    }
+                    out.push('"');
+                    i = end;
+                } else {
+                    let start = i;
+                    let mut j = i + 1;
+                    while j < chars.len() && chars[j] != '\'' {
+                        j += 1;
+                    }
+                    if j < chars.len() {
+                        out.push('"');
+                        for c in &chars[start + 1..j] {
+                            toml_escape_basic(&mut out, *c);
+                        }
+                        out.push('"');
+                        i = j + 1;
+                    } else {
+                        out.extend(chars[start..].iter());
+                        i = chars.len();
+                    }
                 }
+            }
+            c => {
+                out.push(c);
                 i += 1;
             }
-            out.extend(chars[start..i].iter());
-            continue;
-        }
-        let start = i;
-        i += 1;
-        while i < chars.len() && chars[i] != '\'' {
-            i += 1;
-        }
-        let inner = &chars[start + 1..i];
-        let convertible = inner
-            .iter()
-            .all(|c| !c.is_control() && *c != '\\' && *c != '\n' && *c != '\r');
-        if i < chars.len() && convertible {
-            out.push('"');
-            for c in inner {
-                if *c == '"' {
-                    out.push('\\');
-                }
-                out.push(*c);
-            }
-            out.push('"');
-            i += 1;
-        } else {
-            if i < chars.len() {
-                i += 1;
-            }
-            out.extend(chars[start..i].iter());
         }
     }
     out
+}
+
+fn toml_escape_basic(out: &mut String, c: char) {
+    match c {
+        '"' => out.push_str("\\\""),
+        '\\' => out.push_str("\\\\"),
+        '\n' => out.push_str("\\n"),
+        '\r' => out.push_str("\\r"),
+        '\t' => out.push_str("\\t"),
+        '\u{8}' => out.push_str("\\b"),
+        '\u{c}' => out.push_str("\\f"),
+        c if (c as u32) < 0x20 || c as u32 == 0x7f => out.push_str(&format!("\\u{:04X}", c as u32)),
+        c => out.push(c),
+    }
+}
+
+/// Decodes a triple-quoted basic string starting at `start` (which points at
+/// the opening `"""`) into its semantic text, returning it with the index
+/// after the closing delimiter.
+fn toml_multiline_basic(chars: &[char], start: usize) -> (String, usize) {
+    let mut i = start + 3;
+    if chars.get(i) == Some(&'\n') {
+        i += 1;
+    }
+    let mut out = String::new();
+    while i < chars.len() {
+        if chars.get(i..i + 3).is_some_and(|s| s == ['"', '"', '"']) {
+            return (out, i + 3);
+        }
+        if chars[i] == '\\' && i + 1 < chars.len() {
+            let escaped = chars[i + 1];
+            match escaped {
+                'b' => out.push('\u{8}'),
+                't' => out.push('\t'),
+                'n' => out.push('\n'),
+                'f' => out.push('\u{c}'),
+                'r' => out.push('\r'),
+                '"' => out.push('"'),
+                '\\' => out.push('\\'),
+                'u' if i + 6 <= chars.len() => {
+                    let hex: String = chars[i + 2..i + 6].iter().collect();
+                    if let Ok(code) = u32::from_str_radix(&hex, 16) {
+                        if let Some(c) = char::from_u32(code) {
+                            out.push(c);
+                            i += 6;
+                            continue;
+                        }
+                    }
+                    out.push('u');
+                }
+                '\n' | ' ' | '\t' | '\r' => {
+                    while i + 1 < chars.len() && matches!(chars[i + 1], '\n' | ' ' | '\t' | '\r') {
+                        i += 1;
+                    }
+                }
+                other => out.push(other),
+            }
+            i += 2;
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    (out, chars.len())
+}
+
+/// Ruby's toml_rb omits implicit parent table headers (`[a]` before
+/// `[a.b]`) when the parent has no direct keys; teptris emits them.
+fn strip_implicit_parent_tables(text: &str) -> String {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let header = |line: &str| -> Option<(String, bool)> {
+        let trimmed = line.trim();
+        if trimmed.starts_with("[[") && trimmed.ends_with("]]") {
+            Some((trimmed[2..trimmed.len() - 2].trim().to_owned(), true))
+        } else if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            Some((trimmed[1..trimmed.len() - 1].trim().to_owned(), false))
+        } else {
+            None
+        }
+    };
+    let headers: Vec<(usize, String, bool)> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(index, line)| header(line).map(|(name, array)| (index, name, array)))
+        .collect();
+    let mut drop = vec![false; lines.len()];
+    for (position, (line_index, name, array)) in headers.iter().enumerate() {
+        if *array {
+            continue;
+        }
+        let body_end = headers
+            .get(position + 1)
+            .map(|(index, _, _)| *index)
+            .unwrap_or(lines.len());
+        let body_has_content = lines[line_index + 1..body_end].iter().any(|line| {
+            let trimmed = line.trim();
+            !trimmed.is_empty() && !trimmed.starts_with('#')
+        });
+        if body_has_content {
+            continue;
+        }
+        let prefix = format!("{name}.");
+        let has_child = headers[position + 1..]
+            .iter()
+            .any(|(_, other, _)| other.starts_with(&prefix));
+        if has_child {
+            drop[*line_index] = true;
+        }
+    }
+    lines
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !drop[*index])
+        .map(|(_, line)| *line)
+        .collect()
 }
 
 fn contains_datetime(value: &Toml) -> bool {

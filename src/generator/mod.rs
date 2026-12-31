@@ -247,7 +247,69 @@ pub fn nested_targets(bundle: &Bundle) -> BTreeSet<String> {
     }
     out
 }
+fn rules_target(rules: &[XmlRule], member: &str) -> bool {
+    rules.iter().any(|rule| {
+        rule.to == member
+            || rule
+                .members
+                .as_ref()
+                .is_some_and(|members| rules_target(members, member))
+    })
+}
 pub fn effective_discriminators(bundle: &Bundle) -> ContractResult<Bundle> {
+    // A key-value rule's `polymorphic_map` is a class-level discriminator for
+    // the model that declares it: every member of that type resolves its
+    // concrete class from the member document's discriminator key.
+    let mut class_maps: BTreeMap<String, Discriminator> = BTreeMap::new();
+    for (child_id, child) in &bundle.models {
+        let mut candidate: Option<Discriminator> = None;
+        for mapping in [
+            child.mappings.json.as_ref(),
+            child.mappings.yaml.as_ref(),
+            child.mappings.toml.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for rule in &mapping.rules {
+                let Some(map) = rule.polymorphic_map.as_ref().filter(|map| !map.is_empty()) else {
+                    continue;
+                };
+                let key = rule.key.first().cloned().unwrap_or_else(|| rule.to.clone());
+                let mut cases = BTreeMap::new();
+                for (value, class_path) in map {
+                    let target = bundle
+                        .resolve_model_class(class_path, &child.register)
+                        .ok_or_else(|| {
+                            error(
+                                ErrorReason::DanglingReference,
+                                child_id,
+                                &key,
+                                &format!("polymorphic_map class {class_path} is not in the bundle"),
+                            )
+                        })?;
+                    cases.insert(value.clone(), target.clone());
+                }
+                let disc = Discriminator {
+                    attribute: key,
+                    cases,
+                    strict: true,
+                };
+                if candidate.as_ref().is_some_and(|existing| existing != &disc) {
+                    return Err(error(
+                        ErrorReason::UnsupportedMapping,
+                        child_id,
+                        "",
+                        "class-level polymorphic_map disagrees across rules or formats",
+                    ));
+                }
+                candidate.get_or_insert(disc);
+            }
+        }
+        if let Some(disc) = candidate {
+            class_maps.insert(child_id.clone(), disc);
+        }
+    }
     let mut out = bundle.clone();
     for (id, m) in &mut out.models {
         let mut sources: Vec<(String, &'static str, Discriminator)> = Vec::new();
@@ -272,6 +334,30 @@ pub fn effective_discriminators(bundle: &Bundle) -> ContractResult<Bundle> {
                     .into_iter()
                     .map(|(f, d)| (attribute.name.clone(), f, d)),
             );
+            if let TypeRef::Model { id: target } = &attribute.value_type {
+                if let Some(class_map) = class_maps.get(target) {
+                    if let Some(xml) = &m.mappings.xml {
+                        if rules_target(&xml.rules, &attribute.name)
+                            || xml
+                                .sequence
+                                .as_ref()
+                                .is_some_and(|sequence| rules_target(sequence, &attribute.name))
+                        {
+                            return Err(error(
+                                ErrorReason::UnsupportedMapping,
+                                id,
+                                &attribute.name,
+                                "class-level polymorphic_map has no XML form; declare an XML discriminator on the rule",
+                            ));
+                        }
+                    }
+                    sources.push((
+                        attribute.name.clone(),
+                        "class polymorphic_map",
+                        class_map.clone(),
+                    ));
+                }
+            }
         }
         for attribute in &mut m.attributes {
             let mut all: Vec<(&'static str, Discriminator)> = Vec::new();
@@ -304,6 +390,22 @@ pub fn effective_discriminators(bundle: &Bundle) -> ContractResult<Bundle> {
             }
         }
     }
+    // The hoisted key-value rule keeps its ordinary wire mapping; only the
+    // class-level dispatch metadata moved to the referencing attributes.
+    for m in out.models.values_mut() {
+        for mapping in [
+            &mut m.mappings.json,
+            &mut m.mappings.yaml,
+            &mut m.mappings.toml,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for rule in &mut mapping.rules {
+                rule.polymorphic_map = None;
+            }
+        }
+    }
     Ok(out)
 }
 fn lexical_scalar_type(t: &BuiltinType) -> Option<&'static str> {
@@ -313,6 +415,7 @@ fn lexical_scalar_type(t: &BuiltinType) -> Option<&'static str> {
         BuiltinType::UriReference => "LutamlUriReference",
         BuiltinType::Email => "LutamlEmail",
         BuiltinType::EmailAddress => "LutamlEmailAddress",
+        BuiltinType::Qname => "LutamlQname",
         BuiltinType::Ip => "LutamlIp",
         BuiltinType::IpV4Address => "LutamlIpV4Address",
         BuiltinType::IpV6Address => "LutamlIpV6Address",
@@ -339,6 +442,17 @@ fn lexical_scalar_type(t: &BuiltinType) -> Option<&'static str> {
     })
 }
 
+fn lexical_validate_kind(t: &BuiltinType) -> Option<&'static str> {
+    match t {
+        // Ruby's NIST pattern-facet types validate through model `validate`.
+        BuiltinType::UriReference => Some("uri_reference"),
+        BuiltinType::EmailAddress => Some("email_address"),
+        BuiltinType::IpV6Address => Some("ip_v6_address"),
+        BuiltinType::Uuid => Some("uuid"),
+        _ => None,
+    }
+}
+
 fn builtin(t: &BuiltinType, id: &str, field: &str) -> ContractResult<String> {
     if let Some(ty) = lexical_scalar_type(t) {
         return Ok(ty.into());
@@ -350,7 +464,6 @@ fn builtin(t: &BuiltinType, id: &str, field: &str) -> ContractResult<String> {
         t if t.is_integer() => "ExactInteger",
         BuiltinType::Decimal | BuiltinType::Rational => "ExactDecimal",
         BuiltinType::Float => "PortableFloat",
-        BuiltinType::Qname => "QName",
         // An ordered map of neutral JSON values (also the XML catch-all attribute target).
         BuiltinType::Hash => "NeutralHash",
         _ => {
@@ -379,6 +492,7 @@ fn field_type(
     names: &BTreeMap<String, String>,
     bundle: &Bundle,
     bindings: &TypeBindings,
+    realized: &BTreeMap<String, named_values::RealizedValue>,
 ) -> ContractResult<String> {
     let target = a
         .reference
@@ -408,6 +522,9 @@ fn field_type(
                     &a.name,
                     "missing value type",
                 ));
+            }
+            if let Some(value) = named_values::attribute_realized(a, realized) {
+                return Ok(value.type_name.clone());
             }
             bindings
                 .get(&target)
@@ -440,6 +557,7 @@ struct Plan {
     needs_same_integer: bool,
     has_sort: bool,
     uses_lexical_scalars: bool,
+    realized_values: Vec<named_values::RealizedValue>,
     models: Vec<ModelPlan>,
 }
 struct ModelPlan {
@@ -467,6 +585,10 @@ struct AttrPlan {
     /// Some(true) requires a positive integer; Some(false) permits zero.
     integer_min: Option<bool>,
     hostname: bool,
+    /// Lexical predicate this attribute's `validate`/`validate_shape` asks
+    /// `__lml_valid_lexical` for, matching Ruby's pattern-facet validation.
+    lexical_check: Option<&'static str>,
+    named_value_check: bool,
     nested_validate: bool,
     /// Wire-form JSON of the default, when one is declared.
     default_wire: Option<String>,
@@ -553,6 +675,7 @@ struct UnionPlan {
     tag_attribute: String,
     cases: Vec<UnionCase>,
     base_index: Option<usize>,
+    strict: bool,
 }
 struct UnionCase {
     tag: String,
@@ -621,6 +744,7 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
             && matches!(&a.value_type, TypeRef::Builtin { name } if name.is_integer())
     });
     let mut type_names: BTreeSet<String> = names.values().cloned().collect();
+    let realized_values = named_values::realize_named_values(bundle, bindings, &mut type_names)?;
     let mut models = Vec::new();
     let mut uses_lexical_scalars = false;
     for (id, m) in &bundle.models {
@@ -706,7 +830,7 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                 let plan = plan_type_union(&union_ty, id, &a.name, members, &names)?;
                 (union_ty, Some(plan))
             } else {
-                let ty = field_type(a, id, &names, bundle, bindings)?;
+                let ty = field_type(a, id, &names, bundle, bindings, &realized_values)?;
                 if let TypeRef::Builtin { name: builtin_name } = &a.value_type {
                     if lexical_scalar_type(builtin_name).is_some()
                         && builtin_binding(builtin_name, bindings).is_none()
@@ -759,7 +883,14 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                 }
                 // Validate each literal against the declared scalar before emitting.
                 for value in values {
-                    validate_literal(a, &enum_literal(a, value), id, bundle, bindings)?;
+                    validate_literal(
+                        a,
+                        &enum_literal(a, value),
+                        id,
+                        bundle,
+                        bindings,
+                        &realized_values,
+                    )?;
                 }
                 let en = format!("{name}_{}_Enum", member_identifier(&a.name));
                 if !type_names.insert(en.clone()) {
@@ -783,7 +914,7 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
             }
             let mut default_wire = None;
             if let DefaultValue::Present(v) = &a.default {
-                validate_default(a, v, id, bundle, bindings)?;
+                validate_default(a, v, id, bundle, bindings, &realized_values)?;
                 default_wire = Some(serde_json::to_string(&wire_default(a, v)).unwrap());
             }
             if a.initialize_empty && matches!(a.collection, Collection::Scalar(_)) {
@@ -826,11 +957,22 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                         }
                     )
                     && builtin_binding(&BuiltinType::Hostname, bindings).is_none(),
+                lexical_check: if a.enumeration.is_none() && a.reference.is_none() {
+                    match &a.value_type {
+                        TypeRef::Builtin { name } if builtin_binding(name, bindings).is_none() => {
+                            lexical_validate_kind(name)
+                        }
+                        _ => None,
+                    }
+                } else {
+                    None
+                },
                 bounds: if choice_attribute(m, &a.name) {
                     None
                 } else {
                     bounds
                 },
+                named_value_check: named_values::attribute_realized(a, &realized_values).is_some(),
                 nested_validate: a.enumeration.is_none()
                     && (a.discriminator.is_some()
                         || a.reference.is_some()
@@ -859,6 +1001,7 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
         needs_same_integer,
         has_sort: has_collection_sort(bundle),
         uses_lexical_scalars,
+        realized_values: realized_values.into_values().collect(),
         models,
     })
 }
@@ -979,10 +1122,40 @@ fn emit_models(plan: &Plan, optional_serde: bool) -> String {
     {
         output.push_str(TYPE_UNION_RUNTIME);
     }
+    emit_named_value_types(&mut output, &plan.realized_values);
     for model in &plan.models {
         emit_model(&mut output, model, optional_serde, plan.has_sort);
     }
     output
+}
+
+fn emit_named_value_types(output: &mut String, values: &[named_values::RealizedValue]) {
+    for value in values {
+        let name = &value.type_name;
+        let base = serde_json::to_value(&value.base)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_else(|| "string".into());
+        let white_space = value.facets.white_space;
+        let spec = named_values::facet_spec_literal(value);
+        let parse = match white_space {
+            Some(mode) => format!(
+                "let normalized = lutaml_rs::values::facets::normalize_white_space(text, {}); let canonical = lutaml_rs::values::facets::canonical_value_text({}, normalized.as_str())?; Ok(Self(canonical))",
+                quote(mode),
+                quote(&base)
+            ),
+            None => format!(
+                "let canonical = lutaml_rs::values::facets::canonical_value_text({}, text)?; Ok(Self(canonical))",
+                quote(&base)
+            ),
+        };
+        writeln!(
+            output,
+            "#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]\npub struct {name}(String);\nimpl {name} {{\n pub fn parse(text: &str) -> Result<Self, &'static str> {{ {parse} }}\n pub fn as_str(&self) -> &str {{ &self.0 }}\n pub fn validate(&self) -> Result<(), &'static str> {{ let facets = {spec}; lutaml_rs::values::facets::validate_value_facets({}, self.0.as_str(), &facets) }}\n}}\nimpl Serialize for {name} {{ fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {{ s.serialize_str(&self.0) }} }}\nimpl<'de> Deserialize<'de> for {name} {{ fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {{ Self::parse(&String::deserialize(d)?).map_err(serde::de::Error::custom) }} }}",
+            quote(&base)
+        )
+        .unwrap();
+    }
 }
 
 const TYPE_UNION_RUNTIME: &str = r#"
@@ -1275,6 +1448,31 @@ fn emit_model(output: &mut String, model: &ModelPlan, optional_serde: bool, has_
                     || bytes.last().is_none_or(|byte| whitespace(*byte))
                     || bytes.contains(&b'\n') {{ return Err({err}); }}"
             );
+            if a.bounded {
+                writeln!(output, "if let Presence::Value(values)=&self.{field} {{ for v in values {{ {check} }} }}").unwrap();
+            } else {
+                writeln!(
+                    output,
+                    "if let Presence::Value(v)=&self.{field} {{ {check} }}"
+                )
+                .unwrap();
+            }
+        }
+        if let Some(kind) = a.lexical_check {
+            let check =
+                format!("if !__lml_valid_lexical({kind:?}, v.as_str()) {{ return Err({err}); }}");
+            if a.bounded {
+                writeln!(output, "if let Presence::Value(values)=&self.{field} {{ for v in values {{ {check} }} }}").unwrap();
+            } else {
+                writeln!(
+                    output,
+                    "if let Presence::Value(v)=&self.{field} {{ {check} }}"
+                )
+                .unwrap();
+            }
+        }
+        if a.named_value_check {
+            let check = format!("if v.validate().is_err() {{ return Err({err}); }}");
             if a.bounded {
                 writeln!(output, "if let Presence::Value(values)=&self.{field} {{ for v in values {{ {check} }} }}").unwrap();
             } else {
@@ -1636,6 +1834,7 @@ fn plan_union(
         tag_attribute: d.attribute.clone(),
         cases,
         base_index,
+        strict: d.strict,
     })
 }
 /// Emit the closed union for one polymorphic attribute. The wire form is the
@@ -1683,9 +1882,15 @@ fn emit_union(output: &mut String, union: &UnionPlan, id: &str, has_sort: bool) 
         writeln!(output, "Some({}) => {{ {strip}Ok(Self::Case{index}(Box::new(serde_json::from_value(serde_json::Value::Object(payload)).map_err(serde::de::Error::custom)?))) }},", quote(&case.tag)).unwrap();
     }
     // An absent tag reads as the base case, matching the XML reader and Ruby.
-    match union.base_index {
-        Some(index) => writeln!(output, "None => {{ Ok(Self::Case{index}(Box::new(serde_json::from_value(serde_json::Value::Object(payload)).map_err(serde::de::Error::custom)?))) }},").unwrap(),
-        None => output.push_str("None => Err(serde::de::Error::custom(\"missing discriminator\")),\n"),
+    // A hoisted class-level polymorphic_map is strict: Ruby raises for a
+    // missing map key, even when the map also names the declared class.
+    if union.strict {
+        output.push_str("None => Err(serde::de::Error::custom(\"missing discriminator\")),\n");
+    } else {
+        match union.base_index {
+            Some(index) => writeln!(output, "None => {{ Ok(Self::Case{index}(Box::new(serde_json::from_value(serde_json::Value::Object(payload)).map_err(serde::de::Error::custom)?))) }},").unwrap(),
+            None => output.push_str("None => Err(serde::de::Error::custom(\"missing discriminator\")),\n"),
+        }
     }
     output.push_str("_ => Err(serde::de::Error::custom(\"unknown discriminator\")), } } }\n");
     writeln!(
@@ -1779,8 +1984,10 @@ fn validate_literal(
     id: &str,
     bundle: &Bundle,
     bindings: &TypeBindings,
+    realized: &BTreeMap<String, named_values::RealizedValue>,
 ) -> ContractResult<()> {
     // A named value type's default is a literal of its base type (Ruby `xml:lang` defaults to "en").
+    let original_value_type = a.value_type.clone();
     let resolved;
     let a = match &a.value_type {
         TypeRef::Value { id: target } => match bundle.value_types.get(target) {
@@ -1863,12 +2070,24 @@ fn validate_literal(
             one.value_type = member.clone();
             match &one.value_type {
                 TypeRef::Model { .. } => matches!(value, NeutralValue::Object(_)),
-                _ => validate_literal(&one, value, id, bundle, bindings).is_ok(),
+                _ => validate_literal(&one, value, id, bundle, bindings, realized).is_ok(),
             }
         }),
         _ => false,
     };
     if valid {
+        if let TypeRef::Value { id: target } = &original_value_type {
+            if let Some(value) = realized.get(target) {
+                if let Some(problem) = named_values::literal_facet_problem(value, v) {
+                    return Err(error(
+                        ErrorReason::NonSerializableDefault,
+                        id,
+                        &a.name,
+                        &problem,
+                    ));
+                }
+            }
+        }
         Ok(())
     } else {
         Err(error(
@@ -1885,6 +2104,7 @@ fn validate_default(
     id: &str,
     bundle: &Bundle,
     bindings: &TypeBindings,
+    realized: &BTreeMap<String, named_values::RealizedValue>,
 ) -> ContractResult<()> {
     if matches!(v, NeutralValue::Null) {
         return if a.required {
@@ -1921,7 +2141,7 @@ fn validate_default(
         _ => std::slice::from_ref(v),
     };
     for v in values {
-        validate_literal(a, v, id, bundle, bindings)?;
+        validate_literal(a, v, id, bundle, bindings, realized)?;
         if a.enumeration
             .as_ref()
             .is_some_and(|vs| !vs.iter().any(|entry| same_enum_literal(a, entry, v)))
@@ -2003,7 +2223,14 @@ impl PargBindingEmitter for RustEmitter {
                 }
                 let ty = shape(
                     a,
-                    &field_type(a, &binding.model_id, &names, bundle, &TypeBindings::new())?,
+                    &field_type(
+                        a,
+                        &binding.model_id,
+                        &names,
+                        bundle,
+                        &TypeBindings::new(),
+                        &BTreeMap::new(),
+                    )?,
                 );
                 args.push(format!("capture_{index}: {ty}"));
                 assignments.push(format!(
@@ -2285,12 +2512,8 @@ fn scalar_codecs() {
     assert_eq!(back["token"], "token_1");
     for (field, bad) in [
         ("token", "a b"),
-        ("uuid", "123e4567-e89b-12d3-a456-426614174000"),
         ("date", "2023-02-29"),
-        ("g_month", "--13"),
         ("idrefs", "1a"),
-        ("ip_v6_address", "xyz"),
-        ("base64_binary", "abc"),
     ] {
         let mut bad_wire = wire.clone();
         bad_wire[field] = serde_json::json!(bad);
@@ -2298,6 +2521,28 @@ fn scalar_codecs() {
             serde_json::from_value::<scalars::Scalars>(bad_wire).is_err(),
             "{field} {bad}"
         );
+    }
+    // Ruby's string-backed builtins cast verbatim; pattern-facet types report
+    // invalid forms from validate/validate_shape.
+    for (field, bad) in [
+        ("email_address", "missing-at"),
+        ("uri_reference", " bad "),
+        ("ip_v6_address", "xyz"),
+        ("uuid", "123e4567-e89b-12d3-a456-426614174000"),
+    ] {
+        let mut bad_wire = wire.clone();
+        bad_wire[field] = serde_json::json!(bad);
+        let model: scalars::Scalars = serde_json::from_value(bad_wire)
+            .unwrap_or_else(|error| panic!("{field} {bad}: {error}"));
+        assert_eq!(serde_json::to_value(&model).unwrap()[field], bad);
+        assert!(model.validate_shape().is_err(), "{field} {bad}");
+    }
+    for (field, bad) in [("g_month", "--13"), ("base64_binary", "abc")] {
+        let mut bad_wire = wire.clone();
+        bad_wire[field] = serde_json::json!(bad);
+        let model: scalars::Scalars = serde_json::from_value(bad_wire).unwrap();
+        assert_eq!(serde_json::to_value(&model).unwrap()[field], bad);
+        model.validate_shape().unwrap();
     }
 }
 
@@ -2339,7 +2584,7 @@ fn unions() {
 
 "##);
         std::fs::write(dir.join("src/lib.rs"), source).unwrap();
-        std::fs::write(dir.join("Cargo.toml"), "[package]\nname=\"integer-domain-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nserde={version=\"1.0\",features=[\"derive\"]}\nserde_json={version=\"1.0\",features=[\"arbitrary_precision\",\"preserve_order\"]}\n").unwrap();
+        std::fs::write(dir.join("Cargo.toml"), format!("[package]\nname=\"integer-domain-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nlutaml-rs={{path={:?},default-features=false,features=[\"runtime\"]}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\",\"preserve_order\"]}}\n", std::path::Path::new(env!("CARGO_MANIFEST_DIR")).to_str().unwrap())).unwrap();
         let result = std::process::Command::new(env!("CARGO"))
             .args(["test", "--offline", "--manifest-path"])
             .arg(dir.join("Cargo.toml"))

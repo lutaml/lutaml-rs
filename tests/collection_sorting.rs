@@ -37,6 +37,23 @@ fn loader_resolves_sort_keys_and_rejects_unknown_policies() {
     );
 }
 
+#[test]
+fn generated_lml_codecs_apply_declared_collection_sorting() {
+    let snapshot = lml::load(SCHEMA, InputFormat::Json).unwrap();
+    let artifacts = lutaml_rs::artifacts::Artifacts::generate(&snapshot).unwrap();
+    let lml = &artifacts.files["lml_codecs.rs"];
+    assert!(
+        lml.contains("model.__lml_sort_collections();"),
+        "LML readers must sort decoded collections"
+    );
+    assert!(
+        lml.contains("sorted.__lml_sort_collections();"),
+        "LML writers must sort a copy before encoding"
+    );
+    let json = &artifacts.files["json_codecs.rs"];
+    assert!(json.contains("model.__lml_sort_collections();"));
+}
+
 #[cfg(feature = "xml")]
 #[test]
 fn generated_readers_and_writers_sort_without_changing_the_model() {

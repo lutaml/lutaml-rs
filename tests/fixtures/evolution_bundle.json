@@ -1,0 +1,1473 @@
+{
+  "lml_bundle": 1,
+  "roots": [
+    "Evol::V3@default"
+  ],
+  "models": {
+    "Evol::V1@default": {
+      "lml": 2,
+      "model": "Evol::V1",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "author",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "first_name",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "last_name",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "tag",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "deprecated_field",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "x",
+          "type": {
+            "kind": "builtin",
+            "name": "hash"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "y",
+          "type": {
+            "kind": "builtin",
+            "name": "hash"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "author"
+              ],
+              "to": "author",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "first_name"
+              ],
+              "to": "first_name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "last_name"
+              ],
+              "to": "last_name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "tag"
+              ],
+              "to": "tag",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "deprecated_field"
+              ],
+              "to": "deprecated_field",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "x"
+              ],
+              "to": "x",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "y"
+              ],
+              "to": "y",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "yaml": {
+          "rules": [
+            {
+              "key": [
+                "author"
+              ],
+              "to": "author",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "first_name"
+              ],
+              "to": "first_name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "last_name"
+              ],
+              "to": "last_name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "tag"
+              ],
+              "to": "tag",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "deprecated_field"
+              ],
+              "to": "deprecated_field",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "x"
+              ],
+              "to": "x",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "y"
+              ],
+              "to": "y",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "toml": {
+          "rules": [
+            {
+              "key": [
+                "author"
+              ],
+              "to": "author",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "first_name"
+              ],
+              "to": "first_name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "last_name"
+              ],
+              "to": "last_name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "tag"
+              ],
+              "to": "tag",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "deprecated_field"
+              ],
+              "to": "deprecated_field",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "x"
+              ],
+              "to": "x",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "y"
+              ],
+              "to": "y",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Evol::V2@default": {
+      "lml": 2,
+      "model": "Evol::V2",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "author",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "first_name",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "last_name",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "tag",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "deprecated_field",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "x",
+          "type": {
+            "kind": "builtin",
+            "name": "hash"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "y",
+          "type": {
+            "kind": "builtin",
+            "name": "hash"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "creator",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "tags",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "merged",
+          "type": {
+            "kind": "builtin",
+            "name": "hash"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "author"
+              ],
+              "to": "author",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "first_name"
+              ],
+              "to": "first_name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "last_name"
+              ],
+              "to": "last_name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "tag"
+              ],
+              "to": "tag",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "deprecated_field"
+              ],
+              "to": "deprecated_field",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "x"
+              ],
+              "to": "x",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "y"
+              ],
+              "to": "y",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "creator"
+              ],
+              "to": "creator",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "tags"
+              ],
+              "to": "tags",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "merged"
+              ],
+              "to": "merged",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "yaml": {
+          "rules": [
+            {
+              "key": [
+                "author"
+              ],
+              "to": "author",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "first_name"
+              ],
+              "to": "first_name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "last_name"
+              ],
+              "to": "last_name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "tag"
+              ],
+              "to": "tag",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "deprecated_field"
+              ],
+              "to": "deprecated_field",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "x"
+              ],
+              "to": "x",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "y"
+              ],
+              "to": "y",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "creator"
+              ],
+              "to": "creator",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "tags"
+              ],
+              "to": "tags",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "merged"
+              ],
+              "to": "merged",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "toml": {
+          "rules": [
+            {
+              "key": [
+                "author"
+              ],
+              "to": "author",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "first_name"
+              ],
+              "to": "first_name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "last_name"
+              ],
+              "to": "last_name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "tag"
+              ],
+              "to": "tag",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "deprecated_field"
+              ],
+              "to": "deprecated_field",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "x"
+              ],
+              "to": "x",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "y"
+              ],
+              "to": "y",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "creator"
+              ],
+              "to": "creator",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "tags"
+              ],
+              "to": "tags",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "merged"
+              ],
+              "to": "merged",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      },
+      "evolution": {
+        "from": "Evol::V1@default",
+        "steps": [
+          {
+            "kind": "wire_rename",
+            "from": "author",
+            "to": "creator"
+          },
+          {
+            "kind": "wire_rename",
+            "from": "tag",
+            "to": "tags"
+          },
+          {
+            "kind": "wire_merge",
+            "from": [
+              "x",
+              "y"
+            ],
+            "to": "merged"
+          },
+          {
+            "kind": "wire_drop",
+            "keys": [
+              "first_name",
+              "last_name",
+              "deprecated_field"
+            ]
+          }
+        ]
+      }
+    },
+    "Evol::V3@default": {
+      "lml": 2,
+      "model": "Evol::V3",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "author",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "first_name",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "last_name",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "tag",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "deprecated_field",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "x",
+          "type": {
+            "kind": "builtin",
+            "name": "hash"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "y",
+          "type": {
+            "kind": "builtin",
+            "name": "hash"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "creator",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "tags",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "merged",
+          "type": {
+            "kind": "builtin",
+            "name": "hash"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "meta",
+          "type": {
+            "kind": "builtin",
+            "name": "hash"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "author"
+              ],
+              "to": "author",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "first_name"
+              ],
+              "to": "first_name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "last_name"
+              ],
+              "to": "last_name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "tag"
+              ],
+              "to": "tag",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "deprecated_field"
+              ],
+              "to": "deprecated_field",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "x"
+              ],
+              "to": "x",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "y"
+              ],
+              "to": "y",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "creator"
+              ],
+              "to": "creator",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "tags"
+              ],
+              "to": "tags",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "merged"
+              ],
+              "to": "merged",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "meta"
+              ],
+              "to": "meta",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "yaml": {
+          "rules": [
+            {
+              "key": [
+                "author"
+              ],
+              "to": "author",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "first_name"
+              ],
+              "to": "first_name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "last_name"
+              ],
+              "to": "last_name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "tag"
+              ],
+              "to": "tag",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "deprecated_field"
+              ],
+              "to": "deprecated_field",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "x"
+              ],
+              "to": "x",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "y"
+              ],
+              "to": "y",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "creator"
+              ],
+              "to": "creator",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "tags"
+              ],
+              "to": "tags",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "merged"
+              ],
+              "to": "merged",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "meta"
+              ],
+              "to": "meta",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "toml": {
+          "rules": [
+            {
+              "key": [
+                "author"
+              ],
+              "to": "author",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "first_name"
+              ],
+              "to": "first_name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "last_name"
+              ],
+              "to": "last_name",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "tag"
+              ],
+              "to": "tag",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "deprecated_field"
+              ],
+              "to": "deprecated_field",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "x"
+              ],
+              "to": "x",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "y"
+              ],
+              "to": "y",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "creator"
+              ],
+              "to": "creator",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "tags"
+              ],
+              "to": "tags",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "merged"
+              ],
+              "to": "merged",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "meta"
+              ],
+              "to": "meta",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      },
+      "evolution": {
+        "from": "Evol::V2@default",
+        "steps": [
+          {
+            "kind": "wire_move",
+            "from": "creator",
+            "to": "meta.creator"
+          }
+        ]
+      }
+    },
+    "Evol::Unrelated@default": {
+      "lml": 2,
+      "model": "Evol::Unrelated",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "x",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "x"
+              ],
+              "to": "x",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "yaml": {
+          "rules": [
+            {
+              "key": [
+                "x"
+              ],
+              "to": "x",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "toml": {
+          "rules": [
+            {
+              "key": [
+                "x"
+              ],
+              "to": "x",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "value_types": {},
+  "capabilities": [
+    "json",
+    "toml",
+    "yaml"
+  ]
+}

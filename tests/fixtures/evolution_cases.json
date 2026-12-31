@@ -1,0 +1,75 @@
+{
+  "source": "Ruby baseline evolution probe",
+  "cases": [
+    {
+      "id": "evolve-v1-to-v2",
+      "target": "Evol::V2",
+      "from": "Evol::V1",
+      "input": {
+        "author": "Ruth",
+        "first_name": "Ada",
+        "last_name": "L",
+        "x": {
+          "p": 1
+        },
+        "y": {
+          "q": 2,
+          "p": 9
+        }
+      },
+      "json": "{\"creator\":\"Ruth\",\"merged\":{\"p\":9,\"q\":2}}"
+    },
+    {
+      "id": "evolve-instance-wire",
+      "target": "Evol::V2",
+      "from": "Evol::V1",
+      "input": {
+        "author": "Ruth",
+        "tag": "core",
+        "x": {},
+        "y": {}
+      },
+      "json": "{\"creator\":\"Ruth\",\"tags\":\"core\"}"
+    },
+    {
+      "id": "wire-move-to-v3",
+      "target": "Evol::V3",
+      "from": "Evol::V2",
+      "input": {
+        "creator": "Ruth"
+      },
+      "json": "{\"meta\":{\"creator\":\"Ruth\"}}"
+    },
+    {
+      "id": "chain-v1-to-v3",
+      "target": "Evol::V3",
+      "from": "Evol::V1",
+      "input": {
+        "author": "Ruth",
+        "x": {},
+        "y": {},
+        "first_name": "Ada"
+      },
+      "json": "{\"meta\":{\"creator\":\"Ruth\"}}"
+    },
+    {
+      "id": "no-evolution-path",
+      "target": "Evol::Unrelated",
+      "from": "Evol::V1",
+      "input": {
+        "x": "1"
+      },
+      "error": "ArgumentError: no evolution path from Evol::V1 to Evol::Unrelated is declared"
+    },
+    {
+      "id": "merge-non-hash",
+      "target": "Evol::V2",
+      "from": "Evol::V1",
+      "input": {
+        "x": "plain",
+        "y": {}
+      },
+      "error": "ArgumentError: wire_merge requires with: when the merged values are not all hashes"
+    }
+  ]
+}

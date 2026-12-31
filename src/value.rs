@@ -82,6 +82,15 @@ impl ObjectMap {
         }
     }
 
+    /// Remove a key and return its value, preserving the order of the rest.
+    pub fn remove(&mut self, key: &str) -> Option<Value> {
+        let index = self
+            .entries
+            .iter()
+            .position(|(candidate, _)| candidate == key)?;
+        Some(self.entries.remove(index).1)
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = (&str, &Value)> {
         self.entries
             .iter()

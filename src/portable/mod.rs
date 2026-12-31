@@ -11,7 +11,10 @@
 
 pub mod bindings;
 pub mod canonical;
+pub mod evolution;
+pub mod liquid;
 pub mod plan;
+pub mod profiles;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 
@@ -22,6 +25,7 @@ pub use bindings::{
 pub use canonical::{
     bundle_checksum, jcs_canonical_json, jcs_canonical_sha256, ruby_canonical_json,
 };
+pub use liquid::{liquid_drop, liquid_fetch, DropMappings, LiquidBindings};
 pub use plan::{PortableRuntime, RuntimeDocument};
 
 use crate::contracts::*;
@@ -448,6 +452,34 @@ fn decimal_text(value: &NeutralValue, location: &str) -> ContractResult<String> 
     }
 }
 
+fn temporal_bound_text(value: &NeutralValue, location: &str) -> ContractResult<String> {
+    match value {
+        NeutralValue::String(text)
+            if !text.is_empty() && crate::values::facets::temporal_parse_ok(text) =>
+        {
+            Ok(text.clone())
+        }
+        _ => Err(failure(
+            ErrorReason::InvalidDocument,
+            None,
+            None,
+            location,
+            "temporal facet bound must be a date/time string",
+        )),
+    }
+}
+
+fn is_temporal_builtin(base: &BuiltinType) -> bool {
+    matches!(
+        base,
+        BuiltinType::Date
+            | BuiltinType::DateWithTimezone
+            | BuiltinType::DateTime
+            | BuiltinType::DateTimeWithTimezone
+            | BuiltinType::Time
+    )
+}
+
 fn count_value(value: &NeutralValue, name: &str, location: &str) -> ContractResult<u64> {
     match value {
         NeutralValue::Unsigned(n) if *n <= MAX_SAFE_INTEGER => Ok(*n),
@@ -464,6 +496,14 @@ fn count_value(value: &NeutralValue, name: &str, location: &str) -> ContractResu
 
 impl PortableFacets {
     pub fn parse(raw: &BTreeMap<String, NeutralValue>, at: &str) -> ContractResult<PortableFacets> {
+        Self::parse_with_base(raw, at, None)
+    }
+
+    pub fn parse_with_base(
+        raw: &BTreeMap<String, NeutralValue>,
+        at: &str,
+        base: Option<&BuiltinType>,
+    ) -> ContractResult<PortableFacets> {
         let mut facets = PortableFacets {
             raw: raw.clone(),
             length: None,
@@ -541,7 +581,11 @@ impl PortableFacets {
                     })
                 }
                 "min_inclusive" | "max_inclusive" | "min_exclusive" | "max_exclusive" => {
-                    let text = decimal_text(value, &location)?;
+                    let text = if base.is_some_and(is_temporal_builtin) {
+                        temporal_bound_text(value, &location)?
+                    } else {
+                        decimal_text(value, &location)?
+                    };
                     match name.as_str() {
                         "min_inclusive" => facets.min_inclusive = Some(text),
                         "max_inclusive" => facets.max_inclusive = Some(text),
@@ -583,7 +627,7 @@ impl PortableFacets {
                 }
             }
         }
-        facets.check_consistency(at)?;
+        facets.check_consistency(at, base)?;
         Ok(facets)
     }
 
@@ -591,6 +635,14 @@ impl PortableFacets {
     /// `v2_projector.rb` `check_facets!`): the materialization gate refuses
     /// defaults that violate their declared value type facets.
     pub fn default_violation(&self, value: &NeutralValue) -> Option<String> {
+        self.default_violation_with_base(value, None)
+    }
+
+    pub fn default_violation_with_base(
+        &self,
+        value: &NeutralValue,
+        base: Option<&BuiltinType>,
+    ) -> Option<String> {
         if let Some(values) = &self.enumeration {
             if !values.contains(value) {
                 return Some("is not one of the declared enumeration values".into());
@@ -680,38 +732,78 @@ impl PortableFacets {
             || self.max_exclusive.is_some();
         if bounds_present {
             let Some(text) = &text else {
-                return Some("must be a number for ordered bounds".into());
+                return Some("must be a number or date/time for ordered bounds".into());
             };
-            let parsed = match crate::values::parse_decimal(text) {
-                Ok(parsed) => parsed,
-                Err(_) => return Some(format!("{text:?} is not a decimal number")),
-            };
-            let check = |bound: &str| crate::values::parse_decimal(bound).ok();
-            if let Some(bound) = self.min_inclusive.as_deref().and_then(check) {
-                if parsed < bound {
-                    return Some(format!("{text} is below min_inclusive {bound}"));
+            if base.is_some_and(is_temporal_builtin) {
+                let check = |bound: &str| crate::values::facets::temporal_compare(text, bound);
+                if let Some(bound) = self.min_inclusive.as_deref() {
+                    match check(bound) {
+                        Some(std::cmp::Ordering::Less) => {
+                            return Some(format!("{text} is below min_inclusive {bound}"))
+                        }
+                        None => return Some(format!("{text:?} is not a date/time value")),
+                        _ => {}
+                    }
                 }
-            }
-            if let Some(bound) = self.max_inclusive.as_deref().and_then(check) {
-                if parsed > bound {
-                    return Some(format!("{text} is above max_inclusive {bound}"));
+                if let Some(bound) = self.max_inclusive.as_deref() {
+                    match check(bound) {
+                        Some(std::cmp::Ordering::Greater) => {
+                            return Some(format!("{text} is above max_inclusive {bound}"))
+                        }
+                        None => return Some(format!("{text:?} is not a date/time value")),
+                        _ => {}
+                    }
                 }
-            }
-            if let Some(bound) = self.min_exclusive.as_deref().and_then(check) {
-                if parsed <= bound {
-                    return Some(format!("{text} is not above min_exclusive {bound}"));
+                if let Some(bound) = self.min_exclusive.as_deref() {
+                    match check(bound) {
+                        Some(std::cmp::Ordering::Equal) | Some(std::cmp::Ordering::Less) => {
+                            return Some(format!("{text} is not above min_exclusive {bound}"))
+                        }
+                        None => return Some(format!("{text:?} is not a date/time value")),
+                        _ => {}
+                    }
                 }
-            }
-            if let Some(bound) = self.max_exclusive.as_deref().and_then(check) {
-                if parsed >= bound {
-                    return Some(format!("{text} is not below max_exclusive {bound}"));
+                if let Some(bound) = self.max_exclusive.as_deref() {
+                    match check(bound) {
+                        Some(std::cmp::Ordering::Equal) | Some(std::cmp::Ordering::Greater) => {
+                            return Some(format!("{text} is not below max_exclusive {bound}"))
+                        }
+                        None => return Some(format!("{text:?} is not a date/time value")),
+                        _ => {}
+                    }
+                }
+            } else {
+                let parsed = match crate::values::parse_decimal(text) {
+                    Ok(parsed) => parsed,
+                    Err(_) => return Some(format!("{text:?} is not a decimal number")),
+                };
+                let check = |bound: &str| crate::values::parse_decimal(bound).ok();
+                if let Some(bound) = self.min_inclusive.as_deref().and_then(check) {
+                    if parsed < bound {
+                        return Some(format!("{text} is below min_inclusive {bound}"));
+                    }
+                }
+                if let Some(bound) = self.max_inclusive.as_deref().and_then(check) {
+                    if parsed > bound {
+                        return Some(format!("{text} is above max_inclusive {bound}"));
+                    }
+                }
+                if let Some(bound) = self.min_exclusive.as_deref().and_then(check) {
+                    if parsed <= bound {
+                        return Some(format!("{text} is not above min_exclusive {bound}"));
+                    }
+                }
+                if let Some(bound) = self.max_exclusive.as_deref().and_then(check) {
+                    if parsed >= bound {
+                        return Some(format!("{text} is not below max_exclusive {bound}"));
+                    }
                 }
             }
         }
         None
     }
 
-    fn check_consistency(&self, at: &str) -> ContractResult<()> {
+    fn check_consistency(&self, at: &str, base: Option<&BuiltinType>) -> ContractResult<()> {
         if let (Some(min), Some(max)) = (self.min_length, self.max_length) {
             if min > max {
                 return Err(failure(
@@ -756,22 +848,47 @@ impl PortableFacets {
                 (self.max_exclusive.as_ref(), true),
             ] {
                 if let (Some(lo), Some(hi)) = (lower, upper) {
-                    let lo = crate::values::parse_decimal(lo).map_err(|mut e| {
-                        e.location = format!("{at}/facets");
-                        e
-                    })?;
-                    let hi = crate::values::parse_decimal(hi).map_err(|mut e| {
-                        e.location = format!("{at}/facets");
-                        e
-                    })?;
-                    if lo > hi || (lo == hi && (lower_exclusive || upper_exclusive)) {
-                        return Err(failure(
-                            ErrorReason::InvalidDocument,
-                            None,
-                            None,
-                            format!("{at}/facets"),
-                            "ordered bounds define an empty interval",
-                        ));
+                    if base.is_some_and(is_temporal_builtin) {
+                        let ordering =
+                            crate::values::facets::temporal_compare(lo, hi).ok_or_else(|| {
+                                failure(
+                                    ErrorReason::InvalidDocument,
+                                    None,
+                                    None,
+                                    format!("{at}/facets"),
+                                    "temporal facet bound requires a date/time string",
+                                )
+                            })?;
+                        if ordering == std::cmp::Ordering::Greater
+                            || (ordering == std::cmp::Ordering::Equal
+                                && (lower_exclusive || upper_exclusive))
+                        {
+                            return Err(failure(
+                                ErrorReason::InvalidDocument,
+                                None,
+                                None,
+                                format!("{at}/facets"),
+                                "ordered bounds define an empty interval",
+                            ));
+                        }
+                    } else {
+                        let lo = crate::values::parse_decimal(lo).map_err(|mut e| {
+                            e.location = format!("{at}/facets");
+                            e
+                        })?;
+                        let hi = crate::values::parse_decimal(hi).map_err(|mut e| {
+                            e.location = format!("{at}/facets");
+                            e
+                        })?;
+                        if lo > hi || (lo == hi && (lower_exclusive || upper_exclusive)) {
+                            return Err(failure(
+                                ErrorReason::InvalidDocument,
+                                None,
+                                None,
+                                format!("{at}/facets"),
+                                "ordered bounds define an empty interval",
+                            ));
+                        }
                     }
                 }
             }
@@ -963,7 +1080,8 @@ impl MaterializedDeclaration {
         let mut value_types = BTreeMap::new();
         for (id, definition) in &bundle.value_types {
             let at = format!("/value_types/{id}");
-            let facets = PortableFacets::parse(&definition.facets, &at)?;
+            let facets =
+                PortableFacets::parse_with_base(&definition.facets, &at, Some(&definition.base))?;
             value_types.insert(
                 id.clone(),
                 MaterializedValueType {
@@ -1160,8 +1278,9 @@ impl MaterializedDeclaration {
                     other => vec![other],
                 }
             };
+            let base = resolved_type.base();
             for item in items {
-                if let Some(problem) = facets.default_violation(item) {
+                if let Some(problem) = facets.default_violation_with_base(item, Some(&base)) {
                     return Err(failure(
                         ErrorReason::NonSerializableDefault,
                         Some(id),

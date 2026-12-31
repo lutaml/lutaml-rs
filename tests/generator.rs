@@ -40,6 +40,7 @@ fn model(name: &str, attributes: Vec<Attribute>) -> ModelDocument {
         ordered_content: None,
         choices: None,
         custom_initialize: false,
+        evolution: None,
     }
 }
 /// A `custom_initialize` model: declared data plus a handwritten-initializer stub.
@@ -95,6 +96,7 @@ fn bundle() -> Bundle {
             ("leaf".into(), "Leaf@default".into()),
             ("node".into(), "Node@default".into()),
         ]),
+        strict: false,
     });
     let mut node = model("Node", vec![title, enabled, tags, child, amount, item]);
     node.ordered_content = Some(OrderedContent {
@@ -503,6 +505,7 @@ fn rule_only_discriminators_fail_explicitly_instead_of_losing_static_types() {
         discriminator: Some(Discriminator {
             attribute: "kind".into(),
             cases: BTreeMap::from([("node".into(), "Node@default".into())]),
+            strict: false,
         }),
         ..Default::default()
     };
@@ -526,6 +529,7 @@ fn polymorphic(rule_level: bool, attribute_level: bool, tag: Option<Attribute>) 
             ("animal".into(), "Animal@default".into()),
             ("dog".into(), "Dog@default".into()),
         ]),
+        strict: false,
     };
     let mut animals = attribute(
         "animals",
@@ -692,6 +696,7 @@ fn ruby_builtin_names_map_to_target_types() {
     assert!(generate(BuiltinType::Reference).is_ok());
     for (name, target) in [
         (BuiltinType::EmailAddress, "LutamlEmailAddress"),
+        (BuiltinType::Qname, "LutamlQname"),
         (BuiltinType::IpV4Address, "LutamlIpV4Address"),
         (BuiltinType::IpV6Address, "LutamlIpV6Address"),
         (BuiltinType::Uuid, "LutamlUuid"),

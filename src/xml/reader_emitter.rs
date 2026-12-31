@@ -78,11 +78,11 @@ pub(super) fn ns_lit(ns: &Ns) -> String {
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Kind {
     Str,
+    Temporal,
     Bool,
     Int,
     Decimal,
     Float,
-    QName,
     Bound(String),
 }
 
@@ -90,11 +90,11 @@ impl Kind {
     fn path(&self) -> String {
         let n = match self {
             Self::Str => "Str",
+            Self::Temporal => "Temporal",
             Self::Bool => "Bool",
             Self::Int => "Int",
             Self::Decimal => "Decimal",
             Self::Float => "Float",
-            Self::QName => "QName",
             Self::Bound(_) => unreachable!("bound scalars have separate calls"),
         };
         format!("rt::Kind::{n}")
@@ -154,6 +154,9 @@ pub(super) struct Hooks {
 
 pub(super) enum Child {
     Scalar(Kind),
+    /// A `hash` attribute mapped to an element: its child elements become
+    /// key/value entries (Ruby's `map_element ... to: <hash>` shape).
+    Hash,
     Model(String),
     Poly {
         base: String,
@@ -250,9 +253,7 @@ fn scalar_kind(
             | BuiltinType::Email
             | BuiltinType::Hostname
             | BuiltinType::Ip
-            | BuiltinType::Date
             | BuiltinType::Time
-            | BuiltinType::DateTime
             | BuiltinType::TimeWithoutDate
             | BuiltinType::Duration
             | BuiltinType::EmailAddress
@@ -261,8 +262,6 @@ fn scalar_kind(
             | BuiltinType::Uuid
             | BuiltinType::Reference
             | BuiltinType::UriReference
-            | BuiltinType::DateWithTimezone
-            | BuiltinType::DateTimeWithTimezone
             | BuiltinType::DayTimeDuration
             | BuiltinType::YearMonthDuration
             | BuiltinType::Base64Binary
@@ -273,14 +272,18 @@ fn scalar_kind(
             | BuiltinType::GMonthDay
             | BuiltinType::GDay
             | BuiltinType::IdRefs
-            | BuiltinType::NmTokens => Kind::Str,
+            | BuiltinType::NmTokens
+            | BuiltinType::Qname => Kind::Str,
+            BuiltinType::Date
+            | BuiltinType::DateWithTimezone
+            | BuiltinType::DateTime
+            | BuiltinType::DateTimeWithTimezone => Kind::Temporal,
             BuiltinType::Boolean => Kind::Bool,
             BuiltinType::Integer
             | BuiltinType::PositiveInteger
             | BuiltinType::NonNegativeInteger => Kind::Int,
             BuiltinType::Decimal | BuiltinType::Rational => Kind::Decimal,
             BuiltinType::Float => Kind::Float,
-            BuiltinType::Qname => Kind::QName,
             BuiltinType::Hash => {
                 return Err(refuse(
                     id,
@@ -342,6 +345,7 @@ fn policy(id: &str, field: &Field) -> ContractResult<(Pol, Pol)> {
             RenderAction::Boolean(true) => affirmative,
             RenderAction::Nil | RenderAction::AsNil => Pol::AsNil,
             RenderAction::Blank | RenderAction::AsBlank => Pol::AsBlank,
+            RenderAction::AsEmpty => Pol::AsEmpty,
             RenderAction::Other(name) if name == "as_empty" => Pol::AsEmpty,
             RenderAction::Other(name) => {
                 return Err(refuse(
@@ -572,16 +576,28 @@ fn field_plan(
                 TypeRef::Model { id } => Some(id.clone()),
                 _ => None,
             });
-            let (child, target_ns) = match &target {
-                Some(target) => {
-                    let tns = model_ns(bundle, id, target, &field.member)?;
-                    let base = names.get(target).cloned().ok_or_else(|| {
-                        refuse(id, ErrorReason::DanglingReference, &field.member, target)
-                    })?;
-                    match &field.discriminator {
-                        None => (Child::Model(base), tns),
-                        Some(d) => {
-                            let rule = bundle.models[target]
+            let hash_attribute = !collection
+                && field.discriminator.is_none()
+                && matches!(
+                    attribute.value_type,
+                    TypeRef::Builtin {
+                        name: BuiltinType::Hash
+                    }
+                )
+                && attribute.reference.is_none();
+            let (child, target_ns) = if hash_attribute {
+                (Child::Hash, own.clone())
+            } else {
+                match &target {
+                    Some(target) => {
+                        let tns = model_ns(bundle, id, target, &field.member)?;
+                        let base = names.get(target).cloned().ok_or_else(|| {
+                            refuse(id, ErrorReason::DanglingReference, &field.member, target)
+                        })?;
+                        match &field.discriminator {
+                            None => (Child::Model(base), tns),
+                            Some(d) => {
+                                let rule = bundle.models[target]
                                 .mappings
                                 .xml
                                 .as_ref()
@@ -602,37 +618,40 @@ fn field_plan(
                                         ),
                                     )
                                 })?;
-                            let dns = ns_of(&rule.namespace);
-                            let mut cases = Vec::new();
-                            for (tag, case) in &d.cases {
-                                bundle.models[case].mappings.xml.as_ref().ok_or_else(|| {
-                                    refuse(
-                                        id,
-                                        ErrorReason::UnsupportedMapping,
-                                        &field.member,
-                                        &format!("discriminator case {case} has no xml mapping"),
-                                    )
-                                })?;
-                                cases.push((tag.clone(), names[case].clone()));
+                                let dns = ns_of(&rule.namespace);
+                                let mut cases = Vec::new();
+                                for (tag, case) in &d.cases {
+                                    bundle.models[case].mappings.xml.as_ref().ok_or_else(|| {
+                                        refuse(
+                                            id,
+                                            ErrorReason::UnsupportedMapping,
+                                            &field.member,
+                                            &format!(
+                                                "discriminator case {case} has no xml mapping"
+                                            ),
+                                        )
+                                    })?;
+                                    cases.push((tag.clone(), names[case].clone()));
+                                }
+                                (
+                                    Child::Poly {
+                                        base,
+                                        union: format!("{}_{ident}_Union", names[id]),
+                                        names: rule.name.clone().unwrap_or_default(),
+                                        accept: accept_list(&[dns.as_ref().map(|n| n.0.as_str())]),
+                                        attribute: d.attribute.clone(),
+                                        cases,
+                                    },
+                                    tns,
+                                )
                             }
-                            (
-                                Child::Poly {
-                                    base,
-                                    union: format!("{}_{ident}_Union", names[id]),
-                                    names: rule.name.clone().unwrap_or_default(),
-                                    accept: accept_list(&[dns.as_ref().map(|n| n.0.as_str())]),
-                                    attribute: d.attribute.clone(),
-                                    cases,
-                                },
-                                tns,
-                            )
                         }
                     }
+                    None => (
+                        Child::Scalar(scalar_kind(bundle, bindings, id, attribute)?),
+                        own.clone(),
+                    ),
                 }
-                None => (
-                    Child::Scalar(scalar_kind(bundle, bindings, id, attribute)?),
-                    own.clone(),
-                ),
             };
             let (accept, outns) = match &field.namespace {
                 Namespace::Uri { uri, prefix } => (
@@ -777,6 +796,11 @@ pub(super) fn emit_reader(out: &mut String, p: &Plan) {
             );
             let (prelude, value, optional) = match &e.child {
                 Child::Scalar(k) => (at.clone(), k.decode("hit.ord", "&text"), true),
+                Child::Hash => (
+                    at.clone(),
+                    "xml_hash_node(doc.element_hash_node(hit.ord), &at)?".into(),
+                    false,
+                ),
                 Child::Model(n) => (
                     String::new(),
                     format!("read_{n}_el(doc, hit.ord, &hit.loc{ca})?"),

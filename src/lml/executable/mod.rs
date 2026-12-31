@@ -20,7 +20,8 @@ use crate::executor::{
     HydratedValue, ScalarValue,
 };
 use crate::plan::{
-    AbsentAction, ChildMapPath, KvRow, Plan, PlanFormat, PlanGraph, RenderNil, ScalarType,
+    AbsentAction, ChildMapPath, KvRow, Plan, PlanFormat, PlanGraph, PolymorphicMap, RenderNil,
+    ScalarType,
 };
 use crate::value::{ObjectMap, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -597,6 +598,16 @@ impl ModelCodec {
         self
     }
 
+    /// The compiled XML root element name for this class (the explicit
+    /// `mapping xml` element or the class name default).
+    pub fn xml_root_name(&self) -> Option<String> {
+        self.set
+            .xml
+            .classes
+            .get(&self.class)
+            .map(|class| class.element.clone())
+    }
+
     pub fn attribute_names(&self) -> Vec<String> {
         self.schema()
             .map(|schema| {
@@ -1012,6 +1023,23 @@ impl ClassSchema {
         self.attribute_index
             .get(name)
             .and_then(|index| self.attributes.get(*index))
+    }
+
+    /// The polymorphic case class names declared for a model attribute by a
+    /// mapping rule (`polymorphic_map` keys), when the attribute dispatches by
+    /// discriminator.
+    pub(crate) fn polymorphic_cases(&self, attribute: &str) -> Option<Vec<String>> {
+        for mapping in &self.xml_mappings {
+            for rule in &mapping.rules {
+                if rule.kind.as_deref().unwrap_or("map") == "map"
+                    && rule.field.as_deref() == Some(attribute)
+                    && !rule.polymorphic_map.is_empty()
+                {
+                    return Some(rule.polymorphic_map.keys().cloned().collect());
+                }
+            }
+        }
+        None
     }
 }
 
@@ -1841,19 +1869,22 @@ impl ExecutableSet {
                             } else {
                                 child.class_name.clone()
                             };
-                            if &child_name != child_class {
+                            let polymorphic = schema
+                                .polymorphic_cases(&attribute.name)
+                                .is_some_and(|cases| cases.iter().any(|case| case == &child_name));
+                            if &child_name != child_class && !polymorphic {
                                 return Err(LmlError::validation(format!(
                                     "{expected_class}.{}: expected {child_class}, found {child_name}",
                                     attribute.name
                                 )));
                             }
-                            if !self.classes.contains_key(child_class) {
+                            if !self.classes.contains_key(&child_name) {
                                 return Err(LmlError::validation(format!(
-                                    "{expected_class}.{}: unknown nested class {child_class}",
+                                    "{expected_class}.{}: unknown nested class {child_name}",
                                     attribute.name
                                 )));
                             }
-                            work.push((child_class.clone(), child));
+                            work.push((child_name, child));
                         }
                         AttrType::Scalar(builtin) => {
                             self.validate_scalar_value(&expected_class, attribute, builtin, item)?;
@@ -1874,6 +1905,16 @@ impl ExecutableSet {
     ) -> LmlResult<()> {
         if matches!(value, ModelValue::Null) {
             return Ok(());
+        }
+        if matches!(builtin, BuiltinType::Hash) {
+            return model_value_to_neutral_raw(value)
+                .map(|_| ())
+                .ok_or_else(|| {
+                    LmlError::validation(format!(
+                        "{class_name}.{}: expected a JSON passthrough value",
+                        attribute.name
+                    ))
+                });
         }
         let neutral = scalar_to_neutral(value).ok_or_else(|| {
             LmlError::validation(format!(
@@ -1933,19 +1974,27 @@ fn coerce_children<'a>(
         };
         let child_class = child_class.clone();
         let collection = *collection;
-        let child_codec = ModelCodec {
-            set: set.clone(),
-            class: child_class.clone(),
-            bounds: LmlSecurityBounds::default(),
-        };
+        let polymorphic = schema.polymorphic_cases(name);
         if collection {
             if let ModelValue::List(items) = value {
                 for item in items {
-                    coerce_nested_item(item, &child_class, &child_codec, &mut children)?;
+                    coerce_nested_item(
+                        item,
+                        &child_class,
+                        polymorphic.as_deref(),
+                        set,
+                        &mut children,
+                    )?;
                 }
             }
         } else {
-            coerce_nested_item(value, &child_class, &child_codec, &mut children)?;
+            coerce_nested_item(
+                value,
+                &child_class,
+                polymorphic.as_deref(),
+                set,
+                &mut children,
+            )?;
         }
     }
     Ok(children)
@@ -1954,7 +2003,8 @@ fn coerce_children<'a>(
 fn coerce_nested_item<'a>(
     value: &'a mut ModelValue,
     child_class: &str,
-    child_codec: &ModelCodec,
+    polymorphic: Option<&[String]>,
+    set: &Arc<ExecutableSet>,
     children: &mut Vec<(String, &'a mut ModelInstance)>,
 ) -> LmlResult<()> {
     match value {
@@ -1964,7 +2014,11 @@ fn coerce_nested_item<'a>(
                 unreachable!("matched map");
             };
             let mut child = ModelInstance::from_map(child_class.to_owned(), map);
-            child.codec = Some(child_codec.clone());
+            child.codec = Some(ModelCodec {
+                set: set.clone(),
+                class: child_class.to_owned(),
+                bounds: LmlSecurityBounds::default(),
+            });
             *value = ModelValue::Instance(child);
             match value {
                 ModelValue::Instance(child) => {
@@ -1978,8 +2032,20 @@ fn coerce_nested_item<'a>(
             if child.class_name.is_empty() {
                 child.class_name = child_class.to_owned();
             }
-            child.codec = Some(child_codec.clone());
-            children.push((child_class.to_owned(), child));
+            let actual = if child.class_name == child_class
+                || polymorphic
+                    .is_some_and(|cases| cases.iter().any(|case| case == &child.class_name))
+            {
+                child.class_name.clone()
+            } else {
+                child_class.to_owned()
+            };
+            child.codec = Some(ModelCodec {
+                set: set.clone(),
+                class: actual.clone(),
+                bounds: LmlSecurityBounds::default(),
+            });
+            children.push((actual, child));
             Ok(())
         }
         ModelValue::Null => Ok(()),
@@ -2011,6 +2077,18 @@ fn model_child_refs<'a>(
         let Some((child_class, collection)) = model_attrs.get(name) else {
             continue;
         };
+        let polymorphic = schema.polymorphic_cases(name);
+        let accepts = |child: &ModelInstance| -> bool {
+            let name = if child.class_name.is_empty() {
+                child_class.as_str()
+            } else {
+                child.class_name.as_str()
+            };
+            name == child_class
+                || polymorphic
+                    .as_ref()
+                    .is_some_and(|cases| cases.iter().any(|case| case == name))
+        };
         if *collection {
             if let ModelValue::List(items) = value {
                 for item in items {
@@ -2018,8 +2096,8 @@ fn model_child_refs<'a>(
                         if child.class_name.is_empty() {
                             child.class_name = child_class.clone();
                         }
-                        if child.class_name == *child_class {
-                            children.push((child_class.clone(), child));
+                        if accepts(child) {
+                            children.push((child.class_name.clone(), child));
                         }
                     }
                 }
@@ -2028,8 +2106,8 @@ fn model_child_refs<'a>(
             if child.class_name.is_empty() {
                 child.class_name = child_class.clone();
             }
-            if child.class_name == *child_class {
-                children.push((child_class.clone(), child));
+            if accepts(child) {
+                children.push((child.class_name.clone(), child));
             }
         }
     }
@@ -2309,6 +2387,37 @@ fn kv_wire_for_attribute(schema: &ClassSchema, format: KvFormat, attribute: &str
     attribute.to_owned()
 }
 
+/// Build the plan-level polymorphic dispatch map from a lowered mapping
+/// rule: `polymorphic_map` maps class id to discriminator wire value, and
+/// `discriminator` names the wire key. Plan cases invert that to wire value
+/// -> plan id.
+fn rule_polymorphic_map(
+    schema: &ClassSchema,
+    format: KvFormat,
+    attribute: &str,
+) -> Option<PolymorphicMap> {
+    let mapping = find_kv_mapping(schema, format)?;
+    let rule = mapping.rules.iter().find(|rule| {
+        rule.kind.as_deref().unwrap_or("map") == "map" && rule.field.as_deref() == Some(attribute)
+    })?;
+    if rule.polymorphic_map.is_empty() {
+        return None;
+    }
+    let cases = rule
+        .polymorphic_map
+        .iter()
+        .map(|(class, wire)| (wire.clone(), class.clone()))
+        .collect();
+    Some(PolymorphicMap {
+        discriminator: rule
+            .discriminator
+            .clone()
+            .unwrap_or_else(|| "type".to_owned()),
+        cases,
+        fallthrough: None,
+    })
+}
+
 fn compile_kv_graph(
     classes: &BTreeMap<String, ClassSchema>,
     format: KvFormat,
@@ -2449,10 +2558,10 @@ fn compile_kv_graph(
             match &attribute.ty {
                 AttrType::Model(child) => rows.push(KvRow::Model {
                     wire,
-                    attribute: field,
+                    attribute: field.clone(),
                     plan: child.clone(),
                     child_register: None,
-                    polymorphic_map: None,
+                    polymorphic_map: rule_polymorphic_map(schema, format, &field),
                     collection,
                     absent_action,
                     default,
@@ -2640,6 +2749,15 @@ fn model_value_to_neutral_scalar(
             )))
         }
     };
+    if matches!(builtin, BuiltinType::Hash) {
+        // The `hash` builtin carries arbitrary neutral JSON values verbatim
+        // (passthrough attributes); maps and lists are valid values.
+        return model_value_to_neutral_raw(value).ok_or_else(|| {
+            LmlError::validation(format!(
+                "attribute {attribute}: expected a JSON passthrough value"
+            ))
+        });
+    }
     let neutral = scalar_to_neutral(value).ok_or_else(|| {
         LmlError::validation(format!("attribute {attribute}: expected a scalar value"))
     })?;
@@ -2670,6 +2788,33 @@ fn model_value_to_neutral_scalar(
         }
         _ => Value::String(text),
     })
+}
+
+/// Convert a dynamic model value into its exact neutral JSON shape for the
+/// `hash` (passthrough) builtin. Nested model instances have no raw
+/// passthrough form and return `None`.
+fn model_value_to_neutral_raw(value: &ModelValue) -> Option<Value> {
+    match value {
+        ModelValue::Null => Some(Value::Null),
+        ModelValue::Bool(flag) => Some(Value::Bool(*flag)),
+        ModelValue::Text { value, .. } => Some(Value::String(value.clone())),
+        ModelValue::Number(number) => Some(Value::Number(number.clone())),
+        ModelValue::List(items) => {
+            let mut values = Vec::with_capacity(items.len());
+            for item in items {
+                values.push(model_value_to_neutral_raw(item)?);
+            }
+            Some(Value::Array(values))
+        }
+        ModelValue::Map(map) => {
+            let mut object = ObjectMap::new();
+            for (key, item) in map {
+                object.insert(key.clone(), model_value_to_neutral_raw(item)?);
+            }
+            Some(Value::Object(object))
+        }
+        ModelValue::Instance(_) => None,
+    }
 }
 
 fn render_nil_value(policy: RenderNil, collection: bool) -> Option<Value> {

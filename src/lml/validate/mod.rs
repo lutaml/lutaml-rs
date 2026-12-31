@@ -295,6 +295,7 @@ fn model(n: &Node, id: Option<&str>, at: &str) -> ContractResult<()> {
             "ordered_content",
             "choices",
             "custom_initialize",
+            "evolution",
         ],
         at,
     )?;
@@ -375,6 +376,9 @@ fn model(n: &Node, id: Option<&str>, at: &str) -> ContractResult<()> {
     if let Some(choices) = n.get("choices") {
         model_choices(choices, &names, &pointer(at, "choices"))?;
     }
+    if let Some(evolution) = n.get("evolution") {
+        evolution_decl(evolution, &pointer(at, "evolution"))?;
+    }
     if let Some(order) = n.get("ordered_content") {
         let loc = pointer(at, "ordered_content");
         keys(order, &["member", "version"], &loc)?;
@@ -397,6 +401,18 @@ fn model(n: &Node, id: Option<&str>, at: &str) -> ContractResult<()> {
             "xml" => xml(mapping, &names, &hashes, &loc),
             // toml validates like json/yaml; the typed view refuses it by name.
             "json" | "yaml" | "toml" => key_mapping(mapping, &names, &loc),
+            // Ruby's LML v2 exporter collapses a derived format mapping into
+            // its json/yaml twin when identical and refuses it otherwise
+            // ("format hash has no portable form"); the v2 wire has no slot.
+            "hash" | "jsonl" | "yamls" | "lml" => Err(failure(
+                ErrorReason::UnsupportedMapping,
+                &loc,
+                format!(
+                    "format {format} has no portable form (derived key-value mappings \
+                     collapse into their json/yaml twin; Ruby LML v2 materializes \
+                     xml/json/yaml/toml only)"
+                ),
+            )),
             _ => {
                 let detail = crate::capability::refusal_clause(format)
                     .map(|clause| {
@@ -419,6 +435,99 @@ fn model(n: &Node, id: Option<&str>, at: &str) -> ContractResult<()> {
         e.model_id = Some(format!("{name}@{reg}"));
         e
     })?;
+    Ok(())
+}
+
+fn evolution_decl(n: &Node, at: &str) -> ContractResult<()> {
+    keys(n, &["from", "steps"], at)?;
+    string(field(n, "from", at)?, &pointer(at, "from"))?;
+    for (i, step) in array(field(n, "steps", at)?, &pointer(at, "steps"))?
+        .iter()
+        .enumerate()
+    {
+        let loc = format!("{at}/steps/{i}");
+        object(step, &loc)?;
+        let kind = text(step, "kind", &loc)?;
+        match kind {
+            "wire_rename" => {
+                keys(step, &["kind", "from", "to"], &loc)?;
+                string(field(step, "from", &loc)?, &pointer(&loc, "from"))?;
+                string(field(step, "to", &loc)?, &pointer(&loc, "to"))?;
+            }
+            "wire_move" => {
+                keys(step, &["kind", "from", "to"], &loc)?;
+                string(field(step, "from", &loc)?, &pointer(&loc, "from"))?;
+                let to = field(step, "to", &loc)?;
+                let segments: Vec<String> = match to {
+                    Node::String(path) => path.split('.').map(str::to_owned).collect(),
+                    Node::Array(items) => items
+                        .iter()
+                        .enumerate()
+                        .map(|(j, item)| {
+                            string(item, &pointer(&pointer(&loc, "to"), &j.to_string()))
+                                .map(str::to_owned)
+                        })
+                        .collect::<ContractResult<_>>()?,
+                    _ => {
+                        return Err(invalid(
+                            &pointer(&loc, "to"),
+                            "wire_move to must be a dot path or segment array",
+                        ))
+                    }
+                };
+                if segments.is_empty() || segments.iter().any(String::is_empty) {
+                    return Err(invalid(
+                        &pointer(&loc, "to"),
+                        "wire_move path segments must be non-empty",
+                    ));
+                }
+            }
+            "wire_merge" => {
+                // `with:` is an executable Ruby transform; refused by name.
+                if step.get("with").is_some() {
+                    return Err(failure(
+                        ErrorReason::UnsupportedMapping,
+                        &pointer(&loc, "with"),
+                        crate::capability::clause_detail(
+                            &crate::capability::MODEL_EVOLUTION_EXECUTABLE,
+                            "wire_merge with: is an executable Ruby transform",
+                        ),
+                    ));
+                }
+                keys(step, &["kind", "from", "to"], &loc)?;
+                let from = array(field(step, "from", &loc)?, &pointer(&loc, "from"))?;
+                if from.is_empty() {
+                    return Err(invalid(
+                        &pointer(&loc, "from"),
+                        "wire_merge requires at least one source key",
+                    ));
+                }
+                for (j, key) in from.iter().enumerate() {
+                    string(key, &pointer(&pointer(&loc, "from"), &j.to_string()))?;
+                }
+                string(field(step, "to", &loc)?, &pointer(&loc, "to"))?;
+            }
+            "wire_drop" => {
+                keys(step, &["kind", "keys"], &loc)?;
+                let keys_list = array(field(step, "keys", &loc)?, &pointer(&loc, "keys"))?;
+                if keys_list.is_empty() {
+                    return Err(invalid(
+                        &pointer(&loc, "keys"),
+                        "wire_drop requires at least one key",
+                    ));
+                }
+                for (j, key) in keys_list.iter().enumerate() {
+                    string(key, &pointer(&pointer(&loc, "keys"), &j.to_string()))?;
+                }
+            }
+            other => {
+                return Err(invalid(
+                    &pointer(&loc, "kind"),
+                    format!("unknown evolution step kind {other}"),
+                ))
+            }
+        }
+    }
     Ok(())
 }
 

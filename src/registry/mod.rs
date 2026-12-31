@@ -61,6 +61,34 @@ pub use parse::{ParsedBody, ParsedDocument};
 use crate::plan::PlanFormat;
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
+
+/// Portable custom adapter contract (lutaml-rs#153).
+///
+/// A caller compiles an adapter in Rust and binds it to one
+/// [`FormatKind::Custom`] declaration with
+/// [`RegistryBuilder::register_custom`]. The adapter receives the declaration
+/// and raw bytes and returns the shared [`ParsedBody`] (neutral [`Value`] or
+/// XML element tree); `emit` reverses the conversion. Ruby adapter classes
+/// registered at runtime stay a Ruby-host boundary; this trait is the
+/// portable equivalent for compiled consumers.
+pub trait CustomAdapter: Send + Sync {
+    /// Parse raw bytes according to the bound declaration.
+    fn parse(&self, declaration: &DocumentDeclaration, input: &[u8]) -> Result<ParsedBody, String>;
+
+    /// Emit a parsed body back to bytes for the bound declaration.
+    fn emit(&self, declaration: &DocumentDeclaration, body: &ParsedBody)
+        -> Result<Vec<u8>, String>;
+}
+
+#[derive(Clone)]
+struct CustomAdapterRef(Arc<dyn CustomAdapter>);
+
+impl std::fmt::Debug for CustomAdapterRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CustomAdapter")
+    }
+}
 
 /// Resolve a format name against the capability matrix. Supported formats
 /// return their capability entry; refused and unknown formats return a
@@ -118,6 +146,7 @@ pub struct RegistryBuilder {
     declarations: BTreeMap<String, DocumentDeclaration>,
     #[cfg(feature = "grammar")]
     grammar_lenses: BTreeMap<String, crate::grammar::GrammarLens>,
+    custom_adapters: BTreeMap<String, CustomAdapterRef>,
 }
 
 impl RegistryBuilder {
@@ -149,7 +178,7 @@ impl RegistryBuilder {
     }
 
     /// Insert or replace a declaration by identifier (and drop any grammar
-    /// lens bound to the replaced identifier).
+    /// lens or custom adapter bound to the replaced identifier).
     pub fn replace(mut self, declaration: DocumentDeclaration) -> Result<Self, RegistryError> {
         let declaration = declaration.normalize()?;
         let id = declaration.id.clone();
@@ -158,16 +187,59 @@ impl RegistryBuilder {
         {
             self.grammar_lenses.remove(&id);
         }
+        self.custom_adapters.remove(&id);
         Ok(self)
     }
 
-    /// Remove a declaration (and any grammar lens bound to it).
+    /// Remove a declaration (and any grammar lens or custom adapter bound to it).
     pub fn unregister(&mut self, id: &str) -> Option<DocumentDeclaration> {
         #[cfg(feature = "grammar")]
         {
             self.grammar_lenses.remove(id);
         }
+        self.custom_adapters.remove(id);
         self.declarations.remove(id)
+    }
+
+    /// Register a custom-format declaration together with its portable
+    /// [`CustomAdapter`]. The declaration must use [`FormatKind::Custom`].
+    pub fn register_custom(
+        self,
+        declaration: DocumentDeclaration,
+        adapter: Arc<dyn CustomAdapter>,
+    ) -> Result<Self, RegistryError> {
+        if declaration.format != FormatKind::Custom {
+            return Err(RegistryError::InvalidDeclaration {
+                id: declaration.id,
+                detail: "register_custom requires format custom".to_owned(),
+            });
+        }
+        let id = declaration.id.clone();
+        let mut builder = self.register(declaration)?;
+        builder
+            .custom_adapters
+            .insert(id, CustomAdapterRef(adapter));
+        Ok(builder)
+    }
+
+    /// Replace a custom-format declaration and bind its portable adapter.
+    pub fn replace_custom(
+        self,
+        declaration: DocumentDeclaration,
+        adapter: Arc<dyn CustomAdapter>,
+    ) -> Result<Self, RegistryError> {
+        if declaration.format != FormatKind::Custom {
+            return Err(RegistryError::InvalidDeclaration {
+                id: declaration.id,
+                detail: "replace_custom requires format custom".to_owned(),
+            });
+        }
+        let id = declaration.id.clone();
+        let mut builder = self.replace(declaration)?;
+        builder
+            .custom_adapters
+            .insert(id, CustomAdapterRef(adapter));
+        Ok(builder)
     }
 
     /// Register a grammar-defined declaration together with its
@@ -215,6 +287,7 @@ impl RegistryBuilder {
             declarations: self.declarations,
             #[cfg(feature = "grammar")]
             grammar_lenses: self.grammar_lenses,
+            custom_adapters: self.custom_adapters,
         }
     }
 }
@@ -225,6 +298,7 @@ pub struct Registry {
     declarations: BTreeMap<String, DocumentDeclaration>,
     #[cfg(feature = "grammar")]
     grammar_lenses: BTreeMap<String, crate::grammar::GrammarLens>,
+    custom_adapters: BTreeMap<String, CustomAdapterRef>,
 }
 
 impl Default for Registry {
@@ -578,13 +652,51 @@ impl Registry {
             FormatKind::Toml => parse_toml(declaration, content),
             FormatKind::Lml => parse_lml(declaration, content),
             FormatKind::Grammar => self.parse_grammar(declaration, content),
-            FormatKind::Custom => Err(parse_error(
-                declaration,
-                crate::capability::clause_detail(
-                    &crate::capability::FORMAT_CUSTOM_ADAPTER,
-                    "custom format has no built-in parser; register a grammar lens or parse externally",
+            FormatKind::Custom => match self.custom_adapters.get(&declaration.id) {
+                Some(adapter) => adapter
+                    .0
+                    .parse(declaration, content)
+                    .map_err(|detail| parse_error(declaration, detail)),
+                None => Err(parse_error(
+                    declaration,
+                    crate::capability::clause_detail(
+                        &crate::capability::FORMAT_CUSTOM_ADAPTER,
+                        "custom format declaration has no bound adapter; register a CustomAdapter or a grammar lens",
+                    ),
+                )),
+            },
+        }
+    }
+
+    /// Whether a custom declaration has a bound portable adapter.
+    pub fn has_custom_adapter(&self, declaration_id: &str) -> bool {
+        self.custom_adapters.contains_key(declaration_id)
+    }
+
+    /// Emit a parsed body through the portable adapter bound to a custom
+    /// declaration. Built-in formats use their generated codecs and lanes, so
+    /// they are refused here by name.
+    pub fn emit(&self, declaration_id: &str, body: &ParsedBody) -> Result<Vec<u8>, RegistryError> {
+        let declaration = self.require_declaration(declaration_id)?;
+        match declaration.format {
+            FormatKind::Custom => match self.custom_adapters.get(declaration_id) {
+                Some(adapter) => adapter
+                    .0
+                    .emit(declaration, body)
+                    .map_err(|detail| parse_error(declaration, detail)),
+                None => Err(parse_error(
+                    declaration,
+                    crate::capability::clause_detail(
+                        &crate::capability::FORMAT_CUSTOM_ADAPTER,
+                        "custom format declaration has no bound adapter; register a CustomAdapter or a grammar lens",
+                    ),
+                )),
+            },
+            other => Err(RegistryError::InvalidRequest {
+                detail: format!(
+                    "portable emit is bound to custom declarations; format {other} uses the built-in codecs"
                 ),
-            )),
+            }),
         }
     }
 

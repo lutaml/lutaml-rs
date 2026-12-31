@@ -116,10 +116,12 @@ fn xml_neutral_input() -> Value {
 #[test]
 fn lane_capability_probes_report_family_availability_and_vocabulary() {
     let caps = capabilities();
-    assert_eq!(caps.len(), 5);
+    assert_eq!(caps.len(), 7);
     assert_eq!(capability(PlanFormat::Xml).family, LaneFamily::Leptris);
     assert_eq!(capability(PlanFormat::Json).family, LaneFamily::Yeptris);
     assert_eq!(capability(PlanFormat::Yaml).family, LaneFamily::Yeptris);
+    assert_eq!(capability(PlanFormat::Yamls).family, LaneFamily::Yeptris);
+    assert_eq!(capability(PlanFormat::Jsonl).family, LaneFamily::Yeptris);
     assert_eq!(capability(PlanFormat::Toml).family, LaneFamily::Teptris);
     assert_eq!(capability(PlanFormat::Hash).family, LaneFamily::Host);
     assert_eq!(

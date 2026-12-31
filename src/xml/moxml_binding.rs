@@ -13,11 +13,11 @@ use crate::contracts::{ContentToken, ContractError, ContractResult, ErrorReason,
 pub use moxml;
 use moxml::document::{
     Attribute, ContentRow, ContentSpec, Document, ElementRow, ElementSpec, ParserPolicy, QName,
-    SerializeOptions, XML_NS,
+    SerializeOptions,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::HashMap;
 
 /// Same limit as the TS runtime: larger inputs never reach the parser.
@@ -68,6 +68,14 @@ impl Where<'_> {
 }
 
 // ------------------------------------------------------------------ reading
+
+/// The Ruby hash-element read shape: plain text, nested element-only content,
+/// or the complex shape (attributes, mixed content, repeated keys).
+pub enum HashNode {
+    Text(String),
+    Nested(Vec<(String, HashNode)>),
+    Complex,
+}
 
 /// A parsed document as batch rows (document order, root = ordinal 0).
 pub struct Doc {
@@ -212,6 +220,65 @@ impl Doc {
         out
     }
 
+    /// Ruby's `map_element` onto a `hash` attribute: each child element's
+    /// local name is a key, its text a string value, and an element-only
+    /// child recurses. Attributes, mixed content and repeated keys are the
+    /// complex shape Ruby represents as arrays of text/attribute hashes and
+    /// this portable reader refuses.
+    pub fn element_hash_node(&self, ord: usize) -> HashNode {
+        match self.hash_children(ord, &self.rows[ord]) {
+            Ok(entries) => HashNode::Nested(entries),
+            Err(()) => HashNode::Complex,
+        }
+    }
+
+    fn hash_children(&self, ord: usize, row: &ElementRow) -> Result<Vec<(String, HashNode)>, ()> {
+        if !row.attributes.is_empty() {
+            return Err(());
+        }
+        let mut entries: Vec<(String, HashNode)> = Vec::new();
+        let mut has_text = false;
+        for kid in &row.content {
+            match kid {
+                ContentRow::Text(t) | ContentRow::CData(t) => {
+                    if !t.trim().is_empty() {
+                        has_text = true;
+                    }
+                }
+                ContentRow::Element(child) => {
+                    let crow = &self.rows[*child];
+                    if !crow.attributes.is_empty() {
+                        return Err(());
+                    }
+                    let key = crow.name.local.clone();
+                    if entries.iter().any(|(existing, _)| existing == &key) {
+                        return Err(());
+                    }
+                    let child_has_elements = crow
+                        .content
+                        .iter()
+                        .any(|k| matches!(k, ContentRow::Element(_)));
+                    let text = self.text_of(*child);
+                    let node = if child_has_elements {
+                        if !text.trim().is_empty() {
+                            return Err(());
+                        }
+                        HashNode::Nested(self.hash_children(*child, crow)?)
+                    } else {
+                        HashNode::Text(text)
+                    };
+                    entries.push((key, node));
+                }
+                _ => {}
+            }
+        }
+        if has_text {
+            return Err(());
+        }
+        let _ = ord;
+        Ok(entries)
+    }
+
     /// First attribute whose local name and namespace are accepted.
     pub fn attribute(&self, ord: usize, names: &[&str], ns: &[&str]) -> Option<&str> {
         self.rows[ord]
@@ -222,23 +289,6 @@ impl Doc {
                     && accepts(ns, a.name.namespace.as_deref().unwrap_or(""))
             })
             .map(|a| a.value.as_str())
-    }
-
-    fn in_scope(&self, mut ord: usize, prefix: Option<&str>) -> Option<String> {
-        if prefix == Some("xml") {
-            return Some(XML_NS.into());
-        }
-        loop {
-            let row = &self.rows[ord];
-            if let Some(d) = row
-                .namespaces
-                .iter()
-                .find(|d| d.prefix.as_deref() == prefix)
-            {
-                return Some(d.uri.clone());
-            }
-            ord = row.parent?;
-        }
     }
 }
 
@@ -629,25 +679,25 @@ pub fn scan(doc: &Doc, ord: usize, spec: &ModelSpec, loc: &str) -> ContractResul
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Str,
+    Temporal,
     Bool,
     Int,
     Decimal,
     Float,
-    QName,
 }
 
 /// Decodes XML text into the member type. `None` is nil: an empty value of any
 /// kind but `Str`.
 pub fn decode<T: DeserializeOwned>(
-    doc: &Doc,
-    ord: usize,
+    _doc: &Doc,
+    _ord: usize,
     kind: Kind,
     text: &str,
     at: &Where<'_>,
 ) -> ContractResult<Option<T>> {
     let t = text.trim();
     let value = match kind {
-        Kind::Str => Value::String(text.into()),
+        Kind::Str | Kind::Temporal => Value::String(text.into()),
         _ if t.is_empty() => return Ok(None),
         Kind::Bool => match t {
             "true" | "1" => Value::Bool(true),
@@ -662,26 +712,6 @@ pub fn decode<T: DeserializeOwned>(
             Value::String(t.strip_prefix('+').unwrap_or(t).into())
         }
         Kind::Decimal | Kind::Float => Value::String(t.into()),
-        Kind::QName => {
-            let (prefix, local) = match t.split_once(':') {
-                Some((p, l)) => (Some(p), l),
-                None => (None, t),
-            };
-            if local.is_empty() || local.contains(':') {
-                return Err(at.fail(ErrorReason::InvalidDocument, "expected a QName"));
-            }
-            let uri = match doc.in_scope(ord, prefix) {
-                Some(uri) => uri,
-                None if prefix.is_none() => String::new(),
-                None => {
-                    return Err(at.fail(
-                        ErrorReason::InvalidDocument,
-                        format!("QName prefix {} is not bound", prefix.unwrap_or("")),
-                    ))
-                }
-            };
-            json!({ "namespace": uri, "local": local })
-        }
     };
     serde_json::from_value(value)
         .map(Some)
@@ -842,6 +872,22 @@ fn leaf(rule: &WElem, text: &str) -> ElementSpec {
     let mut el = ElementSpec::new(named(rule.name, rule.ns.as_ref()));
     if !text.is_empty() {
         el.content.push(text_node(text, rule.cdata));
+    }
+    el
+}
+
+/// Ruby `map_element` onto a `hash` attribute: one child element per hash
+/// key whose text is the value's Ruby `to_s`. The caller supplies the pairs
+/// in hash order; an empty hash yields an empty element (omitted by the
+/// caller when the rule's empty policy is omit).
+pub fn hash_element(rule: &WElem, pairs: &[(String, String)]) -> ElementSpec {
+    let mut el = ElementSpec::new(named(rule.name, rule.ns.as_ref()));
+    for (key, text) in pairs {
+        let mut child = ElementSpec::new(QName::local(key.as_str()));
+        if !text.is_empty() {
+            child.content.push(text_node(text, rule.cdata));
+        }
+        el.content.push(ContentSpec::Element(child));
     }
     el
 }
@@ -1110,19 +1156,159 @@ pub fn encode<T: Serialize>(x: &T, kind: Kind, id: &str, member: &str) -> Contra
     };
     let value = serde_json::to_value(x).map_err(|e| bad(&e.to_string()))?;
     match (kind, value) {
+        (Kind::Temporal, Value::String(s)) => Ok(s
+            .strip_suffix("+00:00")
+            .map_or_else(|| s.clone(), |prefix| format!("{prefix}Z"))),
         (_, Value::String(s)) => Ok(s),
         (_, Value::Bool(b)) => Ok(b.to_string()),
         (_, Value::Number(n)) => Ok(n.to_string()),
-        (Kind::QName, Value::Object(o)) => match (o.get("namespace"), o.get("local")) {
-            (Some(Value::String(ns)), Some(Value::String(local))) if ns.is_empty() => {
-                Ok(local.clone())
-            }
-            (Some(Value::String(_)), Some(Value::String(_))) => Err(bad(
-                "a namespaced QName needs a prefix binding that no mapping declares",
-            )),
-            _ => Err(bad("malformed QName value")),
-        },
         _ => Err(bad("value has no XML text form")),
+    }
+}
+
+/// Ruby `to_xml(declaration: ...)` selector. `Preserve` keeps a parsed
+/// declaration; a freshly built model has none, so it emits none.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum XmlDeclarationOption {
+    #[default]
+    Preserve,
+    True,
+    False,
+    Version(String),
+}
+
+impl Serialize for XmlDeclarationOption {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::True => serializer.serialize_bool(true),
+            Self::False => serializer.serialize_bool(false),
+            Self::Preserve => serializer.serialize_str("preserve"),
+            Self::Version(version) => serializer.serialize_str(version),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for XmlDeclarationOption {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            Bool(bool),
+            Text(String),
+        }
+        Ok(match Wire::deserialize(deserializer)? {
+            Wire::Bool(true) => Self::True,
+            Wire::Bool(false) => Self::False,
+            Wire::Text(text) if text == "preserve" => Self::Preserve,
+            Wire::Text(version) => Self::Version(version),
+        })
+    }
+}
+
+/// Ruby `to_xml(standalone: ...)` value.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum XmlStandaloneOption {
+    #[default]
+    Preserve,
+    Yes,
+    No,
+    Text(String),
+}
+
+impl Serialize for XmlStandaloneOption {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Yes => serializer.serialize_bool(true),
+            Self::No => serializer.serialize_bool(false),
+            Self::Preserve => serializer.serialize_str("preserve"),
+            Self::Text(text) => serializer.serialize_str(text),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for XmlStandaloneOption {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            Bool(bool),
+            Text(String),
+        }
+        Ok(match Wire::deserialize(deserializer)? {
+            Wire::Bool(true) => Self::Yes,
+            Wire::Bool(false) => Self::No,
+            Wire::Text(text) if text == "preserve" => Self::Preserve,
+            Wire::Text(text) => Self::Text(text),
+        })
+    }
+}
+
+/// Ruby `to_xml(doctype: { name:, public_id:, system_id: })`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct XmlDoctypeOptions {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_id: Option<String>,
+}
+
+/// Ruby XML document serialization options (`to_xml` keyword arguments).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct XmlSerializeOptions {
+    pub declaration: Option<XmlDeclarationOption>,
+    pub encoding: Option<String>,
+    pub standalone: Option<XmlStandaloneOption>,
+    pub doctype: Option<XmlDoctypeOptions>,
+    pub omit_doctype: bool,
+    /// `None` keeps the Ruby default of two spaces; `Some(0)` writes compact
+    /// content with no inserted newlines.
+    pub indent: Option<usize>,
+    /// Default `"\n"`; `"\r\n"` applies CRLF across the whole document.
+    pub line_ending: Option<String>,
+}
+
+impl XmlSerializeOptions {
+    fn include_declaration(&self) -> bool {
+        match &self.declaration {
+            Some(XmlDeclarationOption::True | XmlDeclarationOption::Version(_)) => true,
+            // Ruby's `elsif options[:encoding]` forces a declaration even
+            // when an explicit `declaration: false` or `:preserve` was given.
+            _ => self.encoding.is_some(),
+        }
+    }
+
+    fn declaration_version(&self) -> String {
+        match &self.declaration {
+            Some(XmlDeclarationOption::Version(version)) => version.clone(),
+            _ => "1.0".to_owned(),
+        }
+    }
+
+    fn declaration_encoding(&self) -> Option<String> {
+        Some(self.encoding.clone().unwrap_or_else(|| "UTF-8".to_owned()))
+    }
+
+    fn standalone_value(&self) -> Option<String> {
+        match &self.standalone {
+            Some(XmlStandaloneOption::Yes) => Some("yes".to_owned()),
+            Some(XmlStandaloneOption::No) => Some("no".to_owned()),
+            Some(XmlStandaloneOption::Text(text)) => Some(text.clone()),
+            Some(XmlStandaloneOption::Preserve) | None => None,
+        }
+    }
+
+    fn indent_level(&self) -> Option<usize> {
+        match self.indent {
+            Some(0) => None,
+            Some(level) => Some(level),
+            None => Some(2),
+        }
+    }
+
+    fn line_ending_text(&self) -> &str {
+        self.line_ending.as_deref().unwrap_or("\n")
     }
 }
 
@@ -1130,6 +1316,16 @@ pub fn encode<T: Serialize>(x: &T, kind: Kind, id: &str, member: &str) -> Contra
 /// content with two spaces like Ruby's default XML writer and keeping mixed
 /// content compact.
 pub fn to_xml(id: &str, root: ElementSpec) -> ContractResult<String> {
+    to_xml_with_options(id, root, &XmlSerializeOptions::default())
+}
+
+/// Serializes a built element with Ruby's XML document options (declaration,
+/// encoding, standalone, doctype, indentation and line endings).
+pub fn to_xml_with_options(
+    id: &str,
+    root: ElementSpec,
+    options: &XmlSerializeOptions,
+) -> ContractResult<String> {
     let bad = |e: moxml::document::Error| {
         fail(
             ErrorReason::NotSerializable,
@@ -1140,15 +1336,51 @@ pub fn to_xml(id: &str, root: ElementSpec) -> ContractResult<String> {
             e.to_string(),
         )
     };
-    Document::build(root)
-        .map_err(bad)?
+    let include_declaration = options.include_declaration();
+    let mut document = Document::build(root).map_err(bad)?;
+    if include_declaration {
+        document
+            .create_declaration(
+                &options.declaration_version(),
+                options.declaration_encoding().as_deref(),
+                options.standalone_value().as_deref(),
+            )
+            .map_err(bad)?;
+    }
+    let mut include_doctype = false;
+    if !options.omit_doctype {
+        if let Some(doctype) = &options.doctype {
+            document
+                .create_doctype(
+                    &doctype.name,
+                    doctype.public_id.as_deref(),
+                    doctype.system_id.as_deref(),
+                )
+                .map_err(bad)?;
+            include_doctype = true;
+        }
+    }
+    let serialized = document
         .to_xml_with(&SerializeOptions {
-            xml_declaration: false,
+            xml_declaration: include_declaration,
+            preserve_declaration: false,
             expand_empty: false,
-            indent: Some(2),
+            indent: options.indent_level(),
+            include_doctype,
             ..SerializeOptions::default()
         })
-        .map_err(bad)
+        .map_err(bad)?;
+    let mut output = serialized;
+    // Ruby applies `line_ending` only on the declaration/doctype document
+    // path; a plain element-only render keeps LF.
+    if include_declaration || include_doctype {
+        output.push('\n');
+        let line_ending = options.line_ending_text();
+        if line_ending != "\n" {
+            output = output.replace('\n', line_ending);
+        }
+    }
+    Ok(output)
 }
 
 pub fn check_projection(projection: &super::contract::Projection, id: &str) -> ContractResult<()> {

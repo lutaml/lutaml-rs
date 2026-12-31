@@ -573,6 +573,26 @@ impl Executor {
     ) -> Result<Vec<u8>, ExecutionError> {
         crate::lanes::emit_lane(self, graph, plan_id, document)
     }
+
+    /// Hydrate every document of a stream plan (`jsonl`, `yamls`).
+    pub fn hydrate_stream_lane(
+        &self,
+        graph: &PlanGraph,
+        plan_id: &str,
+        input: &[u8],
+    ) -> Result<Vec<HydratedDocument>, ExecutionError> {
+        crate::lanes::hydrate_stream_lane(self, graph, plan_id, input)
+    }
+
+    /// Emit documents through a stream plan (`jsonl`, `yamls`).
+    pub fn emit_stream_lane(
+        &self,
+        graph: &PlanGraph,
+        plan_id: &str,
+        documents: &[HydratedDocument],
+    ) -> Result<Vec<u8>, ExecutionError> {
+        crate::lanes::emit_stream_lane(self, graph, plan_id, documents)
+    }
 }
 
 impl fmt::Debug for Executor {
@@ -617,6 +637,11 @@ pub enum ExecutionError {
         plan_id: String,
     },
     Fallback {
+        plan_id: String,
+        detail: String,
+    },
+    /// A polymorphic member document carried no matching discriminator value.
+    UnknownDiscriminator {
         plan_id: String,
         detail: String,
     },
@@ -674,6 +699,9 @@ impl fmt::Display for ExecutionError {
             }
             Self::Fallback { plan_id, detail } => {
                 write!(f, "plan {plan_id}: fallback to interpretive walk: {detail}")
+            }
+            Self::UnknownDiscriminator { plan_id, detail } => {
+                write!(f, "plan {plan_id}: unknown discriminator: {detail}")
             }
             Self::Cast {
                 builtin,

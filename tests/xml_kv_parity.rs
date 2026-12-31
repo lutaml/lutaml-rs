@@ -308,6 +308,41 @@ fn kv_yaml_lane_matches_ruby_fixtures_canonically() {
     }
 }
 
+#[test]
+fn kv_hash_lane_matches_ruby_fixtures() {
+    let data = fixture();
+    let executor = Executor::new();
+    for case in data["kv"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let mut graph = graph_from(case);
+        for plan in graph.plans.values_mut() {
+            plan.format = PlanFormat::Hash;
+        }
+        graph.validate().unwrap();
+        let plan_id = case["plan_id"].as_str().unwrap();
+        let expected_json = case["expected_json"].as_str().unwrap();
+        let input = case["input"].as_str().unwrap();
+        let hydrated = executor
+            .hydrate_lane(&graph, plan_id, input.as_bytes())
+            .unwrap_or_else(|e| panic!("{name}: Hash lane hydrate failed: {e}"));
+        let bytes = executor
+            .emit_lane(&graph, plan_id, &hydrated)
+            .unwrap_or_else(|e| panic!("{name}: Hash lane emit failed: {e}"));
+        assert_eq!(
+            std::str::from_utf8(&bytes).unwrap(),
+            expected_json,
+            "{name}: Hash lane bytes differ from Ruby"
+        );
+        if let Some(expected_hash) = case.get("expected_hash").and_then(Json::as_str) {
+            assert_eq!(
+                Value::parse_json(std::str::from_utf8(&bytes).unwrap()).unwrap(),
+                Value::parse_json(expected_hash).unwrap(),
+                "{name}: Hash lane value differs from Ruby"
+            );
+        }
+    }
+}
+
 #[cfg(feature = "toml")]
 #[test]
 fn kv_toml_lane_matches_ruby_fixtures_canonically() {
@@ -396,17 +431,16 @@ fn xml_refusal_clauses_are_named_and_exact() {
     use lutaml_rs::contracts::TypeBindings;
     let bindings = TypeBindings::new();
 
-    // xml.spelling_row: serialize-shaped refusal for multi-spelling rows.
+    // Multi-spelling rows execute on both directions: hydration groups all
+    // declared spellings and emission serializes under the first declared
+    // spelling (Ruby's interpretive serializer), so neither gate refuses.
     let spelling_graph = xml_plan(vec![XmlRow {
         kind: XmlRowKind::Spelling,
         attribute: Some("a".into()),
         spelling: vec!["a".into(), "alias".into()],
         ..XmlRow::default()
     }]);
-    let serialization = spelling_graph.xml_serialization_refusals();
-    assert_eq!(single_clause(&serialization), RefusalClause::XmlSpellingRow);
-    assert_eq!(serialization[0].clause_id(), "xml.spelling_row");
-    // Hydration executes spelling rows.
+    assert!(spelling_graph.xml_serialization_refusals().is_empty());
     assert!(spelling_graph.xml_hydration_refusals(&bindings).is_empty());
 
     // Row kind refusals.
@@ -714,7 +748,6 @@ fn kv_refusal_clauses_are_named_and_exact() {
 fn lane_capability_probes_expose_named_clauses() {
     let xml = lutaml_rs::lanes::capability(PlanFormat::Xml);
     for clause in [
-        RefusalClause::XmlSpellingRow,
         RefusalClause::XmlCollectionCbRow,
         RefusalClause::XmlChildDeferredRow,
         RefusalClause::XmlCustomMethodRow,

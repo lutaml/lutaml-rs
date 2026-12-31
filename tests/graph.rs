@@ -1746,31 +1746,13 @@ fn graph_delta_put_matches_full_snapshot_and_refuses_unsupported_changes() {
 }
 
 #[test]
-fn editing_followup_surfaces_are_named_refusals() {
-    use lutaml_rs::edit::{
-        unsupported_clause, HOST_DELTA_PUT_UNSUPPORTED, PATH_FILTER_UNSUPPORTED,
-        PATH_PATCH_WIRE_UNSUPPORTED,
-    };
-    assert_eq!(
-        unsupported_clause("path_filter"),
-        Some(PATH_FILTER_UNSUPPORTED)
-    );
-    assert_eq!(
-        unsupported_clause("path_patch_wire"),
-        Some(PATH_PATCH_WIRE_UNSUPPORTED)
-    );
-    assert_eq!(
-        unsupported_clause("host_delta_put"),
-        Some(HOST_DELTA_PUT_UNSUPPORTED)
-    );
-    assert_eq!(PATH_FILTER_UNSUPPORTED, "edit.path_filter_unsupported");
-    assert_eq!(
-        PATH_PATCH_WIRE_UNSUPPORTED,
-        "edit.path_patch_wire_unsupported"
-    );
-    assert_eq!(
-        HOST_DELTA_PUT_UNSUPPORTED,
-        "edit.host_delta_put_unsupported"
-    );
+fn editing_surfaces_no_longer_use_refusal_clauses() {
+    use lutaml_rs::edit::unsupported_clause;
+    // Path filters/globs/deep wildcards, the Path::Patch wire and host delta
+    // put are implemented in `graph::query`, `edit::patch` and the portable
+    // wasm runtime; no named refusal clause remains for them.
+    for surface in ["path_filter", "path_patch_wire", "host_delta_put"] {
+        assert_eq!(unsupported_clause(surface), None, "{surface}");
+    }
     assert_eq!(unsupported_clause("unknown"), None);
 }

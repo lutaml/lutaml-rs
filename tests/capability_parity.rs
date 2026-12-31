@@ -81,7 +81,10 @@ fn capability_matrices_are_complete_and_lookup_by_alias_and_clause() {
         assert!(!entry.scope.is_empty(), "{}", entry.id);
         assert!(!entry.evidence.is_empty(), "{}", entry.id);
         assert_eq!(
-            entry.status == CapabilityStatus::Refused,
+            matches!(
+                entry.status,
+                CapabilityStatus::Refused | CapabilityStatus::RubyHostOnly
+            ),
             entry.clause.is_some(),
             "{} refusal clause invariant",
             entry.id
@@ -103,8 +106,10 @@ fn capability_matrices_are_complete_and_lookup_by_alias_and_clause() {
 
     assert_eq!(
         supported_formats(),
-        &["xml", "json", "yaml", "toml", "hash"]
+        &["xml", "json", "yaml", "yamls", "jsonl", "toml", "hash"]
     );
+    assert_eq!(capability_plan_format("jsonl").unwrap(), PlanFormat::Jsonl);
+    assert_eq!(capability_plan_format("yamls").unwrap(), PlanFormat::Yamls);
     for name in [
         "xml",
         "json",
@@ -147,7 +152,8 @@ fn capability_matrices_are_complete_and_lookup_by_alias_and_clause() {
         assert_eq!(entry.id, expected, "{query}");
     }
     assert!(refusal_clause("union").is_none());
-    assert_eq!(refusal_clause("jsonl").unwrap().id, "format.jsonl");
+    assert!(refusal_clause("jsonl").is_none());
+    assert!(refusal_clause("yamls").is_none());
     assert!(refusal_clause("model.enums").is_none());
     let structured = refuse("model.consolidation", "probe detail").unwrap();
     assert!(structured
@@ -458,12 +464,6 @@ fn unsupported_model_features_refuse_with_stable_named_clauses() {
             "model.value-map",
         ),
         (
-            "evolution",
-            json!(["v2"]),
-            ErrorReason::UnsupportedMapping,
-            "model.evolution",
-        ),
-        (
             "validation_framework",
             json!({"profiles": []}),
             ErrorReason::UnsupportedMapping,
@@ -530,6 +530,12 @@ fn unsupported_model_features_refuse_with_stable_named_clauses() {
             json!({"class": "Drop"}),
             ErrorReason::UnsupportedMapping,
             "model.liquid",
+        ),
+        (
+            "evolution",
+            json!(["v2"]),
+            ErrorReason::UnsupportedMapping,
+            "model.evolution",
         ),
     ];
     for (key, value, reason, clause) in attribute_cases {
@@ -625,6 +631,8 @@ fn supported_formats_round_trip_through_the_plan_executor() {
         ("json", PlanFormat::Json),
         ("yaml", PlanFormat::Yaml),
         ("yml", PlanFormat::Yaml),
+        ("yamls", PlanFormat::Yamls),
+        ("jsonl", PlanFormat::Jsonl),
         ("toml", PlanFormat::Toml),
         ("hash", PlanFormat::Hash),
     ] {
@@ -674,6 +682,8 @@ fn supported_formats_round_trip_through_the_plan_executor() {
     for format in [
         PlanFormat::Json,
         PlanFormat::Yaml,
+        PlanFormat::Yamls,
+        PlanFormat::Jsonl,
         PlanFormat::Toml,
         PlanFormat::Hash,
     ] {
@@ -794,51 +804,54 @@ fn supported_formats_round_trip_through_the_plan_executor() {
 }
 
 #[test]
-fn unsupported_formats_refuse_with_named_clauses_without_silent_fallback() {
-    let cases = [
-        ("jsonl", "format.jsonl"),
-        ("JSON Lines", "format.jsonl"),
-        ("yamls", "format.yamls"),
-        ("yaml_streams", "format.yamls"),
-        ("jsonld", "format.jsonld"),
-        ("JSON-LD", "format.jsonld"),
-        ("yamlld", "format.yamlld"),
-        ("YAML-LD", "format.yamlld"),
-        ("rdf", "format.rdf"),
-        ("turtle", "format.turtle"),
-        ("vformat", "format.vformat"),
-        ("custom-adapter", "format.custom-adapter"),
-        ("serialization-profile", "format.serialization-profile"),
-        ("json.generator-options", "format.json.generator-options"),
-        ("xml.document-options", "format.xml.document-options"),
-        ("adapters.engine-selection", "format.engine-selection"),
-        ("vcard", "format.vcard"),
-        ("vobject", "format.vobject"),
-    ];
-    for (name, clause_id) in cases {
+fn unsupported_formats_refuse_and_implemented_boundaries_are_recorded() {
+    // Stream formats are compiled plan formats now: supported, with no refusal clause.
+    for (name, plan_format) in [
+        ("jsonl", PlanFormat::Jsonl),
+        ("JSON Lines", PlanFormat::Jsonl),
+        ("yamls", PlanFormat::Yamls),
+        ("yaml_streams", PlanFormat::Yamls),
+    ] {
         let entry = lookup(name).unwrap_or_else(|| panic!("missing entry for {name}"));
-        assert_eq!(entry.status, CapabilityStatus::Refused, "{name}");
-        assert_eq!(entry.clause.unwrap().id, clause_id, "{name}");
+        assert_eq!(entry.status, CapabilityStatus::Supported, "{name}");
+        assert!(entry.clause.is_none(), "{name}");
+        assert!(lutaml_rs::capability::format_refusal(name).is_none(), "{name}");
+        assert_eq!(capability_plan_format(name).unwrap(), plan_format, "{name}");
+    }
 
-        let refusal = require_format(name).unwrap_err();
-        assert_eq!(refusal.clause_id(), clause_id, "{name}");
-        assert_eq!(refusal.feature, name);
-        assert_eq!(parse_refusal_clause(&refusal.line()), Some(clause_id));
-        assert!(refusal
-            .line()
-            .contains(&format!("refused clause {clause_id}:")));
-        let error = refusal.to_contract_error(ErrorReason::UnsupportedFormat);
-        assert_eq!(error.reason, ErrorReason::UnsupportedFormat);
-        assert_eq!(error.refusal_clause(), Some(clause_id));
-
-        let plan_refusal = capability_plan_format(name).unwrap_err();
-        assert_eq!(plan_refusal.clause_id(), clause_id, "{name}");
-        let registry_refusal = registry_format_capability(name).unwrap_err();
-        assert_eq!(registry_refusal.clause_id(), clause_id, "{name}");
-        assert_eq!(
-            lutaml_rs::capability::format_refusal(name).unwrap().id,
-            clause_id,
+    // Implemented boundaries carry a truthful status without a refusal clause.
+    // None is a compiled plan format: their codec/adapter APIs are Rust modules,
+    // so plan-format selection still refuses with the unsupported-format clause.
+    let implemented = [
+        ("jsonld", CapabilityStatus::Partial),
+        ("JSON-LD", CapabilityStatus::Partial),
+        ("yamlld", CapabilityStatus::Partial),
+        ("YAML-LD", CapabilityStatus::Partial),
+        ("rdf", CapabilityStatus::Partial),
+        ("turtle", CapabilityStatus::Partial),
+        ("vformat", CapabilityStatus::Partial),
+        ("vcard", CapabilityStatus::Partial),
+        ("vobject", CapabilityStatus::Partial),
+        ("custom-adapter", CapabilityStatus::Partial),
+        ("serialization-profile", CapabilityStatus::Partial),
+        ("json.generator-options", CapabilityStatus::Supported),
+        ("xml.document-options", CapabilityStatus::Partial),
+        ("adapters.engine-selection", CapabilityStatus::Partial),
+    ];
+    for (name, status) in implemented {
+        let entry = lookup(name).unwrap_or_else(|| panic!("missing entry for {name}"));
+        assert_eq!(entry.status, status, "{name}");
+        assert!(entry.clause.is_none(), "{name} keeps a refusal clause");
+        assert!(require_format(name).is_ok(), "{name}");
+        assert!(registry_format_capability(name).is_ok(), "{name}");
+        assert!(
+            lutaml_rs::capability::format_refusal(name).is_none(),
             "{name}"
+        );
+        assert_eq!(
+            capability_plan_format(name).unwrap_err().clause_id(),
+            "format.unsupported",
+            "{name} has no compiled plan format"
         );
     }
 
@@ -854,8 +867,8 @@ fn unsupported_formats_refuse_with_named_clauses_without_silent_fallback() {
         "format.unsupported"
     );
 
-    // A registry custom declaration remains detection-only; parsing refuses
-    // with the custom-adapter clause marker.
+    // A registry custom declaration without a bound adapter refuses with the
+    // narrowed custom-adapter clause marker.
     let custom = RegistryBuilder::new()
         .register(DocumentDeclaration::new("custom", FormatKind::Custom).with_extensions(["cst"]))
         .unwrap()
@@ -869,4 +882,103 @@ fn unsupported_formats_refuse_with_named_clauses_without_silent_fallback() {
         }
         other => panic!("unexpected custom parse error: {other:?}"),
     }
+}
+
+#[test]
+fn model_semantics_host_only_and_partial_classifications_are_explicit() {
+    use lutaml_rs::capability::{check_feature, clause_by_id, refusal_for};
+
+    // Implemented declarative subsets: partial without a refusal clause.
+    for (query, id) in [
+        ("value-map", "model.value-map"),
+        ("validation-framework", "model.validation-framework"),
+        ("inheritance", "model.inheritance-merge"),
+        ("evolution", "model.evolution"),
+    ] {
+        let entry = lookup(query).unwrap_or_else(|| panic!("missing {query}"));
+        assert_eq!(entry.id, id, "{query}");
+        assert_eq!(entry.status, CapabilityStatus::Partial, "{id}");
+        assert!(entry.clause.is_none(), "{id}");
+        assert!(refusal_for(query).is_none(), "{id}");
+    }
+    // Executable Ruby constructs: ruby-host-only with their stable clauses.
+    for (query, id, clause) in [
+        (
+            "lambda_default",
+            "model.executable-default",
+            "model.executable-default",
+        ),
+        ("with", "model.custom-method", "model.custom-method"),
+        (
+            "value_transformer",
+            "model.value-transformer",
+            "model.value-transformer",
+        ),
+        ("delegate", "model.delegate", "model.delegate"),
+        (
+            "derived",
+            "model.derived-attribute",
+            "model.derived-attribute",
+        ),
+        (
+            "evolution-executable",
+            "model.evolution-executable",
+            "model.evolution-executable",
+        ),
+    ] {
+        let entry = lookup(query).unwrap_or_else(|| panic!("missing {query}"));
+        assert_eq!(entry.id, id, "{query}");
+        assert_eq!(entry.status, CapabilityStatus::RubyHostOnly, "{id}");
+        assert_eq!(entry.clause.unwrap().id, clause, "{id}");
+        assert!(refusal_for(query).is_some(), "{id}");
+        assert!(check_feature(query).is_err(), "{id}");
+        assert!(clause_by_id(clause).is_some(), "{id}");
+        assert!(refuse(query, "probe")
+            .unwrap()
+            .line()
+            .contains(&format!("refused clause {clause}:")));
+    }
+    // Detached stable clauses still parse and resolve for LML member refusals.
+    for clause in [
+        "model.when-attribute",
+        "model.value-map",
+        "model.inheritance-merge",
+        "model.evolution",
+        "model.validation-framework",
+    ] {
+        assert!(clause_by_id(clause).is_some(), "{clause}");
+    }
+    let mut when_bundle = base_bundle();
+    when_bundle["models"]["Example::Node@default"]["attributes"][0]["when_attribute"] =
+        json!({"type": "x"});
+    assert_eq!(
+        load_error(&when_bundle).refusal_clause(),
+        Some("model.when-attribute")
+    );
+
+    // Declarative evolution is accepted; malformed descriptors and executable
+    // `wire_merge with:` blocks are rejected by name.
+    let mut bundle = base_bundle();
+    bundle["models"]["Example::Node@default"]["evolution"] = json!({
+        "from": "Example::Node@default",
+        "steps": [
+            {"kind": "wire_rename", "from": "old", "to": "value"},
+            {"kind": "wire_move", "from": "value", "to": "nested.value"},
+            {"kind": "wire_merge", "from": ["a", "b"], "to": "merged"},
+            {"kind": "wire_drop", "keys": ["old"]}
+        ]
+    });
+    assert!(PortableDeclaration::load_json(&bundle.to_string()).is_ok());
+    let mut malformed = bundle.clone();
+    malformed["models"]["Example::Node@default"]["evolution"]["steps"][2]["with"] = json!("proc");
+    let error = load_error(&malformed);
+    assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+    assert_eq!(error.refusal_clause(), Some("model.evolution-executable"));
+    let mut bad_shape = base_bundle();
+    bad_shape["models"]["Example::Node@default"]["evolution"] = json!(["v2"]);
+    assert_eq!(load_error(&bad_shape).reason, ErrorReason::InvalidDocument);
+    let mut dangling = bundle.clone();
+    dangling["models"]["Example::Node@default"]["evolution"]["from"] = json!("Missing@default");
+    let error = load_error(&dangling);
+    assert_eq!(error.reason, ErrorReason::DanglingReference);
 }

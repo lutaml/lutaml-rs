@@ -25,8 +25,8 @@ Tests:: `tests/xml_kv_parity.rs`, `tests/serialization_lanes.rs`, and `tests/pla
 | XML spelling rows
 | `map_element` with alternate spellings
 | `XmlRowKind::Spelling` hydration and first-spelling emission
-| parity (hydration) / named refusal (multi-spelling emission)
-| Hydration groups every declared spelling per attribute in declaration then document order. Emission uses the first declared spelling; serialization gates with `xml.spelling_row` when a row declares alternates.
+| parity
+| Hydration groups every declared spelling per attribute in declaration then document order. Emission uses the first declared spelling, matching Ruby's interpretive serializer (`xml_spelling_rows` fixture: `<alias>` reads and re-emits as `<name>`); spelling rows execute in both the plan executor and the LML XML executor without a refusal gate.
 
 | XML namespace forms
 | `xml:` namespace declarations, `element_form_default`, unqualified and exact forms
@@ -117,8 +117,6 @@ maps (`omitted` and `nil`), and polymorphic dispatch.
 
 XML:
 
-* `xml.spelling_row` — serialization of a row declaring alternate spellings
-  (hydration executes all spellings).
 * `xml.collection_cb_row`, `xml.child_deferred_row`, `xml.custom_method_row`,
   `xml.polymorphic_row`, `xml.wildcard_any_row` — row kinds that require Ruby
   callbacks or unbound runtime behavior.
@@ -149,20 +147,29 @@ Key-value:
   no-null constraints.
 * `kv.unsupported_shape` — generic key-value refusal fallback.
 
-== Remaining gaps
+== Remaining gaps and Ruby-host-only boundaries
 
-* Custom serialization methods and runtime value-map overrides are refused by
-  name rather than executed natively; the Ruby lane remains authoritative for
-  those models.
-* Multi-spelling serialization selects the first declared spelling in the
-  native lane; models that must round-trip a non-first spelling use the Ruby
-  lane.
-* Keyed child-map/RootMap plans execute the key-value transformation under the
-  neutral plan row shape; Ruby's bespoke collection callbacks remain refused.
+* Custom serialization methods (`kv.custom_method`) and runtime value-map
+  overrides (`kv.runtime_value_map_override`) are refused by name rather than
+  executed natively; these are Ruby host hooks (the Ruby lane remains
+  authoritative for those models).
+* Multi-spelling rows follow Ruby's interpretive serializer exactly: hydration
+  accepts every declared spelling in spelling-group order and emission uses
+  the first declared spelling, so a non-first input spelling normalizes to the
+  first on round-trip (verified by `xml_spelling_rows`). Instance-dependent
+  namespaced spellings still refuse with `xml.instance_dependent_spelling`.
+* Keyed child-map/RootMap plans execute the declarative key-value
+  transformation under the neutral plan row shape; Ruby's bespoke collection
+  callbacks (custom collection classes and instance mappings) are classified
+  `ruby-host-only` (`custom-collections`).
 * XML document options (declaration, encoding, custom formatting controls) are
   compile-time host adapter settings and are not represented in the plan
-  graph. The generated XML codec follows Ruby's default layout: element-only
-  content is indented by two spaces, while mixed or text content stays compact.
-  Ordered-content tokens are captured whenever the model declares
-  `ordered_content`, including source mappings that omit the explicit
-  `mixed_content` flag.
+  graph (`format.xml.document-options`, ruby-host-only). The generated XML
+  codec follows Ruby's default layout: element-only content is indented by two
+  spaces, while mixed or text content stays compact. Ordered-content tokens
+  are captured whenever the model declares `ordered_content`, including source
+  mappings that omit the explicit `mixed_content` flag.
+* A `hash` attribute mapped to an XML element follows Ruby's child-element
+  shape (each child local name is a key with text value, recursively); the
+  complex Ruby shape with attributes, mixed content or repeated keys refuses
+  by name.

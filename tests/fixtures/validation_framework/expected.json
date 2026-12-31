@@ -1,0 +1,75 @@
+{
+  "issue_full": {
+    "severity": "error",
+    "code": "TEST-001",
+    "message": "Something is wrong",
+    "location": "file.xml",
+    "line": 42,
+    "suggestion": "Fix it"
+  },
+  "issue_minimal": {
+    "severity": "warning",
+    "code": "W",
+    "message": "m"
+  },
+  "issue_nil_severity": {
+    "code": "T",
+    "message": "m"
+  },
+  "issue_null_line": {
+    "severity": "info",
+    "code": "I",
+    "message": "m"
+  },
+  "layer": {
+    "name": "Structure",
+    "status": "fail",
+    "duration_ms": 15,
+    "issues": [
+      {
+        "severity": "error",
+        "code": "TEST-001",
+        "message": "Something is wrong",
+        "location": "file.xml",
+        "line": 42,
+        "suggestion": "Fix it"
+      }
+    ]
+  },
+  "layer_empty": {
+    "name": "x",
+    "status": "pass"
+  },
+  "report_fixed_timestamp": {
+    "source": "test.xml",
+    "timestamp": "2026-01-02T03:04:05Z",
+    "valid": true,
+    "duration_ms": 50,
+    "layers": [
+      {
+        "name": "Structure",
+        "status": "fail",
+        "duration_ms": 15,
+        "issues": [
+          {
+            "severity": "error",
+            "code": "TEST-001",
+            "message": "Something is wrong",
+            "location": "file.xml",
+            "line": 42,
+            "suggestion": "Fix it"
+          }
+        ]
+      }
+    ]
+  },
+  "remediation": {
+    "success": true,
+    "message": "Fixed",
+    "fixed_codes": ["DOC-020", "DOC-030"]
+  },
+  "remediation_no_codes": {
+    "success": false,
+    "message": "nope"
+  }
+}

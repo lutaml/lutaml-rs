@@ -1,0 +1,611 @@
+{
+  "lml_bundle": 1,
+  "roots": [
+    "BuiltinParity::NumberFacets@default",
+    "BuiltinParity::Scalars@default",
+    "BuiltinParity::StringFacets@default",
+    "BuiltinParity::TemporalFacets@default"
+  ],
+  "models": {
+    "BuiltinParity::Scalars@default": {
+      "lml": 2,
+      "model": "BuiltinParity::Scalars",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "text",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "flag",
+          "type": {
+            "kind": "builtin",
+            "name": "boolean"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "whole",
+          "type": {
+            "kind": "builtin",
+            "name": "integer"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "positive",
+          "type": {
+            "kind": "builtin",
+            "name": "positive_integer"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "nonneg",
+          "type": {
+            "kind": "builtin",
+            "name": "non_negative_integer"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "decimal",
+          "type": {
+            "kind": "builtin",
+            "name": "decimal"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "ratio",
+          "type": {
+            "kind": "builtin",
+            "name": "float"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "symbol",
+          "type": {
+            "kind": "builtin",
+            "name": "symbol"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "host",
+          "type": {
+            "kind": "builtin",
+            "name": "hostname"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "token",
+          "type": {
+            "kind": "builtin",
+            "name": "token"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "ids",
+          "type": {
+            "kind": "builtin",
+            "name": "idrefs"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "nmtokens",
+          "type": {
+            "kind": "builtin",
+            "name": "nmtokens"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "payload",
+          "type": {
+            "kind": "builtin",
+            "name": "hash"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "text"
+              ],
+              "to": "text"
+            },
+            {
+              "key": [
+                "flag"
+              ],
+              "to": "flag"
+            },
+            {
+              "key": [
+                "whole"
+              ],
+              "to": "whole"
+            },
+            {
+              "key": [
+                "positive"
+              ],
+              "to": "positive"
+            },
+            {
+              "key": [
+                "nonneg"
+              ],
+              "to": "nonneg"
+            },
+            {
+              "key": [
+                "decimal"
+              ],
+              "to": "decimal"
+            },
+            {
+              "key": [
+                "ratio"
+              ],
+              "to": "ratio"
+            },
+            {
+              "key": [
+                "symbol"
+              ],
+              "to": "symbol"
+            },
+            {
+              "key": [
+                "host"
+              ],
+              "to": "host"
+            },
+            {
+              "key": [
+                "token"
+              ],
+              "to": "token"
+            },
+            {
+              "key": [
+                "ids"
+              ],
+              "to": "ids"
+            },
+            {
+              "key": [
+                "nmtokens"
+              ],
+              "to": "nmtokens"
+            },
+            {
+              "key": [
+                "payload"
+              ],
+              "to": "payload"
+            }
+          ]
+        }
+      }
+    },
+    "BuiltinParity::StringFacets@default": {
+      "lml": 2,
+      "model": "BuiltinParity::StringFacets",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "slug",
+          "type": {
+            "kind": "value",
+            "id": "BuiltinParity::Slug@default"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "code",
+          "type": {
+            "kind": "value",
+            "id": "BuiltinParity::Code@default"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "spaced",
+          "type": {
+            "kind": "value",
+            "id": "BuiltinParity::Spaced@default"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "status",
+          "type": {
+            "kind": "value",
+            "id": "BuiltinParity::Status@default"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "kind",
+          "type": {
+            "kind": "value",
+            "id": "BuiltinParity::Kind@default"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "slug"
+              ],
+              "to": "slug"
+            },
+            {
+              "key": [
+                "code"
+              ],
+              "to": "code"
+            },
+            {
+              "key": [
+                "spaced"
+              ],
+              "to": "spaced"
+            },
+            {
+              "key": [
+                "status"
+              ],
+              "to": "status"
+            },
+            {
+              "key": [
+                "kind"
+              ],
+              "to": "kind"
+            }
+          ]
+        }
+      }
+    },
+    "BuiltinParity::NumberFacets@default": {
+      "lml": 2,
+      "model": "BuiltinParity::NumberFacets",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "count",
+          "type": {
+            "kind": "value",
+            "id": "BuiltinParity::Count@default"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "price",
+          "type": {
+            "kind": "value",
+            "id": "BuiltinParity::Price@default"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "positive",
+          "type": {
+            "kind": "value",
+            "id": "BuiltinParity::Positive@default"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "count"
+              ],
+              "to": "count"
+            },
+            {
+              "key": [
+                "price"
+              ],
+              "to": "price"
+            },
+            {
+              "key": [
+                "positive"
+              ],
+              "to": "positive"
+            }
+          ]
+        }
+      }
+    },
+    "BuiltinParity::TemporalFacets@default": {
+      "lml": 2,
+      "model": "BuiltinParity::TemporalFacets",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "day",
+          "type": {
+            "kind": "value",
+            "id": "BuiltinParity::Day@default"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "open_day",
+          "type": {
+            "kind": "value",
+            "id": "BuiltinParity::OpenDay@default"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "moment",
+          "type": {
+            "kind": "value",
+            "id": "BuiltinParity::Moment@default"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "day"
+              ],
+              "to": "day"
+            },
+            {
+              "key": [
+                "open_day"
+              ],
+              "to": "open_day"
+            },
+            {
+              "key": [
+                "moment"
+              ],
+              "to": "moment"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "value_types": {
+    "BuiltinParity::Slug@default": {
+      "base": "string",
+      "facets": {
+        "pattern": "[a-z]+",
+        "min_length": 2,
+        "max_length": 5
+      }
+    },
+    "BuiltinParity::Code@default": {
+      "base": "string",
+      "facets": {
+        "length": 3
+      }
+    },
+    "BuiltinParity::Spaced@default": {
+      "base": "string",
+      "facets": {
+        "white_space": "collapse",
+        "min_length": 1,
+        "pattern": "[a-z ]+"
+      }
+    },
+    "BuiltinParity::Status@default": {
+      "base": "string",
+      "facets": {
+        "pattern": "[a-z]+",
+        "enumeration": [
+          "active",
+          "inactive",
+          "archived"
+        ]
+      }
+    },
+    "BuiltinParity::Kind@default": {
+      "base": "string",
+      "facets": {
+        "enumeration": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "BuiltinParity::Count@default": {
+      "base": "integer",
+      "facets": {
+        "min_inclusive": 0,
+        "max_inclusive": 9999,
+        "total_digits": 3
+      }
+    },
+    "BuiltinParity::Price@default": {
+      "base": "decimal",
+      "facets": {
+        "min_exclusive": "0",
+        "max_exclusive": "1000",
+        "total_digits": 5,
+        "fraction_digits": 2
+      }
+    },
+    "BuiltinParity::Positive@default": {
+      "base": "positive_integer",
+      "facets": {
+        "min_inclusive": 1,
+        "max_inclusive": 9
+      }
+    },
+    "BuiltinParity::Day@default": {
+      "base": "date",
+      "facets": {
+        "min_inclusive": "2000-01-01",
+        "max_inclusive": "2020-12-31"
+      }
+    },
+    "BuiltinParity::OpenDay@default": {
+      "base": "date",
+      "facets": {
+        "min_exclusive": "2000-01-01",
+        "max_exclusive": "2020-01-01"
+      }
+    },
+    "BuiltinParity::Moment@default": {
+      "base": "date_time",
+      "facets": {
+        "min_inclusive": "2020-01-01T00:00:00+00:00",
+        "max_exclusive": "2020-01-02T00:00:00+00:00"
+      }
+    }
+  },
+  "capabilities": [
+    "json"
+  ]
+}

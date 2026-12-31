@@ -3,6 +3,9 @@
 #[path = "support/parity.rs"]
 mod parity;
 #[cfg(feature = "xml")]
+#[path = "support/parity_builtins.rs"]
+mod parity_builtins;
+#[cfg(feature = "xml")]
 #[path = "support/parity_collections.rs"]
 mod parity_collections;
 #[cfg(feature = "xml")]
@@ -421,7 +424,16 @@ fn model_schema(schema: &Value, id: &str) -> Value {
     }
     let mut selected = schema.clone();
     let mut ids = std::collections::BTreeSet::new();
-    references(&json!(id), schema["models"].as_object().unwrap(), &mut ids);
+    let models = schema["models"].as_object().unwrap();
+    references(&json!(id), models, &mut ids);
+    // A type substitution is part of the model graph: its source and target
+    // models both participate in validation and generation.
+    if let Some(table) = schema.get("type_substitutions").and_then(Value::as_object) {
+        for (source, target) in table {
+            references(&json!(source), models, &mut ids);
+            references(target, models, &mut ids);
+        }
+    }
     selected["models"]
         .as_object_mut()
         .unwrap()
@@ -693,6 +705,7 @@ fn replay_corpus() {
         let _ = fs::remove_file(directory.join(file));
     }
     let mut packages = packages();
+    packages.extend(parity_builtins::packages(&feature_inventory()));
     packages.extend(parity_collections::packages(&feature_inventory()));
     let mut results = Vec::new();
     let mut refusals = Vec::new();
@@ -804,7 +817,7 @@ fn replay_corpus() {
     for row in report["cases"].as_array().unwrap().iter().filter(|row| {
         matches!(
             row["package"].as_str(),
-            Some("model-choices" | "polymorphic-kennel" | "collection-sorting")
+            Some("model-choices" | "polymorphic-kennel" | "collection-sorting" | "builtin-scalars")
         ) || row["id"]
             .as_str()
             .unwrap()
@@ -815,6 +828,14 @@ fn replay_corpus() {
             row["status"], "passing",
             "collection/choice regression: {row}"
         );
+    }
+    for row in report["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["package"] == "builtin-parity")
+    {
+        assert_eq!(row["status"], "passing", "builtin parity regression: {row}");
     }
     #[cfg(feature = "yaml")]
     for id in [
@@ -829,6 +850,24 @@ fn replay_corpus() {
             .find(|c| c["id"] == id)
             .unwrap();
         assert_eq!(row["status"], "passing", "YAML parity regression: {row}");
+    }
+    for id in [
+        "register-resolution/register-one-json",
+        "register-resolution/register-two-json",
+        "register-resolution/namespace-one-xml",
+        "register-resolution/namespace-two-xml",
+        "type-substitution/substitution-json",
+    ] {
+        let row = report["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id)
+            .unwrap_or_else(|| panic!("missing resolution parity case {id}"));
+        assert_eq!(
+            row["status"], "passing",
+            "resolution parity regression: {row}"
+        );
     }
     let vase = report["cases"]
         .as_array()

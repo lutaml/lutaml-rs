@@ -352,7 +352,10 @@ pub(super) fn xml(
                     return Err(failure(
                         ErrorReason::ImperativeElementOrder,
                         &format!("{at}/rules/{i}/custom"),
-                        "an ordered or mixed mapping cannot be driven by a callback",
+                        crate::capability::clause_detail(
+                            &crate::capability::MODEL_IMPERATIVE_ELEMENT_ORDER,
+                            "an ordered or mixed mapping cannot be driven by a callback",
+                        ),
                     ));
                 }
             }

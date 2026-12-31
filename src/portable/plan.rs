@@ -10,6 +10,7 @@
 //! XML emitter).
 
 use super::bindings::SerializationHooks;
+use super::evolution;
 use super::{
     failure, MaterializeOptions, MaterializedDeclaration, PortableDeclaration,
     VerifiedMaterialization,
@@ -165,6 +166,13 @@ fn execution_error(error: ExecutionError) -> Box<ContractError> {
             "/input",
             detail,
         ),
+        ExecutionError::UnknownDiscriminator { plan_id, detail } => failure(
+            ErrorReason::UnknownDiscriminator,
+            Some(&plan_id),
+            None,
+            "/input",
+            detail,
+        ),
         ExecutionError::Cast {
             builtin,
             value,
@@ -224,6 +232,7 @@ fn render_nil_from_rule(rule: &KeyRule) -> ContractResult<RenderNil> {
         A::Absent | A::Omit | A::Boolean(false) => Ok(RenderNil::Omit),
         A::Nil | A::AsNil | A::Boolean(true) => Ok(RenderNil::AsNil),
         A::Blank | A::AsBlank => Ok(RenderNil::AsBlank),
+        A::AsEmpty => Ok(RenderNil::AsEmpty),
         A::Other(other) => name(other),
     }
 }
@@ -255,8 +264,41 @@ fn render_empty_from_rule(rule: &KeyRule) -> ContractResult<RenderNil> {
         A::Boolean(true) => Ok(RenderNil::AsEmpty),
         A::Nil | A::AsNil => Ok(RenderNil::AsNil),
         A::Blank | A::AsBlank => Ok(RenderNil::AsBlank),
+        A::AsEmpty => Ok(RenderNil::AsEmpty),
         A::Other(other) => name(other),
     }
+}
+
+/// Ruby's key-value and TOML mapping validators refuse two policy shapes:
+/// key-value mappings have no `:as_blank`, and TOML cannot represent nil.
+fn check_kv_render(
+    id: &str,
+    attribute: &str,
+    format: PlanFormat,
+    render_nil: RenderNil,
+    render_empty: RenderNil,
+) -> ContractResult<()> {
+    if matches!(render_nil, RenderNil::AsBlank) || matches!(render_empty, RenderNil::AsBlank) {
+        return Err(failure(
+            ErrorReason::UnsupportedMapping,
+            Some(id),
+            Some(attribute),
+            "/mappings",
+            ":as_blank is not supported for key-value mappings; use :as_empty to create explicit empty values",
+        ));
+    }
+    if format == PlanFormat::Toml
+        && (matches!(render_nil, RenderNil::AsNil) || matches!(render_empty, RenderNil::AsNil))
+    {
+        return Err(failure(
+            ErrorReason::UnsupportedMapping,
+            Some(id),
+            Some(attribute),
+            "/mappings",
+            "nil values are not supported in toml format",
+        ));
+    }
+    Ok(())
 }
 
 fn default_rules(model: &ModelDocument) -> Vec<KeyRule> {
@@ -273,8 +315,8 @@ fn default_rules(model: &ModelDocument) -> Vec<KeyRule> {
 
 fn rules_for_format(model: &ModelDocument, format: PlanFormat) -> Vec<KeyRule> {
     let mapping = match format {
-        PlanFormat::Json => model.mappings.json.as_ref(),
-        PlanFormat::Yaml => model.mappings.yaml.as_ref(),
+        PlanFormat::Json | PlanFormat::Jsonl => model.mappings.json.as_ref(),
+        PlanFormat::Yaml | PlanFormat::Yamls => model.mappings.yaml.as_ref(),
         PlanFormat::Toml => model.mappings.toml.as_ref(),
         _ => None,
     };
@@ -906,6 +948,71 @@ fn mapping_keyed_target(
     Ok(index)
 }
 
+/// Class-level discriminator declared by a model's own key-value mapping rule
+/// (`polymorphic_map: { wire value => class path }`). Ruby resolves the
+/// concrete class of every member of that type from the member document; a
+/// missing or unknown key is an error for key-value formats, so there is no
+/// fallthrough.
+fn class_level_polymorphic_map(
+    bundle: &Bundle,
+    format: PlanFormat,
+    child_id: &str,
+) -> ContractResult<Option<PolymorphicMap>> {
+    let Some(child) = bundle.models.get(child_id) else {
+        return Ok(None);
+    };
+    let mapping = match format {
+        PlanFormat::Json => child.mappings.json.as_ref(),
+        PlanFormat::Yaml => child.mappings.yaml.as_ref(),
+        PlanFormat::Toml => child.mappings.toml.as_ref(),
+        _ => None,
+    };
+    let Some(mapping) = mapping else {
+        return Ok(None);
+    };
+    let mut found: Option<PolymorphicMap> = None;
+    for rule in &mapping.rules {
+        let Some(map) = rule.polymorphic_map.as_ref().filter(|map| !map.is_empty()) else {
+            continue;
+        };
+        let key = rule.key.first().cloned().unwrap_or_else(|| rule.to.clone());
+        let mut cases = BTreeMap::new();
+        for (wire, class_path) in map {
+            let target = bundle
+                .resolve_model_class(class_path, &child.register)
+                .ok_or_else(|| {
+                    failure(
+                        ErrorReason::DanglingReference,
+                        Some(child_id),
+                        Some(&key),
+                        "/mappings",
+                        format!("polymorphic_map class {class_path} is not in the bundle"),
+                    )
+                })?;
+            cases.insert(wire.clone(), target.clone());
+        }
+        let candidate = PolymorphicMap {
+            discriminator: key,
+            cases,
+            fallthrough: None,
+        };
+        if found
+            .as_ref()
+            .is_some_and(|existing| existing != &candidate)
+        {
+            return Err(failure(
+                ErrorReason::UnsupportedMapping,
+                Some(child_id),
+                None,
+                "/mappings",
+                "class-level polymorphic_map disagrees across rules",
+            ));
+        }
+        found.get_or_insert(candidate);
+    }
+    Ok(found)
+}
+
 fn compile_model(
     id: &str,
     model: &ModelDocument,
@@ -916,8 +1023,8 @@ fn compile_model(
         return compile_xml_model(id, model);
     }
     let mapping = match format {
-        PlanFormat::Json => model.mappings.json.as_ref(),
-        PlanFormat::Yaml => model.mappings.yaml.as_ref(),
+        PlanFormat::Json | PlanFormat::Jsonl => model.mappings.json.as_ref(),
+        PlanFormat::Yaml | PlanFormat::Yamls => model.mappings.yaml.as_ref(),
         PlanFormat::Toml => model.mappings.toml.as_ref(),
         _ => None,
     };
@@ -1027,6 +1134,7 @@ fn compile_model(
         }
         let render_nil = render_nil_from_rule(rule)?;
         let render_empty = render_empty_from_rule(rule)?;
+        check_kv_render(id, &attribute.name, format, render_nil, render_empty)?;
         let rule_root = rule
             .root_mappings
             .as_ref()
@@ -1106,13 +1214,16 @@ fn compile_model(
                     .discriminator
                     .clone()
                     .or_else(|| attribute.discriminator.clone());
-                let polymorphic_map = discriminator.map(|discriminator| PolymorphicMap {
-                    discriminator: discriminator.attribute,
-                    cases: discriminator.cases,
-                    // Ruby's `resolve_polymorphic_class` keeps the declared type
-                    // when the discriminator is missing or unknown.
-                    fallthrough: Some(target.clone()),
-                });
+                let polymorphic_map = match discriminator {
+                    Some(discriminator) => Some(PolymorphicMap {
+                        discriminator: discriminator.attribute,
+                        cases: discriminator.cases,
+                        // Ruby's `resolve_polymorphic_class` keeps the declared
+                        // type when the discriminator is missing or unknown.
+                        fallthrough: Some(target.clone()),
+                    }),
+                    None => class_level_polymorphic_map(bundle, format, target)?,
+                };
                 rows.push(KvRow::Model {
                     wire,
                     attribute: attribute.name.clone(),
@@ -1261,8 +1372,8 @@ impl PortableRuntime {
 
     pub fn graph(&self, format: PlanFormat) -> Option<&PlanGraph> {
         match format {
-            PlanFormat::Json => Some(&self.json_graph),
-            PlanFormat::Yaml => Some(&self.yaml_graph),
+            PlanFormat::Json | PlanFormat::Jsonl => Some(&self.json_graph),
+            PlanFormat::Yaml | PlanFormat::Yamls => Some(&self.yaml_graph),
             PlanFormat::Toml => Some(&self.toml_graph),
             PlanFormat::Xml => Some(&self.xml_graph),
             PlanFormat::Hash => Some(&self.hash_graph),
@@ -1348,6 +1459,108 @@ impl PortableRuntime {
     pub fn round_trip_json(&self, model_id: &str, input: &str) -> ContractResult<String> {
         let document = self.hydrate_json(model_id, input)?;
         self.emit_json(&document)
+    }
+
+    /// Evolve a source wire document from `from_model_id` into
+    /// `target_model_id` through the declared `evolution` chain and hydrate
+    /// the evolved document under the target model.
+    pub fn evolve(
+        &self,
+        target_model_id: &str,
+        from_model_id: &str,
+        input: &DocValue,
+    ) -> ContractResult<HydratedDocument> {
+        let evolved = evolution::evolve_value(
+            self.declaration.bundle(),
+            target_model_id,
+            from_model_id,
+            input,
+        )?;
+        self.hydrate(PlanFormat::Json, target_model_id, &evolved)
+    }
+
+    /// Evolve a JSON wire document and emit the target model as JSON.
+    pub fn evolve_json(
+        &self,
+        target_model_id: &str,
+        from_model_id: &str,
+        input: &str,
+    ) -> ContractResult<String> {
+        let value = DocValue::parse_json(input).map_err(|error| {
+            failure(
+                ErrorReason::InvalidDocument,
+                Some(target_model_id),
+                None,
+                "/input",
+                error.to_string(),
+            )
+        })?;
+        let document = self.evolve(target_model_id, from_model_id, &value)?;
+        self.emit_json(&document)
+    }
+
+    /// Incremental projection of a hydrated document against a previous
+    /// emitted neutral document (`Executor::delta_put`). The result equals
+    /// full emission while reusing unchanged subtrees; unsupported plan
+    /// shapes refuse with a named `edit.delta_*` clause.
+    pub fn delta_put(
+        &self,
+        format: PlanFormat,
+        model_id: &str,
+        previous: &DocValue,
+        document: &HydratedDocument,
+    ) -> ContractResult<DocValue> {
+        let graph = self.graph(format).ok_or_else(|| {
+            failure(
+                ErrorReason::UnsupportedFormat,
+                Some(model_id),
+                None,
+                "/plan",
+                crate::capability::clause_detail(
+                    &crate::capability::FORMAT_UNSUPPORTED,
+                    format!("format {format} is not executable here"),
+                ),
+            )
+        })?;
+        self.executor()
+            .delta_put(graph, model_id, previous, document)
+            .map_err(|error| {
+                let clause = error.clause.clone();
+                let mut failure = failure(
+                    ErrorReason::UnsupportedMapping,
+                    Some(model_id),
+                    None,
+                    "/delta",
+                    error.to_string(),
+                );
+                failure.rule = Some(clause);
+                failure
+            })
+    }
+
+    /// JSON-wire delta put for host bindings: `previous_json` is the previous
+    /// neutral emission and `document_json` is a hydrated document produced by
+    /// `portable_hydrate_json` (`RuntimeDocument` wire). Returns the delta JSON
+    /// bytes.
+    pub fn delta_put_json(
+        &self,
+        model_id: &str,
+        previous_json: &str,
+        document_json: &str,
+    ) -> ContractResult<String> {
+        let previous = DocValue::parse_json(previous_json).map_err(|error| {
+            failure(
+                ErrorReason::InvalidDocument,
+                Some(model_id),
+                None,
+                "/previous",
+                error.to_string(),
+            )
+        })?;
+        let document = RuntimeDocument::from_json(document_json)?;
+        Ok(self
+            .delta_put(PlanFormat::Json, model_id, &previous, &document)?
+            .to_json_string())
     }
 }
 

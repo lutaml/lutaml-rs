@@ -1,0 +1,226 @@
+{
+  "generator": "tests/fixtures/xml_document_options/generate.rb",
+  "ruby_commit": "f58b3e3ce87f1a995807e5d66524782d39651053",
+  "data": {
+    "id": "7",
+    "title": "Hello & <world>",
+    "body": "café & <text>",
+    "child": {
+      "label": "inner"
+    }
+  },
+  "cases": [
+    {
+      "name": "default",
+      "options": {},
+      "output": "<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>"
+    },
+    {
+      "name": "declaration_true",
+      "options": {
+        "declaration": true
+      },
+      "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>\n"
+    },
+    {
+      "name": "declaration_false",
+      "options": {
+        "declaration": false
+      },
+      "output": "<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>"
+    },
+    {
+      "name": "declaration_version",
+      "options": {
+        "declaration": "1.1",
+        "encoding": "UTF-8"
+      },
+      "output": "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>\n"
+    },
+    {
+      "name": "declaration_preserve",
+      "options": {
+        "declaration": "preserve"
+      },
+      "output": "<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>"
+    },
+    {
+      "name": "encoding_only",
+      "options": {
+        "encoding": "UTF-8"
+      },
+      "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>\n"
+    },
+    {
+      "name": "encoding_iso",
+      "options": {
+        "encoding": "ISO-8859-1"
+      },
+      "output": "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>\n"
+    },
+    {
+      "name": "declaration_iso",
+      "options": {
+        "declaration": true,
+        "encoding": "ISO-8859-1"
+      },
+      "output": "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>\n"
+    },
+    {
+      "name": "declaration_false_encoding",
+      "options": {
+        "declaration": false,
+        "encoding": "UTF-8"
+      },
+      "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>\n"
+    },
+    {
+      "name": "preserve_encoding",
+      "options": {
+        "declaration": "preserve",
+        "encoding": "UTF-8"
+      },
+      "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>\n"
+    },
+    {
+      "name": "standalone_yes",
+      "options": {
+        "declaration": true,
+        "standalone": true
+      },
+      "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>\n"
+    },
+    {
+      "name": "standalone_no",
+      "options": {
+        "declaration": true,
+        "standalone": false
+      },
+      "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>\n"
+    },
+    {
+      "name": "standalone_text",
+      "options": {
+        "declaration": true,
+        "standalone": "yes"
+      },
+      "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>\n"
+    },
+    {
+      "name": "standalone_without_declaration",
+      "options": {
+        "declaration": false,
+        "standalone": "yes"
+      },
+      "output": "<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>"
+    },
+    {
+      "name": "doctype_name",
+      "options": {
+        "doctype": {
+          "name": "doc"
+        }
+      },
+      "output": "<!DOCTYPE doc>\n<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>\n"
+    },
+    {
+      "name": "doctype_public",
+      "options": {
+        "doctype": {
+          "name": "doc",
+          "public_id": "-//X//Y",
+          "system_id": "doc.dtd"
+        }
+      },
+      "output": "<!DOCTYPE doc PUBLIC \"-//X//Y\" \"doc.dtd\">\n<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>\n"
+    },
+    {
+      "name": "doctype_system",
+      "options": {
+        "doctype": {
+          "name": "doc",
+          "system_id": "doc.dtd"
+        }
+      },
+      "output": "<!DOCTYPE doc SYSTEM \"doc.dtd\">\n<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>\n"
+    },
+    {
+      "name": "doctype_declaration",
+      "options": {
+        "doctype": {
+          "name": "doc"
+        },
+        "declaration": true
+      },
+      "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE doc>\n<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>\n"
+    },
+    {
+      "name": "omit_doctype",
+      "options": {
+        "doctype": {
+          "name": "doc"
+        },
+        "omit_doctype": true
+      },
+      "output": "<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>"
+    },
+    {
+      "name": "indent0",
+      "options": {
+        "indent": 0
+      },
+      "output": "<doc id=\"7\"><title>Hello &amp; &lt;world&gt;</title><body>café &amp; &lt;text&gt;</body><child><label>inner</label></child></doc>"
+    },
+    {
+      "name": "indent1",
+      "options": {
+        "indent": 1
+      },
+      "output": "<doc id=\"7\">\n <title>Hello &amp; &lt;world&gt;</title>\n <body>café &amp; &lt;text&gt;</body>\n <child>\n  <label>inner</label>\n </child>\n</doc>"
+    },
+    {
+      "name": "indent4",
+      "options": {
+        "indent": 4
+      },
+      "output": "<doc id=\"7\">\n    <title>Hello &amp; &lt;world&gt;</title>\n    <body>café &amp; &lt;text&gt;</body>\n    <child>\n        <label>inner</label>\n    </child>\n</doc>"
+    },
+    {
+      "name": "indent0_declaration",
+      "options": {
+        "indent": 0,
+        "declaration": true
+      },
+      "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<doc id=\"7\"><title>Hello &amp; &lt;world&gt;</title><body>café &amp; &lt;text&gt;</body><child><label>inner</label></child></doc>\n"
+    },
+    {
+      "name": "line_ending_crlf",
+      "options": {
+        "line_ending": "\r\n"
+      },
+      "output": "<doc id=\"7\">\n  <title>Hello &amp; &lt;world&gt;</title>\n  <body>café &amp; &lt;text&gt;</body>\n  <child>\n    <label>inner</label>\n  </child>\n</doc>"
+    },
+    {
+      "name": "line_ending_crlf_declaration",
+      "options": {
+        "line_ending": "\r\n",
+        "declaration": true
+      },
+      "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<doc id=\"7\">\r\n  <title>Hello &amp; &lt;world&gt;</title>\r\n  <body>café &amp; &lt;text&gt;</body>\r\n  <child>\r\n    <label>inner</label>\r\n  </child>\r\n</doc>\r\n"
+    },
+    {
+      "name": "combined",
+      "options": {
+        "declaration": true,
+        "encoding": "UTF-8",
+        "standalone": true,
+        "doctype": {
+          "name": "doc",
+          "system_id": "doc.dtd"
+        },
+        "indent": 4
+      },
+      "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<!DOCTYPE doc SYSTEM \"doc.dtd\">\n<doc id=\"7\">\n    <title>Hello &amp; &lt;world&gt;</title>\n    <body>café &amp; &lt;text&gt;</body>\n    <child>\n        <label>inner</label>\n    </child>\n</doc>\n"
+    }
+  ]
+}

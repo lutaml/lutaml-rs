@@ -1,0 +1,1892 @@
+{
+  "generator": "tests/fixtures/content_lines_parity/generate.rb",
+  "ruby_commit": "f58b3e3ce87f1a995807e5d66524782d39651053",
+  "vobject": {
+    "parse_cases": [
+      {
+        "name": "folded_tab_space",
+        "input": "BEGIN:VCARD\r\nNOTE:Hello\r\n  world\n\t!\r\nEND:VCARD",
+        "document": [
+          {
+            "kind": "component",
+            "name": "VCARD",
+            "entries": [
+              {
+                "kind": "property",
+                "name": "NOTE",
+                "group": null,
+                "params": {},
+                "value": "Hello world!"
+              }
+            ]
+          }
+        ],
+        "output": "BEGIN:VCARD\r\nNOTE:Hello world!\r\nEND:VCARD\r\n"
+      },
+      {
+        "name": "grouped_quoted_params",
+        "input": "BEGIN:VCARD\nitem1.tel;TYPE=work,voice;LABEL=\"desk: 7; east, wing\",\"a=b\":tel:+123\nEND:VCARD\n",
+        "document": [
+          {
+            "kind": "component",
+            "name": "VCARD",
+            "entries": [
+              {
+                "kind": "property",
+                "name": "TEL",
+                "group": "item1",
+                "params": {
+                  "TYPE": [
+                    "work",
+                    "voice"
+                  ],
+                  "LABEL": [
+                    "desk: 7; east, wing",
+                    "a=b"
+                  ]
+                },
+                "value": "tel:+123"
+              }
+            ]
+          }
+        ],
+        "output": "BEGIN:VCARD\r\nitem1.TEL;TYPE=work,voice;LABEL=\"desk: 7; east, wing\",a=b:tel:+123\r\nEND:VCARD\r\n"
+      },
+      {
+        "name": "nested_components",
+        "input": "begin:vcalendar\nNAME:Calendar\nBEGIN:VEVENT\nSUMMARY:Event\nEND:VEVENT\nNAME:Other name\nEND:VCALENDAR\nBEGIN:VCARD\nEND:VCARD\n",
+        "document": [
+          {
+            "kind": "component",
+            "name": "VCALENDAR",
+            "entries": [
+              {
+                "kind": "property",
+                "name": "NAME",
+                "group": null,
+                "params": {},
+                "value": "Calendar"
+              },
+              {
+                "kind": "component",
+                "name": "VEVENT",
+                "entries": [
+                  {
+                    "kind": "property",
+                    "name": "SUMMARY",
+                    "group": null,
+                    "params": {},
+                    "value": "Event"
+                  }
+                ]
+              },
+              {
+                "kind": "property",
+                "name": "NAME",
+                "group": null,
+                "params": {},
+                "value": "Other name"
+              }
+            ]
+          },
+          {
+            "kind": "component",
+            "name": "VCARD",
+            "entries": []
+          }
+        ],
+        "output": "BEGIN:VCALENDAR\r\nNAME:Calendar\r\nBEGIN:VEVENT\r\nSUMMARY:Event\r\nEND:VEVENT\r\nNAME:Other name\r\nEND:VCALENDAR\r\nBEGIN:VCARD\r\nEND:VCARD\r\n"
+      },
+      {
+        "name": "folded_sample",
+        "input": "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Jane Doe\\, PhD\r\nN:Doe;Jane;Mary\\, Ann,Jo;Dr.;\r\nTEL;TYPE=work,voice;PREF=1;X-LABEL=\"Desk: east; wing, 2\":tel:+1-555-0100\r\nTEL;TYPE=home:tel:+1-555-0101;ext=12\r\nNOTE:Works in the research division\\,\r\n\t building two.\\nPath C:\\\\Users\r\nEND:VCARD\r\n",
+        "document": [
+          {
+            "kind": "component",
+            "name": "VCARD",
+            "entries": [
+              {
+                "kind": "property",
+                "name": "VERSION",
+                "group": null,
+                "params": {},
+                "value": "4.0"
+              },
+              {
+                "kind": "property",
+                "name": "FN",
+                "group": null,
+                "params": {},
+                "value": "Jane Doe\\, PhD"
+              },
+              {
+                "kind": "property",
+                "name": "N",
+                "group": null,
+                "params": {},
+                "value": "Doe;Jane;Mary\\, Ann,Jo;Dr.;"
+              },
+              {
+                "kind": "property",
+                "name": "TEL",
+                "group": null,
+                "params": {
+                  "TYPE": [
+                    "work",
+                    "voice"
+                  ],
+                  "PREF": [
+                    "1"
+                  ],
+                  "X-LABEL": [
+                    "Desk: east; wing, 2"
+                  ]
+                },
+                "value": "tel:+1-555-0100"
+              },
+              {
+                "kind": "property",
+                "name": "TEL",
+                "group": null,
+                "params": {
+                  "TYPE": [
+                    "home"
+                  ]
+                },
+                "value": "tel:+1-555-0101;ext=12"
+              },
+              {
+                "kind": "property",
+                "name": "NOTE",
+                "group": null,
+                "params": {},
+                "value": "Works in the research division\\, building two.\\nPath C:\\\\Users"
+              }
+            ]
+          }
+        ],
+        "output": "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Jane Doe\\, PhD\r\nN:Doe;Jane;Mary\\, Ann,Jo;Dr.;\r\nTEL;TYPE=work,voice;PREF=1;X-LABEL=\"Desk: east; wing, 2\":tel:+1-555-0100\r\nTEL;TYPE=home:tel:+1-555-0101;ext=12\r\nNOTE:Works in the research division\\, building two.\\nPath C:\\\\Users\r\nEND:VCARD\r\n"
+      },
+      {
+        "name": "lowercase_markers",
+        "input": "begin:vcard\r\nfn:x\r\nend:vcard\r\n",
+        "document": [
+          {
+            "kind": "component",
+            "name": "VCARD",
+            "entries": [
+              {
+                "kind": "property",
+                "name": "FN",
+                "group": null,
+                "params": {},
+                "value": "x"
+              }
+            ]
+          }
+        ],
+        "output": "BEGIN:VCARD\r\nFN:x\r\nEND:VCARD\r\n"
+      }
+    ],
+    "parse_error_cases": [
+      {
+        "input": "BEGIN:VCARD\nEND:VEVENT\n",
+        "error": "Unexpected END:VEVENT",
+        "expected": "Unexpected END:VEVENT"
+      },
+      {
+        "input": "BEGIN:VCARD\nFN:\n",
+        "error": "Missing END:VCARD",
+        "expected": "Missing END:VCARD"
+      },
+      {
+        "input": "FN:orphan\r\n",
+        "error": "Property outside a component",
+        "expected": "Property outside a component"
+      },
+      {
+        "input": "BEGIN:VCARD\r\nFN\r\nEND:VCARD\r\n",
+        "error": "Invalid vObject property",
+        "expected": "Invalid vObject property"
+      },
+      {
+        "input": "BEGIN:VCARD\r\nTEL;TYPE=\"unterminated:123\r\nEND:VCARD\r\n",
+        "error": "Invalid vObject property",
+        "expected": "Invalid vObject property"
+      }
+    ],
+    "serialize_cases": [
+      {
+        "name": "nested_grouped_quoted",
+        "document": [
+          {
+            "name": "VCALENDAR",
+            "entries": [
+              {
+                "name": "VEVENT",
+                "entries": []
+              },
+              {
+                "name": "X-NAME",
+                "group": "item",
+                "params": {
+                  "LABEL": [
+                    "desk: 7; east, wing",
+                    "work"
+                  ]
+                },
+                "value": ""
+              }
+            ]
+          }
+        ],
+        "output": "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nEND:VEVENT\r\nitem.X-NAME;LABEL=\"desk: 7; east, wing\",work:\r\nEND:VCALENDAR\r\n"
+      },
+      {
+        "name": "fold_fixed",
+        "document": [
+          {
+            "name": "VCARD",
+            "entries": [
+              {
+                "name": "NOTE",
+                "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "params": {}
+              }
+            ]
+          }
+        ],
+        "output": "BEGIN:VCARD\r\nNOTE:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n aa\r\nEND:VCARD\r\n"
+      },
+      {
+        "name": "fold_utf8",
+        "document": [
+          {
+            "name": "VCARD",
+            "entries": [
+              {
+                "name": "NOTE",
+                "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaé",
+                "params": {}
+              }
+            ]
+          }
+        ],
+        "output": "BEGIN:VCARD\r\nNOTE:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n é\r\nEND:VCARD\r\n"
+      }
+    ],
+    "serialize_error_cases": [
+      {
+        "document": [
+          {
+            "name": "VCARD",
+            "entries": [
+              {
+                "name": "NOTE",
+                "value": "line\nbreak",
+                "params": {}
+              }
+            ]
+          }
+        ],
+        "error": "vObject content lines cannot contain literal line breaks"
+      },
+      {
+        "document": [
+          {
+            "name": "VCARD",
+            "entries": [
+              {
+                "name": "TEL",
+                "params": {
+                  "X": [
+                    "bad\"quote"
+                  ]
+                },
+                "value": "1"
+              }
+            ]
+          }
+        ],
+        "error": "Invalid vObject parameter value"
+      }
+    ]
+  },
+  "vformat": {
+    "codec_cases": [
+      {
+        "input": "plain text",
+        "escape": "plain text",
+        "unescape": "plain text",
+        "fold": "plain text"
+      },
+      {
+        "input": "a,b;c\\d",
+        "escape": "a\\,b\\;c\\\\d",
+        "unescape": "a,b;c\\d",
+        "fold": "a,b;c\\d"
+      },
+      {
+        "input": "line one\r\nline two\nline three",
+        "escape": "line one\\nline two\\nline three",
+        "unescape": "line one\nline two\nline three",
+        "fold": null
+      },
+      {
+        "input": "a\\,b\\;c\\\\d\\nE",
+        "escape": "a\\\\\\,b\\\\\\;c\\\\\\\\d\\\\nE",
+        "unescape": "a\\,b\\;c\\\\d\\nE",
+        "fold": "a\\,b\\;c\\\\d\\nE"
+      },
+      {
+        "input": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "escape": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "unescape": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "fold": "ééééééééééééééééééééééééééééééééééééé\r\n ééééééééééééééééééééééééééééééééééééé\r\n éééééééééééééééééééééééééé"
+      }
+    ],
+    "split_cases": [
+      {
+        "input": "Doe\\;Smith\\\\;Jane;;;",
+        "separator": ";",
+        "parts": [
+          "Doe\\;Smith\\\\",
+          "Jane",
+          "",
+          "",
+          ""
+        ]
+      },
+      {
+        "input": "a\\,b, c,d",
+        "separator": ",",
+        "parts": [
+          "a\\,b",
+          " c",
+          "d"
+        ]
+      },
+      {
+        "input": "a\\\\\\;b;c",
+        "separator": ";",
+        "parts": [
+          "a\\\\\\;b",
+          "c"
+        ]
+      }
+    ],
+    "parameter_cases": [
+      {
+        "input": "A^B\n\"office\"",
+        "encoded": "A^^B^n^'office^'",
+        "decoded": "A^B\n\"office\""
+      },
+      {
+        "input": "Desk: east; wing, 2",
+        "encoded": "\"Desk: east; wing, 2\"",
+        "decoded": "\"Desk: east; wing, 2\""
+      },
+      {
+        "input": "plain",
+        "encoded": "plain",
+        "decoded": "plain"
+      },
+      {
+        "input": "a^b^c^'^n",
+        "encoded": "a^^b^^c^^'^^n",
+        "decoded": "a^b^c^'^n"
+      },
+      {
+        "input": "with,comma",
+        "encoded": "\"with,comma\"",
+        "decoded": "\"with,comma\""
+      }
+    ],
+    "fold_error_cases": [
+      {
+        "input": "a\nb",
+        "error": "Content lines cannot contain literal line breaks"
+      },
+      {
+        "input": "a\rb",
+        "error": "Content lines cannot contain literal line breaks"
+      }
+    ],
+    "document_cases": [
+      {
+        "name": "vcard_sample",
+        "input": "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Jane Doe\\, PhD\r\nN:Doe;Jane;Mary\\, Ann,Jo;Dr.;\r\nTEL;TYPE=work,voice;PREF=1;X-LABEL=\"Desk: east; wing, 2\":tel:+1-555-0100\r\nTEL;TYPE=home:tel:+1-555-0101;ext=12\r\nNOTE:Works in the research division\\,\r\n\t building two.\\nPath C:\\\\Users\r\nEND:VCARD\r\n",
+        "objects": [
+          {
+            "kind": "component",
+            "name": "VCARD",
+            "properties": {
+              "version": [
+                {
+                  "name": "VERSION",
+                  "value": "4.0",
+                  "params": {}
+                }
+              ],
+              "fn": [
+                {
+                  "name": "FN",
+                  "value": "Jane Doe\\, PhD",
+                  "params": {}
+                }
+              ],
+              "n": [
+                {
+                  "name": "N",
+                  "value": "Doe;Jane;Mary\\, Ann,Jo;Dr.;",
+                  "params": {}
+                }
+              ],
+              "tel": [
+                {
+                  "name": "TEL",
+                  "value": "tel:+1-555-0100",
+                  "params": {
+                    "type": [
+                      "work",
+                      "voice"
+                    ],
+                    "pref": [
+                      "1"
+                    ],
+                    "x-label": [
+                      "Desk: east; wing, 2"
+                    ]
+                  }
+                },
+                {
+                  "name": "TEL",
+                  "value": "tel:+1-555-0101;ext=12",
+                  "params": {
+                    "type": [
+                      "home"
+                    ]
+                  }
+                }
+              ],
+              "note": [
+                {
+                  "name": "NOTE",
+                  "value": "Works in the research division\\, building two.\\nPath C:\\\\Users",
+                  "params": {}
+                }
+              ]
+            },
+            "components": {}
+          }
+        ],
+        "output": "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Jane Doe\\, PhD\r\nN:Doe;Jane;Mary\\, Ann,Jo;Dr.;\r\nTEL;TYPE=work,voice;PREF=1;X-LABEL=\"Desk: east; wing, 2\":tel:+1-555-0100\r\nTEL;TYPE=home:tel:+1-555-0101;ext=12\r\nNOTE:Works in the research division\\,\r\n\t building two.\\nPath C:\\\\Users\r\nEND:VCARD\r\n",
+        "serialized": "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Jane Doe\\, PhD\r\nN:Doe;Jane;Mary\\, Ann,Jo;Dr.;\r\nTEL;TYPE=work,voice;PREF=1;X-LABEL=\"Desk: east; wing, 2\":tel:+1-555-0100\r\nTEL;TYPE=home:tel:+1-555-0101;ext=12\r\nNOTE:Works in the research division\\, building two.\\nPath C:\\\\Users\r\nEND:VCARD\r\n"
+      },
+      {
+        "name": "standalone_property",
+        "input": "TEL;TYPE=work;PREF=1:tel:123\r\n",
+        "objects": [
+          {
+            "kind": "property",
+            "name": "TEL",
+            "value": "tel:123",
+            "params": {
+              "type": [
+                "work"
+              ],
+              "pref": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "output": "TEL;TYPE=work;PREF=1:tel:123\r\n",
+        "serialized": "TEL;TYPE=work;PREF=1:tel:123\r\n"
+      },
+      {
+        "name": "calendar",
+        "input": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nSUMMARY:Meeting\\, room 2\r\nDTSTART:20261211T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+        "objects": [
+          {
+            "kind": "component",
+            "name": "VCALENDAR",
+            "properties": {
+              "version": [
+                {
+                  "name": "VERSION",
+                  "value": "2.0",
+                  "params": {}
+                }
+              ]
+            },
+            "components": {
+              "vevent": [
+                {
+                  "name": "VEVENT",
+                  "properties": {
+                    "summary": [
+                      {
+                        "name": "SUMMARY",
+                        "value": "Meeting\\, room 2",
+                        "params": {}
+                      }
+                    ],
+                    "dtstart": [
+                      {
+                        "name": "DTSTART",
+                        "value": "20261211T090000Z",
+                        "params": {}
+                      }
+                    ]
+                  },
+                  "components": {}
+                }
+              ]
+            }
+          }
+        ],
+        "output": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nSUMMARY:Meeting\\, room 2\r\nDTSTART:20261211T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+        "serialized": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nSUMMARY:Meeting\\, room 2\r\nDTSTART:20261211T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+      }
+    ],
+    "document_edit_cases": [
+      {
+        "name": "vcard_edit",
+        "input": "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Jane Doe\\, PhD\r\nN:Doe;Jane;Mary\\, Ann,Jo;Dr.;\r\nTEL;TYPE=work,voice;PREF=1;X-LABEL=\"Desk: east; wing, 2\":tel:+1-555-0100\r\nTEL;TYPE=home:tel:+1-555-0101;ext=12\r\nNOTE:Works in the research division\\,\r\n\t building two.\\nPath C:\\\\Users\r\nEND:VCARD\r\n",
+        "objects": [
+          {
+            "kind": "component",
+            "name": "VCARD",
+            "properties": {
+              "version": [
+                {
+                  "name": "VERSION",
+                  "value": "4.0",
+                  "params": {}
+                }
+              ],
+              "fn": [
+                {
+                  "name": "FN",
+                  "value": "Changed",
+                  "params": {}
+                }
+              ],
+              "n": [
+                {
+                  "name": "N",
+                  "value": "Doe;Jane;Mary\\, Ann,Jo;Dr.;",
+                  "params": {}
+                }
+              ],
+              "tel": [
+                {
+                  "name": "TEL",
+                  "value": "tel:+1-555-0100",
+                  "params": {
+                    "type": [
+                      "work",
+                      "voice"
+                    ],
+                    "pref": [
+                      "1"
+                    ],
+                    "x-label": [
+                      "Desk: east; wing, 2"
+                    ]
+                  }
+                },
+                {
+                  "name": "TEL",
+                  "value": "tel:+1-555-0101;ext=12",
+                  "params": {
+                    "type": [
+                      "home"
+                    ]
+                  }
+                }
+              ],
+              "note": [
+                {
+                  "name": "NOTE",
+                  "value": "Works in the research division\\, building two.\\nPath C:\\\\Users",
+                  "params": {}
+                }
+              ]
+            },
+            "components": {}
+          }
+        ],
+        "output": "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Changed\r\nN:Doe;Jane;Mary\\, Ann,Jo;Dr.;\r\nTEL;TYPE=work,voice;PREF=1;X-LABEL=\"Desk: east; wing, 2\":tel:+1-555-0100\r\nTEL;TYPE=home:tel:+1-555-0101;ext=12\r\nNOTE:Works in the research division\\, building two.\\nPath C:\\\\Users\r\nEND:VCARD\r\n"
+      }
+    ],
+    "document_error_cases": [
+      {
+        "input": "BEGIN:VCARD\r\nEND:VCALENDAR\r\n",
+        "error": "Unexpected END:VCALENDAR"
+      },
+      {
+        "input": "BEGIN:VCARD\r\nFN:Jane\r\n",
+        "error": "Missing END:VCARD"
+      },
+      {
+        "input": "BEGIN:VCARD\r\nFN\r\nEND:VCARD\r\n",
+        "error": "Invalid vObject property"
+      },
+      {
+        "input": "VCARD:wrong shape\r\n",
+        "error": "NO ERROR"
+      },
+      {
+        "input": "TEL;TYPE=\"unterminated:123",
+        "error": "Invalid vObject property"
+      }
+    ]
+  },
+  "vcard": {
+    "fixture_cases": [
+      {
+        "name": "v3_basic",
+        "input": "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Frank Dawson\r\nN:Dawson;Frank;;;\r\nORG:Lotus Development Corporation\r\nADR;TYPE=WORK,POSTAL,PARCEL:;;6544 Battleford Drive;Raleigh;NC;27613-3502;U\r\n .S.A.\r\nTEL;TYPE=VOICE,MSG,WORK:+1-919-676-9515\r\nTEL;TYPE=FAX,WORK:+1-919-676-9564\r\nEMAIL;TYPE=INTERNET,PREF:Frank_Dawson@Lotus.com\r\nEMAIL;TYPE=INTERNET:fdawson@earthlink.net\r\nURL:http://home.earthlink.net/~fdawson\r\nEND:VCARD\r\n",
+        "cards": [
+          {
+            "version": "3.0",
+            "fn": [
+              {
+                "value": "Frank Dawson",
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "n": [
+              {
+                "family": [
+                  "Dawson"
+                ],
+                "given": [
+                  "Frank"
+                ],
+                "additional": [],
+                "prefix": [],
+                "suffix": [],
+                "group": null,
+                "sort_as": null,
+                "altid": null,
+                "language": null
+              }
+            ],
+            "bday": null,
+            "anniversary": null,
+            "gender": null,
+            "lang": null,
+            "org": [
+              {
+                "components": [
+                  "Lotus Development Corporation"
+                ],
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "altid": null,
+                "language": null,
+                "sort_as": null
+              }
+            ],
+            "adr": [
+              {
+                "post_office_box": [],
+                "extended": [],
+                "street": [
+                  "6544 Battleford Drive"
+                ],
+                "locality": [
+                  "Raleigh"
+                ],
+                "region": [
+                  "NC"
+                ],
+                "postal_code": [
+                  "27613-3502"
+                ],
+                "country": [
+                  "U.S.A."
+                ],
+                "group": null,
+                "type": [
+                  "WORK",
+                  "POSTAL",
+                  "PARCEL"
+                ],
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "altid": null,
+                "language": null,
+                "geo": null,
+                "tz": null
+              }
+            ],
+            "tel": [
+              {
+                "value": "+1-919-676-9515",
+                "group": null,
+                "type": [
+                  "VOICE",
+                  "MSG",
+                  "WORK"
+                ],
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              },
+              {
+                "value": "+1-919-676-9564",
+                "group": null,
+                "type": [
+                  "FAX",
+                  "WORK"
+                ],
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "email": [
+              {
+                "value": "Frank_Dawson@Lotus.com",
+                "group": null,
+                "type": [
+                  "INTERNET",
+                  "PREF"
+                ],
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              },
+              {
+                "value": "fdawson@earthlink.net",
+                "group": null,
+                "type": [
+                  "INTERNET"
+                ],
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "geo": null,
+            "key": null,
+            "tz": null,
+            "url": [
+              {
+                "value": "http://home.earthlink.net/~fdawson",
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "note": null,
+            "photo": null,
+            "x_ablabel": null,
+            "x_label": null
+          }
+        ],
+        "output": "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Frank Dawson\r\nN:Dawson;Frank;;;\r\nORG:Lotus Development Corporation\r\nADR;TYPE=WORK,POSTAL,PARCEL:;;6544 Battleford Drive;Raleigh;NC;27613-3502;U\r\n .S.A.\r\nTEL;TYPE=VOICE,MSG,WORK:+1-919-676-9515\r\nTEL;TYPE=FAX,WORK:+1-919-676-9564\r\nEMAIL;TYPE=INTERNET,PREF:Frank_Dawson@Lotus.com\r\nEMAIL;TYPE=INTERNET:fdawson@earthlink.net\r\nURL:http://home.earthlink.net/~fdawson\r\nEND:VCARD\r\n"
+      },
+      {
+        "name": "v3_folded_escaped",
+        "input": "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Jane Q. Public\\, Esq.\r\nN:Public\\, Jr.;Jane;Quinn\\;Q;Ms.;Esq.\\, MBA\r\nORG:Example\\; Inc.;Research\\, Development\r\nNOTE:Line one\\nLine two with a comma\\, a semicolon\\; and a backslash \\\\ end\r\n .\r\nNOTE:This note is deliberately long so that it must be folded across severa\r\n l content lines, as RFC 2425 section 5.8.1 requires lines longer than 75 o\r\n ctets to be folded.\r\nADR;TYPE=HOME:;;123 Main Street\\, Apt 4;Any Town;CA;91921-1234;U.S.A.\r\nEND:VCARD\r\n",
+        "cards": [
+          {
+            "version": "3.0",
+            "fn": [
+              {
+                "value": "Jane Q. Public, Esq.",
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "n": [
+              {
+                "family": [
+                  "Public, Jr."
+                ],
+                "given": [
+                  "Jane"
+                ],
+                "additional": [
+                  "Quinn;Q"
+                ],
+                "prefix": [
+                  "Ms."
+                ],
+                "suffix": [
+                  "Esq., MBA"
+                ],
+                "group": null,
+                "sort_as": null,
+                "altid": null,
+                "language": null
+              }
+            ],
+            "bday": null,
+            "anniversary": null,
+            "gender": null,
+            "lang": null,
+            "org": [
+              {
+                "components": [
+                  "Example; Inc.",
+                  "Research, Development"
+                ],
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "altid": null,
+                "language": null,
+                "sort_as": null
+              }
+            ],
+            "adr": [
+              {
+                "post_office_box": [],
+                "extended": [],
+                "street": [
+                  "123 Main Street, Apt 4"
+                ],
+                "locality": [
+                  "Any Town"
+                ],
+                "region": [
+                  "CA"
+                ],
+                "postal_code": [
+                  "91921-1234"
+                ],
+                "country": [
+                  "U.S.A."
+                ],
+                "group": null,
+                "type": [
+                  "HOME"
+                ],
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "altid": null,
+                "language": null,
+                "geo": null,
+                "tz": null
+              }
+            ],
+            "tel": null,
+            "email": null,
+            "geo": null,
+            "key": null,
+            "tz": null,
+            "url": null,
+            "note": [
+              {
+                "value": "Line one\nLine two with a comma, a semicolon; and a backslash \\ end.",
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              },
+              {
+                "value": "This note is deliberately long so that it must be folded across several content lines, as RFC 2425 section 5.8.1 requires lines longer than 75 octets to be folded.",
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "photo": null,
+            "x_ablabel": null,
+            "x_label": null
+          }
+        ],
+        "output": "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Jane Q. Public\\, Esq.\r\nN:Public\\, Jr.;Jane;Quinn\\;Q;Ms.;Esq.\\, MBA\r\nORG:Example\\; Inc.;Research\\, Development\r\nADR;TYPE=HOME:;;123 Main Street\\, Apt 4;Any Town;CA;91921-1234;U.S.A.\r\nNOTE:Line one\\nLine two with a comma\\, a semicolon\\; and a backslash \\\\ end\r\n .\r\nNOTE:This note is deliberately long so that it must be folded across severa\r\n l content lines\\, as RFC 2425 section 5.8.1 requires lines longer than 75 \r\n octets to be folded.\r\nEND:VCARD\r\n"
+      },
+      {
+        "name": "v3_grouped",
+        "input": "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Grouped Example\r\nN:Example;Grouped;;;\r\nitem1.TEL;TYPE=pref:+1-555-0100\r\nitem1.X-ABLABEL:Main line\r\nitem2.EMAIL;TYPE=INTERNET:grouped@example.com\r\nitem2.X-ABLABEL:Work\r\nitem3.URL:http://example.com/grouped\r\nitem3.X-ABLABEL:Homepage\r\nEND:VCARD\r\n",
+        "cards": [
+          {
+            "version": "3.0",
+            "fn": [
+              {
+                "value": "Grouped Example",
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "n": [
+              {
+                "family": [
+                  "Example"
+                ],
+                "given": [
+                  "Grouped"
+                ],
+                "additional": [],
+                "prefix": [],
+                "suffix": [],
+                "group": null,
+                "sort_as": null,
+                "altid": null,
+                "language": null
+              }
+            ],
+            "bday": null,
+            "anniversary": null,
+            "gender": null,
+            "lang": null,
+            "org": null,
+            "adr": null,
+            "tel": [
+              {
+                "value": "+1-555-0100",
+                "group": "item1",
+                "type": [
+                  "pref"
+                ],
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "email": [
+              {
+                "value": "grouped@example.com",
+                "group": "item2",
+                "type": [
+                  "INTERNET"
+                ],
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "geo": null,
+            "key": null,
+            "tz": null,
+            "url": [
+              {
+                "value": "http://example.com/grouped",
+                "group": "item3",
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "note": null,
+            "photo": null,
+            "x_ablabel": [
+              {
+                "value": "Main line",
+                "group": "item1",
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              },
+              {
+                "value": "Work",
+                "group": "item2",
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              },
+              {
+                "value": "Homepage",
+                "group": "item3",
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "x_label": null
+          }
+        ],
+        "output": "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Grouped Example\r\nN:Example;Grouped;;;\r\nitem1.TEL;TYPE=pref:+1-555-0100\r\nitem2.EMAIL;TYPE=INTERNET:grouped@example.com\r\nitem3.URL:http://example.com/grouped\r\nitem1.X-ABLABEL:Main line\r\nitem2.X-ABLABEL:Work\r\nitem3.X-ABLABEL:Homepage\r\nEND:VCARD\r\n"
+      },
+      {
+        "name": "v3_two_cards",
+        "input": "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:First Person\r\nN:Person;First;;;\r\nTEL;TYPE=CELL:+1-555-0101\r\nEND:VCARD\r\nBEGIN:VCARD\r\nVERSION:3.0\r\nFN:Second Person\r\nN:Person;Second;;;\r\nEMAIL;TYPE=INTERNET:second@example.com\r\nEND:VCARD\r\n",
+        "cards": [
+          {
+            "version": "3.0",
+            "fn": [
+              {
+                "value": "First Person",
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "n": [
+              {
+                "family": [
+                  "Person"
+                ],
+                "given": [
+                  "First"
+                ],
+                "additional": [],
+                "prefix": [],
+                "suffix": [],
+                "group": null,
+                "sort_as": null,
+                "altid": null,
+                "language": null
+              }
+            ],
+            "bday": null,
+            "anniversary": null,
+            "gender": null,
+            "lang": null,
+            "org": null,
+            "adr": null,
+            "tel": [
+              {
+                "value": "+1-555-0101",
+                "group": null,
+                "type": [
+                  "CELL"
+                ],
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "email": null,
+            "geo": null,
+            "key": null,
+            "tz": null,
+            "url": null,
+            "note": null,
+            "photo": null,
+            "x_ablabel": null,
+            "x_label": null
+          },
+          {
+            "version": "3.0",
+            "fn": [
+              {
+                "value": "Second Person",
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "n": [
+              {
+                "family": [
+                  "Person"
+                ],
+                "given": [
+                  "Second"
+                ],
+                "additional": [],
+                "prefix": [],
+                "suffix": [],
+                "group": null,
+                "sort_as": null,
+                "altid": null,
+                "language": null
+              }
+            ],
+            "bday": null,
+            "anniversary": null,
+            "gender": null,
+            "lang": null,
+            "org": null,
+            "adr": null,
+            "tel": null,
+            "email": [
+              {
+                "value": "second@example.com",
+                "group": null,
+                "type": [
+                  "INTERNET"
+                ],
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "geo": null,
+            "key": null,
+            "tz": null,
+            "url": null,
+            "note": null,
+            "photo": null,
+            "x_ablabel": null,
+            "x_label": null
+          }
+        ],
+        "output": "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:First Person\r\nN:Person;First;;;\r\nTEL;TYPE=CELL:+1-555-0101\r\nEND:VCARD\r\nBEGIN:VCARD\r\nVERSION:3.0\r\nFN:Second Person\r\nN:Person;Second;;;\r\nEMAIL;TYPE=INTERNET:second@example.com\r\nEND:VCARD\r\n"
+      },
+      {
+        "name": "v4_basic",
+        "input": "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Simon Perreault\r\nN:Perreault;Simon;;;ing. jr,M.Sc.\r\nBDAY:--0203\r\nANNIVERSARY:20090808T1430-0500\r\nGENDER:M\r\nLANG;PREF=1:fr\r\nLANG;PREF=2:en\r\nORG;TYPE=work:Viagenie\r\nADR;TYPE=work:;Suite D2-630;2875 Laurier;Quebec;QC;G1V 2M2;Canada\r\nTEL;VALUE=uri;PREF=1;TYPE=\"voice,home\":tel:+1-418-656-9254;ext=102\r\nTEL;VALUE=uri;TYPE=\"voice,work,cell,text,video\":tel:+1-418-262-6501\r\nEMAIL;TYPE=work:simon.perreault@viagenie.ca\r\nGEO;TYPE=work:geo:46.772673,-71.282945\r\nKEY;TYPE=work:http://www.viagenie.ca/simon.perreault/simon.asc\r\nTZ:-0500\r\nURL;TYPE=home:http://nomis80.org\r\nEND:VCARD\r\n",
+        "cards": [
+          {
+            "version": "4.0",
+            "fn": [
+              {
+                "value": "Simon Perreault",
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "n": [
+              {
+                "family": [
+                  "Perreault"
+                ],
+                "given": [
+                  "Simon"
+                ],
+                "additional": [],
+                "prefix": [],
+                "suffix": [
+                  "ing. jr",
+                  "M.Sc."
+                ],
+                "group": null,
+                "sort_as": null,
+                "altid": null,
+                "language": null
+              }
+            ],
+            "bday": [
+              {
+                "value": "--0203",
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "anniversary": [
+              {
+                "value": "20090808T1430-0500",
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "gender": "M",
+            "lang": [
+              {
+                "value": "fr",
+                "group": null,
+                "type": null,
+                "pref": 1,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              },
+              {
+                "value": "en",
+                "group": null,
+                "type": null,
+                "pref": 2,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "org": [
+              {
+                "components": [
+                  "Viagenie"
+                ],
+                "group": null,
+                "type": [
+                  "work"
+                ],
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "altid": null,
+                "language": null,
+                "sort_as": null
+              }
+            ],
+            "adr": [
+              {
+                "post_office_box": [],
+                "extended": [
+                  "Suite D2-630"
+                ],
+                "street": [
+                  "2875 Laurier"
+                ],
+                "locality": [
+                  "Quebec"
+                ],
+                "region": [
+                  "QC"
+                ],
+                "postal_code": [
+                  "G1V 2M2"
+                ],
+                "country": [
+                  "Canada"
+                ],
+                "group": null,
+                "type": [
+                  "work"
+                ],
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "altid": null,
+                "language": null,
+                "geo": null,
+                "tz": null
+              }
+            ],
+            "tel": [
+              {
+                "value": "tel:+1-418-656-9254;ext=102",
+                "group": null,
+                "type": [
+                  "voice",
+                  "home"
+                ],
+                "pref": 1,
+                "value_type": "uri",
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              },
+              {
+                "value": "tel:+1-418-262-6501",
+                "group": null,
+                "type": [
+                  "voice",
+                  "work",
+                  "cell",
+                  "text",
+                  "video"
+                ],
+                "pref": null,
+                "value_type": "uri",
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "email": [
+              {
+                "value": "simon.perreault@viagenie.ca",
+                "group": null,
+                "type": [
+                  "work"
+                ],
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "geo": [
+              {
+                "value": "geo:46.772673,-71.282945",
+                "group": null,
+                "type": [
+                  "work"
+                ],
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "key": [
+              {
+                "value": "http://www.viagenie.ca/simon.perreault/simon.asc",
+                "group": null,
+                "type": [
+                  "work"
+                ],
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "tz": [
+              {
+                "value": "-0500",
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "url": [
+              {
+                "value": "http://nomis80.org",
+                "group": null,
+                "type": [
+                  "home"
+                ],
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "note": null,
+            "photo": null,
+            "x_ablabel": null,
+            "x_label": null
+          }
+        ],
+        "output": "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Simon Perreault\r\nN:Perreault;Simon;;;ing. jr,M.Sc.\r\nBDAY:--0203\r\nANNIVERSARY:20090808T1430-0500\r\nGENDER:M\r\nLANG;PREF=1:fr\r\nLANG;PREF=2:en\r\nORG;TYPE=work:Viagenie\r\nADR;TYPE=work:;Suite D2-630;2875 Laurier;Quebec;QC;G1V 2M2;Canada\r\nTEL;TYPE=\"voice,home\";PREF=1;VALUE=uri:tel:+1-418-656-9254;ext=102\r\nTEL;TYPE=\"voice,work,cell,text,video\";VALUE=uri:tel:+1-418-262-6501\r\nEMAIL;TYPE=work:simon.perreault@viagenie.ca\r\nGEO;TYPE=work:geo:46.772673,-71.282945\r\nKEY;TYPE=work:http://www.viagenie.ca/simon.perreault/simon.asc\r\nTZ:-0500\r\nURL;TYPE=home:http://nomis80.org\r\nEND:VCARD\r\n"
+      },
+      {
+        "name": "v4_folded_escaped",
+        "input": "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Ana Example\\, PhD\r\nN:Example\\, Sr.;Ana;Maria\\;M;Dr.;PhD\\, FRS\r\nNOTE:Contains a comma\\, a semicolon\\; a backslash \\\\ and a newline\\nin one \r\n value.\r\nNOTE:This note is deliberately long so that it must be folded across severa\r\n l content lines, as RFC 6350 section 3.2 requires lines longer than 75 oct\r\n ets to be folded.\r\nADR;LABEL=\"1 Example Way\\nSuite 2\\, Floor 3; Springfield\":;;1 Example Way;S\r\n pringfield;IL;62701;USA\r\nPHOTO;VALUE=uri:http://example.com/photos/ana-with-a-rather-long-file-name-\r\n for-folding.jpg\r\nEND:VCARD\r\n",
+        "cards": [
+          {
+            "version": "4.0",
+            "fn": [
+              {
+                "value": "Ana Example, PhD",
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "n": [
+              {
+                "family": [
+                  "Example, Sr."
+                ],
+                "given": [
+                  "Ana"
+                ],
+                "additional": [
+                  "Maria;M"
+                ],
+                "prefix": [
+                  "Dr."
+                ],
+                "suffix": [
+                  "PhD, FRS"
+                ],
+                "group": null,
+                "sort_as": null,
+                "altid": null,
+                "language": null
+              }
+            ],
+            "bday": null,
+            "anniversary": null,
+            "gender": null,
+            "lang": null,
+            "org": null,
+            "adr": [
+              {
+                "post_office_box": [],
+                "extended": [],
+                "street": [
+                  "1 Example Way"
+                ],
+                "locality": [
+                  "Springfield"
+                ],
+                "region": [
+                  "IL"
+                ],
+                "postal_code": [
+                  "62701"
+                ],
+                "country": [
+                  "USA"
+                ],
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": "1 Example Way\\nSuite 2\\, Floor 3; Springfield",
+                "altid": null,
+                "language": null,
+                "geo": null,
+                "tz": null
+              }
+            ],
+            "tel": null,
+            "email": null,
+            "geo": null,
+            "key": null,
+            "tz": null,
+            "url": null,
+            "note": [
+              {
+                "value": "Contains a comma, a semicolon; a backslash \\ and a newline\nin one value.",
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              },
+              {
+                "value": "This note is deliberately long so that it must be folded across several content lines, as RFC 6350 section 3.2 requires lines longer than 75 octets to be folded.",
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "photo": [
+              {
+                "value": "http://example.com/photos/ana-with-a-rather-long-file-name-for-folding.jpg",
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": "uri",
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "x_ablabel": null,
+            "x_label": null
+          }
+        ],
+        "output": "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Ana Example\\, PhD\r\nN:Example\\, Sr.;Ana;Maria\\;M;Dr.;PhD\\, FRS\r\nADR;LABEL=\"1 Example Way\\nSuite 2\\, Floor 3; Springfield\":;;1 Example Way;S\r\n pringfield;IL;62701;USA\r\nNOTE:Contains a comma\\, a semicolon\\; a backslash \\\\ and a newline\\nin one \r\n value.\r\nNOTE:This note is deliberately long so that it must be folded across severa\r\n l content lines\\, as RFC 6350 section 3.2 requires lines longer than 75 oc\r\n tets to be folded.\r\nPHOTO;VALUE=uri:http://example.com/photos/ana-with-a-rather-long-file-name-\r\n for-folding.jpg\r\nEND:VCARD\r\n"
+      },
+      {
+        "name": "v4_grouped",
+        "input": "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Grouped Four\r\nN:Four;Grouped;;;\r\nitem1.EMAIL;PREF=1:grouped.four@example.com\r\nitem1.X-LABEL:Primary\r\nitem2.TEL;VALUE=uri;TYPE=\"voice,work\":tel:+1-555-0102\r\nitem2.X-LABEL:Desk\r\nEND:VCARD\r\n",
+        "cards": [
+          {
+            "version": "4.0",
+            "fn": [
+              {
+                "value": "Grouped Four",
+                "group": null,
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "n": [
+              {
+                "family": [
+                  "Four"
+                ],
+                "given": [
+                  "Grouped"
+                ],
+                "additional": [],
+                "prefix": [],
+                "suffix": [],
+                "group": null,
+                "sort_as": null,
+                "altid": null,
+                "language": null
+              }
+            ],
+            "bday": null,
+            "anniversary": null,
+            "gender": null,
+            "lang": null,
+            "org": null,
+            "adr": null,
+            "tel": [
+              {
+                "value": "tel:+1-555-0102",
+                "group": "item2",
+                "type": [
+                  "voice",
+                  "work"
+                ],
+                "pref": null,
+                "value_type": "uri",
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "email": [
+              {
+                "value": "grouped.four@example.com",
+                "group": "item1",
+                "type": null,
+                "pref": 1,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ],
+            "geo": null,
+            "key": null,
+            "tz": null,
+            "url": null,
+            "note": null,
+            "photo": null,
+            "x_ablabel": null,
+            "x_label": [
+              {
+                "value": "Primary",
+                "group": "item1",
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              },
+              {
+                "value": "Desk",
+                "group": "item2",
+                "type": null,
+                "pref": null,
+                "value_type": null,
+                "label": null,
+                "language": null,
+                "altid": null,
+                "pid": null,
+                "transfer_encoding": null,
+                "media_type": null,
+                "calendar_scale": null
+              }
+            ]
+          }
+        ],
+        "output": "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Grouped Four\r\nN:Four;Grouped;;;\r\nitem2.TEL;TYPE=\"voice,work\";VALUE=uri:tel:+1-555-0102\r\nitem1.EMAIL;PREF=1:grouped.four@example.com\r\nitem1.X-LABEL:Primary\r\nitem2.X-LABEL:Desk\r\nEND:VCARD\r\n"
+      }
+    ],
+    "mutation_cases": [
+      {
+        "name": "extension_params_preserved",
+        "input": "BEGIN:VCARD\r\nVERSION;X-V=4:4.0\r\nN;X-N=a,b:Doe;Jane;;;\r\nTEL;X-FOO=\"a,b\",c:+1\r\nEND:VCARD\r\n",
+        "edit": {
+          "path": "tel[0].value",
+          "value": "+2"
+        },
+        "output": "BEGIN:VCARD\r\nVERSION;X-V=4:4.0\r\nN;X-N=a,b:Doe;Jane;;;\r\nTEL;X-FOO=\"a,b\",c:+2\r\nEND:VCARD\r\n"
+      },
+      {
+        "name": "type_list_changed",
+        "input": "BEGIN:VCARD\r\nVERSION:4.0\r\nTEL;TYPE=\"voice,work\":+1\r\nEND:VCARD\r\n",
+        "edit": {
+          "path": "tel[0].type",
+          "value": [
+            "voice",
+            "home"
+          ]
+        },
+        "output": "BEGIN:VCARD\r\nVERSION:4.0\r\nTEL;TYPE=voice,home:+1\r\nEND:VCARD\r\n"
+      },
+      {
+        "name": "new_organization_escaped",
+        "input": null,
+        "edit": {
+          "path": "new_org",
+          "value": "Example; Inc."
+        },
+        "output": "BEGIN:VCARD\r\nVERSION:4.0\r\nORG:Example\\; Inc.\r\nEND:VCARD\r\n"
+      },
+      {
+        "name": "literal_organization",
+        "input": "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:A\r\nORG:A\\;B\r\nEND:VCARD\r\n",
+        "edit": null,
+        "output": "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:A\r\nORG:A\\;B\r\nEND:VCARD\r\n"
+      }
+    ],
+    "error_cases": [
+      {
+        "input": "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
+        "error": "Lutaml::Model::InvalidFormatError"
+      },
+      {
+        "input": "BEGIN:VCARD\r\nEND:VCALENDAR\r\n",
+        "error": "Lutaml::Model::InvalidFormatError"
+      },
+      {
+        "input": "BEGIN:VCARD\r\nFN:Jane\r\n",
+        "error": "Lutaml::Model::InvalidFormatError"
+      },
+      {
+        "input": "BEGIN:VCARD\r\nFN\r\nEND:VCARD\r\n",
+        "error": "Lutaml::Model::InvalidFormatError"
+      },
+      {
+        "input": "VCARD:wrong shape\r\n",
+        "error": "Lutaml::Model::InvalidFormatError"
+      },
+      {
+        "input": "TEL;TYPE=\"unterminated:123",
+        "error": "Lutaml::Model::InvalidFormatError"
+      }
+    ]
+  }
+}

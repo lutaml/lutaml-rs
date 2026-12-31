@@ -30,6 +30,8 @@ pub const PLAN_VERSION: u32 = 1;
 pub enum PlanFormat {
     Json,
     Yaml,
+    Yamls,
+    Jsonl,
     Xml,
     Toml,
     Hash,
@@ -44,6 +46,8 @@ impl PlanFormat {
         match self {
             Self::Json => "json",
             Self::Yaml => "yaml",
+            Self::Yamls => "yamls",
+            Self::Jsonl => "jsonl",
             Self::Xml => "xml",
             Self::Toml => "toml",
             Self::Hash => "hash",

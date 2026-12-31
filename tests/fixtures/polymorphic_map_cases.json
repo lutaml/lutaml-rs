@@ -1,0 +1,43 @@
+{
+  "source": "lutaml v0.12.73 spec/lutaml/model/polymorphic_spec.rb (key_value class-level polymorphic_map)",
+  "cases": [
+    {
+      "id": "typed-document",
+      "input": "{\"references\":[{\"_class\":\"Document\",\"name\":\"d\",\"document_id\":\"1\"}]}",
+      "status": "ok",
+      "output": "{\"references\":[{\"_class\":\"Document\",\"name\":\"d\",\"document_id\":\"1\"}]}"
+    },
+    {
+      "id": "typed-anchor",
+      "input": "{\"references\":[{\"_class\":\"Anchor\",\"name\":\"a\",\"anchor_id\":\"2\"}]}",
+      "status": "ok",
+      "output": "{\"references\":[{\"_class\":\"Anchor\",\"name\":\"a\",\"anchor_id\":\"2\"}]}"
+    },
+    {
+      "id": "class-map-self",
+      "input": "{\"references\":[{\"_class\":\"Self\",\"name\":\"s\"}]}",
+      "status": "ok",
+      "output": "{\"references\":[{\"_class\":\"Self\",\"name\":\"s\"}]}"
+    },
+    {
+      "id": "optional-member-absent",
+      "input": "{\"references\":[{\"_class\":\"Document\",\"document_id\":\"1\"}]}",
+      "status": "ok",
+      "output": "{\"references\":[{\"_class\":\"Document\",\"document_id\":\"1\"}]}"
+    },
+    {
+      "id": "missing-discriminator",
+      "input": "{\"references\":[{\"name\":\"s\"}]}",
+      "status": "error",
+      "error_class": "TypeError",
+      "detail": "no implicit conversion of nil into String"
+    },
+    {
+      "id": "unknown-discriminator",
+      "input": "{\"references\":[{\"_class\":\"Nope\",\"name\":\"s\"}]}",
+      "status": "error",
+      "error_class": "TypeError",
+      "detail": "no implicit conversion of nil into String"
+    }
+  ]
+}
