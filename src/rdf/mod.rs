@@ -429,6 +429,9 @@ pub struct RdfModel {
     pub mapping: RdfMapping,
     /// Nested model mappings keyed by the member attribute name.
     pub member_models: BTreeMap<String, RdfModel>,
+    /// Attributes declared as collections (Ruby model attributes with
+    /// `collection: true`); scalar transform values wrap into arrays.
+    pub collections: Vec<String>,
 }
 
 impl RdfModel {
@@ -436,11 +439,22 @@ impl RdfModel {
         Self {
             mapping,
             member_models: BTreeMap::new(),
+            collections: Vec::new(),
         }
     }
 
     pub fn with_member(mut self, attr: impl Into<String>, model: RdfModel) -> Self {
         self.member_models.insert(attr.into(), model);
+        self
+    }
+
+    /// Marks one attribute as a collection (scalar values become one-item
+    /// arrays and have no effect on values already arrays).
+    pub fn collection(mut self, attr: impl Into<String>) -> Self {
+        let attr = attr.into();
+        if !self.collections.contains(&attr) {
+            self.collections.push(attr);
+        }
         self
     }
 }
@@ -574,9 +588,7 @@ fn build_context_from_mapping(mapping: &RdfMapping) -> Map<String, Value> {
         context.insert(rule.predicate_name.clone(), context_term_definition(rule));
     }
     for member in &mapping.members {
-        if let (Some(name), Some(uri)) =
-            (&member.predicate_name, member.linked_predicate_uri())
-        {
+        if let (Some(name), Some(uri)) = (&member.predicate_name, member.linked_predicate_uri()) {
             let mut map = Map::new();
             map.insert("@id".into(), Value::String(uri));
             map.insert("@type".into(), Value::String("@id".into()));
@@ -731,6 +743,11 @@ pub fn data_to_model(data: &Value, model: &RdfModel) -> Value {
             }
         } else {
             value.clone()
+        };
+        let converted = if model.collections.contains(&rule.to) && !converted.is_array() {
+            Value::Array(vec![converted])
+        } else {
+            converted
         };
         attrs.insert(rule.to.clone(), converted);
     }

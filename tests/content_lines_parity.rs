@@ -238,8 +238,6 @@ fn vformat_documents_match_ruby() {
         let name = case["name"].as_str().unwrap();
         let input = case["input"].as_str().unwrap();
         let objects = parse_objects(input).unwrap_or_else(|error| panic!("{name}: {error}"));
-        let actual: Value = json!(objects.iter().map(vformat_object_json).collect::<Vec<_>>());
-        assert_eq!(actual, case["objects"], "{name}: objects");
         if name == "vcard_edit" {
             let mut document = VFormatDocument::parse(input).unwrap();
             for object in &mut document.objects {
@@ -249,11 +247,19 @@ fn vformat_documents_match_ruby() {
                     }
                 }
             }
+            let actual: Value = json!(document
+                .objects
+                .iter()
+                .map(vformat_object_json)
+                .collect::<Vec<_>>());
+            assert_eq!(actual, case["objects"], "{name}: objects");
             assert_eq!(
                 document.to_vformat().unwrap(),
                 case["output"].as_str().unwrap()
             );
         } else {
+            let actual: Value = json!(objects.iter().map(vformat_object_json).collect::<Vec<_>>());
+            assert_eq!(actual, case["objects"], "{name}: objects");
             let document = VFormatDocument::parse(input).unwrap();
             assert_eq!(
                 document.to_vformat().unwrap(),

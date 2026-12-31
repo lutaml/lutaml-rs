@@ -12,7 +12,7 @@ use serde_json::json;
 fn bundle_json() -> serde_json::Value {
     json!({
         "lml_bundle": 1,
-        "roots": ["Profile::Person@default", "Profile::Employee@default", "Profile::Record@default"],
+        "roots": ["Profile::Employee@default", "Profile::Person@default", "Profile::Record@default"],
         "models": {
             "Profile::Person@default": {
                 "lml": 2, "model": "Profile::Person", "register": "default",
@@ -73,7 +73,7 @@ fn bundle_json() -> serde_json::Value {
             }
         },
         "value_types": {},
-        "capabilities": ["json", "yaml", "xml"]
+        "capabilities": ["json", "xml", "yaml"]
     })
 }
 

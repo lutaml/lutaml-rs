@@ -1127,14 +1127,17 @@ pub fn data_to_model(graph: &Graph, model: &RdfModel) -> Result<Value, RdfError>
             if values.is_empty() {
                 continue;
             }
-            attrs.insert(
-                rule.to.clone(),
-                if values.len() == 1 {
-                    values.into_iter().next().expect("one value")
+            let converted = if values.len() == 1 {
+                let single = values.into_iter().next().expect("one value");
+                if model.collections.contains(&rule.to) {
+                    Value::Array(vec![single])
                 } else {
-                    Value::Array(values)
-                },
-            );
+                    single
+                }
+            } else {
+                Value::Array(values)
+            };
+            attrs.insert(rule.to.clone(), converted);
         }
     }
     Ok(Value::Object(attrs))

@@ -109,7 +109,8 @@ fn transform_model(name: &str) -> Option<RdfModel> {
             &["skos:Concept"],
             vec![PredicateRule::new("notation", SKOS, "tags")],
             vec![],
-        ),
+        )
+        .collection("tags"),
         "uri_ref" | "uri_ref_full" => model(
             &["skos", "ex"],
             Some("http://example.org/{name}"),
@@ -119,7 +120,8 @@ fn transform_model(name: &str) -> Option<RdfModel> {
                 PredicateRule::new("related", SKOS, "related").uri_reference(),
             ],
             vec![],
-        ),
+        )
+        .collection("related"),
         "uri_ref_single" => model(
             &["skos", "ex"],
             Some("http://example.org/{name}"),
@@ -178,7 +180,8 @@ fn transform_model(name: &str) -> Option<RdfModel> {
                 MemberRule::new("children").with_predicate("member", SKOS),
                 child_model(),
             )],
-        ),
+        )
+        .collection("children"),
         "link_members" => model(
             &["skos", "ex"],
             Some("http://example.org/group/{name}"),
@@ -188,14 +191,16 @@ fn transform_model(name: &str) -> Option<RdfModel> {
                 MemberRule::new("children").with_link("skos:member"),
                 child_model(),
             )],
-        ),
+        )
+        .collection("children"),
         "graph_container" => model(
             &["ex"],
             Some("http://example.org/container/{id}"),
             &["ex:Container"],
             vec![PredicateRule::new("prefLabel", EX, "id")],
             vec![(MemberRule::new("items"), graph_child_model())],
-        ),
+        )
+        .collection("items"),
         "recursive" => {
             let leaf = model(
                 &["ex"],
@@ -210,7 +215,8 @@ fn transform_model(name: &str) -> Option<RdfModel> {
                 &["skos:Concept"],
                 vec![PredicateRule::new("prefLabel", SKOS, "label")],
                 vec![(MemberRule::new("leaves").with_link("skos:member"), leaf)],
-            );
+            )
+            .collection("leaves");
             model(
                 &["skos"],
                 Some("http://example.org/root/{title}"),
@@ -218,6 +224,7 @@ fn transform_model(name: &str) -> Option<RdfModel> {
                 vec![PredicateRule::new("prefLabel", SKOS, "title")],
                 vec![(MemberRule::new("mids").with_link("skos:member"), mid)],
             )
+            .collection("mids")
         }
         _ => return None,
     })

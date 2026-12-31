@@ -1247,11 +1247,7 @@ impl XmlSerializeOptions {
     }
 
     fn declaration_encoding(&self) -> Option<String> {
-        Some(
-            self.encoding
-                .clone()
-                .unwrap_or_else(|| "UTF-8".to_owned()),
-        )
+        Some(self.encoding.clone().unwrap_or_else(|| "UTF-8".to_owned()))
     }
 
     fn standalone_value(&self) -> Option<String> {
