@@ -830,6 +830,24 @@ fn replay_corpus() {
             .unwrap();
         assert_eq!(row["status"], "passing", "YAML parity regression: {row}");
     }
+    for id in [
+        "register-resolution/register-one-json",
+        "register-resolution/register-two-json",
+        "register-resolution/namespace-one-xml",
+        "register-resolution/namespace-two-xml",
+        "type-substitution/substitution-json",
+    ] {
+        let row = report["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id)
+            .unwrap_or_else(|| panic!("missing resolution parity case {id}"));
+        assert_eq!(
+            row["status"], "passing",
+            "resolution parity regression: {row}"
+        );
+    }
     let vase = report["cases"]
         .as_array()
         .unwrap()

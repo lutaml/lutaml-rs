@@ -339,6 +339,10 @@ pub enum RenderAction {
     Blank,
     AsNil,
     AsBlank,
+    /// Ruby `render_nil: :as_empty` / `render_empty: :as_empty`: a nil or
+    /// empty value is rendered as the empty value of its shape (for key-value
+    /// mappings an empty string or empty array).
+    AsEmpty,
     Boolean(bool),
     Other(String),
 }
@@ -364,6 +368,7 @@ impl Serialize for RenderAction {
                 Self::Blank => "blank",
                 Self::AsNil => "as_nil",
                 Self::AsBlank => "as_blank",
+                Self::AsEmpty => "as_empty",
                 _ => unreachable!(),
             }),
         }
@@ -385,6 +390,7 @@ impl<'de> Deserialize<'de> for RenderAction {
                 "blank" => Self::Blank,
                 "as_nil" => Self::AsNil,
                 "as_blank" => Self::AsBlank,
+                "as_empty" => Self::AsEmpty,
                 _ => Self::Other(v),
             },
         })

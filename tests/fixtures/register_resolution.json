@@ -1,0 +1,73 @@
+{
+  "lml_bundle": 1,
+  "roots": [
+    "Catalog::Item@one",
+    "Catalog::Item@two",
+    "Envelope@one",
+    "Envelope@two"
+  ],
+  "capabilities": ["json", "xml"],
+  "value_types": {},
+  "models": {
+    "Catalog::Item@one": {
+      "lml": 2,
+      "model": "Catalog::Item",
+      "register": "one",
+      "attributes": [
+        {"name": "value", "type": {"kind": "builtin", "name": "string"}}
+      ],
+      "mappings": {
+        "json": {"rules": [{"key": ["original"], "to": "value"}]},
+        "xml": {
+          "root": {"element": "item"},
+          "namespace": {"mode": "uri", "uri": "urn:one", "prefix": "a"},
+          "rules": [
+            {"kind": "element", "name": ["value"], "to": "value",
+             "namespace": {"mode": "inherit"}}
+          ]
+        }
+      }
+    },
+    "Catalog::Item@two": {
+      "lml": 2,
+      "model": "Catalog::Item",
+      "register": "two",
+      "attributes": [
+        {"name": "value", "type": {"kind": "builtin", "name": "string"}}
+      ],
+      "mappings": {
+        "json": {"rules": [{"key": ["second"], "to": "value"}]},
+        "xml": {
+          "root": {"element": "item"},
+          "namespace": {"mode": "uri", "uri": "urn:two", "prefix": "b"},
+          "rules": [
+            {"kind": "element", "name": ["value"], "to": "value",
+             "namespace": {"mode": "inherit"}}
+          ]
+        }
+      }
+    },
+    "Envelope@one": {
+      "lml": 2,
+      "model": "Envelope",
+      "register": "one",
+      "attributes": [
+        {"name": "item", "type": {"kind": "model", "id": "Catalog::Item@one"}}
+      ],
+      "mappings": {
+        "json": {"rules": [{"key": ["item"], "to": "item"}]}
+      }
+    },
+    "Envelope@two": {
+      "lml": 2,
+      "model": "Envelope",
+      "register": "two",
+      "attributes": [
+        {"name": "item", "type": {"kind": "model", "id": "Catalog::Item@two"}}
+      ],
+      "mappings": {
+        "json": {"rules": [{"key": ["item"], "to": "item"}]}
+      }
+    }
+  }
+}

@@ -224,6 +224,7 @@ fn render_nil_from_rule(rule: &KeyRule) -> ContractResult<RenderNil> {
         A::Absent | A::Omit | A::Boolean(false) => Ok(RenderNil::Omit),
         A::Nil | A::AsNil | A::Boolean(true) => Ok(RenderNil::AsNil),
         A::Blank | A::AsBlank => Ok(RenderNil::AsBlank),
+        A::AsEmpty => Ok(RenderNil::AsEmpty),
         A::Other(other) => name(other),
     }
 }
@@ -255,8 +256,41 @@ fn render_empty_from_rule(rule: &KeyRule) -> ContractResult<RenderNil> {
         A::Boolean(true) => Ok(RenderNil::AsEmpty),
         A::Nil | A::AsNil => Ok(RenderNil::AsNil),
         A::Blank | A::AsBlank => Ok(RenderNil::AsBlank),
+        A::AsEmpty => Ok(RenderNil::AsEmpty),
         A::Other(other) => name(other),
     }
+}
+
+/// Ruby's key-value and TOML mapping validators refuse two policy shapes:
+/// key-value mappings have no `:as_blank`, and TOML cannot represent nil.
+fn check_kv_render(
+    id: &str,
+    attribute: &str,
+    format: PlanFormat,
+    render_nil: RenderNil,
+    render_empty: RenderNil,
+) -> ContractResult<()> {
+    if matches!(render_nil, RenderNil::AsBlank) || matches!(render_empty, RenderNil::AsBlank) {
+        return Err(failure(
+            ErrorReason::UnsupportedMapping,
+            Some(id),
+            Some(attribute),
+            "/mappings",
+            ":as_blank is not supported for key-value mappings; use :as_empty to create explicit empty values",
+        ));
+    }
+    if format == PlanFormat::Toml
+        && (matches!(render_nil, RenderNil::AsNil) || matches!(render_empty, RenderNil::AsNil))
+    {
+        return Err(failure(
+            ErrorReason::UnsupportedMapping,
+            Some(id),
+            Some(attribute),
+            "/mappings",
+            "nil values are not supported in toml format",
+        ));
+    }
+    Ok(())
 }
 
 fn default_rules(model: &ModelDocument) -> Vec<KeyRule> {
@@ -1027,6 +1061,7 @@ fn compile_model(
         }
         let render_nil = render_nil_from_rule(rule)?;
         let render_empty = render_empty_from_rule(rule)?;
+        check_kv_render(id, &attribute.name, format, render_nil, render_empty)?;
         let rule_root = rule
             .root_mappings
             .as_ref()

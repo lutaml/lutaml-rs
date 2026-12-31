@@ -65,6 +65,25 @@ fn full_bundle() -> Bundle {
             ],
         ),
     );
+    models.insert("OrderedNs@default".into(), {
+        let mut model = doc_model(
+            "OrderedNs",
+            json!({"root": {"element": "nsroot"}, "ordered": true, "rules": [
+                    {"kind": "element", "name": ["item"], "to": "a_items",
+                     "namespace": {"mode": "uri", "uri": "urn:a", "prefix": "a"}},
+                    {"kind": "element", "name": ["item"], "to": "b_items",
+                     "namespace": {"mode": "uri", "uri": "urn:b", "prefix": "b"}}]}),
+            ["a_items", "b_items"]
+                .map(|name| {
+                    json!({"name": name, "type": {"kind": "builtin", "name": "string"},
+                            "required": false, "collection": {"min": 0, "max": null},
+                            "default": {"present": false}, "initialize_empty": false})
+                })
+                .to_vec(),
+        );
+        model["ordered_content"] = json!({"member": "__lml_content", "version": 1});
+        model
+    });
     models.insert(
         "QDoc@default".into(),
         doc_model(
@@ -581,6 +600,37 @@ fn ordered_content_keeps_input_attribute_order() {
     let mut absent = lead.clone();
     absent.as_object_mut().unwrap().remove("y");
     assert!(write(marked, &absent).get("ok").is_none(), "{absent}");
+}
+
+#[test]
+fn ordered_content_tells_same_named_elements_apart_by_namespace() {
+    let model = "OrderedNs@default";
+    let input = "<nsroot><a:item xmlns:a=\"urn:a\">1</a:item><b:item xmlns:b=\"urn:b\">2</b:item><a:item xmlns:a=\"urn:a\">3</a:item><b:item xmlns:b=\"urn:b\">4</b:item></nsroot>";
+    let data = ok(&read(model, input)).clone();
+    assert_eq!(data["a_items"], json!(["1", "3"]));
+    assert_eq!(data["b_items"], json!(["2", "4"]));
+    assert_eq!(
+        data["__lml_content"],
+        json!([
+            {"kind": "element", "attribute": "a_items", "index": 0},
+            {"kind": "element", "attribute": "b_items", "index": 0},
+            {"kind": "element", "attribute": "a_items", "index": 1},
+            {"kind": "element", "attribute": "b_items", "index": 1}
+        ])
+    );
+    let output = ok(&write(model, &data)).as_str().unwrap().to_string();
+    let positions = ["1", "2", "3", "4"].map(|value| {
+        output
+            .find(&format!(">{value}<"))
+            .unwrap_or_else(|| panic!("missing {value} in {output}"))
+    });
+    assert!(positions.windows(2).all(|w| w[0] < w[1]), "{output}");
+    assert!(output.contains("urn:a"), "{output}");
+    assert!(output.contains("urn:b"), "{output}");
+    assert_eq!(
+        dump(&full_bundle(), model, &data),
+        dump(&full_bundle(), model, ok(&read(model, &output)))
+    );
 }
 
 #[test]

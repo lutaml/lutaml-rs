@@ -111,18 +111,24 @@ Evidence: `src/lml/validate/defaults.rs`, `src/portable/mod.rs`,
 |`supported`
 |—
 |Bounded collections, `initialize_empty`, scalar/model collections, child maps
-and declarative sorting in generated plan rows.
+and declarative sorting in generated plan rows. Unread collections stay
+`Presence::Absent` (the portable analogue of Ruby's lazy sentinel) and each
+instance owns its collection values; Ruby Collection class methods remain
+host-only under `custom-collections`.
 Evidence: `src/contracts.rs`, `src/lml/validate/defaults.rs`,
 `src/portable/plan.rs`, `tests/collection_sorting.rs`,
-`tests/serialization_lanes.rs`, `tests/capability_parity.rs`.
+`tests/collections_lazy.rs`, `tests/serialization_lanes.rs`,
+`tests/capability_parity.rs`.
 
 |`model.collections.sorting`
-|`partial`
+|`supported`
 |—
-|Sorting by a scalar string/token/integer member with asc/desc,
-`input_order` ties and `last` missing is supported; unmodelled Ruby collection
-APIs remain host-only.
-Evidence: `src/lml/validate/defaults.rs`, `tests/collection_sorting.rs`,
+|Stable sorting by a scalar string/token/integer member with asc/desc,
+`input_order` ties and `last` missing is supported in generated JSON, XML,
+YAML, TOML, Hash and LML codecs and plan rows; Ruby-proc ordering and
+collection class methods remain Ruby host features.
+Evidence: `src/lml/validate/defaults.rs`, `src/generator/mod.rs`,
+`tests/collection_sorting.rs`, `tests/yaml.rs`, `tests/toml.rs`,
 `tests/parity.rs`.
 
 |`model.namespace`
@@ -189,18 +195,25 @@ Evidence: `src/contracts.rs`, `src/lml/validate/mapping.rs`,
 |`supported`
 |—
 |The versioned `ordered_content` descriptor (`__lml_content`, version 1)
-validates, checksums and validates instance mixed-content tokens.
-Evidence: `src/lml/validate/mod.rs`, `src/lml/mod.rs`, `tests/lml.rs`,
-`tests/lml_pipeline.rs`.
+validates, checksums and validates instance mixed-content tokens: indices,
+duplicates, scalars, member kinds, namespace identity and attribute order.
+Token lists must cover every mapped member occurrence; omission refuses
+instead of regrouping (Ruby's LML capture appends later-added members).
+Evidence: `src/lml/validate/mod.rs`, `src/lml/mod.rs`, `src/xml/projection.rs`,
+`tests/lml.rs`, `tests/lml_pipeline.rs`, `tests/model_semantics_parity.rs`,
+`tests/xml_runtime.rs`.
 
 |`model.value-policy`
 |`partial`
 |—
-|Absent actions, explicit null vs absent, render policies and default
-provenance are represented; the complete Ruby `ValuePolicy` matrix (whole-value
-custom types, unions) is not.
+|Absent actions, explicit null vs absent, the Ruby render policy matrix
+(omit/as_nil/as_empty/as_blank with key-value, TOML and XML validation rules),
+default provenance, whole-value custom value types and union member selection
+are represented; XML union rows and plan-graph unions remain open under
+`model.union`.
 Evidence: `src/contracts.rs`, `src/plan/mod.rs`, `src/portable/plan.rs`,
-`tests/plan_executor.rs`, `tests/portable.rs`.
+`src/codecs/mod.rs`, `tests/plan_executor.rs`, `tests/portable.rs`,
+`tests/render_policy_matrix.rs`, `tests/value_policy.rs`.
 
 |`model.serialization-hooks`
 |`supported`
@@ -211,20 +224,25 @@ Evidence: `src/contracts.rs`, `src/portable/bindings.rs`, `src/plan/mod.rs`,
 `tests/portable.rs`, `tests/lml.rs`.
 
 |`model.type-resolution`
-|`partial`
+|`supported`
 |—
 |Builtin, model, named value and register IDs resolve and validate references;
-custom Ruby `TypeResolver`/`TypeContext` fallback chains are refused
-separately.
+the portable `TypeRegistry`/`TypeContext`/`TypeResolver` implement primary
+registry, substitution and ordered fallback-chain resolution with
+available-type diagnostics. Ruby class objects and `const_get` materialization
+remain host-only.
 Evidence: `src/lml/validate/graph.rs`, `src/portable/mod.rs`,
-`src/generator/mod.rs`.
+`src/generator/mod.rs`, `src/resolution.rs`, `tests/type_resolution.rs`.
 
 |`model.custom-collection`
 |`partial`
 |—
 |A named collection class travels as `collection.class` and requires a trusted
-binding; Ruby collection methods and unbound custom classes refuse.
-Evidence: `src/portable/mod.rs`, `src/portable/plan.rs`, `tests/parity.rs`.
+binding; the bound class is metadata only because Ruby collection methods have
+no portable executable form, so unbound and bound custom classes refuse with
+`missing_type_binding`.
+Evidence: `src/portable/mod.rs`, `src/portable/plan.rs`, `tests/parity.rs`,
+`tests/collections_lazy.rs`.
 
 |`model.executable-default`
 |`refused`
@@ -260,21 +278,29 @@ Evidence: `src/lml/validate/defaults.rs`, `src/generator/mod.rs`,
 |`model.consolidation`
 |`refused`
 |`model.consolidation`
-|Consolidation maps and pattern chunking require Ruby host grouping and
-dispatch.
-Evidence: `src/lml/validate/mod.rs`.
+|Ruby-host-only (#139): consolidation maps and pattern chunking attach to Ruby
+`Collection` classes, group models and dispatch blocks; no portable LML
+declaration exists, so declarations refuse by name.
+Evidence: `src/lml/validate/mod.rs`, `tests/model_semantics_parity.rs`.
 
 |`model.organization`
 |`refused`
 |`model.organization`
-|Collection organization metadata requires Ruby host collection classes.
-Evidence: `src/lml/validate/mod.rs`.
+|Ruby-host-only (#139): collection organization metadata names Ruby `Collection`
+classes and group classes; declarations refuse by name.
+Evidence: `src/lml/validate/mod.rs`, `tests/model_semantics_parity.rs`.
 
 |`model.liquid`
-|`refused`
-|`model.liquid`
-|Liquid drops, mappings and indexed access are Ruby host features.
-Evidence: `src/lml/validate/mod.rs`.
+|`partial`
+|—
+|Portable subset (#138): declared attributes project into drop values, nested
+models and collections liquefy recursively, declarative attribute-only drop
+mappings add keys, and bracket fetch returns the exposed value or nil. Ruby
+custom drop classes, `liquid_class`, mappings to arbitrary Ruby methods,
+`Liquid::IndexedAccess` and Liquid template rendering are Ruby host-only;
+`liquid` declarations refuse with clause `model.liquid`.
+Evidence: `src/lml/validate/mod.rs`, `src/portable/liquid.rs`,
+`tests/liquid_drop.rs`, `tests/model_semantics_parity.rs`.
 
 |`model.delegate`
 |`refused`
@@ -325,28 +351,41 @@ Evidence: `src/lml/validate/mod.rs`.
 |`model.runtime-register`
 |`refused`
 |`model.runtime-register`
-|Runtime register mutation requires Ruby host type-registry objects.
-Evidence: `src/lml/validate/graph.rs`, `tests/register_resolution.rs`.
+|Ruby-host-only (#140): dynamic registration mutates Ruby's live type registry;
+bundle-level `runtime_register` declarations refuse by name and registers
+travel as `Model@register` declarations.
+Evidence: `src/lml/validate/graph.rs`, `tests/register_resolution.rs`,
+`tests/model_semantics_parity.rs`.
 
 |`model.namespace-binding`
 |`refused`
 |`model.namespace-binding`
-|Live namespace binding objects require Ruby host classes.
-Evidence: `src/lml/validate/graph.rs`, `tests/register_resolution.rs`.
+|Ruby-host-only (#140): live namespace binding objects require Ruby namespace
+classes and the global registry; namespaces travel as URIs and prefixes, and
+`namespace_binding` declarations refuse by name.
+Evidence: `src/lml/validate/graph.rs`, `tests/register_resolution.rs`,
+`tests/model_semantics_parity.rs`.
 
 |`model.type-context`
-|`refused`
-|`model.type-context`
-|Custom type resolver/context fallbacks and live substitutions are Ruby host
-mechanisms.
-Evidence: `src/lml/validate/mod.rs`.
+|`partial`
+|—
+|Portable subset (#140): `TypeRegistry`, immutable `TypeContext`
+(isolated/derived, ordered fallbacks), substitutions and `TypeResolver` mirror
+Ruby's primary -> substitutions -> fallbacks -> legacy-builtin order with
+available-type diagnostics. Ruby class objects, `const_get` materialization
+and model `contexts` declarations remain host-only; `contexts` declarations
+refuse with clause `model.type-context`.
+Evidence: `src/lml/validate/mod.rs`, `src/resolution.rs`,
+`tests/type_resolution.rs`, `tests/model_semantics_parity.rs`.
 
 |`model.imperative-element-order`
 |`refused`
 |`model.imperative-element-order`
-|Imperative `element_order` and ordered callbacks have no declarative
-equivalent; declarative `ordered_content` is supported instead.
-Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`.
+|Ruby-host-only (#142): imperative `element_order` and ordered callbacks have no
+declarative equivalent and refuse by name; declarative `ordered_content`
+(`model.ordered-content`) carries per-instance order as tokens instead.
+Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`,
+`src/lml/mod.rs`, `tests/model_semantics_parity.rs`, `tests/xml_runtime.rs`.
 |===
 
 == Serialization format coverage matrix
@@ -567,6 +606,11 @@ validation hooks from the same bundle identity. Evidence:
 * Refusal-clause coverage for Liquid, consolidations, organizations,
   executable constructs, delegates, derived attributes, `when_attribute`,
   `value_map`, runtime registers/namespace bindings and unsupported rule keys.
+* Portable subsets: Liquid drop projection (`tests/liquid_drop.rs`), type
+  contexts/fallback chains (`tests/type_resolution.rs`), render policy matrix
+  (`tests/render_policy_matrix.rs`), ValuePolicy whole values
+  (`tests/value_policy.rs`), lazy collections (`tests/collections_lazy.rs`)
+  and ordered-content token validation (`tests/model_semantics_parity.rs`).
 * Round trips for XML/JSON/YAML/TOML/Hash and named-clause refusal for JSONL,
   YAMLS, JSON-LD, YAML-LD, RDF, Turtle, VFormat, custom adapters,
   serialization profiles and missing options, including the registry wrapper

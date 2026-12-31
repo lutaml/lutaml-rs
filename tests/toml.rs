@@ -180,3 +180,58 @@ fn rejects_native_values_without_a_matching_datetime_field() {
         &bindings,
     );
 }
+
+#[test]
+fn generated_toml_sorts_declared_collection_by_string_key() {
+    let bundle = serde_json::json!({
+        "lml_bundle": 1, "roots": ["SortedItems@default"], "value_types": {}, "capabilities": ["toml"],
+        "models": {
+            "SortedItems@default": {
+                "lml": 2, "model": "SortedItems", "register": "default",
+                "attributes": [
+                    {"name": "items", "type": {"kind": "model", "id": "SortItem@default"},
+                     "collection": {"min": 0, "max": null,
+                        "sort": {"by": "id", "direction": "desc", "ties": "input_order", "missing": "last"}}}
+                ],
+                "mappings": {"toml": {"rules": [{"key": ["items"], "to": "items"}]}}
+            },
+            "SortItem@default": {
+                "lml": 2, "model": "SortItem", "register": "default",
+                "attributes": [
+                    {"name": "id", "type": {"kind": "builtin", "name": "string"}},
+                    {"name": "name", "type": {"kind": "builtin", "name": "string"}}
+                ],
+                "mappings": {"toml": {"rules": [
+                    {"key": ["id"], "to": "id"},
+                    {"key": ["name"], "to": "name"}
+                ]}}
+            }
+        }
+    });
+    support::run_consumer(
+        "toml-sorting-consumer",
+        &serde_json::to_vec(&bundle).unwrap(),
+        &[],
+        r##"
+#[test]
+fn sorts_ties_and_missing_last() {
+    use toml_codecs::*;
+    use models::*;
+    let input = "[[items]]\nname = \"absent\"\n[[items]]\nid = \"1\"\nname = \"one\"\n[[items]]\nid = \"3\"\nname = \"first\"\n[[items]]\nid = \"3\"\nname = \"second\"\n";
+    let model = read_SortedItems_toml(input).unwrap();
+    let Presence::Value(items) = &model.items else { panic!("items") };
+    let names: Vec<&str> = items.iter().map(|item| match &item.name {
+        Presence::Value(name) => name.as_str(),
+        _ => panic!("name"),
+    }).collect();
+    assert_eq!(names, ["first", "second", "one", "absent"]);
+    let output = write_SortedItems_toml(&model).unwrap();
+    let positions = ["first", "second", "one", "absent"].map(|name| output.find(name).unwrap());
+    assert!(positions.windows(2).all(|w| w[0] < w[1]), "{output}");
+    assert_eq!(read_SortedItems_toml(&output).unwrap(), model);
+}
+"##,
+        "\"toml\"",
+        &TypeBindings::new(),
+    );
+}

@@ -19,32 +19,34 @@ directory: 40 type files and 19 format directories remain covered.
 |Status |Count |Rows
 
 |passing
-|2
-|`collections.sorting`, `render-default` — each carries recorded
+|6
+|`collections`, `collections.sorting`, `register`, `namespace`,
+`type-substitution`, `render-default` — each carries recorded
 `promotion_evidence` under the criteria below.
 
 |partial
-|81
+|78
 |Each names its open remainder and maps to a specific tracking issue in
 `tracking_issue`; builtin and restriction rows also link the open
 `builtin-follow-ups.adoc` card from `open_task`.
 
 |missing
-|14
-|`type.metaschema-pattern`, `value-map`, `validation-framework`, `liquid`,
+|13
+|`type.metaschema-pattern`, `value-map`, `validation-framework`,
 `format.jsonld`, `format.yamlld`, `format.rdf`, `format.turtle`,
 `library.store`, `library.vformat`, `library.vcard`, `library.vobject`,
 `json.generator-options`, `adapters.engine-selection` — each maps to its
 specific tracking issue.
 
 |ruby-host-only
-|6
+|9
 |`type.uninitialized-class-guard`, `custom-collections`, `transforms.ruby-proc`,
-`register.runtime`, `namespace.ruby-binding`, `library.native-bridge` — kept
+`register.runtime`, `namespace.ruby-binding`, `library.native-bridge`,
+`consolidation`, `organization`, `imperative-element-order` — kept
 outside the pass denominator; `transforms.ruby-proc` has no tracking issue.
 |===
 
-Total: 103 features. The 95 partial and missing rows are mapped to the
+Total: 106 features. The 91 partial and missing rows are mapped to the
 specific capability issues #113–#136 and #138–#160; #106 is a consumer
 integration request (external `model_schema.json` lowering) and has no
 inventory row. See <<tracking-issue-map>> for the issue-to-feature mapping.
@@ -118,21 +120,27 @@ An explicit unsupported-feature refusal does not count as support.
 |ruby-host-only
 |The feature is intrinsically a Ruby host mechanism, with a reason in `scope`.
 This is not a waiver for portable user-visible behavior: Liquid, for example,
-remains missing rather than being excluded just because Ruby uses a gem.
+is `partial` rather than excluded — the portable drop projection is
+implemented and its Ruby-host remainder (custom drop classes, method mappings,
+IndexedAccess, templates) is listed explicitly in `scope`.
 |===
 
-The initial baseline recorded no `passing` rows. The #187 refresh promotes only
-rows whose complete declared scope now carries recorded evidence:
+The initial baseline recorded no `passing` rows. The #187 refresh promoted
 `collections.sorting` (the Ruby `custom_collection_spec.rb` fixture replayed as
 `collection-sorting/descending-id`, plus named JSON and XML tests for
 string/token/integer keys, exact ordering, ties and missing keys) and
 `render-default` (the passing preservation `state-absent` and `state-empty`
-corpus cases plus the JSON and XML default-provenance matrices). Every other row remains `partial` because
-its scope names an open remainder. In particular, schema YAML input is not a
-generated YAML model codec, and neutral Hash storage is not proof of Ruby
-Hash-format parity. Unimplemented formats' scopes include their mapping, parse,
-emission and option behavior; JSON generator options and XML document/content
-options are tracked separately.
+corpus cases plus the JSON and XML default-provenance matrices). The #138–#143
+model-semantics round promoted `collections` (cardinality and state corpus
+cases plus lazy/initialize_empty isolation tests), `register`, `namespace` and
+`type-substitution` (Ruby-oracle supplemental packages `register-resolution`
+and `type-substitution` derived from the Ruby baseline's register and
+namespace specs). Every other row remains `partial` because its scope names an
+open remainder. In particular, schema YAML input is not a generated YAML model
+codec, and neutral Hash storage is not proof of Ruby Hash-format parity.
+Unimplemented formats' scopes include their mapping, parse, emission and
+option behavior; JSON generator options and XML document/content options are
+tracked separately.
 
 == Promotion criteria: partial -> passing
 
@@ -314,8 +322,9 @@ not separate inventory rows; those are noted rather than duplicated.
 |Issue |Inventory features |Other record
 
 |#98
-|Passing rows (`collections.sorting`, `render-default`) for regression
-tracking; `type.uninitialized-class-guard`, `library.native-bridge`
+|Passing rows (`collections`, `collections.sorting`, `register`, `namespace`,
+`type-substitution`, `render-default`) for regression tracking;
+`type.uninitialized-class-guard`, `library.native-bridge`
 |Umbrella for the full parity program.
 
 |#106
@@ -430,20 +439,21 @@ not a parity-inventory feature.
 |`model-formats.adoc`
 
 |#139
-|—
+|`consolidation`, `organization`
 |Consolidation and organization, `model-formats.adoc`.
 
 |#140
-|`register`, `register.runtime`, `namespace`, `namespace.ruby-binding`,
-`type-substitution`
+|`register.runtime`, `namespace.ruby-binding` (passing `register`,
+`namespace`, `type-substitution` rows moved to #98)
 |`model-formats.adoc`
 
 |#141
-|`collections`, `collections.sorting`, `custom-collections`
+|`custom-collections` (passing `collections`, `collections.sorting` rows
+moved to #98)
 |`model-formats.adoc`
 
 |#142
-|—
+|`imperative-element-order`
 |Imperative element order, `model-formats.adoc`.
 
 |#143
@@ -539,6 +549,16 @@ fields only: feature IDs and vendored corpus bytes are unchanged.
 The older core/preservation packages have no tags, so `tests/support/parity.rs`
 contains explicit case-to-inventory associations. Unknown new cases or tags fail
 validation; this association table is not a replacement inventory.
+
+Checked-in Ruby-oracle packages are assembled by
+`tests/support/parity_collections.rs`: `model-choices`, `polymorphic-kennel`,
+`collection-sorting`, `register-resolution` and `type-substitution`. The two
+resolution packages replay `tests/fixtures/register_resolution.json` and
+`tests/fixtures/type_substitution.json`; their expected JSON/XML outputs were
+produced with Ruby `lutaml` v0.12.73 (`e8da9859c01dfe0634dd925493380293795aa9e3`)
+register, namespace and type-substitution behavior (the same fixtures replay
+through `tests/parity.rs`, and their case IDs are accepted by
+`tests/parity_integrity.rs`).
 
 Never hand-edit the generated corpus files. In a Ruby checkout regenerate them
 with `bundle exec ruby scripts/lml/export_conformance.rb`,

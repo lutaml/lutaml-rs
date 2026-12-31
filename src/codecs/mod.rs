@@ -370,7 +370,7 @@ fn resolved(value: &RenderAction, affirmative: RenderAction) -> RenderAction {
         v => v.clone(),
     }
 }
-fn check_rule(rule: &KeyRule, id: &str) -> ContractResult<()> {
+fn check_rule(rule: &KeyRule, id: &str, toml: bool) -> ContractResult<()> {
     if rule.namespace != Namespace::Inherit
         || !matches!(rule.kind, XmlRuleKind::Unspecified)
         || rule.name.is_some()
@@ -384,14 +384,44 @@ fn check_rule(rule: &KeyRule, id: &str) -> ContractResult<()> {
         return Err(fail(id, &rule.to, "unsupported JSON rule metadata"));
     }
     if let Some(policy) = &rule.render {
-        if matches!(policy.nil, RenderAction::Other(_))
-            || matches!(policy.empty, RenderAction::Other(_))
-            || !matches!(
-                policy.default,
-                RenderAction::Absent | RenderAction::Boolean(_)
-            )
-        {
+        if !matches!(
+            policy.default,
+            RenderAction::Absent | RenderAction::Boolean(_)
+        ) {
             return Err(fail(id, &rule.to, "unsupported render policy"));
+        }
+        for action in [&policy.nil, &policy.empty] {
+            match action {
+                // Ruby KeyValue::Mapping#validate! refuses :as_blank: key-value
+                // mappings use :as_empty for explicit empty values.
+                RenderAction::Blank | RenderAction::AsBlank => {
+                    return Err(fail(
+                        id,
+                        &rule.to,
+                        ":as_blank is not supported for key-value mappings; use :as_empty to create explicit empty values",
+                    ))
+                }
+                RenderAction::Other(_) => {
+                    return Err(fail(id, &rule.to, "unsupported render policy"))
+                }
+                _ => {}
+            }
+        }
+        if toml
+            && (matches!(
+                resolved(&policy.nil, RenderAction::Nil),
+                RenderAction::Nil | RenderAction::AsNil
+            ) || matches!(
+                resolved(&policy.empty, RenderAction::Blank),
+                RenderAction::Nil | RenderAction::AsNil
+            ))
+        {
+            // Ruby KeyValue::Adapter::Toml::Mapping#validate!: TOML has no null.
+            return Err(fail(
+                id,
+                &rule.to,
+                "nil values are not supported in toml format",
+            ));
         }
     }
     Ok(())
@@ -419,8 +449,24 @@ fn policy(out: &mut String, rule: &KeyRule, a: &Attribute) {
             writeln!(out,"if applied.iter().any(|m|m=={}) && v==serde_json::from_str::<Value>({}).expect(\"generated literal\") {{ continue; }}",q(&a.name),q(&serde_json::to_string(&crate::generator::wire_default(a, v)).unwrap())).unwrap();
         }
     }
-    match resolved(&p.nil, RenderAction::Nil) {
+    let nil_action = resolved(&p.nil, RenderAction::Nil);
+    let nil_converted_to_empty = matches!(nil_action, RenderAction::AsEmpty);
+    if nil_converted_to_empty {
+        // Ruby's create_value_element returns immediately for a nil value
+        // converted to :empty, so render_empty never re-evaluates the
+        // synthetic empty value.
+        out.push_str("let mut __lml_nil_empty=false;\n");
+    }
+    match nil_action {
         RenderAction::Omit => out.push_str("if v.is_null(){continue;}\n"),
+        RenderAction::AsEmpty => {
+            let empty = if matches!(a.collection, Collection::Bounded { .. }) {
+                "Value::Array(Vec::new())"
+            } else {
+                "Value::String(String::new())"
+            };
+            writeln!(out, "if v.is_null(){{v={empty};__lml_nil_empty=true;}}").unwrap();
+        }
         RenderAction::Blank | RenderAction::AsBlank => {
             let blank = if matches!(a.collection, Collection::Bounded { .. }) {
                 "Value::Array(Vec::new())"
@@ -438,10 +484,15 @@ fn policy(out: &mut String, rule: &KeyRule, a: &Attribute) {
     } else {
         "empty(&v)"
     };
+    let keep_converted = if nil_converted_to_empty {
+        "!__lml_nil_empty && "
+    } else {
+        ""
+    };
     match resolved(&p.empty, RenderAction::Blank) {
-        RenderAction::Omit => writeln!(out, "if {empty}{{continue;}}").unwrap(),
+        RenderAction::Omit => writeln!(out, "if {keep_converted}{empty}{{continue;}}").unwrap(),
         RenderAction::Nil | RenderAction::AsNil => {
-            writeln!(out, "if {empty}{{v=Value::Null;}}").unwrap()
+            writeln!(out, "if {keep_converted}{empty}{{v=Value::Null;}}").unwrap()
         }
         _ => {}
     }
@@ -571,7 +622,7 @@ impl RustJsonEmitter {
             }
             let rules = aliases(model, id)?;
             for rule in &rules {
-                check_rule(rule, id)?;
+                check_rule(rule, id, toml)?;
             }
 
             let keyed = keyed(model, bundle, id)?;

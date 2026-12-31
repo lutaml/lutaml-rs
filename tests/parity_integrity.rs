@@ -146,6 +146,11 @@ fn passing_rows_record_verifiable_promotion_evidence() {
         "collection-sorting/descending-id",
         "polymorphic-kennel/tagged",
         "polymorphic-kennel/base",
+        "register-resolution/register-one-json",
+        "register-resolution/register-two-json",
+        "register-resolution/namespace-one-xml",
+        "register-resolution/namespace-two-xml",
+        "type-substitution/substitution-json",
     ] {
         corpus.insert(id.to_owned());
     }
