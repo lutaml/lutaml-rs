@@ -37,6 +37,7 @@ use super::bounds::LmlSecurityBounds;
 use super::document::*;
 use super::error::{LmlError, LmlResult};
 use super::parse::parse_lml_with_bounds;
+use super::profile::ProfileRequirement;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Component, Path, PathBuf};
@@ -117,10 +118,21 @@ impl Resolver<'_> {
         let base = base_dir(source_path);
         let includes = std::mem::take(&mut document.include_paths);
         let requires = std::mem::take(&mut document.requires);
+        // Profile requirements (`require "<profile>/<version>"`) are
+        // interchange data, never file references: preserve them verbatim.
+        let mut preserved_requires = Vec::new();
+        let mut file_requires = Vec::new();
+        for path in requires {
+            if ProfileRequirement::parse(&path).is_some() {
+                preserved_requires.push(path);
+            } else {
+                file_requires.push(path);
+            }
+        }
         let references = includes
             .into_iter()
             .map(|path| (path, true))
-            .chain(requires.into_iter().map(|path| (path, false)));
+            .chain(file_requires.into_iter().map(|path| (path, false)));
         for (reference, is_include) in references {
             if reference.trim().is_empty() {
                 continue;
@@ -134,6 +146,7 @@ impl Resolver<'_> {
                 Ok(text) => text,
                 Err(error) => {
                     if !is_include && !self.strict_requires {
+                        preserved_requires.push(reference);
                         continue;
                     }
                     return Err(include_error(format!(
@@ -151,6 +164,7 @@ impl Resolver<'_> {
             check_collisions(&document, &included, &resolved)?;
             splice(&mut document, included);
         }
+        document.requires = preserved_requires;
         Ok(document)
     }
 

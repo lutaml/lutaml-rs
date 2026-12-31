@@ -1017,7 +1017,9 @@ impl<'a> Parser<'a> {
             nested_classifier: body.nested_classifier,
             r#type: None,
             attributes: body.attributes,
-            modifier: body.modifier,
+            modifier: body
+                .modifier
+                .or_else(|| is_abstract.then(|| "abstract".to_string())),
             constraints: body.constraints,
             operations: body.operations,
             data_types: body.data_types,
@@ -1083,7 +1085,9 @@ impl<'a> Parser<'a> {
             nested_classifier: body.nested_classifier,
             r#type: None,
             attributes: body.attributes,
-            modifier: body.modifier,
+            modifier: body
+                .modifier
+                .or_else(|| is_abstract.then(|| "abstract".to_string())),
             constraints: body.constraints,
             operations: body.operations,
             data_types: body.data_types,

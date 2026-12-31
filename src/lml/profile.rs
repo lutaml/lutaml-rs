@@ -605,8 +605,9 @@ pub fn resolve_profile_requirements(
                 let declared = manifest_profiles
                     .iter()
                     .find(|entry| entry.name == requirement.profile);
+                let (namespace, uri) = declared_namespace_for(document, requirement, declared);
                 unknown.push(requirement.clone());
-                capabilities.push(unknown_capability(requirement, declared));
+                capabilities.push(unknown_capability(requirement, declared, namespace, uri));
                 diagnostics.push(
                     ProfileDiagnostic::new(
                         "LML-PROF-UNKNOWN-PROFILE",
@@ -874,17 +875,47 @@ fn check_reserved_namespaces(document: &LmlDocument, diagnostics: &mut Vec<Profi
     }
 }
 
+fn declared_namespace_for(
+    document: &LmlDocument,
+    requirement: &ProfileRequirement,
+    declared: Option<&LmlProfile>,
+) -> (Option<String>, Option<String>) {
+    let prefix = declared
+        .map(|profile| profile.namespace.clone())
+        .filter(|namespace| !namespace.is_empty())
+        .or_else(|| match requirement.profile.as_str() {
+            "selagraph" => Some("selm".to_string()),
+            _ => None,
+        })
+        .unwrap_or_else(|| requirement.profile.clone());
+    let namespace = document.namespaces.iter().find(|entry| {
+        entry.prefix.as_deref() == Some(prefix.as_str())
+            || entry.name.as_deref() == Some(requirement.profile.as_str())
+    });
+    match namespace {
+        Some(namespace) => (
+            Some(namespace.prefix.clone().unwrap_or_else(|| prefix.clone())),
+            namespace.uri.clone(),
+        ),
+        None => (Some(prefix), None),
+    }
+}
+
 fn unknown_capability(
     requirement: &ProfileRequirement,
     declared: Option<&LmlProfile>,
+    namespace: Option<String>,
+    uri: Option<String>,
 ) -> ProfileCapability {
     ProfileCapability {
         name: requirement.profile.clone(),
         version: declared
             .map(|profile| profile.version.clone())
             .unwrap_or_else(|| requirement.version.clone()),
-        namespace: declared.map(|profile| profile.namespace.clone()),
-        uri: declared.map(|profile| profile.uri.clone()),
+        namespace: declared
+            .map(|profile| profile.namespace.clone())
+            .or(namespace),
+        uri: declared.map(|profile| profile.uri.clone()).or(uri),
         evaluator: declared.and_then(|profile| profile.evaluator.clone()),
         constructs: declared
             .map(|profile| profile.constructs.clone())
