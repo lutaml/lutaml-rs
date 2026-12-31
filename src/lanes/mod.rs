@@ -569,7 +569,7 @@ pub fn emit_stream_lane(
 
 /// Ruby stream output writes numeric scalar rows as JSON/YAML numbers (the
 /// plan executor keeps exact scalars as text for the portable boundary).
-fn ruby_stream_value(graph: &PlanGraph, plan_id: &str, value: Value) -> Value {
+pub(crate) fn ruby_stream_value(graph: &PlanGraph, plan_id: &str, value: Value) -> Value {
     let Some(plan) = graph.plan(plan_id) else {
         return value;
     };

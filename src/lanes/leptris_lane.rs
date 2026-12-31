@@ -389,7 +389,7 @@ fn build_element(
     Ok(built)
 }
 
-fn serialize_document(document: &XmlDocument) -> Result<Vec<u8>, ExecutionError> {
+pub(crate) fn serialize_document(document: &XmlDocument) -> Result<Vec<u8>, ExecutionError> {
     let doc = unsafe { leptris_document_create() };
     if doc.is_null() {
         return Err(ExecutionError::InvalidInput {
