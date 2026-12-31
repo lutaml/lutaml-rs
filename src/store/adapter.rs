@@ -235,7 +235,7 @@ impl MemoryAdapter {
         if !self.ttl_enabled {
             return None;
         }
-        let _ = self.cleanup_expired_if_needed();
+        self.cleanup_expired_if_needed();
         let exists = self.data.iter().any(|(candidate, _)| candidate == key);
         if !exists {
             return None;

@@ -3,7 +3,7 @@
 //! discriminator-keyed wire JSON, null/default emission rules, wire renames
 //! and instance-graph schema projection.
 
-use lutaml_rs::lml::{ModelInstance, ModelSchema, ModelValue};
+use lutaml_rs::lml::{LmlRuntime, ModelInstance, ModelSchema, ModelValue};
 use lutaml_rs::value::Value;
 
 fn schema_json() -> &'static str {
@@ -285,4 +285,25 @@ fn prefixed_lowering_and_graph_schema_projection() {
         &text.value_type,
         lutaml_rs::graph::AttributeType::Any
     ));
+}
+
+#[test]
+fn lowered_document_transfers_through_json_with_polymorphic_metadata() {
+    let schema = ModelSchema::parse_json(schema_json()).unwrap();
+    let layer = schema.lower_layer("core").unwrap();
+    let json = layer.runtime().to_json().unwrap();
+    assert!(json.contains("polymorphic_map"), "{json}");
+    let reimported = LmlRuntime::from_json(&json).unwrap();
+    let codec = reimported.codec("DocumentElement").unwrap();
+    let document = codec
+        .from_json(
+            r#"{"title":"Doc","children":[{"type":"Paragraph","para_id":"p1","text":"hi"}]}"#,
+        )
+        .unwrap();
+    let wire = Value::parse_json(&codec.to_json(&document).unwrap()).unwrap();
+    assert_eq!(wire.get("type"), Some(&Value::string("DocumentElement")));
+    let child = wire.get("children").unwrap().as_array().unwrap()[0].clone();
+    assert_eq!(child.get("type"), Some(&Value::string("Paragraph")));
+    assert_eq!(child.get("para_id"), Some(&Value::string("p1")));
+    assert_eq!(child.get("meta"), Some(&Value::Null));
 }

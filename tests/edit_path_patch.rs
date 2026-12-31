@@ -202,15 +202,12 @@ fn path_expressions_parse_conditions_and_round_trip() {
         assert!(PathExpression::parse(invalid).is_err(), "{invalid}");
     }
     assert!(parse("contributor[exists]").conditions().len() == 1);
-    assert_eq!(
-        parse("obj.contributor.**[name='ISO']")
-            .attribute_steps()
-            .last()
-            .unwrap()
-            .segment
-            .deep_wildcard(),
-        true
-    );
+    assert!(parse("obj.contributor.**[name='ISO']")
+        .attribute_steps()
+        .last()
+        .unwrap()
+        .segment
+        .deep_wildcard());
 }
 
 #[test]

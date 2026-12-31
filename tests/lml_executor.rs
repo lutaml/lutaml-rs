@@ -295,10 +295,7 @@ instances {{
 
     // Missing file, empty attributes and missing map_to are no-ops.
     for body in [
-        format!(
-            "csv \"{}\" {{ map_to Component }}",
-            "/nonexistent/path.csv".to_string()
-        ),
+        format!("csv \"{}\" {{ map_to Component }}", "/nonexistent/path.csv"),
         format!("csv \"{}\" {{ }}", input.display()),
         format!(
             "csv \"{}\" {{ columns {{ id = \"id\" }} }}",

@@ -368,8 +368,13 @@ codecs:
   `Any`).
 
 `tests/model_schema_lowering.rs` covers lowering, discriminator emission,
-defaults/null rules, wire renames, passthrough preservation, polymorphic
-dispatch and the graph-schema projection.
+defaults/null rules, wire renames, passthrough preservation (JSON data values
+are preserved; object key order is normalized by the dynamic value map),
+polymorphic dispatch, JSON-transfer round trips of the polymorphic metadata and
+the graph-schema projection. Polymorphic mapping metadata is carried by the
+document graph's JSON/XML transfers; canonical `.lml` text rendering does not
+express polymorphic mapping rules because the Ruby LML grammar has no such
+syntax.
 
 == CLI commands and tooling JSON
 

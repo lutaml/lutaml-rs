@@ -299,7 +299,7 @@ impl PatchValue {
                     let key = match key {
                         Self::String(text) => text.clone(),
                         Self::Symbol(name) => name.clone(),
-                        other => format!("{}", other.to_neutral()?.to_json_string()),
+                        other => other.to_neutral()?.to_json_string(),
                     };
                     map.insert(key, value.to_neutral()?);
                 }
@@ -917,9 +917,9 @@ fn diff_node(
                 path.pop();
             }
             if right.len() > left.len() {
-                for index in left.len()..right.len() {
+                for (index, item) in right.iter().enumerate().skip(left.len()) {
                     path.push(PathToken::Index(index));
-                    add_put(path, &right[index], result)?;
+                    add_put(path, item, result)?;
                     path.pop();
                 }
             } else if left.len() > right.len() {

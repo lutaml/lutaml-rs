@@ -194,7 +194,7 @@ package Ceramics {
   }
 }
 "#;
-    let sources = generate_ruby(&rich, "Demo").unwrap();
+    let sources = generate_ruby(rich, "Demo").unwrap();
     assert!(
         sources.contains_key("demo/ceramic_tile.rb"),
         "{:?}",

@@ -777,10 +777,7 @@ impl<'a> Parser<'a> {
         let mut names = Vec::new();
         let mut current = String::new();
         let mut saw_char = false;
-        loop {
-            let Some(&ch) = self.chars.get(self.pos) else {
-                break;
-            };
+        while let Some(&ch) = self.chars.get(self.pos) {
             if ch == '.' {
                 // An escaped trailing backslash stays intact; a dot splits.
                 let dot = self.pos;
