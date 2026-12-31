@@ -478,15 +478,22 @@ fn member(
     if !needs_transform {
         return Ok(());
     }
-    out.push_str("if !v.is_null() {\n");
+    let mut body = String::new();
     match a.collection {
-        Collection::Scalar(_) => transformed(out, a, id, names, encode, hooked, bundle, bindings)?,
+        Collection::Scalar(_) => {
+            transformed(&mut body, a, id, names, encode, hooked, bundle, bindings)?
+        }
         Collection::Bounded { .. } => {
-            writeln!(out,"let array=v.as_array_mut().ok_or_else(||failure(ErrorReason::InvalidDocument,{}, {}, \"/input\", \"collection requires array\"))?; for slot in array {{ let mut v=slot.take();",q(id),q(&a.name)).unwrap();
-            transformed(out, a, id, names, encode, hooked, bundle, bindings)?;
-            out.push_str("*slot=v; }\n");
+            writeln!(body,"let array=v.as_array_mut().ok_or_else(||failure(ErrorReason::InvalidDocument,{}, {}, \"/input\", \"collection requires array\"))?; for slot in array {{ let mut v=slot.take();",q(id),q(&a.name)).unwrap();
+            transformed(&mut body, a, id, names, encode, hooked, bundle, bindings)?;
+            body.push_str("*slot=v; }\n");
         }
     }
+    if body.is_empty() {
+        return Ok(());
+    }
+    out.push_str("if !v.is_null() {\n");
+    out.push_str(&body);
     out.push_str("}\n");
     Ok(())
 }
