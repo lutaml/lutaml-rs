@@ -2335,7 +2335,9 @@ impl<'a> Parser<'a> {
             }
             if self.peek_keyword("map") {
                 self.consume_keyword_now("map");
-                let wire = self.read_scalar()?;
+                self.skip_inline();
+                let quoted = matches!(self.peek_char(), Some('"' | '\''));
+                let first = self.read_scalar()?;
                 self.skip_inline();
                 let mut has_to = false;
                 if self.consume_char(',') {
@@ -2351,12 +2353,12 @@ impl<'a> Parser<'a> {
                     let field = self.read_scalar()?;
                     wire_entries.push(LmlMapping {
                         format: Some(format.clone()),
-                        wire: Some(wire),
+                        wire: Some(first),
                         to: Some(field),
                     });
                 } else {
                     self.skip_inline();
-                    let field = if self
+                    let second = if self
                         .peek_char()
                         .is_none_or(|c| c == '\n' || c == '\r' || c == '}' || c == ';')
                     {
@@ -2364,9 +2366,17 @@ impl<'a> Parser<'a> {
                     } else {
                         Some(self.read_scalar()?)
                     };
+                    // Match the grammar's `map_args`: a quoted token is the
+                    // wire name (optionally followed by the field); a bare
+                    // word is the field (`map mixed_content`).
+                    let (wire, field) = if quoted {
+                        (Some(first), second)
+                    } else {
+                        (None, Some(first))
+                    };
                     mapping.rules.push(LmlMappingRule {
                         kind: Some("map".into()),
-                        wire: Some(wire),
+                        wire,
                         field,
                         mode: None,
                         value_map: None,
