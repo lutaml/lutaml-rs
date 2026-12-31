@@ -6,6 +6,49 @@ It is a reviewed inventory, not generated output or a claim that all Ruby specs
 have been replayed. Stable feature IDs are the join keys for the c3 harness.
 Do not rename an ID when its implementation or status changes.
 
+== Current inventory summary
+
+Refreshed 2026-12-31 against Ruby `lutaml` v0.12.73
+(`e8da9859c01dfe0634dd925493380293795aa9e3`, `origin/main`) and Rust
+`lutaml-rs` 0.1.8 (`a0e6536440530a30b634dbd1032aa5b4d0f57478`, `origin/main`).
+The source-coverage diff adds and removes no type file or top-level format
+directory: 40 type files and 19 format directories remain covered.
+
+[cols="1,1,4",options="header"]
+|===
+|Status |Count |Rows
+
+|passing
+|2
+|`collections.sorting`, `render-default` — each carries recorded
+`promotion_evidence` under the criteria below.
+
+|partial
+|81
+|Each names its open remainder and maps to a specific tracking issue in
+`tracking_issue`; builtin and restriction rows also link the open
+`builtin-follow-ups.adoc` card from `open_task`.
+
+|missing
+|14
+|`type.metaschema-pattern`, `value-map`, `validation-framework`, `liquid`,
+`format.jsonld`, `format.yamlld`, `format.rdf`, `format.turtle`,
+`library.store`, `library.vformat`, `library.vcard`, `library.vobject`,
+`json.generator-options`, `adapters.engine-selection` — each maps to its
+specific tracking issue.
+
+|ruby-host-only
+|6
+|`type.uninitialized-class-guard`, `custom-collections`, `transforms.ruby-proc`,
+`register.runtime`, `namespace.ruby-binding`, `library.native-bridge` — kept
+outside the pass denominator; `transforms.ruby-proc` has no tracking issue.
+|===
+
+Total: 103 features. The 95 partial and missing rows are mapped to the
+specific capability issues #113–#136 and #138–#160; #106 is a consumer
+integration request (external `model_schema.json` lowering) and has no
+inventory row. See <<tracking-issue-map>> for the issue-to-feature mapping.
+
 `model-formats.adoc` carries the Rust engine's runtime capability matrices and
 stable named refusal clauses for lutaml-rs issues #72 and #73. It is a separate
 rendering of `crate::capability` and does not rewrite or reconcile this
@@ -28,12 +71,17 @@ below.
 
 == Baselines and evidence
 
-The `baseline` object pins the inspected Ruby `origin/main`, Rust `origin/main`
-and local `issue-1033/rust-lml` (https://github.com/lutaml/lutaml-rs/pull/8[PR #8])
-commits. Sources were read with `git show REF:path`; no branch checkout was needed.
-The two Rust commits have identical trees (`git diff` is empty). Thus the JSON
-and XML codecs, serialization hooks and model-choice validation from PR #8 are
-already credited on main, not listed as work to redo.
+The `baseline` object pins the refreshed Ruby release and main line
+(`v0.12.73` at `e8da9859c01dfe0634dd925493380293795aa9e3`) and Rust `origin/main`
+(`a0e6536440530a30b634dbd1032aa5b4d0f57478`, crate `0.1.8`), recorded under
+`ruby_commit`, `ruby_release`, `rust_main_commit`, `rust_crate_version` and
+`refreshed`. The historical `rust_pr8_*` scalars preserve the
+https://github.com/lutaml/lutaml-rs/pull/8[PR #8] provenance referenced by the
+original inventory; the JSON and XML codecs, serialization hooks and
+model-choice validation from PR #8 are already credited on main. Sources were
+read with `git show REF:path`; no branch checkout was needed. Refreshing the
+Ruby baseline from the previous pin left the 40 type files and 19 format
+directories unchanged, so no source-coverage row was added or removed.
 
 `ruby_sources` paths refer to the pinned Ruby repository, not this checkout.
 `rust_evidence` paths refer to the pinned Rust trees; they identify implementation
@@ -58,7 +106,8 @@ not a catalog of every UML, diagram, CLI or schema-generation API in Ruby.
 |Status |Meaning
 |passing
 |The complete declared feature scope passes matched Ruby/Rust cases on the
-recorded baseline and target profile. A synthetic Rust test alone is insufficient.
+recorded baseline and target profile, with recorded `promotion_evidence`. A
+synthetic Rust test alone is insufficient; see the promotion criteria below.
 |partial
 |Some implementation or portable contract exists, but behavior, options, formats
 or corpus coverage are incomplete. A named type requiring a lexical binding is
@@ -72,12 +121,56 @@ This is not a waiver for portable user-visible behavior: Liquid, for example,
 remains missing rather than being excluded just because Ruby uses a gem.
 |===
 
-No broad entry is initially `passing`: current focused tests and portable-exact
-profiles do not establish the complete Ruby behavior of any of these broad rows.
-In particular, schema YAML input is not a generated YAML model codec, and neutral
-Hash storage is not proof of Ruby Hash-format parity. Unimplemented formats'
-scopes include their mapping, parse, emission and option behavior; JSON generator
-options and XML document/content options are tracked separately.
+The initial baseline recorded no `passing` rows. The #187 refresh promotes only
+rows whose complete declared scope now carries recorded evidence:
+`collections.sorting` (the Ruby `custom_collection_spec.rb` fixture replayed as
+`collection-sorting/descending-id`, plus named JSON and XML tests for
+string/token/integer keys, exact ordering, ties and missing keys) and
+`render-default` (the passing preservation `state-absent` and `state-empty`
+corpus cases plus the JSON and XML default-provenance matrices). Every other row remains `partial` because
+its scope names an open remainder. In particular, schema YAML input is not a
+generated YAML model codec, and neutral Hash storage is not proof of Ruby
+Hash-format parity. Unimplemented formats' scopes include their mapping, parse,
+emission and option behavior; JSON generator options and XML document/content
+options are tracked separately.
+
+== Promotion criteria: partial -> passing
+
+`promotion_policy` in `inventory.yaml` records version 1 of these criteria. A
+row may change from `partial` to `passing` only when all of them hold.
+
+. **Complete declared scope.** Every behavior stated in `scope` is implemented
+  and covered, with no open or unverified remainder. An intrinsically
+  Ruby-host-only boundary must be explicitly classified and tracked separately.
+  Narrowing the scope to obtain a pass is not a promotion.
+. **Matched Ruby/Rust conformance evidence.** At least one named
+  LML/cross-runtime corpus case tagged with the feature ID executes and passes
+  its Ruby/Rust comparison on the recorded baseline and target profile. The
+  case lives in `tests/fixtures/lutaml_corpus` or is a checked-in Ruby fixture
+  replayed by `tests/parity.rs` as a supplemental package.
+. **Named variant coverage.** Every declared format, member kind and option
+  combination in the scope has named Rust test or fixture evidence recorded in
+  `promotion_evidence`.
+. **No refusal, skip or synthetic-only pass.** An exporter refusal, unexecuted
+  required case or synthetic-only Rust test does not count. A supported
+  rejection counts only as a named passing rejection case.
+. **Recorded, verifiable evidence.** The row carries a `promotion_evidence`
+  block with `verified`, `baselines` (both full SHAs matching `baseline`),
+  `corpus_cases`, `fixtures`, `tests`, `test_cases` and `commands`. Every
+  recorded repository path exists and every command passes.
+. **Reproduction.** The recorded parity command (at minimum
+  `cargo test --locked --features xml --test parity replay_corpus`) writes
+  `target/parity/report.json` showing the recorded corpus cases passing on the
+  pinned Ruby and Rust revisions; add the `toml` and `yaml` features to execute
+  those formats.
+. **Demotion.** A failing or unexecuted required case, a removed fixture or
+  test, or a newly discovered scope gap demotes the row to `partial` and
+  reopens its `tracking_issue`.
+
+The inventory validation tests in `tests/parity_integrity.rs` enforce that
+every `passing` row has complete `promotion_evidence`, that every referenced
+path exists, that its baselines match the top-level `baseline`, and that its
+corpus case IDs resolve to replayed packages.
 
 == c3 harness update contract
 
@@ -91,14 +184,18 @@ updates, not an automatic rewrite of these statuses.
   Keep native Ruby and portable-exact profiles distinct; never count an omitted,
   unsupported or skipped case as passing.
 . Update `status`, `scope` and `rust_evidence` only from recorded results. Promote
-  to `passing` only when every expected case for the declared scope executes and
-  passes. Mixed coverage remains `partial`; missing implementations remain
-  `missing`. Keep reviewed `ruby-host-only` exclusions outside the pass denominator.
+  to `passing` only under the promotion criteria above, and record the
+  `promotion_evidence` block in the same reviewed update. Mixed coverage remains
+  `partial`; missing implementations remain `missing`. Keep reviewed
+  `ruby-host-only` exclusions outside the pass denominator.
 . Record result artifact paths and case/profile identifiers in `rust_evidence`.
   Update the pinned baselines together with a reviewed source-coverage diff.
   New type files and format directories require new entries, not silent omission.
-. Preserve stable IDs, Ruby sources and task references. Report failures against
-  the feature's open task; do not erase entries or narrow scope to obtain a pass.
+. Map every unfinished row to one specific issue in `tracking_issue` (`open_task`
+  keeps the `builtin-follow-ups.adoc` card anchor for builtin and restriction
+  rows). Passing rows retain umbrella #98 for regression tracking. Preserve
+  stable IDs, Ruby sources and task references. Report failures against the
+  feature's tracked issue; do not erase entries or narrow scope to obtain a pass.
 
 == Focused inventory check
 
@@ -117,13 +214,28 @@ rows = data.fetch('features')
 raise 'duplicate IDs' unless rows.map { |r| r.fetch('id') }.uniq.size == rows.size
 statuses = %w[passing partial missing ruby-host-only]
 rows.each do |row|
-  %w[id area status open_task scope].each do |key|
+  %w[id area status open_task tracking_issue scope].each do |key|
     raise "empty #{key}" unless row.fetch(key).is_a?(String) && !row[key].empty?
   end
   raise 'invalid status' unless statuses.include?(row['status'])
   raise 'missing sources' if row.fetch('ruby_sources').empty?
   row.fetch('rust_evidence').each { |path| raise path unless File.file?(path) }
+  next unless row['status'] == 'passing'
+
+  evidence = row.fetch('promotion_evidence')
+  %w[verified corpus_cases fixtures tests test_cases commands].each do |key|
+    raise "empty promotion evidence #{key}" if evidence[key].nil? || evidence[key].empty?
+  end
+  (evidence['fixtures'] + evidence['tests']).each do |path|
+    raise path unless File.file?(path)
+  end
+  evidence['test_cases'].each do |tc|
+    raise tc unless File.file?(tc.split('::').first)
+  end
 end
+policy = data.fetch('promotion_policy')
+raise 'unsupported promotion policy' unless policy.fetch('version') == 1
+raise 'empty promotion criteria' if policy.fetch('criteria').empty?
 repo = ENV.fetch('LUTAML_RUBY')
 ref = data.fetch('baseline').fetch('ruby_commit')
 files, status = Open3.capture2('git', '-C', repo, 'ls-tree', '-r', '--name-only', ref)
@@ -151,7 +263,9 @@ cargo test --test parity
 This runs only the parity integration target. Because the crate's default feature
 set omits XML, the test starts the same target with `--features xml` to replay
 both JSON and XML. `cargo test --features xml --test parity` avoids that extra
-invocation. Generated consumers use the existing `tests/support/mod.rs` helper
+invocation. To execute every pinned corpus format (and reproduce the promotion
+evidence), run `cargo test --locked --features xml,toml,yaml,generator --test
+parity`; TOML and YAML cases remain unexecuted without their features. Generated consumers use the existing `tests/support/mod.rs` helper
 from rust-lml, the public artifact API, and its offline Cargo build/cache.
 Dependencies must be available locally (run `cargo fetch` if needed).
 
@@ -188,6 +302,224 @@ The data projection reads typed floats as JSON numbers, as the Ruby oracle does;
 integer and decimal data remain exact strings. Preservation's state cases also
 inspect generated field presence and applied-default provenance.
 
+[[tracking-issue-map]]
+== Tracking issue map
+
+Every unfinished row has one `tracking_issue` in `inventory.yaml`. Several
+capability matrices in `docs/parity/` cover additional named refusals that are
+not separate inventory rows; those are noted rather than duplicated.
+
+[cols="1,3,2",options="header"]
+|===
+|Issue |Inventory features |Other record
+
+|#98
+|Passing rows (`collections.sorting`, `render-default`) for regression
+tracking; `type.uninitialized-class-guard`, `library.native-bridge`
+|Umbrella for the full parity program.
+
+|#106
+|—
+|External `model_schema.json` lowering for ceradoc-rs; consumer integration,
+not a parity-inventory feature.
+
+|#113
+|`type.date`, `type.date-time`, `type.date-with-timezone`,
+`type.date-time-with-timezone`, `type.time`, `type.time-without-date`
+|`builtin-follow-ups.adoc#calendar`
+
+|#114
+|`type.g-day`, `type.g-month`, `type.g-month-day`, `type.g-year`,
+`type.g-year-month`
+|`builtin-follow-ups.adoc#partial-calendar`
+
+|#115
+|`type.duration`, `type.day-time-duration`, `type.year-month-duration`
+|`builtin-follow-ups.adoc#durations`
+
+|#116
+|`type.base64-binary`, `type.hex-binary`
+|`builtin-follow-ups.adoc#binary`
+
+|#117
+|`type.uri`, `type.uri-reference`
+|`builtin-follow-ups.adoc#uri`
+
+|#118
+|`type.qname`
+|`builtin-follow-ups.adoc#qname`
+
+|#119
+|`type.email-address`
+|`builtin-follow-ups.adoc#email`
+
+|#120
+|`type.ip-v4-address`, `type.ip-v6-address`
+|`builtin-follow-ups.adoc#ip`
+
+|#121
+|`type.uuid`
+|`builtin-follow-ups.adoc#uuid`
+
+|#122
+|`type.id-refs`, `type.nm-tokens`
+|`builtin-follow-ups.adoc#identifier-lists`
+
+|#123
+|`type.token`, `type.metaschema-pattern`
+|`builtin-follow-ups.adoc#tokens`
+
+|#124
+|`type.integer`, `type.positive-integer`, `type.non-negative-integer`,
+`type.decimal`, `type.float`
+|`builtin-follow-ups.adoc#numeric`
+
+|#125
+|`type.boolean`, `type.hash`, `type.string`, `type.symbol`, `type.reference`,
+`type.hostname`
+|`builtin-follow-ups.adoc#scalar`
+
+|#126
+|`type.value`
+|`builtin-follow-ups.adoc#custom-values`
+
+|#127
+|`restriction.pattern`, `restriction.length`, `restriction.min-length`,
+`restriction.max-length`, `restriction.white-space`
+|`builtin-follow-ups.adoc#string-facets`
+
+|#128
+|`restriction.min-inclusive`, `restriction.max-inclusive`,
+`restriction.min-exclusive`, `restriction.max-exclusive`
+|`builtin-follow-ups.adoc#ordered-facets`
+
+|#129
+|`restriction.total-digits`, `restriction.fraction-digits`
+|`builtin-follow-ups.adoc#digit-facets`
+
+|#130
+|`polymorphism`, `union`, `choice`, `sequence`
+|`model-formats.adoc`
+
+|#131
+|—
+|`when_attribute` refusal, `model-formats.adoc`.
+
+|#132
+|`value-map`, `transforms`
+|`model-formats.adoc`
+
+|#133
+|`serialization-hooks`
+|`model-formats.adoc`
+
+|#134
+|—
+|Executable/host-backed model constructs, `model-formats.adoc`.
+
+|#135
+|—
+|Inheritance merge and model evolution, `model-formats.adoc`.
+
+|#136
+|`validation`, `validation-framework`
+|`model-formats.adoc`
+
+|#138
+|`liquid`
+|`model-formats.adoc`
+
+|#139
+|—
+|Consolidation and organization, `model-formats.adoc`.
+
+|#140
+|`register`, `register.runtime`, `namespace`, `namespace.ruby-binding`,
+`type-substitution`
+|`model-formats.adoc`
+
+|#141
+|`collections`, `collections.sorting`, `custom-collections`
+|`model-formats.adoc`
+
+|#142
+|—
+|Imperative element order, `model-formats.adoc`.
+
+|#143
+|`defaults`, `value-policy`, `render-nil`, `render-empty`, `render-default`
+|`model-formats.adoc`
+
+|#144
+|—
+|KV plan remaining refusals, `xml-kv.adoc` and `model-formats.adoc`.
+
+|#145
+|`format.yaml`
+|`model-formats.adoc`
+
+|#146
+|`format.toml`
+|`model-formats.adoc`
+
+|#147
+|`format.hash`, `format.key-value`
+|`model-formats.adoc`
+
+|#148
+|`format.jsonl`
+|`model-formats.adoc`
+
+|#149
+|`format.yamls`
+|`model-formats.adoc`
+
+|#150
+|`format.jsonld`, `format.yamlld`
+|`model-formats.adoc`
+
+|#151
+|`format.rdf`, `format.turtle`
+|`model-formats.adoc`
+
+|#152
+|`library.vformat`, `library.vcard`, `library.vobject`
+|`model-formats.adoc`
+
+|#153
+|`custom-adapters`, `adapters.engine-selection`
+|`model-formats.adoc`
+
+|#154
+|—
+|Serialization profiles refusal, `model-formats.adoc`.
+
+|#155
+|`format.json`, `json.generator-options`
+|`model-formats.adoc`
+
+|#156
+|`format.xml`, `xml.namespaces`, `xml.mixed`, `xml.ordered`, `xml.cdata`,
+`xml.processing-instructions`, `xml.document-options`
+|`model-formats.adoc`
+
+|#157
+|`format.lml`
+|`model-formats.adoc`
+
+|#158
+|`library.path`
+|`editing.adoc`
+
+|#159
+|—
+|Binding and CLI tooling parity, `lml-tooling.adoc`.
+
+|#160
+|`library.store`
+|`model-formats.adoc`
+|===
+
 == Corpus provenance and refresh
 
 The vendored `core`, `preservation` and `parity` packages are byte-identical copies
@@ -202,6 +534,8 @@ Feature IDs read from lutaml-rs `docs/parity/inventory.yaml` @
 `206aae74e4bfdde79adf18eca33d6b4b9d852693` (c1, now on main).
 The exporter index retains its original inventory revision; the harness validates
 all exported tags and refusals against this checkout's authoritative inventory.
+The 2026-12-31 refresh changed baseline, status, tracking and promotion-evidence
+fields only: feature IDs and vendored corpus bytes are unchanged.
 The older core/preservation packages have no tags, so `tests/support/parity.rs`
 contains explicit case-to-inventory associations. Unknown new cases or tags fail
 validation; this association table is not a replacement inventory.
