@@ -591,7 +591,7 @@ fn emitted_consumer_compiles_and_executes_json_behavior() {
         include_str!("../src/values/facets.rs"),
     )
     .unwrap();
-    std::fs::write(dir.join("src/lib.rs"),format!("pub mod contracts {{ pub use lutaml_rs::contracts::*; }}\npub mod values;\npub mod models;\npub mod json_codecs;\n{}",include_str!("../src/codecs/consumer_tests.rs.txt"))).unwrap();
+    std::fs::write(dir.join("src/lib.rs"),format!("pub mod contracts {{ pub use lutaml_rs::contracts::*; }}\npub mod values;\npub mod models;\npub mod json_codecs;\npub use lutaml_rs::json_options;\n{}",include_str!("../src/codecs/consumer_tests.rs.txt"))).unwrap();
     let manifest = format!(
         r#"[package]
 name="generated-json-consumer"
@@ -695,7 +695,7 @@ fn run_consumer(
         include_str!("../src/values/facets.rs"),
     )
     .unwrap();
-    std::fs::write(dir.join("src/lib.rs"),format!("pub mod contracts {{ pub use lutaml_rs::contracts::*; }}\npub mod values;\npub mod models;\npub mod json_codecs;\n{lib_tail}")).unwrap();
+    std::fs::write(dir.join("src/lib.rs"),format!("pub mod contracts {{ pub use lutaml_rs::contracts::*; }}\npub mod values;\npub mod models;\npub mod json_codecs;\npub use lutaml_rs::json_options;\n{lib_tail}")).unwrap();
     std::fs::write(
         dir.join("Cargo.toml"),
         format!(
@@ -1611,6 +1611,7 @@ fn applied_defaults_are_declared_only_when_read() {
     );
 }
 
+
 /// Generated key-value codecs hoist a model's class-level `polymorphic_map`
 /// into the referencing attribute's discriminator, so typed member fields
 /// survive; the case expectations are Ruby baseline output.
@@ -1717,4 +1718,54 @@ mod tests {{
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(stdout.contains("5 passed"), "{stdout}");
+}
+
+#[test]
+fn generated_json_codecs_accept_ruby_generator_options() {
+    let b = Bundle {
+        roots: vec!["Opt@default".into()],
+        models: BTreeMap::from([(
+            "Opt@default".into(),
+            model(
+                "Opt",
+                vec![
+                    attribute("b", BuiltinType::String),
+                    attribute("a", BuiltinType::String),
+                ],
+                vec![keep("b", &["b"]), keep("a", &["a"])],
+            ),
+        )]),
+        ..fixture()
+    };
+    let consumer = r##"
+#[cfg(test)]
+mod tests {
+    use super::json_codecs::*;
+    use super::models::*;
+    use lutaml_rs::json_options::JsonGeneratorOptions;
+    #[test]
+    fn options_apply_to_generated_writers() {
+        let model = Opt {
+            b: Presence::Value("é<x>".into()),
+            a: Presence::Value("1".into()),
+        };
+        let mut options = JsonGeneratorOptions::pretty();
+        options.ascii_only = true;
+        assert_eq!(
+            write_Opt_json_with_options(&model, &options).unwrap(),
+            "{\n  \"b\": \"\\u00e9<x>\",\n  \"a\": \"1\"\n}"
+        );
+        let sorted = JsonGeneratorOptions {
+            sort_keys: true,
+            ..JsonGeneratorOptions::default()
+        };
+        assert_eq!(
+            write_Opt_json_ruby_with_options(&model, &sorted).unwrap(),
+            "{\"a\":\"1\",\"b\":\"é<x>\"}"
+        );
+        assert_eq!(
+            write_Opt_json(&model).unwrap(),
+            "{\"b\":\"é<x>\",\"a\":\"1\"}"
+        );
+    }
 }

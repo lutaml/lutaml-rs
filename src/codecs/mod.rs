@@ -820,10 +820,11 @@ impl RustJsonEmitter {
                     writeln!(eager_choices,"if !matches!(&model.{field},Presence::Value(v) if !v.is_empty()) {{return Err(failure(ErrorReason::InvalidDocument,{}, {}, \"/input\",\"required choice collection is empty\"));}}",q(id),q(&attr.name)).unwrap();
                 }
             }
-            emit_json_profiles(&mut out, name);
+            emit_json_profiles(&mut out, name, id);
             if !hooked && methods.is_empty() {
                 writeln!(out,"#[allow(non_snake_case)]\nfn read_{name}_json_profile(input:&str,ruby:bool)->ContractResult<{name}>{{{ordered}let data=decode_{name}(parse_json(input,{},ruby)?,ruby)?;{strict} let mut model:{name}=serde_json::from_value(data).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/input\",e))?; {RUBY_DEFAULTS}{sort_read}{eager_choices}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/input\",e.reason))?;Ok(model)}}",q(id),q(id)).unwrap();
-                writeln!(out,"#[allow(non_snake_case)]\nfn write_{name}_json_profile(model:&{name},ruby:bool)->ContractResult<String>{{{ordered}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/output\",e.reason))?;{guard}{sort_write}let data=serde_json::to_value(model).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e))?;serde_json::to_string(&encode_{name}(data,ruby)?).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e))}}",q(id),q(id)).unwrap();
+                writeln!(out,"#[allow(non_snake_case)]\nfn write_{name}_json_profile_value(model:&{name},ruby:bool)->ContractResult<Value>{{{ordered}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/output\",e.reason))?;{guard}{sort_write}let data=serde_json::to_value(model).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e))?;encode_{name}(data,ruby)}}",q(id)).unwrap();
+                writeln!(out,"#[allow(non_snake_case)]\nfn write_{name}_json_profile(model:&{name},ruby:bool)->ContractResult<String>{{let data=write_{name}_json_profile_value(model,ruby)?; serde_json::to_string(&data).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e))}}",q(id)).unwrap();
             } else {
                 let pre = Prelude {
                     ordered: ordered.clone(),
@@ -976,7 +977,7 @@ fn emit_json_hook_aggregate(out: &mut String, hooked: &[String]) {
 // and before validation. The standard profile still validates the authored data.
 const RUBY_DEFAULTS: &str = "if ruby { model.apply_defaults().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/input\",e.reason))?; }\n";
 
-fn emit_json_profiles(out: &mut String, name: &str) {
+fn emit_json_profiles(out: &mut String, name: &str, id: &str) {
     for (suffix, ruby) in [("", false), ("_ruby", true)] {
         if ruby {
             out.push_str("/// Read with Ruby defaults and initialize_empty before validation.\n");
@@ -986,6 +987,7 @@ fn emit_json_profiles(out: &mut String, name: &str) {
             out.push_str("/// Write with the mapping's nil policy for absent fields.\n");
         }
         writeln!(out, "#[allow(non_snake_case)]\npub fn write_{name}_json{suffix}(model:&{name})->ContractResult<String>{{ write_{name}_json_profile(model,{ruby}) }}").unwrap();
+        writeln!(out, "#[allow(non_snake_case)]\npub fn write_{name}_json{suffix}_with_options(model:&{name}, options:&crate::json_options::JsonGeneratorOptions)->ContractResult<String>{{ let data=write_{name}_json_profile_value(model,{ruby})?; crate::json_options::generate_with_options(&data,options).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e)) }}", q(id)).unwrap();
     }
 }
 const HOOK_SUPPORT: &str = "// Handwritten serialization hooks: see the `<Model>Hooks` traits.\n";
@@ -1039,7 +1041,9 @@ fn emit_unhooked_bundle_entry_points(out: &mut String, id: &str, name: &str, pre
     writeln!(out, "#[allow(non_snake_case)]\nfn read_{name}_json_profile(input:&str,ruby:bool)->ContractResult<{name}>{{ let mut cx=JsonCx{{hooks:&NoJsonHooks,state:&mut ()}}; read_{name}_json_with_profile(input,&mut cx,ruby) }}").unwrap();
     writeln!(out, "#[allow(non_snake_case)]\nfn write_{name}_json_profile(model:&{name},ruby:bool)->ContractResult<String>{{ let mut cx=JsonCx{{hooks:&NoJsonHooks,state:&mut ()}}; write_{name}_json_with_profile(model,&mut cx,ruby) }}").unwrap();
     writeln!(out, "#[allow(non_snake_case)]\nfn read_{name}_json_with_profile<S,H:JsonHooks<S>>(input:&str,cx:&mut JsonCx<'_,S,H>,ruby:bool)->ContractResult<{name}>{{{ordered}let data=decode_{name}_json_with_hooks(parse_json(input,{qid},ruby)?,cx,ruby)?; let mut model:{name}=serde_json::from_value(data).map_err(|e|failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/input\",e))?; {RUBY_DEFAULTS}{sort_read}{eager}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/input\",e.reason))?;Ok(model)}}").unwrap();
-    writeln!(out, "#[allow(non_snake_case)]\nfn write_{name}_json_with_profile<S,H:JsonHooks<S>>(model:&{name},cx:&mut JsonCx<'_,S,H>,ruby:bool)->ContractResult<String>{{{ordered}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/output\",e.reason))?;{guard}{sort_write}let data=serde_json::to_value(model).map_err(|e|failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/output\",e))?;let wire=encode_{name}_json_with_hooks(data,cx,ruby)?;serde_json::to_string(&wire).map_err(|e|failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/output\",e))}}").unwrap();
+    writeln!(out, "#[allow(non_snake_case)]\nfn write_{name}_json_with_profile_value<S,H:JsonHooks<S>>(model:&{name},cx:&mut JsonCx<'_,S,H>,ruby:bool)->ContractResult<Value>{{{ordered}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/output\",e.reason))?;{guard}{sort_write}let data=serde_json::to_value(model).map_err(|e|failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/output\",e))?;encode_{name}_json_with_hooks(data,cx,ruby)}}").unwrap();
+    writeln!(out, "#[allow(non_snake_case)]\nfn write_{name}_json_with_profile<S,H:JsonHooks<S>>(model:&{name},cx:&mut JsonCx<'_,S,H>,ruby:bool)->ContractResult<String>{{let data=write_{name}_json_with_profile_value(model,cx,ruby)?; serde_json::to_string(&data).map_err(|e|failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/output\",e))}}").unwrap();
+    writeln!(out, "#[allow(non_snake_case)]\nfn write_{name}_json_profile_value(model:&{name},ruby:bool)->ContractResult<Value>{{ let mut cx=JsonCx{{hooks:&NoJsonHooks,state:&mut ()}}; write_{name}_json_with_profile_value(model,&mut cx,ruby) }}").unwrap();
 }
 
 /// The hook trait with failing stubs, the no-hook stub type, and the `_with` entry points.
@@ -1067,7 +1071,9 @@ fn emit_hooked_entry_points(
     writeln!(out, "#[allow(non_snake_case)]\npub fn write_{name}_json_with<S,H:JsonHooks<S>>(model:&{name},hooks:&H,state:&mut S)->ContractResult<String>{{ let mut cx=JsonCx{{hooks,state}}; write_{name}_json_with_profile(model,&mut cx,false) }}").unwrap();
     writeln!(out, "#[allow(non_snake_case)]\nfn read_{name}_json_with_profile<S,H:JsonHooks<S>>(input:&str,cx:&mut JsonCx<'_,S,H>,ruby:bool)->ContractResult<{name}>{{{ordered}let data=decode_{name}_json_with_hooks(parse_json(input,{qid},ruby)?,cx,ruby)?; let mut model:{name}=serde_json::from_value(data).map_err(|e|failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/input\",e))?; {RUBY_DEFAULTS}{sort_read}{eager}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/input\",e.reason))?;Ok(model)}}").unwrap();
     // WRITE: declared data encodes first; every write reaches each hook-owned rule in rule order.
-    writeln!(out, "#[allow(non_snake_case)]\nfn write_{name}_json_with_profile<S,H:JsonHooks<S>>(model:&{name},cx:&mut JsonCx<'_,S,H>,ruby:bool)->ContractResult<String>{{{ordered}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/output\",e.reason))?;{guard}{sort_write}let data=serde_json::to_value(model).map_err(|e|failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/output\",e))?;let wire=encode_{name}_json_with_hooks(data,cx,ruby)?;serde_json::to_string(&wire).map_err(|e|failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/output\",e))}}").unwrap();
+    writeln!(out, "#[allow(non_snake_case)]\nfn write_{name}_json_with_profile_value<S,H:JsonHooks<S>>(model:&{name},cx:&mut JsonCx<'_,S,H>,ruby:bool)->ContractResult<Value>{{{ordered}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/output\",e.reason))?;{guard}{sort_write}let data=serde_json::to_value(model).map_err(|e|failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/output\",e))?;encode_{name}_json_with_hooks(data,cx,ruby)}}").unwrap();
+    writeln!(out, "#[allow(non_snake_case)]\nfn write_{name}_json_with_profile<S,H:JsonHooks<S>>(model:&{name},cx:&mut JsonCx<'_,S,H>,ruby:bool)->ContractResult<String>{{let data=write_{name}_json_with_profile_value(model,cx,ruby)?; serde_json::to_string(&data).map_err(|e|failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/output\",e))}}").unwrap();
+    writeln!(out, "#[allow(non_snake_case)]\nfn write_{name}_json_profile_value(model:&{name},ruby:bool)->ContractResult<Value>{{ let mut cx=JsonCx{{hooks:&NoJsonHooks,state:&mut ()}}; write_{name}_json_with_profile_value(model,&mut cx,ruby) }}").unwrap();
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -66,7 +66,7 @@ fn generated_choices_preserve_source_validation_boundaries() {
 fn main(){{let mut input=String::new();std::io::stdin().read_to_string(&mut input).unwrap();let rows:Vec<Value>=serde_json::from_str(&input).unwrap();for row in &rows{{match row["model_id"].as_str().unwrap(){{{arms}_=>panic!("unknown model")}}}}println!("{{}} cases passed",rows.len());}}"#
     );
     std::fs::write(dir.join("src/main.rs"), main).unwrap();
-    std::fs::write(dir.join("src/lib.rs"),"pub mod contracts {pub use lutaml_rs::contracts::*;}\npub mod values {pub use lutaml_rs::values::*;}\npub mod xml_rt {pub use lutaml_rs::xml::*;}\npub mod models;pub mod json_codecs;pub mod xml_codecs;\n").unwrap();
+    std::fs::write(dir.join("src/lib.rs"),"pub mod contracts {pub use lutaml_rs::contracts::*;}\npub mod values {pub use lutaml_rs::values::*;}\npub mod xml_rt {pub use lutaml_rs::xml::*;}\npub mod models;pub mod json_codecs;pub mod xml_codecs;pub use lutaml_rs::json_options;\n").unwrap();
     std::fs::write(dir.join("Cargo.toml"),format!("[package]\nname=\"choice-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[workspace]\n[dependencies]\nlutaml-rs={{path={:?},features=[\"xml\"]}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\"]}}\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\n",root.to_str().unwrap())).unwrap();
     let target = root.join("target/choice-consumer-build");
     let build = Command::new(env!("CARGO"))

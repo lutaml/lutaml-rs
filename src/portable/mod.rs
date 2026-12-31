@@ -14,6 +14,7 @@ pub mod canonical;
 pub mod evolution;
 pub mod liquid;
 pub mod plan;
+pub mod profiles;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 

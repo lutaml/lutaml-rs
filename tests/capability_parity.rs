@@ -804,47 +804,54 @@ fn supported_formats_round_trip_through_the_plan_executor() {
 }
 
 #[test]
-fn unsupported_formats_refuse_with_named_clauses_without_silent_fallback() {
-    let cases = [
-        ("jsonld", "format.jsonld"),
-        ("JSON-LD", "format.jsonld"),
-        ("yamlld", "format.yamlld"),
-        ("YAML-LD", "format.yamlld"),
-        ("rdf", "format.rdf"),
-        ("turtle", "format.turtle"),
-        ("vformat", "format.vformat"),
-        ("custom-adapter", "format.custom-adapter"),
-        ("serialization-profile", "format.serialization-profile"),
-        ("json.generator-options", "format.json.generator-options"),
-        ("xml.document-options", "format.xml.document-options"),
-        ("adapters.engine-selection", "format.engine-selection"),
-        ("vcard", "format.vcard"),
-        ("vobject", "format.vobject"),
-    ];
-    for (name, clause_id) in cases {
+fn unsupported_formats_refuse_and_implemented_boundaries_are_recorded() {
+    // Stream formats are compiled plan formats now: supported, with no refusal clause.
+    for (name, plan_format) in [
+        ("jsonl", PlanFormat::Jsonl),
+        ("JSON Lines", PlanFormat::Jsonl),
+        ("yamls", PlanFormat::Yamls),
+        ("yaml_streams", PlanFormat::Yamls),
+    ] {
         let entry = lookup(name).unwrap_or_else(|| panic!("missing entry for {name}"));
-        assert_eq!(entry.status, CapabilityStatus::Refused, "{name}");
-        assert_eq!(entry.clause.unwrap().id, clause_id, "{name}");
+        assert_eq!(entry.status, CapabilityStatus::Supported, "{name}");
+        assert!(entry.clause.is_none(), "{name}");
+        assert!(lutaml_rs::capability::format_refusal(name).is_none(), "{name}");
+        assert_eq!(capability_plan_format(name).unwrap(), plan_format, "{name}");
+    }
 
-        let refusal = require_format(name).unwrap_err();
-        assert_eq!(refusal.clause_id(), clause_id, "{name}");
-        assert_eq!(refusal.feature, name);
-        assert_eq!(parse_refusal_clause(&refusal.line()), Some(clause_id));
-        assert!(refusal
-            .line()
-            .contains(&format!("refused clause {clause_id}:")));
-        let error = refusal.to_contract_error(ErrorReason::UnsupportedFormat);
-        assert_eq!(error.reason, ErrorReason::UnsupportedFormat);
-        assert_eq!(error.refusal_clause(), Some(clause_id));
-
-        let plan_refusal = capability_plan_format(name).unwrap_err();
-        assert_eq!(plan_refusal.clause_id(), clause_id, "{name}");
-        let registry_refusal = registry_format_capability(name).unwrap_err();
-        assert_eq!(registry_refusal.clause_id(), clause_id, "{name}");
-        assert_eq!(
-            lutaml_rs::capability::format_refusal(name).unwrap().id,
-            clause_id,
+    // Implemented boundaries carry a truthful status without a refusal clause.
+    // None is a compiled plan format: their codec/adapter APIs are Rust modules,
+    // so plan-format selection still refuses with the unsupported-format clause.
+    let implemented = [
+        ("jsonld", CapabilityStatus::Partial),
+        ("JSON-LD", CapabilityStatus::Partial),
+        ("yamlld", CapabilityStatus::Partial),
+        ("YAML-LD", CapabilityStatus::Partial),
+        ("rdf", CapabilityStatus::Partial),
+        ("turtle", CapabilityStatus::Partial),
+        ("vformat", CapabilityStatus::Partial),
+        ("vcard", CapabilityStatus::Partial),
+        ("vobject", CapabilityStatus::Partial),
+        ("custom-adapter", CapabilityStatus::Partial),
+        ("serialization-profile", CapabilityStatus::Partial),
+        ("json.generator-options", CapabilityStatus::Supported),
+        ("xml.document-options", CapabilityStatus::Partial),
+        ("adapters.engine-selection", CapabilityStatus::Partial),
+    ];
+    for (name, status) in implemented {
+        let entry = lookup(name).unwrap_or_else(|| panic!("missing entry for {name}"));
+        assert_eq!(entry.status, status, "{name}");
+        assert!(entry.clause.is_none(), "{name} keeps a refusal clause");
+        assert!(require_format(name).is_ok(), "{name}");
+        assert!(registry_format_capability(name).is_ok(), "{name}");
+        assert!(
+            lutaml_rs::capability::format_refusal(name).is_none(),
             "{name}"
+        );
+        assert_eq!(
+            capability_plan_format(name).unwrap_err().clause_id(),
+            "format.unsupported",
+            "{name} has no compiled plan format"
         );
     }
 
@@ -860,8 +867,8 @@ fn unsupported_formats_refuse_with_named_clauses_without_silent_fallback() {
         "format.unsupported"
     );
 
-    // A registry custom declaration remains detection-only; parsing refuses
-    // with the custom-adapter clause marker.
+    // A registry custom declaration without a bound adapter refuses with the
+    // narrowed custom-adapter clause marker.
     let custom = RegistryBuilder::new()
         .register(DocumentDeclaration::new("custom", FormatKind::Custom).with_extensions(["cst"]))
         .unwrap()

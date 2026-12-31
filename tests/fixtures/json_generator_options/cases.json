@@ -1,0 +1,315 @@
+{
+  "generator": "tests/fixtures/json_generator_options/generate.rb",
+  "ruby_commit": "f58b3e3ce87f1a995807e5d66524782d39651053",
+  "data": {
+    "main": "{\"b\":\"café <x>/y\",\"a\":[1,true,null,1.5],\"nested\":{\"z\":\"<>&\",\"a\":\"line\\nbreak\"},\"empty_obj\":{},\"empty_arr\":[],\"script\":\"a/b</script><!--x--><script>t</script>\",\"unicode\":\"é<>&/\\u2028\\u2029\\u0001\\b\\f\"}\n",
+    "floats": "{\"one\":1.0,\"big\":1e21,\"small\":1e-7,\"tiny\":1e-9,\"negzero\":-0.0,\"frac\":0.125,\"int\":42,\"huge\":9007199254740993}\n",
+    "sort": "{\"b\":1,\"a\":{\"d\":4,\"c\":3},\"list\":[{\"z\":1,\"y\":2}]}\n",
+    "deep": "{\"a\":{\"b\":{\"c\":[1,2,3]}}}\n"
+  },
+  "cases": [
+    {
+      "name": "default",
+      "data": "main",
+      "options": {},
+      "output": "{\"b\":\"café <x>/y\",\"a\":[1,true,null,1.5],\"nested\":{\"z\":\"<>&\",\"a\":\"line\\nbreak\"},\"empty_obj\":{},\"empty_arr\":[],\"script\":\"a/b</script><!--x--><script>t</script>\",\"unicode\":\"é<>&/  \\u0001\\b\\f\"}"
+    },
+    {
+      "name": "pretty",
+      "data": "main",
+      "options": {
+        "pretty": true
+      },
+      "output": "{\n  \"b\": \"café <x>/y\",\n  \"a\": [\n    1,\n    true,\n    null,\n    1.5\n  ],\n  \"nested\": {\n    \"z\": \"<>&\",\n    \"a\": \"line\\nbreak\"\n  },\n  \"empty_obj\": {},\n  \"empty_arr\": [],\n  \"script\": \"a/b</script><!--x--><script>t</script>\",\n  \"unicode\": \"é<>&/  \\u0001\\b\\f\"\n}"
+    },
+    {
+      "name": "pretty_indent4",
+      "data": "main",
+      "options": {
+        "pretty": true,
+        "indent": "    "
+      },
+      "output": "{\n    \"b\": \"café <x>/y\",\n    \"a\": [\n        1,\n        true,\n        null,\n        1.5\n    ],\n    \"nested\": {\n        \"z\": \"<>&\",\n        \"a\": \"line\\nbreak\"\n    },\n    \"empty_obj\": {},\n    \"empty_arr\": [],\n    \"script\": \"a/b</script><!--x--><script>t</script>\",\n    \"unicode\": \"é<>&/  \\u0001\\b\\f\"\n}"
+    },
+    {
+      "name": "pretty_object_nl",
+      "data": "main",
+      "options": {
+        "pretty": true,
+        "object_nl": "\n\n"
+      },
+      "output": "{\n\n  \"b\": \"café <x>/y\",\n\n  \"a\": [\n    1,\n    true,\n    null,\n    1.5\n  ],\n\n  \"nested\": {\n\n    \"z\": \"<>&\",\n\n    \"a\": \"line\\nbreak\"\n\n  },\n\n  \"empty_obj\": {},\n\n  \"empty_arr\": [],\n\n  \"script\": \"a/b</script><!--x--><script>t</script>\",\n\n  \"unicode\": \"é<>&/  \\u0001\\b\\f\"\n\n}"
+    },
+    {
+      "name": "pretty_indent_empty",
+      "data": "main",
+      "options": {
+        "pretty": true,
+        "indent": ""
+      },
+      "output": "{\n\"b\": \"café <x>/y\",\n\"a\": [\n1,\ntrue,\nnull,\n1.5\n],\n\"nested\": {\n\"z\": \"<>&\",\n\"a\": \"line\\nbreak\"\n},\n\"empty_obj\": {},\n\"empty_arr\": [],\n\"script\": \"a/b</script><!--x--><script>t</script>\",\n\"unicode\": \"é<>&/  \\u0001\\b\\f\"\n}"
+    },
+    {
+      "name": "indent_only",
+      "data": "main",
+      "options": {
+        "indent": "  "
+      },
+      "output": "{  \"b\":\"café <x>/y\",  \"a\":[    1,    true,    null,    1.5],  \"nested\":{    \"z\":\"<>&\",    \"a\":\"line\\nbreak\"},  \"empty_obj\":{},  \"empty_arr\":[],  \"script\":\"a/b</script><!--x--><script>t</script>\",  \"unicode\":\"é<>&/  \\u0001\\b\\f\"}"
+    },
+    {
+      "name": "space_only",
+      "data": "main",
+      "options": {
+        "space": " "
+      },
+      "output": "{\"b\": \"café <x>/y\",\"a\": [1,true,null,1.5],\"nested\": {\"z\": \"<>&\",\"a\": \"line\\nbreak\"},\"empty_obj\": {},\"empty_arr\": [],\"script\": \"a/b</script><!--x--><script>t</script>\",\"unicode\": \"é<>&/  \\u0001\\b\\f\"}"
+    },
+    {
+      "name": "custom_format",
+      "data": "main",
+      "options": {
+        "indent": "  ",
+        "object_nl": "|",
+        "array_nl": "#",
+        "space": " ",
+        "space_before": "^"
+      },
+      "output": "{|  \"b\"^: \"café <x>/y\",|  \"a\"^: [#    1,#    true,#    null,#    1.5#  ],|  \"nested\"^: {|    \"z\"^: \"<>&\",|    \"a\"^: \"line\\nbreak\"|  },|  \"empty_obj\"^: {},|  \"empty_arr\"^: [],|  \"script\"^: \"a/b</script><!--x--><script>t</script>\",|  \"unicode\"^: \"é<>&/  \\u0001\\b\\f\"|}"
+    },
+    {
+      "name": "sort_keys",
+      "data": "main",
+      "options": {
+        "sort_keys": true
+      },
+      "output": "{\"a\":[1,true,null,1.5],\"b\":\"café <x>/y\",\"empty_arr\":[],\"empty_obj\":{},\"nested\":{\"a\":\"line\\nbreak\",\"z\":\"<>&\"},\"script\":\"a/b</script><!--x--><script>t</script>\",\"unicode\":\"é<>&/  \\u0001\\b\\f\"}"
+    },
+    {
+      "name": "sort_keys_false",
+      "data": "sort",
+      "options": {
+        "sort_keys": false
+      },
+      "output": "{\"b\":1,\"a\":{\"d\":4,\"c\":3},\"list\":[{\"z\":1,\"y\":2}]}"
+    },
+    {
+      "name": "sort_keys_nested",
+      "data": "sort",
+      "options": {
+        "sort_keys": true
+      },
+      "output": "{\"a\":{\"c\":3,\"d\":4},\"b\":1,\"list\":[{\"y\":2,\"z\":1}]}"
+    },
+    {
+      "name": "ascii_only",
+      "data": "main",
+      "options": {
+        "ascii_only": true
+      },
+      "output": "{\"b\":\"caf\\u00e9 <x>/y\",\"a\":[1,true,null,1.5],\"nested\":{\"z\":\"<>&\",\"a\":\"line\\nbreak\"},\"empty_obj\":{},\"empty_arr\":[],\"script\":\"a/b</script><!--x--><script>t</script>\",\"unicode\":\"\\u00e9<>&/\\u2028\\u2029\\u0001\\b\\f\"}"
+    },
+    {
+      "name": "script_safe",
+      "data": "main",
+      "options": {
+        "script_safe": true
+      },
+      "output": "{\"b\":\"café <x>/y\",\"a\":[1,true,null,1.5],\"nested\":{\"z\":\"<>&\",\"a\":\"line\\nbreak\"},\"empty_obj\":{},\"empty_arr\":[],\"script\":\"a/b\\u003c/script>\\u003c!--x-->\\u003cscript>t\\u003c/script>\",\"unicode\":\"é<>&/  \\u0001\\b\\f\"}"
+    },
+    {
+      "name": "script_safe_ascii",
+      "data": "main",
+      "options": {
+        "script_safe": true,
+        "ascii_only": true
+      },
+      "output": "{\"b\":\"caf\\u00e9 <x>/y\",\"a\":[1,true,null,1.5],\"nested\":{\"z\":\"<>&\",\"a\":\"line\\nbreak\"},\"empty_obj\":{},\"empty_arr\":[],\"script\":\"a/b\\u003c/script>\\u003c!--x-->\\u003cscript>t\\u003c/script>\",\"unicode\":\"\\u00e9<>&/\\u2028\\u2029\\u0001\\b\\f\"}"
+    },
+    {
+      "name": "escape_slash",
+      "data": "main",
+      "options": {
+        "escape_slash": true
+      },
+      "output": "{\"b\":\"café <x>/y\",\"a\":[1,true,null,1.5],\"nested\":{\"z\":\"<>&\",\"a\":\"line\\nbreak\"},\"empty_obj\":{},\"empty_arr\":[],\"script\":\"a/b\\u003c/script>\\u003c!--x-->\\u003cscript>t\\u003c/script>\",\"unicode\":\"é<>&/  \\u0001\\b\\f\"}"
+    },
+    {
+      "name": "escape_slash_ascii",
+      "data": "main",
+      "options": {
+        "escape_slash": true,
+        "ascii_only": true
+      },
+      "output": "{\"b\":\"caf\\u00e9 <x>/y\",\"a\":[1,true,null,1.5],\"nested\":{\"z\":\"<>&\",\"a\":\"line\\nbreak\"},\"empty_obj\":{},\"empty_arr\":[],\"script\":\"a/b\\u003c/script>\\u003c!--x-->\\u003cscript>t\\u003c/script>\",\"unicode\":\"\\u00e9<>&/\\u2028\\u2029\\u0001\\b\\f\"}"
+    },
+    {
+      "name": "allow_nan",
+      "data": "main",
+      "options": {
+        "allow_nan": true
+      },
+      "output": "{\"b\":\"café <x>/y\",\"a\":[1,true,null,1.5],\"nested\":{\"z\":\"<>&\",\"a\":\"line\\nbreak\"},\"empty_obj\":{},\"empty_arr\":[],\"script\":\"a/b</script><!--x--><script>t</script>\",\"unicode\":\"é<>&/  \\u0001\\b\\f\"}"
+    },
+    {
+      "name": "allow_duplicate_key",
+      "data": "main",
+      "options": {
+        "allow_duplicate_key": true
+      },
+      "output": "{\"b\":\"café <x>/y\",\"a\":[1,true,null,1.5],\"nested\":{\"z\":\"<>&\",\"a\":\"line\\nbreak\"},\"empty_obj\":{},\"empty_arr\":[],\"script\":\"a/b</script><!--x--><script>t</script>\",\"unicode\":\"é<>&/  \\u0001\\b\\f\"}"
+    },
+    {
+      "name": "strict",
+      "data": "main",
+      "options": {
+        "strict": true
+      },
+      "output": "{\"b\":\"café <x>/y\",\"a\":[1,true,null,1.5],\"nested\":{\"z\":\"<>&\",\"a\":\"line\\nbreak\"},\"empty_obj\":{},\"empty_arr\":[],\"script\":\"a/b</script><!--x--><script>t</script>\",\"unicode\":\"é<>&/  \\u0001\\b\\f\"}"
+    },
+    {
+      "name": "depth",
+      "data": "main",
+      "options": {
+        "depth": 2
+      },
+      "output": "{\"b\":\"café <x>/y\",\"a\":[1,true,null,1.5],\"nested\":{\"z\":\"<>&\",\"a\":\"line\\nbreak\"},\"empty_obj\":{},\"empty_arr\":[],\"script\":\"a/b</script><!--x--><script>t</script>\",\"unicode\":\"é<>&/  \\u0001\\b\\f\"}"
+    },
+    {
+      "name": "buffer_initial_length",
+      "data": "main",
+      "options": {
+        "buffer_initial_length": 16
+      },
+      "output": "{\"b\":\"café <x>/y\",\"a\":[1,true,null,1.5],\"nested\":{\"z\":\"<>&\",\"a\":\"line\\nbreak\"},\"empty_obj\":{},\"empty_arr\":[],\"script\":\"a/b</script><!--x--><script>t</script>\",\"unicode\":\"é<>&/  \\u0001\\b\\f\"}"
+    },
+    {
+      "name": "max_nesting_ok",
+      "data": "deep",
+      "options": {
+        "max_nesting": 5
+      },
+      "output": "{\"a\":{\"b\":{\"c\":[1,2,3]}}}"
+    },
+    {
+      "name": "max_nesting_fail",
+      "data": "deep",
+      "options": {
+        "max_nesting": 2
+      },
+      "error_class": "JSON::NestingError",
+      "error": "nesting of 3 is too deep. Did you try to serialize objects with circular references?"
+    },
+    {
+      "name": "max_nesting_false",
+      "data": "deep",
+      "options": {
+        "max_nesting": false
+      },
+      "output": "{\"a\":{\"b\":{\"c\":[1,2,3]}}}"
+    },
+    {
+      "name": "max_nesting_zero",
+      "data": "deep",
+      "options": {
+        "max_nesting": 0
+      },
+      "output": "{\"a\":{\"b\":{\"c\":[1,2,3]}}}"
+    },
+    {
+      "name": "max_nesting_negative",
+      "data": "deep",
+      "options": {
+        "max_nesting": -1
+      },
+      "error_class": "JSON::NestingError",
+      "error": "nesting of 1 is too deep. Did you try to serialize objects with circular references?"
+    },
+    {
+      "name": "rfc8785",
+      "data": "floats",
+      "options": {
+        "rfc8785": true
+      },
+      "output": "{\"big\":1e+21,\"frac\":0.125,\"huge\":9007199254740992,\"int\":42,\"negzero\":0,\"one\":1,\"small\":1e-7,\"tiny\":1e-9}"
+    },
+    {
+      "name": "rfc8785_sort",
+      "data": "sort",
+      "options": {
+        "rfc8785": true
+      },
+      "output": "{\"a\":{\"c\":3,\"d\":4},\"b\":1,\"list\":[{\"y\":2,\"z\":1}]}"
+    },
+    {
+      "name": "rfc8785_indent",
+      "data": "sort",
+      "options": {
+        "rfc8785": true,
+        "indent": "  "
+      },
+      "error_class": "ArgumentError",
+      "error": "indent cannot be used with rfc8785"
+    },
+    {
+      "name": "rfc8785_ascii",
+      "data": "sort",
+      "options": {
+        "rfc8785": true,
+        "ascii_only": true
+      },
+      "error_class": "ArgumentError",
+      "error": "ascii_only cannot be used with rfc8785"
+    },
+    {
+      "name": "rfc8785_space_empty",
+      "data": "sort",
+      "options": {
+        "rfc8785": true,
+        "space": ""
+      },
+      "output": "{\"a\":{\"c\":3,\"d\":4},\"b\":1,\"list\":[{\"y\":2,\"z\":1}]}"
+    },
+    {
+      "name": "as_json_true",
+      "data": "main",
+      "options": {
+        "as_json": true
+      },
+      "error_class": "TypeError",
+      "error": "as_json must be a Proc"
+    },
+    {
+      "name": "as_json_false",
+      "data": "main",
+      "options": {
+        "as_json": false
+      },
+      "output": "{\"b\":\"café <x>/y\",\"a\":[1,true,null,1.5],\"nested\":{\"z\":\"<>&\",\"a\":\"line\\nbreak\"},\"empty_obj\":{},\"empty_arr\":[],\"script\":\"a/b</script><!--x--><script>t</script>\",\"unicode\":\"é<>&/  \\u0001\\b\\f\"}"
+    },
+    {
+      "name": "unknown_options",
+      "data": "main",
+      "options": {
+        "register": "default_register",
+        "some_unknown_option": 1,
+        "pretty": true
+      },
+      "output": "{\n  \"b\": \"café <x>/y\",\n  \"a\": [\n    1,\n    true,\n    null,\n    1.5\n  ],\n  \"nested\": {\n    \"z\": \"<>&\",\n    \"a\": \"line\\nbreak\"\n  },\n  \"empty_obj\": {},\n  \"empty_arr\": [],\n  \"script\": \"a/b</script><!--x--><script>t</script>\",\n  \"unicode\": \"é<>&/  \\u0001\\b\\f\"\n}"
+    },
+    {
+      "name": "floats_default",
+      "data": "floats",
+      "options": {},
+      "output": "{\"one\":1.0,\"big\":1e+21,\"small\":0.0000001,\"tiny\":0.000000001,\"negzero\":-0.0,\"frac\":0.125,\"int\":42,\"huge\":9007199254740993}"
+    },
+    {
+      "name": "floats_pretty",
+      "data": "floats",
+      "options": {
+        "pretty": true
+      },
+      "output": "{\n  \"one\": 1.0,\n  \"big\": 1e+21,\n  \"small\": 0.0000001,\n  \"tiny\": 0.000000001,\n  \"negzero\": -0.0,\n  \"frac\": 0.125,\n  \"int\": 42,\n  \"huge\": 9007199254740993\n}"
+    }
+  ]
+}

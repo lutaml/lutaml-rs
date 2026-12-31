@@ -1166,10 +1166,166 @@ pub fn encode<T: Serialize>(x: &T, kind: Kind, id: &str, member: &str) -> Contra
     }
 }
 
+/// Ruby `to_xml(declaration: ...)` selector. `Preserve` keeps a parsed
+/// declaration; a freshly built model has none, so it emits none.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum XmlDeclarationOption {
+    #[default]
+    Preserve,
+    True,
+    False,
+    Version(String),
+}
+
+impl Serialize for XmlDeclarationOption {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::True => serializer.serialize_bool(true),
+            Self::False => serializer.serialize_bool(false),
+            Self::Preserve => serializer.serialize_str("preserve"),
+            Self::Version(version) => serializer.serialize_str(version),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for XmlDeclarationOption {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            Bool(bool),
+            Text(String),
+        }
+        Ok(match Wire::deserialize(deserializer)? {
+            Wire::Bool(true) => Self::True,
+            Wire::Bool(false) => Self::False,
+            Wire::Text(text) if text == "preserve" => Self::Preserve,
+            Wire::Text(version) => Self::Version(version),
+        })
+    }
+}
+
+/// Ruby `to_xml(standalone: ...)` value.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum XmlStandaloneOption {
+    #[default]
+    Preserve,
+    Yes,
+    No,
+    Text(String),
+}
+
+impl Serialize for XmlStandaloneOption {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Yes => serializer.serialize_bool(true),
+            Self::No => serializer.serialize_bool(false),
+            Self::Preserve => serializer.serialize_str("preserve"),
+            Self::Text(text) => serializer.serialize_str(text),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for XmlStandaloneOption {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            Bool(bool),
+            Text(String),
+        }
+        Ok(match Wire::deserialize(deserializer)? {
+            Wire::Bool(true) => Self::Yes,
+            Wire::Bool(false) => Self::No,
+            Wire::Text(text) if text == "preserve" => Self::Preserve,
+            Wire::Text(text) => Self::Text(text),
+        })
+    }
+}
+
+/// Ruby `to_xml(doctype: { name:, public_id:, system_id: })`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct XmlDoctypeOptions {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_id: Option<String>,
+}
+
+/// Ruby XML document serialization options (`to_xml` keyword arguments).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct XmlSerializeOptions {
+    pub declaration: Option<XmlDeclarationOption>,
+    pub encoding: Option<String>,
+    pub standalone: Option<XmlStandaloneOption>,
+    pub doctype: Option<XmlDoctypeOptions>,
+    pub omit_doctype: bool,
+    /// `None` keeps the Ruby default of two spaces; `Some(0)` writes compact
+    /// content with no inserted newlines.
+    pub indent: Option<usize>,
+    /// Default `"\n"`; `"\r\n"` applies CRLF across the whole document.
+    pub line_ending: Option<String>,
+}
+
+impl XmlSerializeOptions {
+    fn include_declaration(&self) -> bool {
+        match &self.declaration {
+            Some(XmlDeclarationOption::True | XmlDeclarationOption::Version(_)) => true,
+            // Ruby's `elsif options[:encoding]` forces a declaration even
+            // when an explicit `declaration: false` or `:preserve` was given.
+            _ => self.encoding.is_some(),
+        }
+    }
+
+    fn declaration_version(&self) -> String {
+        match &self.declaration {
+            Some(XmlDeclarationOption::Version(version)) => version.clone(),
+            _ => "1.0".to_owned(),
+        }
+    }
+
+    fn declaration_encoding(&self) -> Option<String> {
+        Some(self.encoding.clone().unwrap_or_else(|| "UTF-8".to_owned()))
+    }
+
+    fn standalone_value(&self) -> Option<String> {
+        match &self.standalone {
+            Some(XmlStandaloneOption::Yes) => Some("yes".to_owned()),
+            Some(XmlStandaloneOption::No) => Some("no".to_owned()),
+            Some(XmlStandaloneOption::Text(text)) => Some(text.clone()),
+            Some(XmlStandaloneOption::Preserve) | None => None,
+        }
+    }
+
+    fn indent_level(&self) -> Option<usize> {
+        match self.indent {
+            Some(0) => None,
+            Some(level) => Some(level),
+            None => Some(2),
+        }
+    }
+
+    fn line_ending_text(&self) -> &str {
+        self.line_ending.as_deref().unwrap_or("\n")
+    }
+}
+
 /// Serializes a built element as a document, pretty-printing element-only
 /// content with two spaces like Ruby's default XML writer and keeping mixed
 /// content compact.
 pub fn to_xml(id: &str, root: ElementSpec) -> ContractResult<String> {
+    to_xml_with_options(id, root, &XmlSerializeOptions::default())
+}
+
+/// Serializes a built element with Ruby's XML document options (declaration,
+/// encoding, standalone, doctype, indentation and line endings).
+pub fn to_xml_with_options(
+    id: &str,
+    root: ElementSpec,
+    options: &XmlSerializeOptions,
+) -> ContractResult<String> {
     let bad = |e: moxml::document::Error| {
         fail(
             ErrorReason::NotSerializable,
@@ -1180,15 +1336,51 @@ pub fn to_xml(id: &str, root: ElementSpec) -> ContractResult<String> {
             e.to_string(),
         )
     };
-    Document::build(root)
-        .map_err(bad)?
+    let include_declaration = options.include_declaration();
+    let mut document = Document::build(root).map_err(bad)?;
+    if include_declaration {
+        document
+            .create_declaration(
+                &options.declaration_version(),
+                options.declaration_encoding().as_deref(),
+                options.standalone_value().as_deref(),
+            )
+            .map_err(bad)?;
+    }
+    let mut include_doctype = false;
+    if !options.omit_doctype {
+        if let Some(doctype) = &options.doctype {
+            document
+                .create_doctype(
+                    &doctype.name,
+                    doctype.public_id.as_deref(),
+                    doctype.system_id.as_deref(),
+                )
+                .map_err(bad)?;
+            include_doctype = true;
+        }
+    }
+    let serialized = document
         .to_xml_with(&SerializeOptions {
-            xml_declaration: false,
+            xml_declaration: include_declaration,
+            preserve_declaration: false,
             expand_empty: false,
-            indent: Some(2),
+            indent: options.indent_level(),
+            include_doctype,
             ..SerializeOptions::default()
         })
-        .map_err(bad)
+        .map_err(bad)?;
+    let mut output = serialized;
+    // Ruby applies `line_ending` only on the declaration/doctype document
+    // path; a plain element-only render keeps LF.
+    if include_declaration || include_doctype {
+        output.push('\n');
+        let line_ending = options.line_ending_text();
+        if line_ending != "\n" {
+            output = output.replace('\n', line_ending);
+        }
+    }
+    Ok(output)
 }
 
 pub fn check_projection(projection: &super::contract::Projection, id: &str) -> ContractResult<()> {

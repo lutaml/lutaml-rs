@@ -54,7 +54,7 @@ impl Artifacts {
             }
         }
         #[allow(unused_mut)]
-        let mut module = String::from("pub use lutaml_rs::{contracts, values};\npub mod models;\npub mod parg_bindings;\npub mod json_codecs;\n");
+        let mut module = String::from("pub use lutaml_rs::{contracts, json_options, values};\npub mod models;\npub mod parg_bindings;\npub mod json_codecs;\n");
         // Source XML declarations alone do not imply an XML implementation in the
         // generated consumer: the codecs are emitted only where this build has them.
         #[allow(unused_mut)]

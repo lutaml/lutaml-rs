@@ -9,6 +9,7 @@
 //! the plan refusal gates so the host can fall back to the Ruby path.
 
 pub mod convert;
+pub mod engine;
 #[cfg(feature = "leptris")]
 pub mod leptris_lane;
 #[cfg(feature = "toml")]
