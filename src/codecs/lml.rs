@@ -52,6 +52,17 @@ fn finish(
         "// Generated model-specific LML instance codecs.\n#[allow(unused_imports)]\nuse super::{{contracts, models, values}};\n#[allow(dead_code)]\nmod mapping {{\n{shared}\n"
     );
     out.push_str(RUNTIME);
+    let sort = crate::generator::has_collection_sort(bundle);
+    let sort_read = if sort {
+        "model.__lml_sort_collections();"
+    } else {
+        ""
+    };
+    let sort_write = if sort {
+        "let mut sorted = model.clone(); sorted.__lml_sort_collections(); let model = &sorted;"
+    } else {
+        ""
+    };
     for (id, name) in names {
         let id_q = format!("{id:?}");
         let model = &bundle.models[id];
@@ -104,12 +115,12 @@ pub fn read_{name}_lml(input: &str) -> ContractResult<{name}> {{
     let wire = lml_normalize_{name}(wire);
     let data = decode_{name}(wire, true).map_err(lml_error)?;
     let mut model: {name} = serde_json::from_value(data).map_err(|e| lml_failure({id_q}, "/input", e))?;
-    model.validate_shape().map_err(|e| lml_error(failure(ErrorReason::InvalidDocument, e.model_id, e.attribute, "/input", e.reason)))?;
+    {sort_read}model.validate_shape().map_err(|e| lml_error(failure(ErrorReason::InvalidDocument, e.model_id, e.attribute, "/input", e.reason)))?;
     Ok(model)
 }}
 #[allow(non_snake_case)]
 pub fn write_{name}_lml(model: &{name}) -> ContractResult<String> {{
-    model.validate_shape().map_err(|e| lml_error(failure(ErrorReason::InvalidDocument, e.model_id, e.attribute, "/output", e.reason)))?;
+    {sort_write}model.validate_shape().map_err(|e| lml_error(failure(ErrorReason::InvalidDocument, e.model_id, e.attribute, "/output", e.reason)))?;
     let data = serde_json::to_value(model).map_err(|e| lml_failure({id_q}, "/output", e))?;
     let wire = encode_{name}(data, true).map_err(lml_error)?;
     let object = wire.as_object().ok_or_else(|| lml_failure({id_q}, "/output", "expected an object"))?;

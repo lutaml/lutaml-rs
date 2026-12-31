@@ -12,6 +12,7 @@
 pub mod bindings;
 pub mod canonical;
 pub mod evolution;
+pub mod liquid;
 pub mod plan;
 #[cfg(feature = "wasm")]
 pub mod wasm;
@@ -23,6 +24,7 @@ pub use bindings::{
 pub use canonical::{
     bundle_checksum, jcs_canonical_json, jcs_canonical_sha256, ruby_canonical_json,
 };
+pub use liquid::{liquid_drop, liquid_fetch, DropMappings, LiquidBindings};
 pub use plan::{PortableRuntime, RuntimeDocument};
 
 use crate::contracts::*;

@@ -56,6 +56,8 @@ pub(super) fn packages(inventory: &Value) -> Vec<Package> {
             index: json!({"cases":kennel_cases}),
         },
         sorting_package(),
+        register_package(),
+        substitution_package(),
     ];
     for package in &packages {
         for case in package.index["cases"].as_array().unwrap() {
@@ -239,4 +241,97 @@ pub(super) fn unsupported_sorting(package: &Package) -> Value {
     let mut result = case_result(package, &case, Some(&json!({"error":error})), None);
     result["detail"] = json!("missing_type_binding; class name has no portable sort declaration");
     result
+}
+
+/// Ruby-oracle fixtures for register selection and namespace resolution (#140),
+/// produced from the pinned Ruby baseline's register_spec.rb /
+/// namespace_versioning_spec.rb behavior.
+fn register_package() -> Package {
+    let schema =
+        serde_json::from_str(include_str!("../fixtures/register_resolution.json")).unwrap();
+    let ruby_commit = "e8da9859c01dfe0634dd925493380293795aa9e3";
+    let xml_one = "<a:item xmlns:a=\"urn:one\">\n  <a:value>first</a:value>\n</a:item>";
+    let xml_two = "<b:item xmlns:b=\"urn:two\">\n  <b:value>second</b:value>\n</b:item>";
+    Package {
+        name: "register-resolution".into(),
+        schema,
+        index: json!({
+            "source_revision": ruby_commit,
+            "cases": [
+                {
+                    "id": "register-one-json",
+                    "model_id": "Envelope@one",
+                    "feature_ids": ["register"],
+                    "format": "json",
+                    "comparison": "data",
+                    "wire_profile": "ruby-native-v1",
+                    "input": "{\"item\":{\"original\":\"first\"}}",
+                    "expected_data": {"item": {"value": "first"}},
+                    "expected_output": "{\"item\":{\"original\":\"first\"}}"
+                },
+                {
+                    "id": "register-two-json",
+                    "model_id": "Envelope@two",
+                    "feature_ids": ["register"],
+                    "format": "json",
+                    "comparison": "data",
+                    "wire_profile": "ruby-native-v1",
+                    "input": "{\"item\":{\"second\":\"second\"}}",
+                    "expected_data": {"item": {"value": "second"}},
+                    "expected_output": "{\"item\":{\"second\":\"second\"}}"
+                },
+                {
+                    "id": "namespace-one-xml",
+                    "model_id": "Catalog::Item@one",
+                    "feature_ids": ["namespace"],
+                    "format": "xml",
+                    "comparison": "xml_tree",
+                    "wire_profile": "ruby-native-v1",
+                    "input": xml_one,
+                    "expected_data": {"value": "first"},
+                    "expected_output": xml_one
+                },
+                {
+                    "id": "namespace-two-xml",
+                    "model_id": "Catalog::Item@two",
+                    "feature_ids": ["namespace"],
+                    "format": "xml",
+                    "comparison": "xml_tree",
+                    "wire_profile": "ruby-native-v1",
+                    "input": xml_two,
+                    "expected_data": {"value": "second"},
+                    "expected_output": xml_two
+                }
+            ]
+        }),
+    }
+}
+
+/// Ruby-oracle fixture for register type substitution (#140): the Ruby
+/// baseline resolves ContactInfo to EnhancedContactInfo and serializes the
+/// substitute's isPrimary member.
+fn substitution_package() -> Package {
+    let schema = serde_json::from_str(include_str!("../fixtures/type_substitution.json")).unwrap();
+    Package {
+        name: "type-substitution".into(),
+        schema,
+        index: json!({
+            "source_revision": "e8da9859c01dfe0634dd925493380293795aa9e3",
+            "cases": [{
+                "id": "substitution-json",
+                "model_id": "Person@default",
+                "feature_ids": ["type-substitution"],
+                "format": "json",
+                "comparison": "data",
+                "wire_profile": "ruby-native-v1",
+                "input": "{\"contactInfo\":{\"phoneNumber\":\"555-5678\",\"email\":\"jane@example.com\",\"isPrimary\":true}}",
+                "expected_data": {"contact": {
+                    "phone": "555-5678",
+                    "email": "jane@example.com",
+                    "preferred": true
+                }},
+                "expected_output": "{\"contactInfo\":{\"phoneNumber\":\"555-5678\",\"email\":\"jane@example.com\",\"isPrimary\":true}}"
+            }]
+        }),
+    }
 }

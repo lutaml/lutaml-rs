@@ -396,11 +396,27 @@ features:
   - id: "collections"
     area: "collections"
     ruby_sources: ["lib/lutaml/model/collection.rb", "spec/lutaml/model/collection_spec.rb"]
-    status: "partial"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/141"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/141"
-    scope: "Bounded vectors and cardinality checks exist; lazy and Ruby collection APIs remain unaudited."
-    rust_evidence: ["src/generator/mod.rs", "tests/generator.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Bounded vectors, cardinality checks, initialize_empty, lazy absent-state storage (Presence::Absent, the portable analogue of Ruby's shared sentinel) and per-instance collection isolation are implemented and covered; Ruby Collection class methods are classified ruby-host-only under custom-collections, and custom collection binding classes are metadata-only trusted bindings that refuse executable generation."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/collections_lazy.rs", "tests/collection_sorting.rs", "tests/parity.rs"]
+    promotion_evidence:
+      verified: "2026-12-31"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "9c4f91215bd787a33ddb5462f971924f6dc6aa1f"}
+      corpus_cases: ["preservation/cardinality-valid", "preservation/cardinality-missing", "preservation/state-absent"]
+      fixtures: ["tests/fixtures/lutaml_corpus/preservation/index.json", "tests/fixtures/lutaml_corpus/preservation/schema.json", "tests/fixtures/lutaml_corpus/parity/index.json"]
+      ruby_fixture: "spec/lutaml/model/lazy_collection_spec.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/collections_lazy.rs", "tests/collection_sorting.rs", "tests/support/parity.rs", "tests/parity.rs", "tests/generator.rs"]
+      test_cases:
+        - "tests/collections_lazy.rs::unread_collections_stay_absent_and_initialize_empty_is_isolated_per_instance"
+        - "tests/collections_lazy.rs::custom_collection_classes_require_a_trusted_binding_and_stay_host_bound"
+        - "tests/collection_sorting.rs::generated_lml_codecs_apply_declared_collection_sorting"
+        - "tests/parity.rs::replay_corpus (preservation/cardinality-*, preservation/state-absent)"
+      commands:
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --test collections_lazy"
+        - "cargo test --test model_semantics_parity"
 
   - id: "collections.sorting"
     area: "collections"
@@ -408,8 +424,8 @@ features:
     status: "passing"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
-    scope: "Stable declarative sorting by a string, token, or integer member in generated JSON and XML. Ruby-proc ordering requires the Ruby host. Rust collections are plain Vec; order is enforced at read/write boundaries."
-    rust_evidence: ["src/generator/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/collection_sorting.rs", "tests/support/parity_collections.rs"]
+    scope: "Stable declarative sorting by a string, token, or integer member in generated JSON, XML, YAML, TOML, Hash and LML codecs. Ruby-proc ordering requires the Ruby host. Rust collections are plain Vec; order is enforced at read/write boundaries."
+    rust_evidence: ["src/generator/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/collection_sorting.rs", "tests/yaml.rs", "tests/toml.rs", "tests/support/parity_collections.rs"]
     promotion_evidence:
       verified: "2026-12-31"
       baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "9c4f91215bd787a33ddb5462f971924f6dc6aa1f"}
@@ -477,8 +493,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/143"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/143"
-    scope: "Declarative defaults include independently owned neutral hashes and apply only to absent fields, with provenance. SampleModel YAML defaults replay passes through the generated YAML codec; its XML hash mapping remains unsupported for artifact generation. Callable defaults need Ruby-host coverage."
-    rust_evidence: ["src/generator/mod.rs", "tests/generator.rs", "tests/xml_defaults.rs", "tests/json.rs", "tests/parity.rs"]
+    scope: "Declarative defaults include independently owned neutral hashes and collections (per-instance mutation isolation covered by tests/defaults_mutable.rs) and apply only to absent fields, with provenance. SampleModel YAML defaults replay passes through the generated YAML codec; its XML hash mapping remains unsupported for artifact generation. Callable Proc defaults are ruby-host-only and refuse with clause model.executable-default; constants travel through trusted DefaultBindings."
+    rust_evidence: ["src/generator/mod.rs", "tests/generator.rs", "tests/defaults_mutable.rs", "tests/xml_defaults.rs", "tests/json.rs", "tests/parity.rs"]
 
   - id: "value-policy"
     area: "values"
@@ -486,8 +502,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/143"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/143"
-    scope: "Absent/null/value and default provenance exist; all Ruby policy combinations need a corpus."
-    rust_evidence: ["src/contracts.rs", "tests/json.rs", "tests/parity.rs"]
+    scope: "Absent/null/value and default provenance exist; the whole-value custom Type::Value subset (singular custom value types receive whole arrays, hashes and scalars; builtin scalars reject arrays; collections cast element-wise) and union member selection are implemented and covered. XML union rows and plan-graph unions remain open under #130, and Ruby reference attributes (ref:) have no portable bundle form."
+    rust_evidence: ["src/contracts.rs", "src/codecs/mod.rs", "tests/value_policy.rs", "tests/json.rs", "tests/parity.rs"]
 
   - id: "render-nil"
     area: "rendering"
@@ -495,8 +511,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/143"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/143"
-    scope: "The Ruby JSON profile renders absent members as nil where the mapping requests it. Remaining formats and policy combinations need parity."
-    rust_evidence: ["tests/json.rs", "tests/xml_runtime.rs", "tests/parity.rs"]
+    scope: "The Ruby render_nil matrix (omit/as_nil/as_empty/as_blank, true/false) is implemented for generated key-value codecs (JSON/Hash/LML and the shared YAML/TOML emitter) and XML plan/codecs, with Ruby's format validators: :as_blank refuses for key-value mappings, nil-valued policies refuse for TOML, and the ParityKvRender fixture plus XML oracle cases pass. YAML and TOML generated codecs share the tested key-value emitter but lack direct Ruby corpus cases; Ruby's XML :as_empty refusal is not enforced because Rust accepts as_empty as an empty element."
+    rust_evidence: ["src/codecs/mod.rs", "src/contracts.rs", "src/portable/plan.rs", "tests/render_policy_matrix.rs", "tests/json.rs", "tests/xml_runtime.rs", "tests/parity.rs"]
 
   - id: "render-empty"
     area: "rendering"
@@ -504,8 +520,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/143"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/143"
-    scope: "JSON/XML empty rendering implemented; remaining formats and combinations need parity."
-    rust_evidence: ["tests/json.rs", "tests/xml_runtime.rs", "tests/parity.rs"]
+    scope: "The Ruby render_empty matrix (omit/as_empty/as_nil/as_blank, true/false) is implemented for generated key-value codecs (JSON/Hash/LML and the shared YAML/TOML emitter), plan rows and XML codecs, with Ruby's format validators and the ParityKvRender and XML oracle fixtures passing. YAML and TOML generated codecs share the tested key-value emitter but lack direct Ruby corpus cases."
+    rust_evidence: ["src/codecs/mod.rs", "src/contracts.rs", "src/portable/plan.rs", "tests/render_policy_matrix.rs", "tests/json.rs", "tests/xml_runtime.rs", "tests/parity.rs"]
 
   - id: "render-default"
     area: "rendering"
@@ -660,11 +676,27 @@ features:
   - id: "register"
     area: "resolution"
     ruby_sources: ["lib/lutaml/model/register.rb", "spec/lutaml/model/register_spec.rb"]
-    status: "partial"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/140"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/140"
-    scope: "Model@register IDs select a declared model and its mappings. The Rust round trip covers two registers in one bundle. Matched Ruby cases are tracked by the exporter follow-up."
-    rust_evidence: ["src/lml/validate/graph.rs", "src/generator/mod.rs", "tests/register_resolution.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Model@register IDs select a declared model and its mappings. Matched Ruby fixtures replay two registers in one bundle (different mapping keys per register) and the namespace-per-register XML cases; runtime register mutation stays ruby-host-only."
+    rust_evidence: ["src/lml/validate/graph.rs", "src/generator/mod.rs", "src/resolution.rs", "tests/register_resolution.rs", "tests/fixtures/register_resolution.json", "tests/support/parity_collections.rs", "tests/parity.rs"]
+    promotion_evidence:
+      verified: "2026-12-31"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "9c4f91215bd787a33ddb5462f971924f6dc6aa1f"}
+      corpus_cases: ["register-resolution/register-one-json", "register-resolution/register-two-json"]
+      fixtures: ["tests/fixtures/register_resolution.json"]
+      ruby_fixture: "spec/lutaml/model/register_spec.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/register_resolution.rs", "tests/support/parity_collections.rs", "tests/parity.rs", "tests/model_semantics_parity.rs"]
+      test_cases:
+        - "tests/register_resolution.rs::generated_round_trips_use_the_selected_register_and_replacement_mapping"
+        - "tests/register_resolution.rs::attribute_and_mapping_discriminators_resolve_the_same_case"
+        - "tests/support/parity_collections.rs::register_package (register-one-json, register-two-json)"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test register_resolution"
+        - "cargo test --test model_semantics_parity"
 
   - id: "register.runtime"
     area: "resolution"
@@ -678,11 +710,26 @@ features:
   - id: "namespace"
     area: "resolution"
     ruby_sources: ["lib/lutaml/model/register/namespace_binding.rb", "spec/lutaml/model/namespace_versioning_spec.rb"]
-    status: "partial"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/140"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/140"
-    scope: "Register-specific models carry their resolved XML namespaces as URI and prefix data. The Rust round trip covers selecting a namespace by model ID. Matched Ruby cases are tracked by the exporter follow-up."
-    rust_evidence: ["src/xml/projection.rs", "tests/register_resolution.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Register-specific models carry their resolved XML namespaces as URI and prefix data. Matched Ruby XML cases replay the same model name in urn:one and urn:two registers, selecting the namespace by model ID; live namespace binding objects stay ruby-host-only."
+    rust_evidence: ["src/xml/projection.rs", "tests/register_resolution.rs", "tests/fixtures/register_resolution.json", "tests/support/parity_collections.rs", "tests/parity.rs"]
+    promotion_evidence:
+      verified: "2026-12-31"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "9c4f91215bd787a33ddb5462f971924f6dc6aa1f"}
+      corpus_cases: ["register-resolution/namespace-one-xml", "register-resolution/namespace-two-xml"]
+      fixtures: ["tests/fixtures/register_resolution.json"]
+      ruby_fixture: "spec/lutaml/model/namespace_versioning_spec.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/register_resolution.rs", "tests/support/parity_collections.rs", "tests/parity.rs", "tests/model_semantics_parity.rs"]
+      test_cases:
+        - "tests/register_resolution.rs::generated_round_trips_use_the_selected_register_and_replacement_mapping"
+        - "tests/support/parity_collections.rs::register_package (namespace-one-xml, namespace-two-xml)"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test register_resolution"
+        - "cargo test --test model_semantics_parity"
 
   - id: "namespace.ruby-binding"
     area: "resolution"
@@ -696,20 +743,66 @@ features:
   - id: "type-substitution"
     area: "resolution"
     ruby_sources: ["lib/lutaml/model/type_substitution.rb", "spec/lutaml/model/type_substitution_spec.rb"]
-    status: "partial"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/140"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/140"
-    scope: "A declarative bundle table substitutes model references and discriminator cases within a register before generation. Matched Ruby cases and broader substitution behavior remain open."
-    rust_evidence: ["src/lml/validate/graph.rs", "src/lml/mod.rs", "tests/register_resolution.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "A declarative bundle table substitutes model references and discriminator cases within one register before generation; matched Ruby fixture replays ContactInfo -> EnhancedContactInfo and serializes the substitute's isPrimary member. The portable TypeContext/TypeResolver apply substitutions during name resolution; Ruby class-object TypeSubstitution stays host-only metadata."
+    rust_evidence: ["src/lml/validate/graph.rs", "src/lml/mod.rs", "src/resolution.rs", "tests/register_resolution.rs", "tests/fixtures/type_substitution.json", "tests/support/parity_collections.rs", "tests/parity.rs", "tests/type_resolution.rs"]
+    promotion_evidence:
+      verified: "2026-12-31"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "9c4f91215bd787a33ddb5462f971924f6dc6aa1f"}
+      corpus_cases: ["type-substitution/substitution-json"]
+      fixtures: ["tests/fixtures/type_substitution.json"]
+      ruby_fixture: "spec/lutaml/model/register_key_value_spec.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/register_resolution.rs", "tests/support/parity_collections.rs", "tests/parity.rs", "tests/model_semantics_parity.rs", "tests/type_resolution.rs"]
+      test_cases:
+        - "tests/register_resolution.rs::attribute_and_mapping_discriminators_resolve_the_same_case"
+        - "tests/register_resolution.rs::rejects_invalid_substitutions_and_ruby_runtime_declarations"
+        - "tests/register_resolution.rs::ruby_substitution_fixture_selects_the_enhanced_contact_mapping"
+        - "tests/support/parity_collections.rs::substitution_package (substitution-json)"
+        - "tests/parity.rs::replay_corpus"
+        - "tests/type_resolution.rs::substitutions_apply_after_resolution_and_are_last_wins"
+      commands:
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test register_resolution"
+        - "cargo test --test type_resolution"
+        - "cargo test --test model_semantics_parity"
 
   - id: "liquid"
     area: "liquid"
     ruby_sources: ["lib/lutaml/model/liquefiable.rb", "spec/lutaml/model/liquefiable_spec.rb"]
-    status: "missing"
+    status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/138"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/138"
-    scope: "Liquid drops, mappings and indexed access are user-visible features still to port."
-    rust_evidence: []
+    scope: "Portable subset implemented in src/portable/liquid.rs: declared attributes project into drop values, nested models and collections liquefy recursively, declarative attribute-only drop mappings expose extra keys, and bracket fetch resolves exposed keys or nil. Ruby custom drop classes (liquid_class), mappings to arbitrary Ruby methods, Liquid::IndexedAccess user-defined [] overrides and Liquid template rendering remain ruby-host-only; liquid declarations refuse with clause model.liquid."
+    rust_evidence: ["src/portable/liquid.rs", "src/lml/validate/mod.rs", "tests/liquid_drop.rs", "tests/model_semantics_parity.rs"]
+
+  - id: "consolidation"
+    area: "consolidation"
+    ruby_sources: ["lib/lutaml/model/consolidation_map.rb", "lib/lutaml/model/consolidation/engine.rb", "spec/lutaml/model/consolidation_spec.rb"]
+    status: "ruby-host-only"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/139"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/139"
+    scope: "Consolidation maps attach to Ruby Collection subclasses and use Ruby group models, gather rules and dispatch blocks; there is no portable LML declaration, and consolidation members refuse by clause model.consolidation."
+    rust_evidence: ["src/lml/validate/mod.rs", "src/capability.rs", "tests/model_semantics_parity.rs"]
+
+  - id: "organization"
+    area: "consolidation"
+    ruby_sources: ["lib/lutaml/model/organization.rb", "spec/lutaml/model/consolidation_spec.rb", "spec/lutaml/model/ractor_collection_organization_spec.rb"]
+    status: "ruby-host-only"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/139"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/139"
+    scope: "Collection organization metadata names a Ruby Collection class attribute and group class; it requires Ruby collection classes and refuses by clause model.organization."
+    rust_evidence: ["src/lml/validate/mod.rs", "src/capability.rs", "tests/model_semantics_parity.rs"]
+
+  - id: "imperative-element-order"
+    area: "xml"
+    ruby_sources: ["lib/lutaml/model/lml/ordered_content.rb", "lib/lutaml/model/lml/exporter.rb", "spec/lutaml/model/ordered_content_spec.rb", "spec/lutaml/model/lml_ordered_content_spec.rb"]
+    status: "ruby-host-only"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/142"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/142"
+    scope: "Imperative element_order methods and ordered callbacks have no declarative form and refuse by clause model.imperative-element-order; declarative ordered_content (member __lml_content version 1) is the portable token representation and is validated separately under model.ordered-content."
+    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "src/lml/mod.rs", "src/capability.rs", "tests/model_semantics_parity.rs", "tests/xml_runtime.rs"]
 
   - id: "custom-adapters"
     area: "adapters"

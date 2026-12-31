@@ -342,6 +342,7 @@ fn policy(id: &str, field: &Field) -> ContractResult<(Pol, Pol)> {
             RenderAction::Boolean(true) => affirmative,
             RenderAction::Nil | RenderAction::AsNil => Pol::AsNil,
             RenderAction::Blank | RenderAction::AsBlank => Pol::AsBlank,
+            RenderAction::AsEmpty => Pol::AsEmpty,
             RenderAction::Other(name) if name == "as_empty" => Pol::AsEmpty,
             RenderAction::Other(name) => {
                 return Err(refuse(

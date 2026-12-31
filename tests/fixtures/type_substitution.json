@@ -1,0 +1,54 @@
+{
+  "lml_bundle": 1,
+  "roots": ["Person@default"],
+  "capabilities": ["json"],
+  "value_types": {},
+  "models": {
+    "ContactInfo@default": {
+      "lml": 2,
+      "model": "ContactInfo",
+      "register": "default",
+      "attributes": [
+        {"name": "phone", "type": {"kind": "builtin", "name": "string"}},
+        {"name": "email", "type": {"kind": "builtin", "name": "string"}}
+      ],
+      "mappings": {
+        "json": {"rules": [
+          {"key": ["phoneNumber"], "to": "phone"},
+          {"key": ["email"], "to": "email"}
+        ]}
+      }
+    },
+    "EnhancedContactInfo@default": {
+      "lml": 2,
+      "model": "EnhancedContactInfo",
+      "register": "default",
+      "attributes": [
+        {"name": "phone", "type": {"kind": "builtin", "name": "string"}},
+        {"name": "email", "type": {"kind": "builtin", "name": "string"}},
+        {"name": "preferred", "type": {"kind": "builtin", "name": "boolean"}}
+      ],
+      "mappings": {
+        "json": {"rules": [
+          {"key": ["phoneNumber"], "to": "phone"},
+          {"key": ["email"], "to": "email"},
+          {"key": ["isPrimary"], "to": "preferred"}
+        ]}
+      }
+    },
+    "Person@default": {
+      "lml": 2,
+      "model": "Person",
+      "register": "default",
+      "attributes": [
+        {"name": "contact", "type": {"kind": "model", "id": "ContactInfo@default"}}
+      ],
+      "mappings": {
+        "json": {"rules": [{"key": ["contactInfo"], "to": "contact"}]}
+      }
+    }
+  },
+  "type_substitutions": {
+    "ContactInfo@default": "EnhancedContactInfo@default"
+  }
+}
