@@ -777,7 +777,7 @@ fn toml_member(out: &mut String, a: &Attribute, _id: &str, encode: bool) {
     };
     let transform = match name {
         BuiltinType::Boolean if encode => {
-            "if let Value::Bool(flag)=&value { value=Value::String(flag.to_string()); }"
+            "if let Value::Bool(flag)=&value { *value=Value::String(flag.to_string()); }"
         }
         BuiltinType::Boolean => {
             "if let Value::String(s)=&value { let lowered=s.to_ascii_lowercase(); \
@@ -785,10 +785,10 @@ fn toml_member(out: &mut String, a: &Attribute, _id: &str, encode: bool) {
              else if matches!(lowered.as_str(),\"false\"|\"f\"|\"no\"|\"n\"|\"0\"){*value=Value::Bool(false);} }"
         }
         BuiltinType::Symbol if encode => {
-            "if let Value::String(text)=&value { if !(text.len()>=3 && text.starts_with(':') && text.ends_with(':')) { value=Value::String(format!(\":{text}:\")); } }"
+            "if let Value::String(text)=&value { if !(text.len()>=3 && text.starts_with(':') && text.ends_with(':')) { *value=Value::String(format!(\":{text}:\")); } }"
         }
         BuiltinType::Symbol => {
-            "if let Value::String(text)=&value { if text.len()>=3 && text.starts_with(':') && text.ends_with(':') { value=Value::String(text[1..text.len()-1].to_owned()); } }"
+            "if let Value::String(text)=&value { if text.len()>=3 && text.starts_with(':') && text.ends_with(':') { *value=Value::String(text[1..text.len()-1].to_owned()); } }"
         }
         _ => return,
     };

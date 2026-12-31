@@ -87,8 +87,8 @@ pub(super) fn coerce_member(out: &mut String, a: &Attribute, _id: &str) {
         return;
     } else {
         "match &value {\
-            Value::Bool(flag)=>{value=Value::String(flag.to_string());}\
-            Value::Number(n)=>{value=Value::String(n.to_string());}\
+            Value::Bool(flag)=>{*value=Value::String(flag.to_string());}\
+            Value::Number(n)=>{*value=Value::String(n.to_string());}\
             _=>{}\
          }"
     };
