@@ -229,7 +229,7 @@ struct TimeParts {
 }
 
 fn parse_time_core(text: &str) -> Result<TimeParts, String> {
-    let (clock, fraction) = match text.find(|ch| ch == '.' || ch == ',') {
+    let (clock, fraction) = match text.find(['.', ',']) {
         Some(index) => {
             let fraction = &text[index + 1..];
             if !digits_only(fraction) {
@@ -675,7 +675,7 @@ fn take_digits(text: &str) -> (&str, &str) {
     (&text[..index], &text[index..])
 }
 
-fn strip_component<'a>(text: &'a str, marker: char) -> Option<&'a str> {
+fn strip_component(text: &str, marker: char) -> Option<&str> {
     let (digits, after) = take_digits(text);
     if digits.is_empty() {
         return None;

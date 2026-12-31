@@ -108,9 +108,10 @@ pub fn engine_names(format: PlanFormat) -> &'static [&'static str] {
     match format {
         PlanFormat::Xml => &["moxml", "leptris", "nokogiri", "rexml"],
         PlanFormat::Json => &["standard", "standard_json", "multi_json", "oj", "yeptris"],
-        PlanFormat::Yaml => &["standard", "standard_yaml", "yeptris"],
+        PlanFormat::Yaml | PlanFormat::Yamls => &["standard", "standard_yaml", "yeptris"],
         PlanFormat::Toml => &["teptris", "tomlib", "toml_rb"],
         PlanFormat::Hash => &["standard", "standard_hash"],
+        PlanFormat::Jsonl => &["standard", "standard_json", "multi_json", "oj", "yeptris"],
     }
 }
 
@@ -156,7 +157,7 @@ pub fn default_engine(format: PlanFormat) -> EngineSelection {
                 EngineSelection::HostCodec
             }
         }
-        PlanFormat::Yaml => {
+        PlanFormat::Yaml | PlanFormat::Yamls => {
             if cfg!(feature = "yaml") {
                 EngineSelection::Lane(LaneFamily::Yeptris)
             } else {
@@ -164,6 +165,13 @@ pub fn default_engine(format: PlanFormat) -> EngineSelection {
                     engine: "yeptris",
                     reason: "the yeptris lane feature (`yaml`) is not compiled",
                 }
+            }
+        }
+        PlanFormat::Jsonl => {
+            if cfg!(feature = "yaml") {
+                EngineSelection::Lane(LaneFamily::Yeptris)
+            } else {
+                EngineSelection::HostCodec
             }
         }
         PlanFormat::Toml => {
@@ -220,8 +228,10 @@ pub fn select_engine(
             "rexml",
             "REXML is a deprecated Ruby host engine; Rust uses the moxml binding or leptris lane",
         ),
-        (PlanFormat::Json, "standard" | "standard_json") => EngineSelection::HostCodec,
-        (PlanFormat::Json, "yeptris") => {
+        (PlanFormat::Json | PlanFormat::Jsonl, "standard" | "standard_json") => {
+            EngineSelection::HostCodec
+        }
+        (PlanFormat::Json | PlanFormat::Jsonl, "yeptris") => {
             if cfg!(feature = "yaml") {
                 EngineSelection::Lane(LaneFamily::Yeptris)
             } else {
@@ -231,15 +241,15 @@ pub fn select_engine(
                 )
             }
         }
-        (PlanFormat::Json, "oj") => unavailable(
+        (PlanFormat::Json | PlanFormat::Jsonl, "oj") => unavailable(
             "oj",
             "Oj is a Ruby host gem; Rust uses the yeptris lane or the serde_json host codec",
         ),
-        (PlanFormat::Json, "multi_json") => unavailable(
+        (PlanFormat::Json | PlanFormat::Jsonl, "multi_json") => unavailable(
             "multi_json",
             "MultiJson is a Ruby host gem; Rust uses the yeptris lane or the serde_json host codec",
         ),
-        (PlanFormat::Yaml, "standard" | "standard_yaml" | "yeptris") => {
+        (PlanFormat::Yaml | PlanFormat::Yamls, "standard" | "standard_yaml" | "yeptris") => {
             if cfg!(feature = "yaml") {
                 EngineSelection::Lane(LaneFamily::Yeptris)
             } else {

@@ -584,19 +584,16 @@ fn ruby_stream_value(graph: &PlanGraph, plan_id: &str, value: Value) -> Value {
         let row = rows.iter().find(|row| row.wire() == Some(key.as_str()));
         let item = match row {
             Some(crate::plan::KvRow::Scalar {
-                scalar_type,
-                collection,
-                ..
-            }) if matches!(
-                scalar_type,
-                crate::plan::ScalarType::Builtin(
-                    crate::contracts::BuiltinType::Integer
+                scalar_type:
+                    crate::plan::ScalarType::Builtin(
+                        crate::contracts::BuiltinType::Integer
                         | crate::contracts::BuiltinType::PositiveInteger
                         | crate::contracts::BuiltinType::NonNegativeInteger
-                        | crate::contracts::BuiltinType::Float
-                )
-            ) =>
-            {
+                        | crate::contracts::BuiltinType::Float,
+                    ),
+                collection,
+                ..
+            }) => {
                 let convert = |value: Value| match value {
                     Value::String(text)
                         if serde_json::from_str::<serde_json::Value>(&text)

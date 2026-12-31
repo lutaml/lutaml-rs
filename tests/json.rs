@@ -1611,7 +1611,6 @@ fn applied_defaults_are_declared_only_when_read() {
     );
 }
 
-
 /// Generated key-value codecs hoist a model's class-level `polymorphic_map`
 /// into the referencing attribute's discriminator, so typed member fields
 /// survive; the case expectations are Ruby baseline output.
@@ -1768,4 +1767,17 @@ mod tests {
             "{\"b\":\"é<x>\",\"a\":\"1\"}"
         );
     }
+}
+"##;
+    let out = run_consumer("json-options-consumer", &b, consumer, &["test"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout.contains("options_apply_to_generated_writers ... ok"),
+        "{stdout}"
+    );
 }

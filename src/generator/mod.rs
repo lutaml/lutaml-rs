@@ -397,11 +397,12 @@ pub fn effective_discriminators(bundle: &Bundle) -> ContractResult<Bundle> {
             &mut m.mappings.json,
             &mut m.mappings.yaml,
             &mut m.mappings.toml,
-        ] {
-            if let Some(mapping) = mapping {
-                for rule in &mut mapping.rules {
-                    rule.polymorphic_map = None;
-                }
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for rule in &mut mapping.rules {
+                rule.polymorphic_map = None;
             }
         }
     }

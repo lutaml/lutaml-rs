@@ -1497,6 +1497,8 @@ impl PortableRuntime {
         })?;
         let document = self.evolve(target_model_id, from_model_id, &value)?;
         self.emit_json(&document)
+    }
+
     /// Incremental projection of a hydrated document against a previous
     /// emitted neutral document (`Executor::delta_put`). The result equals
     /// full emission while reusing unchanged subtrees; unsupported plan

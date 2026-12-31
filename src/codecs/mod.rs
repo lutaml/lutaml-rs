@@ -322,6 +322,7 @@ fn nested_call(direction: &str, name: &str, hooked: bool) -> String {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn transformed(
     out: &mut String,
     a: &Attribute,
@@ -448,6 +449,7 @@ fn transformed(
     }
     Ok(())
 }
+#[allow(clippy::too_many_arguments)]
 fn member(
     out: &mut String,
     a: &Attribute,
@@ -871,6 +873,7 @@ impl RustJsonEmitter {
                 model,
                 &rules,
                 keyed.as_ref(),
+                toml,
                 yaml,
                 bundle,
                 bindings,
@@ -1292,6 +1295,7 @@ fn emit_encode(
     model: &ModelDocument,
     rules: &[KeyRule],
     keyed: Option<&Keyed<'_>>,
+    toml: bool,
     yaml: bool,
     bundle: &Bundle,
     bindings: &TypeBindings,
@@ -1301,12 +1305,12 @@ fn emit_encode(
 ) -> ContractResult<()> {
     if hooked {
         writeln!(out, "#[allow(non_snake_case, unused_variables)]\nfn encode_{name}_with<S,H:JsonHooks<S>>(input:Value,cx:&mut JsonCx<'_,S,H>,ruby:bool)->ContractResult<Value>{{").unwrap();
-        emit_encode_body(out, id, name, model, rules, keyed, yaml, bundle, bindings, names, true)?;
+        emit_encode_body(out, id, name, model, rules, keyed, toml, yaml, bundle, bindings, names, true)?;
         writeln!(out, "#[allow(non_snake_case)]\nfn encode_{name}(input:Value,ruby:bool)->ContractResult<Value>{{let mut cx=JsonCx{{hooks:&NoJsonHooks,state:&mut ()}}; encode_{name}_with(input,&mut cx,ruby)}}").unwrap();
         emit_encode_json_with_hooks(out, id, name, rules, methods);
     } else {
         writeln!(out, "#[allow(non_snake_case)]\nfn encode_{name}(input:Value,ruby:bool)->ContractResult<Value>{{").unwrap();
-        emit_encode_body(out, id, name, model, rules, keyed, yaml, bundle, bindings, names, false)?;
+        emit_encode_body(out, id, name, model, rules, keyed, toml, yaml, bundle, bindings, names, false)?;
     }
     Ok(())
 }
@@ -1319,6 +1323,7 @@ fn emit_encode_body(
     model: &ModelDocument,
     rules: &[KeyRule],
     keyed: Option<&Keyed<'_>>,
+    toml: bool,
     yaml: bool,
     bundle: &Bundle,
     bindings: &TypeBindings,

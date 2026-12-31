@@ -285,7 +285,6 @@ pub static MODEL_IMPERATIVE_ELEMENT_ORDER: RefusalClause = RefusalClause::new(
     "imperative element_order and ordered callbacks have no declarative equivalent",
 );
 
-);
 pub static FORMAT_CUSTOM_ADAPTER: RefusalClause = RefusalClause::new(
     "format.custom-adapter",
     "custom format declaration has no bound adapter; register a CustomAdapter or a grammar lens",

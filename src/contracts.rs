@@ -660,6 +660,7 @@ pub struct ModelEvolution {
 
 /// One wire-level evolution step.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(clippy::enum_variant_names)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EvolutionStep {
     WireRename { from: String, to: String },

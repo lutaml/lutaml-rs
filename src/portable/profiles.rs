@@ -87,9 +87,12 @@ impl ProfileError {
 fn variant_matches(format: PlanFormat, mapping: &ProfileMapping) -> bool {
     match format {
         PlanFormat::Xml => matches!(mapping, ProfileMapping::Xml(_)),
-        PlanFormat::Json | PlanFormat::Yaml | PlanFormat::Toml | PlanFormat::Hash => {
-            matches!(mapping, ProfileMapping::Key(_))
-        }
+        PlanFormat::Json
+        | PlanFormat::Yaml
+        | PlanFormat::Yamls
+        | PlanFormat::Jsonl
+        | PlanFormat::Toml
+        | PlanFormat::Hash => matches!(mapping, ProfileMapping::Key(_)),
     }
 }
 
@@ -97,9 +100,10 @@ fn mapping_class(format: PlanFormat) -> &'static str {
     match format {
         PlanFormat::Xml => "XmlMapping",
         PlanFormat::Json => "Json::Mapping",
-        PlanFormat::Yaml => "Yaml::Mapping",
+        PlanFormat::Yaml | PlanFormat::Yamls => "Yaml::Mapping",
         PlanFormat::Toml => "Toml::Mapping",
         PlanFormat::Hash => "HashFormat::Mapping",
+        PlanFormat::Jsonl => "Json::Mapping",
     }
 }
 
