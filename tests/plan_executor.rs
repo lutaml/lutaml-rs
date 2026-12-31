@@ -1214,7 +1214,13 @@ fn polymorphic_model_rows_use_the_discriminator_slot() {
         ("child", Value::object([("name", Value::string("c"))])),
     ]);
     let error = executor.hydrate(&graph, "base", &unresolved).unwrap_err();
-    assert!(error.is_fallback(), "{error}");
+    assert!(
+        matches!(
+            error,
+            lutaml_rs::executor::ExecutionError::UnknownDiscriminator { .. }
+        ),
+        "{error}"
+    );
 }
 
 #[test]
