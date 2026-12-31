@@ -52,6 +52,18 @@ __lml_scalar!(LutamlGMonthDay, "g_month_day");
 __lml_scalar!(LutamlGDay, "g_day");
 __lml_scalar!(LutamlIdRefs, "idrefs");
 __lml_scalar!(LutamlNmTokens, "nmtokens");
+impl LutamlIdRefs {
+    /// Space-separated IDREF members, tokenized with Ruby's `\s` whitespace.
+    pub fn members(&self) -> Vec<&str> {
+        self.0.split_ascii_whitespace().collect()
+    }
+}
+impl LutamlNmTokens {
+    /// Space-separated NMTOKEN members, tokenized with Ruby's `\s` whitespace.
+    pub fn members(&self) -> Vec<&str> {
+        self.0.split_ascii_whitespace().collect()
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct __LmlDate {
@@ -587,14 +599,9 @@ fn __lml_valid_trimmed_text(text: &str) -> bool {
             == text.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'))
 }
 fn __lml_valid_token(text: &str) -> bool {
-    let mut chars = text.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    if !(first.is_alphabetic() || first == '_') {
-        return false;
-    }
-    chars.all(|ch| ch.is_alphabetic() || ch.is_numeric() || matches!(ch, '.' | '-' | '_'))
+    // Ruby Token PATTERN uses Unicode General_Category L/N; the shared
+    // runtime helper uses the same regex classes as the executor.
+    lutaml_rs::values::lexical::valid_token(text)
 }
 fn __lml_valid_ipv6(text: &str) -> bool {
     if let Some((address, zone)) = text.split_once('%') {

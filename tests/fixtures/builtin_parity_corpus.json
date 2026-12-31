@@ -1,0 +1,1028 @@
+{
+  "corpus": 1,
+  "generation": "builtin-parity-v1",
+  "source_revision": "e8da9859c01dfe0634dd925493380293795aa9e3",
+  "ruby_release": "v0.12.73",
+  "cases": [
+    {
+      "id": "scalars-native-coercion",
+      "model_id": "BuiltinParity::Scalars@default",
+      "feature_ids": [
+        "type.string",
+        "type.boolean",
+        "type.integer",
+        "type.positive-integer",
+        "type.non-negative-integer",
+        "type.decimal",
+        "type.float",
+        "type.symbol",
+        "type.hostname",
+        "type.token",
+        "type.id-refs",
+        "type.nm-tokens",
+        "type.hash"
+      ],
+      "feature_id": "type.string",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"text\":123,\"flag\":\"TRUE\",\"whole\":\"0123\",\"positive\":\"7\",\"nonneg\":\"-0\",\"decimal\":123.45,\"ratio\":\"1.50\",\"symbol\":\"plain\",\"host\":123,\"token\":\"_private.v2-final\",\"ids\":\"a1  b2\",\"nmtokens\":\"en-US\\tde-DE\",\"payload\":{\"a\":1}}",
+      "expected_data": {
+        "text": "123",
+        "flag": true,
+        "whole": "83",
+        "positive": "7",
+        "nonneg": "0",
+        "decimal": "123.45",
+        "ratio": 1.5,
+        "symbol": "plain",
+        "host": "123",
+        "token": "_private.v2-final",
+        "ids": "a1  b2",
+        "nmtokens": "en-US\tde-DE",
+        "payload": {
+          "a": 1
+        }
+      },
+      "expected_output": "{\"text\":\"123\",\"flag\":true,\"whole\":83,\"positive\":7,\"nonneg\":0,\"decimal\":\"0.12345e3\",\"ratio\":1.5,\"symbol\":\":plain:\",\"host\":123,\"token\":\"_private.v2-final\",\"ids\":\"a1  b2\",\"nmtokens\":\"en-US\\tde-DE\",\"payload\":{\"a\":1}}",
+      "expected_error": null
+    },
+    {
+      "id": "scalars-native-fallbacks",
+      "model_id": "BuiltinParity::Scalars@default",
+      "feature_ids": [
+        "type.string",
+        "type.boolean",
+        "type.integer",
+        "type.decimal",
+        "type.float",
+        "type.symbol",
+        "type.hash",
+        "type.hostname"
+      ],
+      "feature_id": "type.string",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"text\":true,\"flag\":\"yes\",\"whole\":\"not an integer\",\"decimal\":\"abc\",\"ratio\":\"abc\",\"symbol\":\":wrapped:\",\"payload\":{\"a\":1},\"host\":{\"a\":1}}",
+      "expected_data": {
+        "text": "true",
+        "flag": true,
+        "whole": null,
+        "positive": null,
+        "nonneg": null,
+        "decimal": null,
+        "ratio": 0.0,
+        "symbol": "wrapped",
+        "host": "{\"a\" => 1}",
+        "token": null,
+        "ids": null,
+        "nmtokens": null,
+        "payload": {
+          "a": 1
+        }
+      },
+      "expected_output": "{\"text\":\"true\",\"flag\":true,\"ratio\":0.0,\"symbol\":\":wrapped:\",\"host\":\"{\\\"a\\\" => 1}\",\"payload\":{\"a\":1}}",
+      "expected_error": null
+    },
+    {
+      "id": "scalars-unicode-token-hostname",
+      "model_id": "BuiltinParity::Scalars@default",
+      "feature_ids": [
+        "type.token",
+        "type.metaschema-pattern",
+        "type.hostname",
+        "type.string"
+      ],
+      "feature_id": "type.token",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"token\":\"\\u00e91\",\"host\":\"\\u4f8b.example\"}",
+      "expected_data": {
+        "text": null,
+        "flag": null,
+        "whole": null,
+        "positive": null,
+        "nonneg": null,
+        "decimal": null,
+        "ratio": null,
+        "symbol": null,
+        "host": "例.example",
+        "token": "é1",
+        "ids": null,
+        "nmtokens": null,
+        "payload": null
+      },
+      "expected_output": "{\"host\":\"例.example\",\"token\":\"é1\"}",
+      "expected_error": null
+    },
+    {
+      "id": "scalars-json-text-resolution",
+      "model_id": "BuiltinParity::Scalars@default",
+      "feature_ids": [
+        "type.string",
+        "type.hostname",
+        "type.token",
+        "type.metaschema-pattern"
+      ],
+      "feature_id": "type.string",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"text\":\"123\",\"host\":\"123\",\"token\":\"true\"}",
+      "expected_data": {
+        "text": "123",
+        "flag": null,
+        "whole": null,
+        "positive": null,
+        "nonneg": null,
+        "decimal": null,
+        "ratio": null,
+        "symbol": null,
+        "host": "123",
+        "token": "true",
+        "ids": null,
+        "nmtokens": null,
+        "payload": null
+      },
+      "expected_output": "{\"text\":\"123\",\"host\":123,\"token\":true}",
+      "expected_error": null
+    },
+    {
+      "id": "scalars-hash-array-invalid",
+      "model_id": "BuiltinParity::Scalars@default",
+      "feature_ids": [
+        "type.hash"
+      ],
+      "feature_id": "type.hash",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"payload\":[[\"a\",1]]}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::Scalars@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_exception": "TypeError"
+      }
+    },
+    {
+      "id": "scalars-token-combining-invalid",
+      "model_id": "BuiltinParity::Scalars@default",
+      "feature_ids": [
+        "type.token",
+        "type.metaschema-pattern"
+      ],
+      "feature_id": "type.token",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"token\":\"e\\u0301\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::Scalars@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::PatternNotMatchedError"
+        ]
+      }
+    },
+    {
+      "id": "scalars-token-leading-digit-invalid",
+      "model_id": "BuiltinParity::Scalars@default",
+      "feature_ids": [
+        "type.token",
+        "type.metaschema-pattern"
+      ],
+      "feature_id": "type.token",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"token\":\"3rd\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::Scalars@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::PatternNotMatchedError"
+        ]
+      }
+    },
+    {
+      "id": "scalars-hostname-outer-space-invalid",
+      "model_id": "BuiltinParity::Scalars@default",
+      "feature_ids": [
+        "type.hostname",
+        "type.metaschema-pattern"
+      ],
+      "feature_id": "type.hostname",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"host\":\" x \"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::Scalars@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::PatternNotMatchedError"
+        ]
+      }
+    },
+    {
+      "id": "scalars-list-whitespace",
+      "model_id": "BuiltinParity::Scalars@default",
+      "feature_ids": [
+        "type.id-refs",
+        "type.nm-tokens"
+      ],
+      "feature_id": "type.id-refs",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"ids\":\"a1\\tb2\",\"nmtokens\":\"en-US   de-DE\"}",
+      "expected_data": {
+        "text": null,
+        "flag": null,
+        "whole": null,
+        "positive": null,
+        "nonneg": null,
+        "decimal": null,
+        "ratio": null,
+        "symbol": null,
+        "host": null,
+        "token": null,
+        "ids": "a1\tb2",
+        "nmtokens": "en-US   de-DE",
+        "payload": null
+      },
+      "expected_output": "{\"ids\":\"a1\\tb2\",\"nmtokens\":\"en-US   de-DE\"}",
+      "expected_error": null
+    },
+    {
+      "id": "scalars-list-mixed-whitespace",
+      "model_id": "BuiltinParity::Scalars@default",
+      "feature_ids": [
+        "type.id-refs",
+        "type.nm-tokens"
+      ],
+      "feature_id": "type.id-refs",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"ids\":\"a1  b2\\tc3\\nd4\",\"nmtokens\":\"a.b:c-d  x_1\"}",
+      "expected_data": {
+        "text": null,
+        "flag": null,
+        "whole": null,
+        "positive": null,
+        "nonneg": null,
+        "decimal": null,
+        "ratio": null,
+        "symbol": null,
+        "host": null,
+        "token": null,
+        "ids": "a1  b2\tc3\nd4",
+        "nmtokens": "a.b:c-d  x_1",
+        "payload": null
+      },
+      "expected_output": "{\"ids\":\"a1  b2\\tc3\\nd4\",\"nmtokens\":\"a.b:c-d  x_1\"}",
+      "expected_error": null
+    },
+    {
+      "id": "numeric-native-integer-casts",
+      "model_id": "BuiltinParity::Scalars@default",
+      "feature_ids": [
+        "type.integer",
+        "type.positive-integer",
+        "type.non-negative-integer"
+      ],
+      "feature_id": "type.integer",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"whole\":\"0123\",\"positive\":\" 42 \",\"nonneg\":\"1.9\"}",
+      "expected_data": {
+        "text": null,
+        "flag": null,
+        "whole": "83",
+        "positive": "42",
+        "nonneg": "1",
+        "decimal": null,
+        "ratio": null,
+        "symbol": null,
+        "host": null,
+        "token": null,
+        "ids": null,
+        "nmtokens": null,
+        "payload": null
+      },
+      "expected_output": "{\"whole\":83,\"positive\":42,\"nonneg\":1}",
+      "expected_error": null
+    },
+    {
+      "id": "numeric-native-nil-casts",
+      "model_id": "BuiltinParity::Scalars@default",
+      "feature_ids": [
+        "type.integer",
+        "type.decimal"
+      ],
+      "feature_id": "type.integer",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"whole\":\"not an integer\",\"decimal\":\"abc\"}",
+      "expected_data": {
+        "text": null,
+        "flag": null,
+        "whole": null,
+        "positive": null,
+        "nonneg": null,
+        "decimal": null,
+        "ratio": null,
+        "symbol": null,
+        "host": null,
+        "token": null,
+        "ids": null,
+        "nmtokens": null,
+        "payload": null
+      },
+      "expected_output": "{}",
+      "expected_error": null
+    },
+    {
+      "id": "numeric-native-integer-domain-invalid",
+      "model_id": "BuiltinParity::Scalars@default",
+      "feature_ids": [
+        "type.positive-integer",
+        "type.non-negative-integer",
+        "type.integer"
+      ],
+      "feature_id": "type.positive-integer",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"positive\":\"0\",\"nonneg\":\"-1\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::Scalars@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::MinInclusiveError",
+          "Lutaml::Model::MinInclusiveError"
+        ]
+      }
+    },
+    {
+      "id": "numeric-native-float-decimal",
+      "model_id": "BuiltinParity::Scalars@default",
+      "feature_ids": [
+        "type.float",
+        "type.decimal"
+      ],
+      "feature_id": "type.float",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"ratio\":\"1.50\",\"decimal\":\"0.12345e3\"}",
+      "expected_data": {
+        "text": null,
+        "flag": null,
+        "whole": null,
+        "positive": null,
+        "nonneg": null,
+        "decimal": "123.45",
+        "ratio": 1.5,
+        "symbol": null,
+        "host": null,
+        "token": null,
+        "ids": null,
+        "nmtokens": null,
+        "payload": null
+      },
+      "expected_output": "{\"decimal\":\"0.12345e3\",\"ratio\":1.5}",
+      "expected_error": null
+    },
+    {
+      "id": "string-facets-valid",
+      "model_id": "BuiltinParity::StringFacets@default",
+      "feature_ids": [
+        "restriction.pattern",
+        "restriction.length",
+        "restriction.min-length",
+        "restriction.max-length",
+        "restriction.white-space",
+        "type.value"
+      ],
+      "feature_id": "restriction.pattern",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"slug\":\"abc\",\"code\":\"ABC\",\"spaced\":\"  a\\t b\\n\\n c  \",\"status\":\"active\",\"kind\":\"b\"}",
+      "expected_data": {
+        "slug": "abc",
+        "code": "ABC",
+        "spaced": "a b c",
+        "status": "active",
+        "kind": "b"
+      },
+      "expected_output": "{\"slug\":\"abc\",\"code\":\"ABC\",\"spaced\":\"a b c\",\"status\":\"active\",\"kind\":\"b\"}",
+      "expected_error": null
+    },
+    {
+      "id": "string-facets-white-space-collapse",
+      "model_id": "BuiltinParity::StringFacets@default",
+      "feature_ids": [
+        "restriction.white-space",
+        "type.value"
+      ],
+      "feature_id": "restriction.white-space",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"spaced\":\"  hello   world  \"}",
+      "expected_data": {
+        "slug": null,
+        "code": null,
+        "spaced": "hello world",
+        "status": null,
+        "kind": null
+      },
+      "expected_output": "{\"spaced\":\"hello world\"}",
+      "expected_error": null
+    },
+    {
+      "id": "string-facets-pattern-invalid",
+      "model_id": "BuiltinParity::StringFacets@default",
+      "feature_ids": [
+        "restriction.pattern",
+        "type.value"
+      ],
+      "feature_id": "restriction.pattern",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"slug\":\"ab1\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::StringFacets@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::PatternNotMatchedError"
+        ]
+      }
+    },
+    {
+      "id": "string-facets-min-length-invalid",
+      "model_id": "BuiltinParity::StringFacets@default",
+      "feature_ids": [
+        "restriction.min-length",
+        "type.value"
+      ],
+      "feature_id": "restriction.min-length",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"slug\":\"a\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::StringFacets@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::MinLengthError"
+        ]
+      }
+    },
+    {
+      "id": "string-facets-max-length-invalid",
+      "model_id": "BuiltinParity::StringFacets@default",
+      "feature_ids": [
+        "restriction.max-length",
+        "type.value"
+      ],
+      "feature_id": "restriction.max-length",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"slug\":\"abcdef\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::StringFacets@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::MaxLengthError"
+        ]
+      }
+    },
+    {
+      "id": "string-facets-length-invalid",
+      "model_id": "BuiltinParity::StringFacets@default",
+      "feature_ids": [
+        "restriction.length",
+        "type.value"
+      ],
+      "feature_id": "restriction.length",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"code\":\"AB\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::StringFacets@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::LengthError"
+        ]
+      }
+    },
+    {
+      "id": "string-facets-json-text",
+      "model_id": "BuiltinParity::StringFacets@default",
+      "feature_ids": [
+        "restriction.length",
+        "type.value"
+      ],
+      "feature_id": "restriction.length",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"code\":\"123\"}",
+      "expected_data": {
+        "slug": null,
+        "code": "123",
+        "spaced": null,
+        "status": null,
+        "kind": null
+      },
+      "expected_output": "{\"code\":123}",
+      "expected_error": null
+    },
+    {
+      "id": "string-facets-enumeration-invalid",
+      "model_id": "BuiltinParity::StringFacets@default",
+      "feature_ids": [
+        "type.value",
+        "restriction.pattern"
+      ],
+      "feature_id": "type.value",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"status\":\"deleted\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::StringFacets@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::InvalidValueError"
+        ]
+      }
+    },
+    {
+      "id": "ordered-digits-valid",
+      "model_id": "BuiltinParity::NumberFacets@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "restriction.max-inclusive",
+        "restriction.min-exclusive",
+        "restriction.max-exclusive",
+        "restriction.total-digits",
+        "restriction.fraction-digits",
+        "type.value"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"count\":\"10\",\"price\":\"9.50\",\"positive\":\"5\"}",
+      "expected_data": {
+        "count": "10",
+        "price": "9.5",
+        "positive": "5"
+      },
+      "expected_output": "{\"count\":10,\"price\":\"0.95e1\",\"positive\":5}",
+      "expected_error": null
+    },
+    {
+      "id": "digits-zero-count-valid",
+      "model_id": "BuiltinParity::NumberFacets@default",
+      "feature_ids": [
+        "restriction.total-digits",
+        "type.value"
+      ],
+      "feature_id": "restriction.total-digits",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"count\":\"0\"}",
+      "expected_data": {
+        "count": "0",
+        "price": null,
+        "positive": null
+      },
+      "expected_output": "{\"count\":0}",
+      "expected_error": null
+    },
+    {
+      "id": "ordered-min-inclusive-invalid",
+      "model_id": "BuiltinParity::NumberFacets@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "type.value"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"count\":\"-1\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::NumberFacets@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::MinInclusiveError"
+        ]
+      }
+    },
+    {
+      "id": "ordered-max-inclusive-invalid",
+      "model_id": "BuiltinParity::NumberFacets@default",
+      "feature_ids": [
+        "restriction.max-inclusive",
+        "type.value"
+      ],
+      "feature_id": "restriction.max-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"count\":\"10000\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::NumberFacets@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::MaxInclusiveError"
+        ]
+      }
+    },
+    {
+      "id": "ordered-min-exclusive-invalid",
+      "model_id": "BuiltinParity::NumberFacets@default",
+      "feature_ids": [
+        "restriction.min-exclusive",
+        "type.value"
+      ],
+      "feature_id": "restriction.min-exclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"price\":\"0\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::NumberFacets@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::MinExclusiveError"
+        ]
+      }
+    },
+    {
+      "id": "ordered-max-exclusive-invalid",
+      "model_id": "BuiltinParity::NumberFacets@default",
+      "feature_ids": [
+        "restriction.max-exclusive",
+        "type.value"
+      ],
+      "feature_id": "restriction.max-exclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"price\":\"1000\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::NumberFacets@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::MaxExclusiveError"
+        ]
+      }
+    },
+    {
+      "id": "ordered-positive-domain-invalid",
+      "model_id": "BuiltinParity::NumberFacets@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "type.positive-integer",
+        "type.value"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"positive\":\"0\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::NumberFacets@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::MinInclusiveError"
+        ]
+      }
+    },
+    {
+      "id": "digits-total-invalid",
+      "model_id": "BuiltinParity::NumberFacets@default",
+      "feature_ids": [
+        "restriction.total-digits",
+        "type.value"
+      ],
+      "feature_id": "restriction.total-digits",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"count\":\"1000\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::NumberFacets@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::TotalDigitsError"
+        ]
+      }
+    },
+    {
+      "id": "digits-fraction-invalid",
+      "model_id": "BuiltinParity::NumberFacets@default",
+      "feature_ids": [
+        "restriction.fraction-digits",
+        "type.value"
+      ],
+      "feature_id": "restriction.fraction-digits",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"price\":\"99.999\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::NumberFacets@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::FractionDigitsError"
+        ]
+      }
+    },
+    {
+      "id": "temporal-ordered-valid",
+      "model_id": "BuiltinParity::TemporalFacets@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "restriction.max-inclusive",
+        "restriction.min-exclusive",
+        "restriction.max-exclusive",
+        "type.value"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"day\":\"2010-06-15\",\"open_day\":\"2010-06-15\",\"moment\":\"2020-01-01T12:00:00+00:00\"}",
+      "expected_data": {
+        "day": "2010-06-15",
+        "open_day": "2010-06-15",
+        "moment": "2020-01-01T12:00:00+00:00"
+      },
+      "expected_output": "{\"day\":\"2010-06-15\",\"open_day\":\"2010-06-15\",\"moment\":\"2020-01-01T12:00:00+00:00\"}",
+      "expected_error": null
+    },
+    {
+      "id": "temporal-moment-min-offset-valid",
+      "model_id": "BuiltinParity::TemporalFacets@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "type.value"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"moment\":\"2020-01-01T01:00:00+01:00\"}",
+      "expected_data": {
+        "day": null,
+        "open_day": null,
+        "moment": "2020-01-01T01:00:00+01:00"
+      },
+      "expected_output": "{\"moment\":\"2020-01-01T01:00:00+01:00\"}",
+      "expected_error": null
+    },
+    {
+      "id": "temporal-min-inclusive-invalid",
+      "model_id": "BuiltinParity::TemporalFacets@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "type.value"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"day\":\"1999-12-31\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::TemporalFacets@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::MinInclusiveError"
+        ]
+      }
+    },
+    {
+      "id": "temporal-max-inclusive-invalid",
+      "model_id": "BuiltinParity::TemporalFacets@default",
+      "feature_ids": [
+        "restriction.max-inclusive",
+        "type.value"
+      ],
+      "feature_id": "restriction.max-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"day\":\"2021-01-01\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::TemporalFacets@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::MaxInclusiveError"
+        ]
+      }
+    },
+    {
+      "id": "temporal-min-exclusive-invalid",
+      "model_id": "BuiltinParity::TemporalFacets@default",
+      "feature_ids": [
+        "restriction.min-exclusive",
+        "type.value"
+      ],
+      "feature_id": "restriction.min-exclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"open_day\":\"2000-01-01\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::TemporalFacets@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::MinExclusiveError"
+        ]
+      }
+    },
+    {
+      "id": "temporal-max-exclusive-invalid",
+      "model_id": "BuiltinParity::TemporalFacets@default",
+      "feature_ids": [
+        "restriction.max-exclusive",
+        "type.value"
+      ],
+      "feature_id": "restriction.max-exclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"open_day\":\"2020-01-01\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::TemporalFacets@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::MaxExclusiveError"
+        ]
+      }
+    },
+    {
+      "id": "temporal-moment-max-exclusive-invalid",
+      "model_id": "BuiltinParity::TemporalFacets@default",
+      "feature_ids": [
+        "restriction.max-exclusive",
+        "type.value"
+      ],
+      "feature_id": "restriction.max-exclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"moment\":\"2020-01-02T00:00:00+00:00\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "BuiltinParity::TemporalFacets@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::MaxExclusiveError"
+        ]
+      }
+    }
+  ]
+}

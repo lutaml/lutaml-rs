@@ -30,21 +30,23 @@ directory: 40 type files and 19 format directories remain covered.
 `builtin-follow-ups.adoc` card from `open_task`.
 
 |missing
-|14
-|`type.metaschema-pattern`, `value-map`, `validation-framework`, `liquid`,
+|13
+|`value-map`, `validation-framework`, `liquid`,
 `format.jsonld`, `format.yamlld`, `format.rdf`, `format.turtle`,
 `library.store`, `library.vformat`, `library.vcard`, `library.vobject`,
 `json.generator-options`, `adapters.engine-selection` — each maps to its
 specific tracking issue.
 
 |ruby-host-only
-|6
-|`type.uninitialized-class-guard`, `custom-collections`, `transforms.ruby-proc`,
-`register.runtime`, `namespace.ruby-binding`, `library.native-bridge` — kept
-outside the pass denominator; `transforms.ruby-proc` has no tracking issue.
+|7
+|`type.uninitialized-class-guard`, `type.reference`, `custom-collections`,
+`transforms.ruby-proc`, `register.runtime`, `namespace.ruby-binding`,
+`library.native-bridge` — kept outside the pass denominator;
+`transforms.ruby-proc` has no tracking issue; `type.reference` resolves through
+the Ruby `Model::Store` with no declarative LML reference attribute.
 |===
 
-Total: 103 features. The 95 partial and missing rows are mapped to the
+Total: 103 features. The 94 partial and missing rows are mapped to the
 specific capability issues #113–#136 and #138–#160; #106 is a consumer
 integration request (external `model_schema.json` lowering) and has no
 inventory row. See <<tracking-issue-map>> for the issue-to-feature mapping.
@@ -539,6 +541,14 @@ fields only: feature IDs and vendored corpus bytes are unchanged.
 The older core/preservation packages have no tags, so `tests/support/parity.rs`
 contains explicit case-to-inventory associations. Unknown new cases or tags fail
 validation; this association table is not a replacement inventory.
+
+The builtin and restriction parity cases in
+`tests/fixtures/builtin_parity_corpus.json` are a checked-in supplemental Ruby
+fixture replayed by `tests/support/parity_builtins.rs` through the same c3
+harness; `tests/fixtures/builtin_parity_oracle.rb` records the Ruby model
+definitions and produced the corpus against the pinned `v0.12.73` baseline
+(`e8da9859c01dfe0634dd925493380293795aa9e3`). The fixture declares its own
+`source_revision`; it does not change the vendored `c2` corpus bytes.
 
 Never hand-edit the generated corpus files. In a Ruby checkout regenerate them
 with `bundle exec ruby scripts/lml/export_conformance.rb`,
