@@ -846,7 +846,9 @@ impl RustJsonEmitter {
                 emit_strict(&mut out, id, name, model, &names)?;
             }
             if let Some(k) = &keyed {
-                emit_keyed(&mut out, id, name, k, &names, has_hash, toml, hooked, bundle, bindings)?;
+                emit_keyed(
+                    &mut out, id, name, k, &names, has_hash, toml, hooked, bundle, bindings,
+                )?;
             }
             emit_decode(
                 &mut out,
@@ -1305,12 +1307,16 @@ fn emit_encode(
 ) -> ContractResult<()> {
     if hooked {
         writeln!(out, "#[allow(non_snake_case, unused_variables)]\nfn encode_{name}_with<S,H:JsonHooks<S>>(input:Value,cx:&mut JsonCx<'_,S,H>,ruby:bool)->ContractResult<Value>{{").unwrap();
-        emit_encode_body(out, id, name, model, rules, keyed, toml, yaml, bundle, bindings, names, true)?;
+        emit_encode_body(
+            out, id, name, model, rules, keyed, toml, yaml, bundle, bindings, names, true,
+        )?;
         writeln!(out, "#[allow(non_snake_case)]\nfn encode_{name}(input:Value,ruby:bool)->ContractResult<Value>{{let mut cx=JsonCx{{hooks:&NoJsonHooks,state:&mut ()}}; encode_{name}_with(input,&mut cx,ruby)}}").unwrap();
         emit_encode_json_with_hooks(out, id, name, rules, methods);
     } else {
         writeln!(out, "#[allow(non_snake_case)]\nfn encode_{name}(input:Value,ruby:bool)->ContractResult<Value>{{").unwrap();
-        emit_encode_body(out, id, name, model, rules, keyed, toml, yaml, bundle, bindings, names, false)?;
+        emit_encode_body(
+            out, id, name, model, rules, keyed, toml, yaml, bundle, bindings, names, false,
+        )?;
     }
     Ok(())
 }

@@ -41,8 +41,8 @@ pub mod store;
 #[doc(hidden)]
 #[path = "codecs/toml.rs"]
 pub mod toml_rt;
-pub mod validation;
 pub mod turtle;
+pub mod validation;
 pub mod value;
 pub mod values;
 pub mod vcard;
