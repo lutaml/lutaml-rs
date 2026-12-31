@@ -3,6 +3,9 @@
 #[path = "support/parity.rs"]
 mod parity;
 #[cfg(feature = "xml")]
+#[path = "support/parity_builtins.rs"]
+mod parity_builtins;
+#[cfg(feature = "xml")]
 #[path = "support/parity_collections.rs"]
 mod parity_collections;
 #[cfg(feature = "xml")]
@@ -694,6 +697,7 @@ fn replay_corpus() {
     }
     let mut packages = packages();
     packages.extend(parity_collections::packages(&feature_inventory()));
+    packages.extend(parity_builtins::packages(&feature_inventory()));
     let mut results = Vec::new();
     let mut refusals = Vec::new();
     let mut serial = 0;
@@ -804,7 +808,7 @@ fn replay_corpus() {
     for row in report["cases"].as_array().unwrap().iter().filter(|row| {
         matches!(
             row["package"].as_str(),
-            Some("model-choices" | "polymorphic-kennel" | "collection-sorting")
+            Some("model-choices" | "polymorphic-kennel" | "collection-sorting" | "builtin-scalars")
         ) || row["id"]
             .as_str()
             .unwrap()

@@ -270,9 +270,12 @@ from rust-lml, the public artifact API, and its offline Cargo build/cache.
 Dependencies must be available locally (run `cargo fetch` if needed).
 
 Results are written to `target/parity/report.json` and
-`target/parity/summary.md`. The report includes all 32 expected case IDs,
-actually executed IDs, individual failures, profiles, source revisions, and all
-inventory feature IDs. IDs in the report are qualified by package to avoid
+`target/parity/summary.md`. The report includes all 32 vendored corpus case IDs
+plus the supplemental package cases (including the `builtin-scalars` package
+replayed from `tests/fixtures/builtin_scalars_corpus.json`, which records JSON
+and XML round trips for the builtin scalar codecs from the pinned Ruby
+baseline), actually executed IDs, individual failures, profiles, source
+revisions, and all inventory feature IDs. IDs in the report are qualified by package to avoid
 collisions. Every indexed case is required for its declared wire profile;
 unsupported formats and generation failures are failed, unexecuted cases.
 Exporter refusals are retained against their inventory features and also count
@@ -544,6 +547,13 @@ Never hand-edit the generated corpus files. In a Ruby checkout regenerate them
 with `bundle exec ruby scripts/lml/export_conformance.rb`,
 `bundle exec ruby scripts/lml/export_preservation.rb`, and
 `bundle exec ruby scripts/lml/export_parity_corpus.rb --inventory /path/to/lutaml-rs`.
+`tests/fixtures/builtin_scalars_corpus.json` is a checked-in supplemental
+fixture generated from the pinned Ruby baseline with `TZ=UTC`: it records the
+Ruby model JSON and XML round trips plus the type-level cast/serialize and
+`valid?` verdicts for each builtin scalar vector (with per-file producer
+hashes). `tests/builtins_parity.rs` checks the lexical verdicts and the
+`builtin-scalars` package in `tests/parity.rs` replays the wire cases.
+
 Review and commit the exporter output in that repository first. To refresh the
 vendored bytes and their provenance from an approved commit, run this from the
 Rust checkout (set the three inputs to the reviewed revisions and checkout):

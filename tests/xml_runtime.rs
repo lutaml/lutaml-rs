@@ -686,17 +686,16 @@ fn a_namespaced_model_reads_a_root_with_no_namespace_but_refuses_a_foreign_one()
 }
 
 #[test]
-fn qname_values_resolve_through_in_scope_prefixes() {
+fn qname_values_keep_ruby_plain_text_wire_spelling() {
     let r = read(
         "QDoc@default",
         r#"<doc xmlns:p="urn:p"><q>p:thing</q></doc>"#,
     );
-    assert_eq!(ok(&r)["q"], json!({"namespace": "urn:p", "local": "thing"}));
-    let bad = read("QDoc@default", "<doc><q>zz:thing</q></doc>");
-    let e = err(&bad);
-    assert_eq!(e["reason"], "invalid_document");
-    assert_eq!(e["attribute"], "q");
-    assert_eq!(e["rule"], "q");
+    assert_eq!(ok(&r)["q"], json!("p:thing"));
+    let unresolved = read("QDoc@default", "<doc><q>zz:thing</q></doc>");
+    assert_eq!(ok(&unresolved)["q"], json!("zz:thing"));
+    let w = write("QDoc@default", ok(&r));
+    assert_eq!(ok(&w), &json!("<doc>\n  <q>p:thing</q>\n</doc>"));
 }
 
 #[test]

@@ -78,11 +78,11 @@ pub(super) fn ns_lit(ns: &Ns) -> String {
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Kind {
     Str,
+    Temporal,
     Bool,
     Int,
     Decimal,
     Float,
-    QName,
     Bound(String),
 }
 
@@ -90,11 +90,11 @@ impl Kind {
     fn path(&self) -> String {
         let n = match self {
             Self::Str => "Str",
+            Self::Temporal => "Temporal",
             Self::Bool => "Bool",
             Self::Int => "Int",
             Self::Decimal => "Decimal",
             Self::Float => "Float",
-            Self::QName => "QName",
             Self::Bound(_) => unreachable!("bound scalars have separate calls"),
         };
         format!("rt::Kind::{n}")
@@ -250,9 +250,7 @@ fn scalar_kind(
             | BuiltinType::Email
             | BuiltinType::Hostname
             | BuiltinType::Ip
-            | BuiltinType::Date
             | BuiltinType::Time
-            | BuiltinType::DateTime
             | BuiltinType::TimeWithoutDate
             | BuiltinType::Duration
             | BuiltinType::EmailAddress
@@ -261,8 +259,6 @@ fn scalar_kind(
             | BuiltinType::Uuid
             | BuiltinType::Reference
             | BuiltinType::UriReference
-            | BuiltinType::DateWithTimezone
-            | BuiltinType::DateTimeWithTimezone
             | BuiltinType::DayTimeDuration
             | BuiltinType::YearMonthDuration
             | BuiltinType::Base64Binary
@@ -273,14 +269,18 @@ fn scalar_kind(
             | BuiltinType::GMonthDay
             | BuiltinType::GDay
             | BuiltinType::IdRefs
-            | BuiltinType::NmTokens => Kind::Str,
+            | BuiltinType::NmTokens
+            | BuiltinType::Qname => Kind::Str,
+            BuiltinType::Date
+            | BuiltinType::DateWithTimezone
+            | BuiltinType::DateTime
+            | BuiltinType::DateTimeWithTimezone => Kind::Temporal,
             BuiltinType::Boolean => Kind::Bool,
             BuiltinType::Integer
             | BuiltinType::PositiveInteger
             | BuiltinType::NonNegativeInteger => Kind::Int,
             BuiltinType::Decimal | BuiltinType::Rational => Kind::Decimal,
             BuiltinType::Float => Kind::Float,
-            BuiltinType::Qname => Kind::QName,
             BuiltinType::Hash => {
                 return Err(refuse(
                     id,
