@@ -573,6 +573,26 @@ impl Executor {
     ) -> Result<Vec<u8>, ExecutionError> {
         crate::lanes::emit_lane(self, graph, plan_id, document)
     }
+
+    /// Hydrate every document of a stream plan (`jsonl`, `yamls`).
+    pub fn hydrate_stream_lane(
+        &self,
+        graph: &PlanGraph,
+        plan_id: &str,
+        input: &[u8],
+    ) -> Result<Vec<HydratedDocument>, ExecutionError> {
+        crate::lanes::hydrate_stream_lane(self, graph, plan_id, input)
+    }
+
+    /// Emit documents through a stream plan (`jsonl`, `yamls`).
+    pub fn emit_stream_lane(
+        &self,
+        graph: &PlanGraph,
+        plan_id: &str,
+        documents: &[HydratedDocument],
+    ) -> Result<Vec<u8>, ExecutionError> {
+        crate::lanes::emit_stream_lane(self, graph, plan_id, documents)
+    }
 }
 
 impl fmt::Debug for Executor {

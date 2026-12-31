@@ -154,6 +154,9 @@ pub(super) struct Hooks {
 
 pub(super) enum Child {
     Scalar(Kind),
+    /// A `hash` attribute mapped to an element: its child elements become
+    /// key/value entries (Ruby's `map_element ... to: <hash>` shape).
+    Hash,
     Model(String),
     Poly {
         base: String,
@@ -573,16 +576,28 @@ fn field_plan(
                 TypeRef::Model { id } => Some(id.clone()),
                 _ => None,
             });
-            let (child, target_ns) = match &target {
-                Some(target) => {
-                    let tns = model_ns(bundle, id, target, &field.member)?;
-                    let base = names.get(target).cloned().ok_or_else(|| {
-                        refuse(id, ErrorReason::DanglingReference, &field.member, target)
-                    })?;
-                    match &field.discriminator {
-                        None => (Child::Model(base), tns),
-                        Some(d) => {
-                            let rule = bundle.models[target]
+            let hash_attribute = !collection
+                && field.discriminator.is_none()
+                && matches!(
+                    attribute.value_type,
+                    TypeRef::Builtin {
+                        name: BuiltinType::Hash
+                    }
+                )
+                && attribute.reference.is_none();
+            let (child, target_ns) = if hash_attribute {
+                (Child::Hash, own.clone())
+            } else {
+                match &target {
+                    Some(target) => {
+                        let tns = model_ns(bundle, id, target, &field.member)?;
+                        let base = names.get(target).cloned().ok_or_else(|| {
+                            refuse(id, ErrorReason::DanglingReference, &field.member, target)
+                        })?;
+                        match &field.discriminator {
+                            None => (Child::Model(base), tns),
+                            Some(d) => {
+                                let rule = bundle.models[target]
                                 .mappings
                                 .xml
                                 .as_ref()
@@ -603,37 +618,40 @@ fn field_plan(
                                         ),
                                     )
                                 })?;
-                            let dns = ns_of(&rule.namespace);
-                            let mut cases = Vec::new();
-                            for (tag, case) in &d.cases {
-                                bundle.models[case].mappings.xml.as_ref().ok_or_else(|| {
-                                    refuse(
-                                        id,
-                                        ErrorReason::UnsupportedMapping,
-                                        &field.member,
-                                        &format!("discriminator case {case} has no xml mapping"),
-                                    )
-                                })?;
-                                cases.push((tag.clone(), names[case].clone()));
+                                let dns = ns_of(&rule.namespace);
+                                let mut cases = Vec::new();
+                                for (tag, case) in &d.cases {
+                                    bundle.models[case].mappings.xml.as_ref().ok_or_else(|| {
+                                        refuse(
+                                            id,
+                                            ErrorReason::UnsupportedMapping,
+                                            &field.member,
+                                            &format!(
+                                                "discriminator case {case} has no xml mapping"
+                                            ),
+                                        )
+                                    })?;
+                                    cases.push((tag.clone(), names[case].clone()));
+                                }
+                                (
+                                    Child::Poly {
+                                        base,
+                                        union: format!("{}_{ident}_Union", names[id]),
+                                        names: rule.name.clone().unwrap_or_default(),
+                                        accept: accept_list(&[dns.as_ref().map(|n| n.0.as_str())]),
+                                        attribute: d.attribute.clone(),
+                                        cases,
+                                    },
+                                    tns,
+                                )
                             }
-                            (
-                                Child::Poly {
-                                    base,
-                                    union: format!("{}_{ident}_Union", names[id]),
-                                    names: rule.name.clone().unwrap_or_default(),
-                                    accept: accept_list(&[dns.as_ref().map(|n| n.0.as_str())]),
-                                    attribute: d.attribute.clone(),
-                                    cases,
-                                },
-                                tns,
-                            )
                         }
                     }
+                    None => (
+                        Child::Scalar(scalar_kind(bundle, bindings, id, attribute)?),
+                        own.clone(),
+                    ),
                 }
-                None => (
-                    Child::Scalar(scalar_kind(bundle, bindings, id, attribute)?),
-                    own.clone(),
-                ),
             };
             let (accept, outns) = match &field.namespace {
                 Namespace::Uri { uri, prefix } => (
@@ -778,6 +796,11 @@ pub(super) fn emit_reader(out: &mut String, p: &Plan) {
             );
             let (prelude, value, optional) = match &e.child {
                 Child::Scalar(k) => (at.clone(), k.decode("hit.ord", "&text"), true),
+                Child::Hash => (
+                    at.clone(),
+                    "xml_hash_node(doc.element_hash_node(hit.ord), &at)?".into(),
+                    false,
+                ),
                 Child::Model(n) => (
                     String::new(),
                     format!("read_{n}_el(doc, hit.ord, &hit.loc{ca})?"),

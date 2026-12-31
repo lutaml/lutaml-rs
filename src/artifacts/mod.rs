@@ -99,6 +99,8 @@ impl Artifacts {
                         include_bytes!("../codecs/toml.rs").as_slice(),
                         #[cfg(feature = "yaml")]
                         include_bytes!("../codecs/yaml.rs").as_slice(),
+                        #[cfg(feature = "yaml")]
+                        include_bytes!("../codecs/yaml_runtime.rs.txt").as_slice(),
                         #[cfg(feature = "xml")]
                         include_bytes!("../xml/emitter.rs").as_slice(),
                         #[cfg(feature = "xml")]

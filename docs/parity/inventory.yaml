@@ -39,8 +39,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#binary"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/116"
-    scope: "The wire representation is the encoded text string whose Ruby cast/serialize is verbatim (invalid encodings, padding variants and empty omitted render included); generated models now match that permissive wire and keep valid_* (RFC 4648 padded alphabet / even hex digits) predicates. Recorded JSON/XML builtin-scalars cases pass for encoded bytes, padding and invalid data, and tests/builtins_parity.rs matches every recorded cast verdict. Remaining: Ruby encode/decode helper methods and strict_decode64 rejection are not exposed as Rust helpers; promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Generated models emit a validated newtype over the shared binary codec (RFC 4648 alphabet, padded to a multiple of four). Ruby casts any string without validating it, so the rejection-policy difference is unresolved; Ruby JSON/XML corpus cases for encoded bytes, padding and invalid data remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.boolean"
     area: "types"
@@ -48,8 +48,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#scalar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/125"
-    scope: "Generated bool with Ruby-native truthy/falsey lexical and 1/0 decoding; recorded c3 cases cover case-insensitive lexical/numeric coercion and serialization. Ruby Boolean.cast preserves values outside truthy/falsey sets as their original type, which a typed Rust bool cannot hold (documented Ruby-host boundary); boolean output remains a JSON bool."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
 
   - id: "type.date"
     area: "types"
@@ -57,8 +57,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/113"
-    scope: "Generated models emit a Ruby-compatible date newtype that mirrors Ruby Date.cast/serialize: date-only text, bare-date offsets preserved and normalized (including +24:00 and +24:60 -> +25:00), ISO dateTime with offsets and fractional seconds, lowercase-z/time-bearing forms dropped to the date, and Ruby cast nil becoming a parse error. Recorded baseline vectors (valid, invalid-cast and timezone boundary lexemes) pass tests/builtins_parity.rs, and the recorded parity/person-scalars-json plus JSON/XML builtin-scalars cases pass. Remaining: Ruby Date.parse/Time.parse grammar beyond the recorded ISO, slash, compact and month-name forms is not implemented; Ruby cast nil omits the field while the Rust newtype rejects it; promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Generated models emit a validated newtype over the shared Ruby-compatible calendar codec; the plan executor renders UTC offsets as +00:00 and Ruby iso8601 fractional seconds. Ruby-derived lexical vectors pass in tests/values.rs. The recorded parity/person-scalars-json corpus case passes. Timezone boundary and invalid-lexeme Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs", "tests/parity.rs"]
 
   - id: "type.date-time"
     area: "types"
@@ -66,8 +66,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/113"
-    scope: "Generated models mirror Ruby DateTime.parse for the recorded forms: optional T/space separator, Z/z and fixed offsets (out-of-range offsets ignored to +00:00), date-only and date+offset hour/minute quirk, comma/dot fractional seconds truncated to six digits with Ruby trailing-000 trimming, and Ruby cast nil becoming a parse error. Recorded valid and invalid-cast baseline vectors pass tests/builtins_parity.rs and the JSON/XML builtin-scalars cases. Remaining: Ruby Date.parse/Time.parse grammar beyond the recorded ISO, slash, compact and month-name forms is not implemented; Ruby cast nil omits the field while the Rust newtype rejects it; promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Generated models emit a validated newtype over the shared Ruby-compatible calendar codec; the plan executor renders UTC offsets as +00:00 and Ruby iso8601 fractional seconds. Ruby-derived lexical vectors pass in tests/values.rs. The recorded parity/person-scalars-json corpus case passes. Timezone boundary and invalid-lexeme Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs", "tests/parity.rs"]
 
   - id: "type.date-time-with-timezone"
     area: "types"
@@ -75,8 +75,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/113"
-    scope: "Generated models now mirror Ruby DateTimeWithTimezone, which inherits DateTime.cast/serialize without requiring a timezone on the wire; valid_date_time_with_timezone mirrors the Ruby suffix pattern. Recorded timezone-boundary and no-timezone baseline vectors pass tests/builtins_parity.rs and the JSON/XML builtin-scalars cases. Remaining: Ruby Date.parse/Time.parse grammar beyond the recorded ISO, slash, compact and month-name forms is not implemented; Ruby cast nil omits the field while the Rust newtype rejects it; promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Generated models emit a validated newtype over the shared Ruby-compatible calendar codec; the plan executor renders UTC offsets as +00:00 and Ruby iso8601 fractional seconds. Ruby-derived lexical vectors pass in tests/values.rs. Timezone boundary and invalid-lexeme Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.date-with-timezone"
     area: "types"
@@ -84,8 +84,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/113"
-    scope: "Generated models now mirror Ruby DateWithTimezone, which inherits Date.cast/serialize without requiring a timezone on the wire; valid_date_with_timezone mirrors the Ruby suffix pattern (Z or +/-HH:MM). Recorded timezone-boundary and no-timezone baseline vectors pass tests/builtins_parity.rs and the JSON/XML builtin-scalars cases. Remaining: Ruby Date.parse/Time.parse grammar beyond the recorded ISO, slash, compact and month-name forms is not implemented; Ruby cast nil omits the field while the Rust newtype rejects it; promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Generated models emit a validated newtype over the shared Ruby-compatible calendar codec; the plan executor renders UTC offsets as +00:00 and Ruby iso8601 fractional seconds. Ruby-derived lexical vectors pass in tests/values.rs. Timezone boundary and invalid-lexeme Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.day-time-duration"
     area: "types"
@@ -93,8 +93,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#durations"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/115"
-    scope: "Generated models echo the wire text like Ruby cast/serialize, and valid_* mirrors the Ruby subtype PATTERN across recorded valid/invalid lexemes; Ruby declares no pattern facet so model validate reports nothing (Rust matches). Recorded JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded cast and valid? verdict. Remaining: promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Generated models emit a validated newtype over the shared duration codec, which validates component syntax and the day-time/year-month subtype restrictions; Ruby-derived vectors pass in tests/values.rs. Ruby round-trip corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.decimal"
     area: "types"
@@ -102,8 +102,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#numeric"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/124"
-    scope: "ExactDecimal validation plus Ruby-native conversion between the portable plain exact spelling, Ruby BigDecimal#to_s scientific JSON output (`0.12345e3`) and BigDecimal#to_s(\"F\") fixed spelling for key-value formats; recorded c3 cases cover number/exponent casts, nil fallback and JSON round trips. Ruby non-finite BigDecimal values (NaN/Infinity) and Rational spellings are not replayed; portable-exact decimals remain unchanged."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Exact decimal defaults and enum literals now share the runtime lexical grammar; digit counts match Ruby significant digits including zero. Ruby native casts and per-format behavior remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "type.duration"
     area: "types"
@@ -111,8 +111,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#durations"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/115"
-    scope: "Generated models echo the wire text like Ruby Duration.cast/serialize, and valid_duration mirrors Ruby Duration.valid_duration? component syntax (Ruby exposes no public valid? or pattern facet for the base type). Recorded valid/invalid JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded cast verdict. Remaining: Ruby Duration component accessors (years/months/days/hours/minutes/seconds) are not modeled as Rust accessors; promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Generated models emit a validated newtype over the shared duration codec, which validates component syntax and the day-time/year-month subtype restrictions; Ruby-derived vectors pass in tests/values.rs. Ruby round-trip corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.email-address"
     area: "types"
@@ -120,8 +120,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#email"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/119"
-    scope: "Generated models echo the wire text like Ruby cast/serialize; valid_email_address mirrors the Ruby .+@.+ pattern and generated validate/validate_shape rejects non-conforming values like Ruby's pattern facet. Recorded valid/invalid JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded cast and valid? verdict. Remaining: promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Generated models emit a validated newtype over the shared email-address codec, which enforces the Ruby metaschema .+@.+ pattern (text on both sides of the at-sign, no newline). Ruby wire corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.float"
     area: "types"
@@ -129,8 +129,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#numeric"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/124"
-    scope: "PortableFloat validation plus Ruby-native codec: JSON numbers use the shortest wire spelling, strings follow Ruby String#to_f (invalid to 0.0) and output renders Ruby JSON numbers; recorded c3 cases cover casts, fallback and decimal/float output. Non-finite Float values and Ruby allow_nan generator options are refused as non-portable; named-value float fields store canonical wire text."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
 
   - id: "type.g-day"
     area: "types"
@@ -138,8 +138,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#partial-calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/114"
-    scope: "Declared in the contract and LML vocabulary; generated models cast and serialize the wire text verbatim like Ruby G*.cast/serialize (invalid lexemes included), and valid_g_* mirrors the Ruby PATTERN across valid, invalid and timezone-bearing lexemes recorded in tests/builtins_parity.rs. Ruby G* types declare no pattern facet, so model validate reports nothing and Rust matches; pure-integer years whose Ruby JSON writer emits numbers are checked at the type level. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Declared in the contract and LML vocabulary; generated models emit a validated newtype over the shared partial-calendar codec, with timezone-bearing lexemes covered in tests/values.rs. Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.g-month"
     area: "types"
@@ -147,8 +147,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#partial-calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/114"
-    scope: "Declared in the contract and LML vocabulary; generated models cast and serialize the wire text verbatim like Ruby G*.cast/serialize (invalid lexemes included), and valid_g_* mirrors the Ruby PATTERN across valid, invalid and timezone-bearing lexemes recorded in tests/builtins_parity.rs. Ruby G* types declare no pattern facet, so model validate reports nothing and Rust matches; pure-integer years whose Ruby JSON writer emits numbers are checked at the type level. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Declared in the contract and LML vocabulary; generated models emit a validated newtype over the shared partial-calendar codec, with timezone-bearing lexemes covered in tests/values.rs. Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.g-month-day"
     area: "types"
@@ -156,8 +156,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#partial-calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/114"
-    scope: "Declared in the contract and LML vocabulary; generated models cast and serialize the wire text verbatim like Ruby G*.cast/serialize (invalid lexemes included), and valid_g_* mirrors the Ruby PATTERN across valid, invalid and timezone-bearing lexemes recorded in tests/builtins_parity.rs. Ruby G* types declare no pattern facet, so model validate reports nothing and Rust matches; pure-integer years whose Ruby JSON writer emits numbers are checked at the type level. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Declared in the contract and LML vocabulary; generated models emit a validated newtype over the shared partial-calendar codec, with timezone-bearing lexemes covered in tests/values.rs. Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.g-year"
     area: "types"
@@ -165,8 +165,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#partial-calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/114"
-    scope: "Declared in the contract and LML vocabulary; generated models cast and serialize the wire text verbatim like Ruby G*.cast/serialize (invalid lexemes included), and valid_g_* mirrors the Ruby PATTERN across valid, invalid and timezone-bearing lexemes recorded in tests/builtins_parity.rs. Ruby G* types declare no pattern facet, so model validate reports nothing and Rust matches; pure-integer years whose Ruby JSON writer emits numbers are checked at the type level. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Declared in the contract and LML vocabulary; generated models emit a validated newtype over the shared partial-calendar codec, with timezone-bearing lexemes covered in tests/values.rs. Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.g-year-month"
     area: "types"
@@ -174,8 +174,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#partial-calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/114"
-    scope: "Declared in the contract and LML vocabulary; generated models cast and serialize the wire text verbatim like Ruby G*.cast/serialize (invalid lexemes included), and valid_g_* mirrors the Ruby PATTERN across valid, invalid and timezone-bearing lexemes recorded in tests/builtins_parity.rs. Ruby G* types declare no pattern facet, so model validate reports nothing and Rust matches; pure-integer years whose Ruby JSON writer emits numbers are checked at the type level. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Declared in the contract and LML vocabulary; generated models emit a validated newtype over the shared partial-calendar codec, with timezone-bearing lexemes covered in tests/values.rs. Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.hash"
     area: "types"
@@ -183,8 +183,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#scalar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/125"
-    scope: "NeutralHash preserves JSON object order/values and rejects Ruby's model-level collection split for array inputs; Ruby Hash.cast Array#to_h is available as a Rust helper for the cast API while model JSON attributes only accept objects. Recorded c3 cases cover object round trips and array rejection (Ruby TypeError mapped to invalid_document). Ruby MappingHash XML text-node normalization lives on the XML lane, not builtin hash parity."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
 
   - id: "type.hex-binary"
     area: "types"
@@ -192,8 +192,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#binary"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/116"
-    scope: "The wire representation is the encoded text string whose Ruby cast/serialize is verbatim (invalid encodings, padding variants and empty omitted render included); generated models now match that permissive wire and keep valid_* (RFC 4648 padded alphabet / even hex digits) predicates. Recorded JSON/XML builtin-scalars cases pass for encoded bytes, padding and invalid data, and tests/builtins_parity.rs matches every recorded cast verdict. Remaining: Ruby encode/decode helper methods and strict_decode64 rejection are not exposed as Rust helpers; promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Generated models emit a validated newtype over the shared binary codec (even-length hexadecimal digits). Ruby casts any string without validating it, so the rejection-policy difference is unresolved; Ruby JSON/XML corpus cases for encoded bytes, padding and invalid data remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.hostname"
     area: "types"
@@ -201,8 +201,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#scalar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/125"
-    scope: "Generated hostname enforces Ruby's Metaschema trimmed-text pattern through model validation; the Ruby-native codec coerces scalar/container inputs with Ruby to_s and resolves JSON-text serialization for wrapped string values (lutaml#1394), with recorded c3 cases covering object coercion, Unicode acceptance, JSON-text resolution and outer-whitespace rejection. Ruby object-to_s for arbitrary classes and lazy-vs-eager error locations remain host/timing boundaries."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Generated models enforce Ruby Metaschema hostname lexical validation for string inputs. Ruby object-to-string coercion and matched corpus coverage remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "tests/generator.rs"]
 
   - id: "type.id-refs"
     area: "types"
@@ -210,8 +210,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#identifier-lists"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/122"
-    scope: "Declared in the contract and LML vocabulary as a space-separated list; generated LutamlIdRefs validates XML Schema IDREF members with Ruby's ASCII whitespace separators, preserves the authored spelling and exposes the tokenized members. Recorded Ruby ↔ Rust JSON cases cover mixed whitespace and valid forms; tests/values.rs pins Ruby valid? vectors for invalid members. Ruby IdRefs.cast does not validate model values, so the generated newtype rejects an invalid list at cast (documented rejection-policy difference); XML LIST schema lowering remains separate."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Declared in the contract and LML vocabulary as a space-separated list; generated models emit a validated newtype over the shared list codec (XML Schema IDREF members). Ruby tokenization, whitespace and invalid-member corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.integer"
     area: "types"
@@ -219,8 +219,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#numeric"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/124"
-    scope: "ExactInteger validation plus Ruby-native JSON codec replay: Ruby Integer.cast grammar (leading-zero octal, whitespace/underscores, float/exponent truncation, booleans) and invalid-cast nil are implemented and recorded in c3 cases, including nil fallback; portable-exact strings remain unchanged. Plain digit strings keep exact arbitrary precision instead of Ruby's binary64 Float rounding; per-format generator options remain outside this row."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Exact integer defaults and enum literals now share the runtime sign/digit grammar. Ruby native casts and per-format behavior remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "type.ip-v4-address"
     area: "types"
@@ -228,8 +228,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#ip"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/120"
-    scope: "Generated models echo the wire text like Ruby cast/serialize; valid_ipv4 mirrors the Ruby OCTET pattern (dotted quad, no leading zeros) over recorded accepted and rejected lexemes. Ruby IpV4Address declares no pattern facet so model validate reports nothing and Rust matches. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Generated models emit a validated newtype over the shared IPv4 codec (dotted-quad octets, no leading zeros). Ruby pattern corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.ip-v6-address"
     area: "types"
@@ -237,17 +237,17 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#ip"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/120"
-    scope: "Generated models echo the wire text like Ruby cast/serialize; valid_ipv6 mirrors the full Ruby GROUPS pattern, including embedded IPv4 forms, the fe80 link-local zone alternative (fe80:%eth0 and fe80:::1%eth0 accepted; fe80:1::2%eth0 rejected) and malformed colon sequences. Generated validate/validate_shape rejects non-conforming values like Ruby's pattern facet. Recorded valid/invalid JSON/XML builtin-scalars cases pass. Remaining: promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Generated models emit a validated newtype over the shared IPv6 codec (RFC3513 text forms and embedded IPv4; a zone id is accepted only on the fe80::/10 link-local prefix). Ruby pattern corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.metaschema-pattern"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/metaschema_pattern.rb"]
-    status: "partial"
+    status: "missing"
     open_task: "builtin-follow-ups.adoc#tokens"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/123"
-    scope: "Ruby MetaschemaPattern is a mixin supplying pattern-backed cast/valid?/serialize to NIST metaschema string types, not a standalone value type; it has no standalone portable declaration. Its behavior is realized through the shared values::facets pattern runtime, the concrete token/hostname codecs and generated named-value pattern facets, with recorded Ruby ↔ Rust cases tagged to the shared pattern behavior. The concrete type rows carry the permanent surface."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Ruby MetaschemaPattern is a mixin that adds pattern-backed valid?/cast/serialize to the NIST metaschema string types, not a standalone value type; the concrete types carry their own rows. No portable shared pattern construct exists, and restriction.pattern metadata is not executable lexical parity."
+    rust_evidence: ["src/contracts.rs", "src/lml/validate/defaults.rs"]
 
   - id: "type.nm-tokens"
     area: "types"
@@ -255,8 +255,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#identifier-lists"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/122"
-    scope: "Declared in the contract and LML vocabulary as a space-separated list; generated LutamlNmTokens validates XML Schema NMTOKEN members (`\\w`, `.`, `:`, `-`) with Ruby's ASCII whitespace separators, preserves the authored spelling and exposes the tokenized members. Recorded Ruby ↔ Rust JSON cases cover mixed whitespace and valid forms; tests/values.rs pins Ruby valid? vectors for invalid members. Ruby NmTokens.cast does not validate model values, so the generated newtype rejects an invalid list at cast (documented rejection-policy difference); Unicode NMTOKEN relaxation and LIST schema lowering remain separate."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Declared in the contract and LML vocabulary as a space-separated list; generated models emit a validated newtype over the shared list codec (NMTOKEN members). Ruby tokenization, whitespace and invalid-member corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/lml/validate/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.non-negative-integer"
     area: "types"
@@ -264,8 +264,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#numeric"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/124"
-    scope: "Generated ExactInteger validation rejects negative values while accepting signed zero, and Ruby-native JSON casts replay (string/number/bool coercion, invalid cast to null, domain rejection matching Ruby MinInclusiveError as portable invalid_document). Recorded c3 cases cover cast and domain errors; collection-element native casts and non-JSON formats are not separately recorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Generated scalar and collection validation, defaults and enum literals reject negative values while accepting signed zero. Ruby native casting and corpus coverage remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "type.positive-integer"
     area: "types"
@@ -273,8 +273,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#numeric"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/124"
-    scope: "Generated ExactInteger validation enforces values greater than zero and Ruby-native JSON casts replay (string/number/bool coercion, invalid cast to null, domain rejection matching Ruby MinInclusiveError as portable invalid_document). Recorded c3 cases cover cast and domain errors; collection-element native casts and non-JSON formats are not separately recorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Generated scalar and collection validation, defaults and enum literals enforce values greater than zero without machine-size conversion. Ruby native casting and corpus coverage remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "type.qname"
     area: "types"
@@ -282,17 +282,17 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#qname"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/118"
-    scope: "Ruby QName.cast/serialize treat the wire as plain text (namespace resolution is not part of the Ruby wire; prefix/local parsing is an object accessor) and accept invalid NCName text; generated JSON and XML models now match that plain-text wire, removing the incompatible {namespace, local} object representation. Recorded valid and invalid name cases pass in builtin-scalars JSON/XML. Remaining: Ruby QName object accessors (prefix/local_name/from_parts) are not modeled in Rust; promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "src/xml/reader_emitter.rs", "src/xml/moxml_binding.rs", "tests/values.rs", "tests/xml_runtime.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Generated models emit a validated newtype over the shared QName codec (optional prefix and NCName local part). Namespace resolution and Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.reference"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/reference.rb", "spec/lutaml/model/type/reference_spec.rb"]
-    status: "ruby-host-only"
+    status: "partial"
     open_task: "builtin-follow-ups.adoc#scalar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/125"
-    scope: "Ruby Type::Reference resolves model instances through Lutaml::Model::Store and carries `ref: [model, key]` attribute metadata. LML v2 has no declarative reference attribute (the portable materializer refuses attribute-level reference), and the Rust contract exposes reference targets only as string key passthrough. Store registration/resolution is a Ruby host mechanism tracked by library.store; no portable reference declaration exists."
-    rust_evidence: ["src/contracts.rs", "src/executor/cast.rs", "src/values/lexical.rs", "src/portable/mod.rs", "tests/plan_executor.rs", "tests/values.rs"]
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
 
   - id: "type.string"
     area: "types"
@@ -300,8 +300,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#scalar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/125"
-    scope: "Generated String plus Ruby-native codec coercion: scalar and JSON container inputs coerce through Ruby 4 to_s/inspect spelling (objects, arrays, nested nil), while plain builtin string output stays text; recorded c3 cases cover number, boolean and object coercion. Ruby object-to_s behavior for arbitrary user classes is a Ruby-host boundary and is not portable."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
 
   - id: "type.symbol"
     area: "types"
@@ -309,8 +309,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#scalar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/125"
-    scope: "Generated symbol wire handling for Ruby-native JSON: input `:name:` is unwrapped, empty strings cast to nil, and plain names serialize as `:name:` matching Ruby's format serializer; recorded c3 cases cover wrapping/unwrapping. Ruby YAML emits a native Symbol object and arbitrary object names come from Ruby to_s, which remain Ruby-host boundaries in the generated YAML codec."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
 
   - id: "type.time"
     area: "types"
@@ -318,8 +318,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/113"
-    scope: "Generated models mirror Ruby Time.parse/iso8601 on recorded full date-time forms: Z/z and -00:00 render as Z while +00:00 and no-zone text (recorded TZ=UTC) render +00:00, fixed offsets normalize (+08:60 -> +09:00) and reject >=24h, fractions keep six digits for UTC and trim trailing 000 for numeric offsets, lenient day normalization accepts day 1-31, and second 60 / hour 24:00:00 carry. Recorded baseline vectors pass tests/builtins_parity.rs and the JSON/XML builtin-scalars cases. Remaining: Ruby time-only inputs depend on the host date (Rust passes the lexical text through unchanged); no-zone inputs depend on the Ruby host timezone (the recorded profile pins UTC); promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Generated models emit a validated newtype over the shared Ruby-compatible calendar codec; the plan executor renders UTC offsets as +00:00 and Ruby iso8601 fractional seconds. Ruby-derived lexical vectors pass in tests/values.rs. Timezone boundary and invalid-lexeme Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.time-without-date"
     area: "types"
@@ -327,8 +327,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#calendar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/113"
-    scope: "Generated models mirror Ruby TimeWithoutDate.parse_time/serialize: time-only hours >=24 reject, date-time hour 24:00:00 carries to 00:00:00, second 60 carries, fractions are dropped from output, dates accept day 1-31 with lenient normalization, and offsets validate then drop from output. parity/person-scalars-json and recorded valid/invalid builtin-scalars JSON/XML cases pass; tests/builtins_parity.rs matches every recorded Ruby cast verdict. Remaining: promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Generated models emit a validated newtype over the shared Ruby-compatible calendar codec; the plan executor renders UTC offsets as +00:00 and Ruby iso8601 fractional seconds. Ruby-derived lexical vectors pass in tests/values.rs. The recorded parity/person-scalars-json corpus case passes. Timezone boundary and invalid-lexeme Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs", "tests/parity.rs"]
 
   - id: "type.token"
     area: "types"
@@ -336,8 +336,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#tokens"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/123"
-    scope: "Generated LutamlToken enforces Ruby's Metaschema token Unicode General_Category L/N pattern, canonicalizes wire text and participates in Ruby-native JSON serialization (including Ruby's JSON-text resolution of wrapped string values). Recorded Ruby ↔ Rust cases cover Unicode acceptance, combining-mark and leading-digit rejection. Ruby validates Token lazily at model validation while the generated newtype rejects at deserialize (documented timing difference)."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Native generated representation exists; full Ruby casting, validation and per-format behavior are not yet proven."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs", "tests/values.rs"]
 
   - id: "type.uninitialized-class-guard"
     area: "types"
@@ -354,8 +354,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#uri"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/117"
-    scope: "Ruby Uri.cast/serialize echo any string; generated models now match that wire and record absolute URIs, relative references and invalid inputs in baseline JSON/XML builtin-scalars cases that pass. tests/builtins_parity.rs matches every recorded cast verdict. Remaining: Ruby Uri.valid_uri? (URI.parse) is not yet mirrored by a Rust predicate; promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Generated models emit a validated newtype over the shared URI codec, which rejects control characters, whitespace and empty text. Ruby parsing, serialization and invalid-input corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.uri-reference"
     area: "types"
@@ -363,8 +363,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#uri"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/117"
-    scope: "Generated models echo the wire text like Ruby cast/serialize; valid_uri_reference mirrors the Ruby PATTERN and generated validate/validate_shape rejects non-conforming values like Ruby's pattern facet. Recorded valid/invalid JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded cast and valid? verdict. Remaining: promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Generated models emit a validated newtype over the shared URI-reference codec, which requires trimmed non-empty text without newlines. Ruby parsing, serialization and invalid-input corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.uuid"
     area: "types"
@@ -372,8 +372,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#uuid"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/121"
-    scope: "Generated models echo the wire text like Ruby cast/serialize, preserving spelling; valid_uuid mirrors the Ruby pattern (versions 4 and 5, standard variant) and generated validate/validate_shape rejects non-conforming versions and variants like Ruby's pattern facet. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Generated models emit a validated newtype over the shared UUID codec, which enforces the Ruby metaschema pattern (versions 4 and 5, standard variant) and preserves wire spelling. Ruby corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "type.value"
     area: "types"
@@ -381,8 +381,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#custom-values"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/126"
-    scope: "Registered custom value declarations (base + facets) are realized as generated newtypes when unbound: cast-time white_space normalization, base lexical/domain checks, pattern/length/ordered/digit/enumeration validation and Serde/format codec participation, with Ruby ↔ Rust c3 cases for facet-backed custom values; explicit trusted TypeBindings retain precedence and portable materialization still refuses missing bindings like Ruby's import. Arbitrary Ruby cast/serialize method overrides have no portable declaration and remain a trusted-binding/Ruby-host boundary."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Ruby custom value superclass; Rust type bindings provide part of the extension contract."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs"]
 
   - id: "type.year-month-duration"
     area: "types"
@@ -390,33 +390,17 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#durations"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/115"
-    scope: "Generated models echo the wire text like Ruby cast/serialize, and valid_* mirrors the Ruby subtype PATTERN across recorded valid/invalid lexemes; Ruby declares no pattern facet so model validate reports nothing (Rust matches). Recorded JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded cast and valid? verdict. Remaining: promotion evidence awaits the merged baseline."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    scope: "Generated models emit a validated newtype over the shared duration codec, which validates component syntax and the day-time/year-month subtype restrictions; Ruby-derived vectors pass in tests/values.rs. Ruby round-trip corpus cases remain unrecorded."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/generator/builtin_scalars.rs.txt", "tests/values.rs"]
 
   - id: "collections"
     area: "collections"
     ruby_sources: ["lib/lutaml/model/collection.rb", "spec/lutaml/model/collection_spec.rb"]
-    status: "passing"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
-    scope: "Bounded vectors, cardinality checks, initialize_empty, lazy absent-state storage (Presence::Absent, the portable analogue of Ruby's shared sentinel) and per-instance collection isolation are implemented and covered; Ruby Collection class methods are classified ruby-host-only under custom-collections, and custom collection binding classes are metadata-only trusted bindings that refuse executable generation."
-    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/collections_lazy.rs", "tests/collection_sorting.rs", "tests/parity.rs"]
-    promotion_evidence:
-      verified: "2026-12-31"
-      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "9c4f91215bd787a33ddb5462f971924f6dc6aa1f"}
-      corpus_cases: ["preservation/cardinality-valid", "preservation/cardinality-missing", "preservation/state-absent"]
-      fixtures: ["tests/fixtures/lutaml_corpus/preservation/index.json", "tests/fixtures/lutaml_corpus/preservation/schema.json", "tests/fixtures/lutaml_corpus/parity/index.json"]
-      ruby_fixture: "spec/lutaml/model/lazy_collection_spec.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
-      tests: ["tests/collections_lazy.rs", "tests/collection_sorting.rs", "tests/support/parity.rs", "tests/parity.rs", "tests/generator.rs"]
-      test_cases:
-        - "tests/collections_lazy.rs::unread_collections_stay_absent_and_initialize_empty_is_isolated_per_instance"
-        - "tests/collections_lazy.rs::custom_collection_classes_require_a_trusted_binding_and_stay_host_bound"
-        - "tests/collection_sorting.rs::generated_lml_codecs_apply_declared_collection_sorting"
-        - "tests/parity.rs::replay_corpus (preservation/cardinality-*, preservation/state-absent)"
-      commands:
-        - "cargo test --locked --features xml --test parity replay_corpus"
-        - "cargo test --test collections_lazy"
-        - "cargo test --test model_semantics_parity"
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/141"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/141"
+    scope: "Bounded vectors and cardinality checks exist; lazy and Ruby collection APIs remain unaudited."
+    rust_evidence: ["src/generator/mod.rs", "tests/generator.rs"]
 
   - id: "collections.sorting"
     area: "collections"
@@ -424,8 +408,8 @@ features:
     status: "passing"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
-    scope: "Stable declarative sorting by a string, token, or integer member in generated JSON, XML, YAML, TOML, Hash and LML codecs. Ruby-proc ordering requires the Ruby host. Rust collections are plain Vec; order is enforced at read/write boundaries."
-    rust_evidence: ["src/generator/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/collection_sorting.rs", "tests/yaml.rs", "tests/toml.rs", "tests/support/parity_collections.rs"]
+    scope: "Stable declarative sorting by a string, token, or integer member in generated JSON and XML. Ruby-proc ordering requires the Ruby host. Rust collections are plain Vec; order is enforced at read/write boundaries."
+    rust_evidence: ["src/generator/mod.rs", "src/generator/builtin_scalars.rs.txt", "tests/collection_sorting.rs", "tests/support/parity_collections.rs"]
     promotion_evidence:
       verified: "2026-12-31"
       baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "9c4f91215bd787a33ddb5462f971924f6dc6aa1f"}
@@ -448,7 +432,7 @@ features:
     status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/141"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/141"
-    scope: "Custom collection classes whose behavior lives in Ruby methods require the Ruby host."
+    scope: "Custom collection classes whose behavior lives in Ruby methods require the Ruby host; keyed child-map/RootMap bespoke collection callbacks (Ruby collection classes and instance mappings) are classified ruby-host-only while the declarative child_mappings/root_mappings plan rows execute natively."
     rust_evidence: ["src/generator/mod.rs"]
 
   - id: "polymorphism"
@@ -457,8 +441,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/130"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/130"
-    scope: "Declared and rule-level model discriminators work, and key-value class-level polymorphic_map forms resolve concrete member classes (plan rows and generated codecs) with Ruby-strict missing/unknown rejection. XML class-level polymorphic_map rows remain refused by name."
-    rust_evidence: ["src/codecs/mod.rs", "src/generator/mod.rs", "src/portable/plan.rs", "tests/json.rs", "tests/portable.rs", "tests/parity.rs", "tests/fixtures/polymorphic_map_bundle.json", "tests/fixtures/polymorphic_map_cases.json"]
+    scope: "Declared and rule-level model discriminators work; polymorphic-map forms still refuse."
+    rust_evidence: ["src/codecs/mod.rs", "tests/json.rs", "tests/parity.rs"]
 
   - id: "union"
     area: "compositors"
@@ -484,8 +468,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/130"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/130"
-    scope: "XML sequence/choice compositor declarations validate and lower into ordered XML plan rows, and XML projection preserves sequence groups and nested choice bounds. Ruby Sequence positional order validation (IncorrectSequenceError) on hydrated XML remains open."
-    rust_evidence: ["src/xml/projection.rs", "src/lml/validate/mapping.rs", "tests/xml_projection.rs", "tests/lml.rs"]
+    scope: "XML projection lowers sequence groups; full Ruby compositor parity remains unverified."
+    rust_evidence: ["src/xml/projection.rs", "tests/xml_projection.rs"]
 
   - id: "defaults"
     area: "values"
@@ -493,8 +477,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/143"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/143"
-    scope: "Declarative defaults include independently owned neutral hashes and collections (per-instance mutation isolation covered by tests/defaults_mutable.rs) and apply only to absent fields, with provenance. SampleModel YAML defaults replay passes through the generated YAML codec; its XML hash mapping remains unsupported for artifact generation. Callable Proc defaults are ruby-host-only and refuse with clause model.executable-default; constants travel through trusted DefaultBindings."
-    rust_evidence: ["src/generator/mod.rs", "tests/generator.rs", "tests/defaults_mutable.rs", "tests/xml_defaults.rs", "tests/json.rs", "tests/parity.rs"]
+    scope: "Declarative defaults include independently owned neutral hashes and apply only to absent fields, with provenance. SampleModel YAML defaults replay passes through the generated YAML codec; its XML hash mapping is supported for artifact generation (scalar and nested child elements; attribute-bearing or repeated-key shapes are refused). Callable defaults need Ruby-host coverage."
+    rust_evidence: ["src/generator/mod.rs", "tests/generator.rs", "tests/xml_defaults.rs", "tests/json.rs", "tests/parity.rs"]
 
   - id: "value-policy"
     area: "values"
@@ -502,8 +486,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/143"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/143"
-    scope: "Absent/null/value and default provenance exist; the whole-value custom Type::Value subset (singular custom value types receive whole arrays, hashes and scalars; builtin scalars reject arrays; collections cast element-wise) and union member selection are implemented and covered. XML union rows and plan-graph unions remain open under #130, and Ruby reference attributes (ref:) have no portable bundle form."
-    rust_evidence: ["src/contracts.rs", "src/codecs/mod.rs", "tests/value_policy.rs", "tests/json.rs", "tests/parity.rs"]
+    scope: "Absent/null/value and default provenance exist; all Ruby policy combinations need a corpus."
+    rust_evidence: ["src/contracts.rs", "tests/json.rs", "tests/parity.rs"]
 
   - id: "render-nil"
     area: "rendering"
@@ -511,8 +495,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/143"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/143"
-    scope: "The Ruby render_nil matrix (omit/as_nil/as_empty/as_blank, true/false) is implemented for generated key-value codecs (JSON/Hash/LML and the shared YAML/TOML emitter) and XML plan/codecs, with Ruby's format validators: :as_blank refuses for key-value mappings, nil-valued policies refuse for TOML, and the ParityKvRender fixture plus XML oracle cases pass. YAML and TOML generated codecs share the tested key-value emitter but lack direct Ruby corpus cases; Ruby's XML :as_empty refusal is not enforced because Rust accepts as_empty as an empty element."
-    rust_evidence: ["src/codecs/mod.rs", "src/contracts.rs", "src/portable/plan.rs", "tests/render_policy_matrix.rs", "tests/json.rs", "tests/xml_runtime.rs", "tests/parity.rs"]
+    scope: "The Ruby JSON profile renders absent members as nil where the mapping requests it. Remaining formats and policy combinations need parity."
+    rust_evidence: ["tests/json.rs", "tests/xml_runtime.rs", "tests/parity.rs"]
 
   - id: "render-empty"
     area: "rendering"
@@ -520,8 +504,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/143"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/143"
-    scope: "The Ruby render_empty matrix (omit/as_empty/as_nil/as_blank, true/false) is implemented for generated key-value codecs (JSON/Hash/LML and the shared YAML/TOML emitter), plan rows and XML codecs, with Ruby's format validators and the ParityKvRender and XML oracle fixtures passing. YAML and TOML generated codecs share the tested key-value emitter but lack direct Ruby corpus cases."
-    rust_evidence: ["src/codecs/mod.rs", "src/contracts.rs", "src/portable/plan.rs", "tests/render_policy_matrix.rs", "tests/json.rs", "tests/xml_runtime.rs", "tests/parity.rs"]
+    scope: "JSON/XML empty rendering implemented; remaining formats and combinations need parity."
+    rust_evidence: ["tests/json.rs", "tests/xml_runtime.rs", "tests/parity.rs"]
 
   - id: "render-default"
     area: "rendering"
@@ -550,20 +534,20 @@ features:
   - id: "value-map"
     area: "transforms"
     ruby_sources: ["lib/lutaml/model/serialize/value_mapping.rb", "spec/lutaml/model/value_map_spec.rb"]
-    status: "partial"
+    status: "missing"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/132"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/132"
-    scope: "Ruby's v2 exporter resolves from/to value_map declarations into a rule render policy (nil/empty/default); the portable KV plan and generated JSON codecs execute that policy and match Ruby baseline cases. Static value_map from/to tables execute on KV plan rows; runtime override requests refuse with kv.runtime_value_map_override. A raw rule-level value_map key is not in Ruby's v2 contract and refuses with model.value-map."
-    rust_evidence: ["src/contracts.rs", "src/plan/mod.rs", "src/portable/plan.rs", "src/executor/hydrate.rs", "src/executor/emit.rs", "src/codecs/mod.rs", "tests/portable.rs", "tests/json.rs", "tests/fixtures/render_policy_bundle.json", "tests/fixtures/render_policy_cases.json"]
+    scope: "Static row value_map metadata (nil/empty/omitted) executes and replays Ruby absent/nil outcomes across the key-value formats; runtime value-map overrides supplied through call options refuse with kv.runtime_value_map_override and are classified ruby-host-only. Ruby from/to value_map conversion needs an LML representation; with returns UnsupportedMapping pending Transforms and value maps support."
+    rust_evidence: ["src/contracts.rs", "src/codecs/mod.rs"]
 
   - id: "transforms"
     area: "transforms"
     ruby_sources: ["lib/lutaml/model/value_transformer.rb", "spec/lutaml/model/value_transformation_comprehensive_spec.rb"]
-    status: "ruby-host-only"
+    status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/132"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/132"
-    scope: "ValueTransformer classes, hash-proc transforms and symbol-method transforms are executable Ruby code; Ruby's v2 exporter refuses transform declarations by name (unsupported_mapping), so no declarative transform exists to port. Named serialization hooks (serialization-hooks) are the portable seam; declaration and rule transform keys refuse with model.value-transformer."
-    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "src/capability.rs", "tests/capability_parity.rs", "tests/parity.rs"]
+    scope: "Declarative transforms need an LML representation and return UnsupportedMapping pending Transforms and value maps: LML bundle representation, validator and Rust emitter support."
+    rust_evidence: ["src/contracts.rs", "src/codecs/README.md"]
 
   - id: "transforms.ruby-proc"
     area: "transforms"
@@ -580,8 +564,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/133"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/133"
-    scope: "Hook names travel without bodies and every declared directional slot refuses until a consumer installs it. Generated JSON and XML codecs thread an aggregate hook context so nested hooked models run hooks at every occurrence (Ruby-matched nested fixtures); hook bodies stay consumer/Ruby host code, and the portable plan runtime refuses uninstalled hooks by design. Corpus replay cannot install hook bodies, so the row is not promoted."
-    rust_evidence: ["src/codecs/mod.rs", "src/xml/emitter.rs", "tests/json.rs", "tests/xml_hooks.rs", "tests/portable.rs", "tests/fixtures/nested_hooks_bundle.json", "tests/fixtures/nested_xml_hooks_bundle.json"]
+    scope: "PR #8 JSON/XML hooks exist as named hook slots; nested hooked JSON models are refused. Per-attribute custom serialization methods (kv.custom_method / model.custom-method) are refused by name and classified ruby-host-only."
+    rust_evidence: ["tests/json.rs", "tests/xml_hooks.rs"]
 
   - id: "validation"
     area: "validation"
@@ -589,114 +573,26 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/136"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/136"
-    scope: "Generated required/type/cardinality/enum/choice validation exists; Ruby validation behavior beyond the replay corpus (custom validations blocks, sequence order on hydrated XML) remains uncovered."
-    rust_evidence: ["src/generator/mod.rs", "tests/generator.rs", "tests/validation_framework.rs"]
+    scope: "Generated required/type/cardinality validation exists; full Ruby validation behavior needs coverage."
+    rust_evidence: ["src/generator/mod.rs", "tests/generator.rs"]
 
   - id: "validation-framework"
     area: "validation"
     ruby_sources: ["lib/lutaml/model/validation_framework.rb", "spec/lutaml/model/validation/validation_framework_spec.rb"]
-    status: "partial"
+    status: "missing"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/136"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/136"
-    scope: "Portable lutaml_rs::validation ports Issue, LayerResult, Report, RemediationResult, Context, Registry, YAML Profile load/import/cycle resolution, Rule and Remediation traits, and validate/strict error aggregation; wire shapes match Ruby baseline JSON. Ruby subclass file auto-discovery is host-only; the LML document member validation_framework refuses with model.validation-framework."
-    rust_evidence: ["src/validation.rs", "tests/validation_framework.rs", "tests/fixtures/validation_framework/expected.json"]
-
-  - id: "when-attribute"
-    area: "mapping"
-    ruby_sources: ["lib/lutaml/xml/mapping.rb", "spec/lutaml/xml/when_attribute_spec.rb"]
-    status: "missing"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/131"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/131"
-    scope: "Ruby partitions XML elements and key-value occurrences by sibling attribute values from live mapping rules (the grouped DSL form expands at definition time; unmatched policy :drop/:raise). The Ruby v2 LML exporter drops when_attribute and its validator has no rule key, so the portable declaration has no spelling yet and LML refuses the key with model.when-attribute."
-    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "src/capability.rs"]
-
-  - id: "executable-default"
-    area: "values"
-    ruby_sources: ["lib/lutaml/model/attribute.rb", "spec/lutaml/model/mutable_default_spec.rb"]
-    status: "ruby-host-only"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/134"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/134"
-    scope: "Proc, lambda and delegated attribute defaults execute Ruby code; the Ruby v2 exporter refuses them as lambda_default. Supply constants through DefaultBindings instead."
-    rust_evidence: ["src/lml/validate/defaults.rs", "src/portable/bindings.rs", "tests/capability_parity.rs"]
-
-  - id: "custom-method"
-    area: "transforms"
-    ruby_sources: ["lib/lutaml/model/mapping/mapping_rule.rb", "spec/lutaml/model/custom_serialization_spec.rb"]
-    status: "ruby-host-only"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/134"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/134"
-    scope: "Executable with:/method/callback bodies are Ruby methods; only declared custom hook names travel in the portable contract (serialization-hooks). Executable bodies refuse by name with model.custom-method."
-    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "tests/capability_parity.rs"]
-
-  - id: "delegate"
-    area: "mapping"
-    ruby_sources: ["lib/lutaml/model/mapping/mapping_rule.rb", "spec/lutaml/model/custom_model_spec.rb"]
-    status: "ruby-host-only"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/134"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/134"
-    scope: "Delegated attribute mappings read and write live Ruby host objects; the Ruby v2 exporter refuses the delegate option as unsupported_mapping and LML refuses the key with model.delegate."
-    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "tests/capability_parity.rs"]
-
-  - id: "derived-attribute"
-    area: "mapping"
-    ruby_sources: ["lib/lutaml/model/attribute.rb", "spec/lutaml/model/derived_attribute_serialization_spec.rb"]
-    status: "ruby-host-only"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/134"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/134"
-    scope: "Derived method-backed attributes require Ruby host readers; LML refuses the key with model.derived-attribute."
-    rust_evidence: ["src/lml/validate/mod.rs", "tests/capability_parity.rs"]
-
-  - id: "inheritance-merge"
-    area: "mapping"
-    ruby_sources: ["lib/lutaml/model/serialize.rb", "spec/lutaml/model/serializable_spec.rb"]
-    status: "partial"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/135"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/135"
-    scope: "Ruby class inheritance and mapping merge resolve before export: the Ruby v2 exporter flattens inherited attributes and rules into the child model declaration, which Rust validates, materializes, plans and emits (Ruby-matched fixture). Direct inherits/parent/mapping_merge declarations refuse by name with model.inheritance-merge; live Ruby class inheritance policies remain host-side."
-    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "tests/fixtures/inheritance_bundle.json", "tests/fixtures/inheritance_cases.json", "tests/portable.rs"]
-
-  - id: "evolution"
-    area: "mapping"
-    ruby_sources: ["lib/lutaml/model/evolution_steps.rb", "spec/lutaml/model/evolution_spec.rb"]
-    status: "partial"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/135"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/135"
-    scope: "Declarative evolution descriptors (wire_rename, wire_move, wire_merge over hash values, wire_drop), evolution chains and the PortableRuntime evolve/evolve_json path execute and match Ruby baseline cases without mutating the caller's document. Executable wire_merge with: blocks and detect_version blocks remain Ruby host code and refuse by name (evolution-executable)."
-    rust_evidence: ["src/contracts.rs", "src/lml/validate/mod.rs", "src/lml/validate/graph.rs", "src/portable/evolution.rs", "src/portable/plan.rs", "tests/portable.rs", "tests/fixtures/evolution_bundle.json", "tests/fixtures/evolution_cases.json"]
-
-  - id: "evolution-executable"
-    area: "mapping"
-    ruby_sources: ["lib/lutaml/model/evolution_steps.rb", "spec/lutaml/model/evolution_spec.rb"]
-    status: "ruby-host-only"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/135"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/135"
-    scope: "wire_merge with: blocks and detect_version blocks execute Ruby code; declare static wire steps instead."
-    rust_evidence: ["src/lml/validate/mod.rs", "tests/capability_parity.rs"]
+    scope: "Profiles, rules, reports and remediation framework have no portable implementation."
+    rust_evidence: []
 
   - id: "register"
     area: "resolution"
     ruby_sources: ["lib/lutaml/model/register.rb", "spec/lutaml/model/register_spec.rb"]
-    status: "passing"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
-    scope: "Model@register IDs select a declared model and its mappings. Matched Ruby fixtures replay two registers in one bundle (different mapping keys per register) and the namespace-per-register XML cases; runtime register mutation stays ruby-host-only."
-    rust_evidence: ["src/lml/validate/graph.rs", "src/generator/mod.rs", "src/resolution.rs", "tests/register_resolution.rs", "tests/fixtures/register_resolution.json", "tests/support/parity_collections.rs", "tests/parity.rs"]
-    promotion_evidence:
-      verified: "2026-12-31"
-      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "9c4f91215bd787a33ddb5462f971924f6dc6aa1f"}
-      corpus_cases: ["register-resolution/register-one-json", "register-resolution/register-two-json"]
-      fixtures: ["tests/fixtures/register_resolution.json"]
-      ruby_fixture: "spec/lutaml/model/register_spec.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
-      tests: ["tests/register_resolution.rs", "tests/support/parity_collections.rs", "tests/parity.rs", "tests/model_semantics_parity.rs"]
-      test_cases:
-        - "tests/register_resolution.rs::generated_round_trips_use_the_selected_register_and_replacement_mapping"
-        - "tests/register_resolution.rs::attribute_and_mapping_discriminators_resolve_the_same_case"
-        - "tests/support/parity_collections.rs::register_package (register-one-json, register-two-json)"
-        - "tests/parity.rs::replay_corpus"
-      commands:
-        - "cargo test --locked --features xml --test parity replay_corpus"
-        - "cargo test --locked --features xml --test register_resolution"
-        - "cargo test --test model_semantics_parity"
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/140"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/140"
+    scope: "Model@register IDs select a declared model and its mappings. The Rust round trip covers two registers in one bundle. Matched Ruby cases are tracked by the exporter follow-up."
+    rust_evidence: ["src/lml/validate/graph.rs", "src/generator/mod.rs", "tests/register_resolution.rs"]
 
   - id: "register.runtime"
     area: "resolution"
@@ -710,26 +606,11 @@ features:
   - id: "namespace"
     area: "resolution"
     ruby_sources: ["lib/lutaml/model/register/namespace_binding.rb", "spec/lutaml/model/namespace_versioning_spec.rb"]
-    status: "passing"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
-    scope: "Register-specific models carry their resolved XML namespaces as URI and prefix data. Matched Ruby XML cases replay the same model name in urn:one and urn:two registers, selecting the namespace by model ID; live namespace binding objects stay ruby-host-only."
-    rust_evidence: ["src/xml/projection.rs", "tests/register_resolution.rs", "tests/fixtures/register_resolution.json", "tests/support/parity_collections.rs", "tests/parity.rs"]
-    promotion_evidence:
-      verified: "2026-12-31"
-      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "9c4f91215bd787a33ddb5462f971924f6dc6aa1f"}
-      corpus_cases: ["register-resolution/namespace-one-xml", "register-resolution/namespace-two-xml"]
-      fixtures: ["tests/fixtures/register_resolution.json"]
-      ruby_fixture: "spec/lutaml/model/namespace_versioning_spec.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
-      tests: ["tests/register_resolution.rs", "tests/support/parity_collections.rs", "tests/parity.rs", "tests/model_semantics_parity.rs"]
-      test_cases:
-        - "tests/register_resolution.rs::generated_round_trips_use_the_selected_register_and_replacement_mapping"
-        - "tests/support/parity_collections.rs::register_package (namespace-one-xml, namespace-two-xml)"
-        - "tests/parity.rs::replay_corpus"
-      commands:
-        - "cargo test --locked --features xml --test parity replay_corpus"
-        - "cargo test --locked --features xml --test register_resolution"
-        - "cargo test --test model_semantics_parity"
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/140"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/140"
+    scope: "Register-specific models carry their resolved XML namespaces as URI and prefix data. The Rust round trip covers selecting a namespace by model ID. Matched Ruby cases are tracked by the exporter follow-up."
+    rust_evidence: ["src/xml/projection.rs", "tests/register_resolution.rs"]
 
   - id: "namespace.ruby-binding"
     area: "resolution"
@@ -743,66 +624,20 @@ features:
   - id: "type-substitution"
     area: "resolution"
     ruby_sources: ["lib/lutaml/model/type_substitution.rb", "spec/lutaml/model/type_substitution_spec.rb"]
-    status: "passing"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
-    scope: "A declarative bundle table substitutes model references and discriminator cases within one register before generation; matched Ruby fixture replays ContactInfo -> EnhancedContactInfo and serializes the substitute's isPrimary member. The portable TypeContext/TypeResolver apply substitutions during name resolution; Ruby class-object TypeSubstitution stays host-only metadata."
-    rust_evidence: ["src/lml/validate/graph.rs", "src/lml/mod.rs", "src/resolution.rs", "tests/register_resolution.rs", "tests/fixtures/type_substitution.json", "tests/support/parity_collections.rs", "tests/parity.rs", "tests/type_resolution.rs"]
-    promotion_evidence:
-      verified: "2026-12-31"
-      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "9c4f91215bd787a33ddb5462f971924f6dc6aa1f"}
-      corpus_cases: ["type-substitution/substitution-json"]
-      fixtures: ["tests/fixtures/type_substitution.json"]
-      ruby_fixture: "spec/lutaml/model/register_key_value_spec.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
-      tests: ["tests/register_resolution.rs", "tests/support/parity_collections.rs", "tests/parity.rs", "tests/model_semantics_parity.rs", "tests/type_resolution.rs"]
-      test_cases:
-        - "tests/register_resolution.rs::attribute_and_mapping_discriminators_resolve_the_same_case"
-        - "tests/register_resolution.rs::rejects_invalid_substitutions_and_ruby_runtime_declarations"
-        - "tests/register_resolution.rs::ruby_substitution_fixture_selects_the_enhanced_contact_mapping"
-        - "tests/support/parity_collections.rs::substitution_package (substitution-json)"
-        - "tests/parity.rs::replay_corpus"
-        - "tests/type_resolution.rs::substitutions_apply_after_resolution_and_are_last_wins"
-      commands:
-        - "cargo test --locked --features xml --test parity replay_corpus"
-        - "cargo test --locked --features xml --test register_resolution"
-        - "cargo test --test type_resolution"
-        - "cargo test --test model_semantics_parity"
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/140"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/140"
+    scope: "A declarative bundle table substitutes model references and discriminator cases within a register before generation. Matched Ruby cases and broader substitution behavior remain open."
+    rust_evidence: ["src/lml/validate/graph.rs", "src/lml/mod.rs", "tests/register_resolution.rs"]
 
   - id: "liquid"
     area: "liquid"
     ruby_sources: ["lib/lutaml/model/liquefiable.rb", "spec/lutaml/model/liquefiable_spec.rb"]
-    status: "partial"
+    status: "missing"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/138"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/138"
-    scope: "Portable subset implemented in src/portable/liquid.rs: declared attributes project into drop values, nested models and collections liquefy recursively, declarative attribute-only drop mappings expose extra keys, and bracket fetch resolves exposed keys or nil. Ruby custom drop classes (liquid_class), mappings to arbitrary Ruby methods, Liquid::IndexedAccess user-defined [] overrides and Liquid template rendering remain ruby-host-only; liquid declarations refuse with clause model.liquid."
-    rust_evidence: ["src/portable/liquid.rs", "src/lml/validate/mod.rs", "tests/liquid_drop.rs", "tests/model_semantics_parity.rs"]
-
-  - id: "consolidation"
-    area: "consolidation"
-    ruby_sources: ["lib/lutaml/model/consolidation_map.rb", "lib/lutaml/model/consolidation/engine.rb", "spec/lutaml/model/consolidation_spec.rb"]
-    status: "ruby-host-only"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/139"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/139"
-    scope: "Consolidation maps attach to Ruby Collection subclasses and use Ruby group models, gather rules and dispatch blocks; there is no portable LML declaration, and consolidation members refuse by clause model.consolidation."
-    rust_evidence: ["src/lml/validate/mod.rs", "src/capability.rs", "tests/model_semantics_parity.rs"]
-
-  - id: "organization"
-    area: "consolidation"
-    ruby_sources: ["lib/lutaml/model/organization.rb", "spec/lutaml/model/consolidation_spec.rb", "spec/lutaml/model/ractor_collection_organization_spec.rb"]
-    status: "ruby-host-only"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/139"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/139"
-    scope: "Collection organization metadata names a Ruby Collection class attribute and group class; it requires Ruby collection classes and refuses by clause model.organization."
-    rust_evidence: ["src/lml/validate/mod.rs", "src/capability.rs", "tests/model_semantics_parity.rs"]
-
-  - id: "imperative-element-order"
-    area: "xml"
-    ruby_sources: ["lib/lutaml/model/lml/ordered_content.rb", "lib/lutaml/model/lml/exporter.rb", "spec/lutaml/model/ordered_content_spec.rb", "spec/lutaml/model/lml_ordered_content_spec.rb"]
-    status: "ruby-host-only"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/142"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/142"
-    scope: "Imperative element_order methods and ordered callbacks have no declarative form and refuse by clause model.imperative-element-order; declarative ordered_content (member __lml_content version 1) is the portable token representation and is validated separately under model.ordered-content."
-    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "src/lml/mod.rs", "src/capability.rs", "tests/model_semantics_parity.rs", "tests/xml_runtime.rs"]
+    scope: "Liquid drops, mappings and indexed access are user-visible features still to port."
+    rust_evidence: []
 
   - id: "custom-adapters"
     area: "adapters"
@@ -819,8 +654,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#string-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/127"
-    scope: "Loader rejects exact length outside min/max length; generated named values enforce character length at validate_shape. Recorded Ruby ↔ Rust c3 cases cover valid exact length and LengthError rejection. Ruby Layer-1 attribute length options have no LML declaration and remain host-side."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Loader rejects exact length outside min_length/max_length. Runtime string length facets and Ruby error-result parity remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "restriction.min-length"
     area: "validation"
@@ -828,8 +663,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#string-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/127"
-    scope: "Loader checks min_length/max_length and exact-length consistency; generated named values enforce min_length at validate_shape. Recorded Ruby ↔ Rust c3 cases cover valid length and MinLengthError rejection. Ruby Layer-1 attribute min_length options have no LML declaration and remain host-side."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Loader checks min_length/max_length and exact-length consistency. Runtime string length facets and Ruby error-result parity remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "restriction.max-length"
     area: "validation"
@@ -837,8 +672,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#string-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/127"
-    scope: "Loader checks min_length/max_length and exact-length consistency; generated named values enforce max_length at validate_shape. Recorded Ruby ↔ Rust c3 cases cover valid length and MaxLengthError rejection. Ruby Layer-1 attribute max_length options have no LML declaration and remain host-side."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Loader checks min_length/max_length and exact-length consistency. Runtime string length facets and Ruby error-result parity remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "restriction.pattern"
     area: "validation"
@@ -846,8 +681,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#string-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/127"
-    scope: "Loader validates pattern metadata and generated named values enforce anchored full-match patterns at validate_shape through the shared values::facets runtime; recorded c3 cases compare Ruby PatternNotMatchedError rejections mapped to invalid_document. The supported pattern language is the Rust regex subset (declarations whose patterns do not compile are refused); Ruby Onigmo-only constructs and Layer-1 attribute pattern options are not portable."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Audit pattern against Ruby restrictions; portable facet metadata does not establish executable lexical and error parity."
+    rust_evidence: ["src/contracts.rs", "src/generator/mod.rs", "tests/generator.rs"]
 
   - id: "restriction.min-inclusive"
     area: "validation"
@@ -855,8 +690,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#ordered-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/128"
-    scope: "Loader validates decimal and temporal bound strings plus empty-interval rejection; generated named values enforce exact rational decimal bounds and chronological temporal instants at validate_shape, with c3 cases for inclusive boundary acceptance/rejection on numeric and temporal bases and Ruby Min/Max errors mapped to invalid_document. Layer-1 attribute min/max options, float-bound corpus cases and date_with_timezone/time format variants are not separately recorded; unsupported bases require a trusted binding."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Runtime decimal bounds use exact comparisons; loader rejects empty intervals across all inclusive/exclusive pairs. Generated named-type enforcement, temporal bounds and Ruby error-result parity remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "restriction.max-inclusive"
     area: "validation"
@@ -864,8 +699,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#ordered-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/128"
-    scope: "Loader validates decimal and temporal bound strings plus empty-interval rejection; generated named values enforce exact rational decimal bounds and chronological temporal instants at validate_shape, with c3 cases for inclusive boundary acceptance/rejection on numeric and temporal bases and Ruby Min/Max errors mapped to invalid_document. Layer-1 attribute min/max options, float-bound corpus cases and date_with_timezone/time format variants are not separately recorded; unsupported bases require a trusted binding."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Runtime decimal bounds use exact comparisons; loader rejects empty intervals across all inclusive/exclusive pairs. Generated named-type enforcement, temporal bounds and Ruby error-result parity remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "restriction.min-exclusive"
     area: "validation"
@@ -873,8 +708,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#ordered-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/128"
-    scope: "Loader validates decimal and temporal bound strings plus empty-interval rejection; generated named values enforce exact rational decimal bounds and chronological temporal instants at validate_shape, with c3 cases for exclusive boundary rejection on numeric and temporal bases and Ruby MinExclusiveError mapped to invalid_document. Layer-1 attribute min/max options, float-bound corpus cases and date_with_timezone/time format variants are not separately recorded; unsupported bases require a trusted binding."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Runtime decimal bounds use exact comparisons; loader rejects empty intervals across all inclusive/exclusive pairs. Generated named-type enforcement, temporal bounds and Ruby error-result parity remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "restriction.max-exclusive"
     area: "validation"
@@ -882,8 +717,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#ordered-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/128"
-    scope: "Loader validates decimal and temporal bound strings plus empty-interval rejection; generated named values enforce exact rational decimal bounds and chronological temporal instants at validate_shape, with c3 cases for exclusive boundary rejection on numeric and temporal bases and Ruby MaxExclusiveError mapped to invalid_document. Layer-1 attribute min/max options, float-bound corpus cases and date_with_timezone/time format variants are not separately recorded; unsupported bases require a trusted binding."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Runtime decimal bounds use exact comparisons; loader rejects empty intervals across all inclusive/exclusive pairs. Generated named-type enforcement, temporal bounds and Ruby error-result parity remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "restriction.total-digits"
     area: "validation"
@@ -891,8 +726,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#digit-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/129"
-    scope: "Runtime digit counting follows Ruby RestrictionValidation#digit_counts (significant digits; zero is [0,0]; leading/trailing zeros ignored) and generated named values enforce total_digits at validate_shape; loader and runtime reject a zero total_digits limit. Recorded c3 cases cover boundary acceptance, zero value and TotalDigitsError rejection. Ruby Layer-1 digit options and float bases (excluded by Ruby) remain host/unsupported."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Runtime exact decimal digit counting matches Ruby significant digits, including zero; loader and runtime reject a zero total_digits limit. Generated named-type enforcement and Ruby error-result parity remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "restriction.fraction-digits"
     area: "validation"
@@ -900,8 +735,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#digit-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/129"
-    scope: "Runtime fraction_digits counts fraction digits after dropping trailing zeros; the loader checks fraction_digits against total_digits and generated named values enforce it at validate_shape. Recorded c3 cases cover valid fractional values and FractionDigitsError rejection. Ruby Layer-1 digit options and float bases (excluded by Ruby) are not portable."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Runtime exact decimal facets count value digits after dropping fraction padding. Loader checks fraction_digits against total_digits. Generated named-type enforcement and Ruby error-result parity remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "restriction.white-space"
     area: "validation"
@@ -909,8 +744,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#string-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/127"
-    scope: "Cast-time xs:whiteSpace normalization (preserve/replace/collapse) matching Ruby String.cast is implemented in values::facets and applied by generated named-value parse before validation; recorded Ruby ↔ Rust c3 cases cover collapse of mixed whitespace and serialized output. Layer-1 attribute white_space options are not declarable in LML; bound custom types own their cast."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Loader accepts only preserve, replace and collapse modes. Cast-time normalization and generated named-type enforcement remain open."
+    rust_evidence: ["src/values/mod.rs", "src/generator/mod.rs", "src/lml/validate/defaults.rs", "tests/values.rs", "tests/generator.rs", "tests/lml.rs"]
 
   - id: "format.json"
     area: "formats"
@@ -928,8 +763,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/147"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/147"
-    scope: "Generated Hash readers and writers reuse the Ruby JSON mapping on structured objects. Separate Hash mappings and broader Ruby option coverage remain open."
-    rust_evidence: ["src/codecs/mod.rs", "tests/parity.rs"]
+    scope: "Generated Hash readers and writers reuse the JSON mapping on structured objects and the default attribute mapping when no json mapping exists; the plan Hash lane executes shared key-value aliases, child/root maps, render policies and value maps in the Ruby fixture matrix. Classified: a divergent Hash/JSONL/YAMLS mapping has no portable LML v2 form (Ruby export_bundle refuses it with unsupported_mapping and collapses identical derived mappings into the json/yaml twin; Ruby's json-only Hash default is recorded in tests/fixtures/format_parity/cases.json); broader Ruby Hash options remain open."
+    rust_evidence: ["src/codecs/mod.rs", "src/plan/mod.rs", "src/lanes/mod.rs", "src/lml/validate/mod.rs", "tests/parity.rs", "tests/xml_kv_parity.rs", "tests/format_parity.rs"]
     ruby_directory: "lib/lutaml/hash_format"
 
   - id: "format.jsonl"
@@ -938,8 +773,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/148"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/148"
-    scope: "Generated JSONL reads skip blank lines and report malformed lines. Writes join compact records without a trailing newline. Separate JSONL mappings and JSON adapter options remain open."
-    rust_evidence: ["src/codecs/mod.rs", "src/codecs/runtime.rs.txt", "tests/parity.rs"]
+    scope: "Generated JSONL codecs and the JSONL stream plan format/lane skip blank lines, report malformed lines, and write newline-joined compact records without a trailing newline; Ruby-matched stream cases replay in tests/fixtures/format_parity/cases.json. Separate JSONL mappings have no portable LML v2 form (Ruby refuses/collapses derived mappings) and JSON adapter options remain tracked separately (#155)."
+    rust_evidence: ["src/codecs/mod.rs", "src/codecs/runtime.rs.txt", "src/lanes/mod.rs", "src/plan/mod.rs", "tests/parity.rs", "tests/format_parity.rs"]
     ruby_directory: "lib/lutaml/jsonl"
 
   - id: "format.yaml"
@@ -948,8 +783,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/145"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/145"
-    scope: "Generated model YAML reads and writes use optional yeptris with Ruby-compatible scalar quoting and defaults rendering. The pinned SampleModel YAML and defaults cases pass; the model’s XML hash mapping remains unsupported for artifact generation. Ruby YAML 1.1 resolution and Psych corner-case bytes remain open."
-    rust_evidence: ["src/codecs/yaml.rs", "src/lml/yaml.rs", "tests/yaml.rs", "tests/parity.rs"]
+    scope: "Generated model YAML reads and writes use optional yeptris with Psych-compatible YAML 1.1 scalar resolution (yes/no/on/off, y/n attribute casts, underscores, octal/hex, sexagesimal, dates), aliases/merge keys and a Psych-compatible block emitter; the pinned SampleModel YAML and defaults cases pass, and the model XML hash mapping is supported for artifact generation. Ruby-matched YAML 1.1 and Psych byte cases replay in tests/fixtures/format_parity/cases.json; local-timezone timestamp casting and non-finite float fields remain host boundaries."
+    rust_evidence: ["src/codecs/yaml.rs", "src/codecs/yaml_runtime.rs.txt", "src/lml/yaml.rs", "tests/yaml.rs", "tests/parity.rs", "tests/format_parity.rs"]
     ruby_directory: "lib/lutaml/yaml"
 
   - id: "format.yamls"
@@ -958,8 +793,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/149"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/149"
-    scope: "Generated multi-document reads and writes use optional yeptris; the Vase stream oracle passes byte-for-byte and null documents are skipped. Ruby YAML 1.1 resolution and broader invalid-document recovery remain open."
-    rust_evidence: ["src/codecs/yaml.rs", "tests/yaml.rs", "tests/parity.rs"]
+    scope: "Generated multi-document YAML codecs and the YAMLS stream plan format/lane skip null documents, resolve aliases and merge keys, apply YAML 1.1 scalar resolution, skip invalid documents with warnings and split-fallback parsing, and emit Psych bytes; the Vase stream oracle and Ruby-matched stream fixtures (aliases, merge keys, invalid-document recovery, null documents, split fallback) pass byte-for-byte. Separate YAMLS mappings have no portable LML v2 form; local-timezone timestamps remain a host boundary."
+    rust_evidence: ["src/codecs/yaml.rs", "src/codecs/yaml_runtime.rs.txt", "src/lanes/mod.rs", "src/plan/mod.rs", "tests/yaml.rs", "tests/parity.rs", "tests/format_parity.rs"]
     ruby_directory: "lib/lutaml/yamls"
 
   - id: "format.toml"
@@ -969,14 +804,19 @@ features:
     open_task: "https://github.com/lutaml/lutaml-rs/issues/146"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/146"
     scope: >-
-      Generated TOML mappings via teptris with canonical arrays and tables,
-      and Ruby-style basic double-quoted string literals. The pinned Vase TOML
-      oracle passes byte-for-byte. Native datetimes use explicit lexical
-      bindings for each of the four kinds.
-      Known difference: native TOML datetimes need a datetime-typed field; Ruby casts them to its Time#to_s string.
-      Comments and Ruby adapter selection remain open.
-      Ruby parity cases will come from the exporter card for native TOML datetime corpus cases.
-    rust_evidence: ["src/codecs/toml.rs", "tests/parity.rs", "tests/toml.rs"]
+      Generated TOML mappings via teptris with canonical arrays, tables and
+      Ruby-style basic double-quoted string literals. The pinned Vase TOML
+      oracle passes byte-for-byte. Comments are parsed and dropped on
+      round-trip, matching toml_rb, and Ruby-matched quoting/comment/error
+      cases replay in tests/fixtures/format_parity/cases.json.
+      Datetime policy: native TOML datetimes require an explicit lexical
+      binding on a datetime-typed field; unbound or mistyped values refuse
+      InvalidDocument rather than casting. Ruby instead casts to its
+      Time/DateTime value (model to_toml emits a quoted ISO string; a string
+      field receives Time#to_s) — recorded as an explicit documented policy
+      difference. Ruby adapter selection (teptris/tomlib/toml_rb) is replaced
+      by compile-time Cargo features and tracked in #153.
+    rust_evidence: ["src/codecs/toml.rs", "src/lanes/toml_lane.rs", "tests/parity.rs", "tests/toml.rs", "tests/format_parity.rs"]
     ruby_directory: "lib/lutaml/toml"
 
   - id: "format.xml"
@@ -1035,8 +875,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/147"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/147"
-    scope: "Shared key/value aliases, root/child mapping, render policies and transformations; only JSON execution is credited."
-    rust_evidence: ["src/codecs/mod.rs", "tests/json.rs"]
+    scope: "Shared key-value aliases, root/child mapping, render policies and static value-map transformations execute on the host KV plan for JSON, YAML, TOML, Hash and the YAMLS/JSONL streams, with Ruby-matched lane fixtures (tests/fixtures/xml_kv_parity/cases.json, tests/fixtures/format_parity/cases.json) and generated-codec coverage. Classified Ruby-host-only: custom serialization methods (kv.custom_method), runtime value-map overrides (kv.runtime_value_map_override) and bespoke keyed child-map/RootMap collection callbacks."
+    rust_evidence: ["src/codecs/mod.rs", "src/plan/mod.rs", "src/lanes/mod.rs", "tests/json.rs", "tests/xml_kv_parity.rs", "tests/format_parity.rs"]
     ruby_directory: "lib/lutaml/key_value"
 
   - id: "format.lml"
@@ -1169,7 +1009,7 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/156"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/156"
-    scope: "XML declaration, encoding, doctype, indentation, root/no_root, attributes/content, raw/map_all and schema location require option-by-option parity."
+    scope: "XML declaration, encoding, doctype, indentation, root/no_root, attributes/content, raw/map_all and schema location are compile-time host adapter settings and ruby-host-only for the plan wire; the generated XML codec follows Ruby's default layout. Option-by-option parity remains tracked in #156."
     rust_evidence: ["src/xml/moxml_binding.rs", "tests/xml_runtime.rs"]
 
   - id: "adapters.engine-selection"

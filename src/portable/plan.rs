@@ -315,8 +315,8 @@ fn default_rules(model: &ModelDocument) -> Vec<KeyRule> {
 
 fn rules_for_format(model: &ModelDocument, format: PlanFormat) -> Vec<KeyRule> {
     let mapping = match format {
-        PlanFormat::Json => model.mappings.json.as_ref(),
-        PlanFormat::Yaml => model.mappings.yaml.as_ref(),
+        PlanFormat::Json | PlanFormat::Jsonl => model.mappings.json.as_ref(),
+        PlanFormat::Yaml | PlanFormat::Yamls => model.mappings.yaml.as_ref(),
         PlanFormat::Toml => model.mappings.toml.as_ref(),
         _ => None,
     };
@@ -1023,8 +1023,8 @@ fn compile_model(
         return compile_xml_model(id, model);
     }
     let mapping = match format {
-        PlanFormat::Json => model.mappings.json.as_ref(),
-        PlanFormat::Yaml => model.mappings.yaml.as_ref(),
+        PlanFormat::Json | PlanFormat::Jsonl => model.mappings.json.as_ref(),
+        PlanFormat::Yaml | PlanFormat::Yamls => model.mappings.yaml.as_ref(),
         PlanFormat::Toml => model.mappings.toml.as_ref(),
         _ => None,
     };
@@ -1372,8 +1372,8 @@ impl PortableRuntime {
 
     pub fn graph(&self, format: PlanFormat) -> Option<&PlanGraph> {
         match format {
-            PlanFormat::Json => Some(&self.json_graph),
-            PlanFormat::Yaml => Some(&self.yaml_graph),
+            PlanFormat::Json | PlanFormat::Jsonl => Some(&self.json_graph),
+            PlanFormat::Yaml | PlanFormat::Yamls => Some(&self.yaml_graph),
             PlanFormat::Toml => Some(&self.toml_graph),
             PlanFormat::Xml => Some(&self.xml_graph),
             PlanFormat::Hash => Some(&self.hash_graph),

@@ -401,6 +401,18 @@ fn model(n: &Node, id: Option<&str>, at: &str) -> ContractResult<()> {
             "xml" => xml(mapping, &names, &hashes, &loc),
             // toml validates like json/yaml; the typed view refuses it by name.
             "json" | "yaml" | "toml" => key_mapping(mapping, &names, &loc),
+            // Ruby's LML v2 exporter collapses a derived format mapping into
+            // its json/yaml twin when identical and refuses it otherwise
+            // ("format hash has no portable form"); the v2 wire has no slot.
+            "hash" | "jsonl" | "yamls" | "lml" => Err(failure(
+                ErrorReason::UnsupportedMapping,
+                &loc,
+                format!(
+                    "format {format} has no portable form (derived key-value mappings \
+                     collapse into their json/yaml twin; Ruby LML v2 materializes \
+                     xml/json/yaml/toml only)"
+                ),
+            )),
             _ => {
                 let detail = crate::capability::refusal_clause(format)
                     .map(|clause| {

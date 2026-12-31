@@ -125,7 +125,7 @@ impl Format {
             PlanFormat::Xml => Some(Format::Xml),
             PlanFormat::Json => Some(Format::Json),
             PlanFormat::Yaml => Some(Format::Yaml),
-            PlanFormat::Toml | PlanFormat::Hash => None,
+            PlanFormat::Toml | PlanFormat::Hash | PlanFormat::Jsonl | PlanFormat::Yamls => None,
         }
     }
 

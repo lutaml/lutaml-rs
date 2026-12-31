@@ -106,8 +106,10 @@ fn capability_matrices_are_complete_and_lookup_by_alias_and_clause() {
 
     assert_eq!(
         supported_formats(),
-        &["xml", "json", "yaml", "toml", "hash"]
+        &["xml", "json", "yaml", "yamls", "jsonl", "toml", "hash"]
     );
+    assert_eq!(capability_plan_format("jsonl").unwrap(), PlanFormat::Jsonl);
+    assert_eq!(capability_plan_format("yamls").unwrap(), PlanFormat::Yamls);
     for name in [
         "xml",
         "json",
@@ -150,7 +152,8 @@ fn capability_matrices_are_complete_and_lookup_by_alias_and_clause() {
         assert_eq!(entry.id, expected, "{query}");
     }
     assert!(refusal_clause("union").is_none());
-    assert_eq!(refusal_clause("jsonl").unwrap().id, "format.jsonl");
+    assert!(refusal_clause("jsonl").is_none());
+    assert!(refusal_clause("yamls").is_none());
     assert!(refusal_clause("model.enums").is_none());
     let structured = refuse("model.consolidation", "probe detail").unwrap();
     assert!(structured
@@ -628,6 +631,8 @@ fn supported_formats_round_trip_through_the_plan_executor() {
         ("json", PlanFormat::Json),
         ("yaml", PlanFormat::Yaml),
         ("yml", PlanFormat::Yaml),
+        ("yamls", PlanFormat::Yamls),
+        ("jsonl", PlanFormat::Jsonl),
         ("toml", PlanFormat::Toml),
         ("hash", PlanFormat::Hash),
     ] {
@@ -677,6 +682,8 @@ fn supported_formats_round_trip_through_the_plan_executor() {
     for format in [
         PlanFormat::Json,
         PlanFormat::Yaml,
+        PlanFormat::Yamls,
+        PlanFormat::Jsonl,
         PlanFormat::Toml,
         PlanFormat::Hash,
     ] {
@@ -799,10 +806,6 @@ fn supported_formats_round_trip_through_the_plan_executor() {
 #[test]
 fn unsupported_formats_refuse_with_named_clauses_without_silent_fallback() {
     let cases = [
-        ("jsonl", "format.jsonl"),
-        ("JSON Lines", "format.jsonl"),
-        ("yamls", "format.yamls"),
-        ("yaml_streams", "format.yamls"),
         ("jsonld", "format.jsonld"),
         ("JSON-LD", "format.jsonld"),
         ("yamlld", "format.yamlld"),

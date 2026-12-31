@@ -17,6 +17,40 @@ use super::xml_rt::moxml_binding as rt;\n";
 /// The per-call hook context threaded through the generated functions of a bundle with XML hooks.
 const HOOK_CONTEXT: &str = "/// Trusted handwritten hooks plus the explicit application state, for one read or write call.\npub struct XmlCx<'a, S, H: ?Sized> { pub hooks: &'a H, pub state: &'a mut S }\n";
 
+/// Converts the reader's content-node shape for a hash element rule into the
+/// generated model's `NeutralHash`; Ruby's complex shape (attributes, mixed
+/// content, repeated keys) refuses by name.
+const HASH_SUPPORT: &str = r#"
+#[allow(dead_code)]
+fn xml_hash_node_value(node: rt::HashNode, at: &rt::Where) -> ContractResult<Neutral> {
+    match node {
+        rt::HashNode::Text(text) => Ok(Neutral::String(text)),
+        rt::HashNode::Nested(entries) => {
+            let mut pairs = Vec::with_capacity(entries.len());
+            for (key, child) in entries {
+                pairs.push((key, xml_hash_node_value(child, at)?));
+            }
+            Ok(Neutral::Object(NeutralHash::from_pairs(pairs)))
+        }
+        rt::HashNode::Complex => Err(rt::fail(
+            ErrorReason::UnsupportedMapping,
+            at.id,
+            Some(at.attribute),
+            Some(at.rule),
+            at.loc,
+            "xml hash element with attributes, mixed content or repeated keys is not portable",
+        )),
+    }
+}
+#[allow(dead_code)]
+fn xml_hash_node(node: rt::HashNode, at: &rt::Where) -> ContractResult<NeutralHash> {
+    match xml_hash_node_value(node, at)? {
+        Neutral::Object(hash) => Ok(hash),
+        _ => unreachable!("an element hash node is always an object"),
+    }
+}
+"#;
+
 /// `XmlHooks<S>`: every hooked model's trait at once, and `NoXmlHooks`, the all-stubs implementation.
 fn hook_aggregate(models: &[String]) -> String {
     let bound = models
@@ -60,6 +94,7 @@ impl XmlCodecEmitter for RustXmlEmitter {
         let names = model_names(bundle)?;
         let mut out = String::from(HEADER);
         out.push_str(include_str!("token_bridge.rs.txt"));
+        out.push_str(HASH_SUPPORT);
         // A non-inlined constructor builds each model on the heap without a
         // full-size temporary in the recursive reader frame.
         out.push_str("#[inline(never)]\nfn boxed_default<T: Default>() -> Box<T> { Box::new(T::default()) }\n");
