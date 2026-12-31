@@ -562,13 +562,14 @@ fn bindings_file_supplies_trusted_value_type_bindings() {
         }
         cmd.output().unwrap()
     };
-    let missing = run(&temp.0.join("o1"), None);
-    assert!(!missing.status.success());
+    let fallback = run(&temp.0.join("o1"), None);
     assert!(
-        String::from_utf8_lossy(&missing.stderr).contains("MissingTypeBinding"),
-        "{}",
-        String::from_utf8_lossy(&missing.stderr)
+        fallback.status.success(),
+        "unbound facet-backed value types realize as generated newtypes: {}",
+        String::from_utf8_lossy(&fallback.stderr)
     );
+    let fallback_models = fs::read_to_string(temp.0.join("o1/models.rs")).unwrap();
+    assert!(fallback_models.contains("LutamlValueType_Money"));
     let good = temp.0.join("good.json");
     fs::write(
         &good,
