@@ -11,6 +11,7 @@
 
 pub mod bindings;
 pub mod canonical;
+pub mod evolution;
 pub mod plan;
 #[cfg(feature = "wasm")]
 pub mod wasm;

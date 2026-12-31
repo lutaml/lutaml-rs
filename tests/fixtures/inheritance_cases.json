@@ -1,0 +1,15 @@
+{
+  "source": "Ruby baseline inheritance probe",
+  "cases": [
+    {
+      "id": "child-json",
+      "input": "{\"id\":\"i1\",\"extra\":\"e1\"}",
+      "json": "{\"id\":\"i1\",\"extra\":\"e1\"}"
+    },
+    {
+      "id": "child-empty",
+      "input": "{}",
+      "json": "{}"
+    }
+  ]
+}

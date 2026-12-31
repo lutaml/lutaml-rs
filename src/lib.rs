@@ -35,6 +35,7 @@ pub mod registry;
 #[doc(hidden)]
 #[path = "codecs/toml.rs"]
 pub mod toml_rt;
+pub mod validation;
 pub mod value;
 pub mod values;
 #[cfg(feature = "wasm")]

@@ -29,6 +29,10 @@ pub enum CapabilityStatus {
     Partial,
     /// Not implemented; refused with the attached named clause.
     Refused,
+    /// Intrinsically a Ruby host mechanism (executable Ruby code or live
+    /// class/registry objects); refused with the attached named clause.
+    #[serde(rename = "ruby-host-only")]
+    RubyHostOnly,
 }
 
 impl CapabilityStatus {
@@ -37,6 +41,7 @@ impl CapabilityStatus {
             Self::Supported => "supported",
             Self::Partial => "partial",
             Self::Refused => "refused",
+            Self::RubyHostOnly => "ruby-host-only",
         }
     }
 }
@@ -150,6 +155,10 @@ impl CapabilityEntry {
     pub fn is_refused(&self) -> bool {
         self.status == CapabilityStatus::Refused
     }
+
+    pub fn is_ruby_host_only(&self) -> bool {
+        self.status == CapabilityStatus::RubyHostOnly
+    }
 }
 
 /// A structured refusal pairing a feature name with its stable clause.
@@ -246,6 +255,10 @@ pub static MODEL_INHERITANCE_MERGE: RefusalClause = RefusalClause::new(
 pub static MODEL_EVOLUTION: RefusalClause = RefusalClause::new(
     "model.evolution",
     "model evolution and versioning steps require Ruby host metadata",
+);
+pub static MODEL_EVOLUTION_EXECUTABLE: RefusalClause = RefusalClause::new(
+    "model.evolution-executable",
+    "executable evolution hooks (wire_merge with: blocks and detect_version blocks) are Ruby host code; declare static wire steps instead",
 );
 pub static MODEL_VALIDATION_FRAMEWORK: RefusalClause = RefusalClause::new(
     "model.validation-framework",
@@ -347,6 +360,7 @@ pub static REFUSAL_CLAUSES: &[&RefusalClause] = &[
     &MODEL_VALUE_MAP,
     &MODEL_INHERITANCE_MERGE,
     &MODEL_EVOLUTION,
+    &MODEL_EVOLUTION_EXECUTABLE,
     &MODEL_VALIDATION_FRAMEWORK,
     &MODEL_RUNTIME_REGISTER,
     &MODEL_NAMESPACE_BINDING,
@@ -545,13 +559,15 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         evidence: &[
             "src/lml/validate/graph.rs",
             "src/portable/bindings.rs",
+            "src/portable/plan.rs",
             "src/plan/mod.rs",
             "tests/portable.rs",
             "tests/generator.rs",
             "tests/parity.rs",
             "tests/capability_parity.rs",
+            "tests/fixtures/polymorphic_map_bundle.json",
         ],
-        scope: "Declared and rule-level discriminator case maps, static class maps and trusted dynamic polymorphic bindings hydrate and emit through plan rows.",
+        scope: "Declared and rule-level discriminator case maps, static class maps, class-level key-value `polymorphic_map` forms (concrete member plans and hoisted typed discriminators, with Ruby-strict missing/unknown rejection) and trusted dynamic polymorphic bindings hydrate and emit through plan rows. XML class-level `polymorphic_map` rows remain refused by name.",
         aliases: &[
             "polymorphism",
             "polymorphic",
@@ -684,10 +700,16 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
             "src/contracts.rs",
             "src/portable/bindings.rs",
             "src/plan/mod.rs",
+            "src/codecs/mod.rs",
+            "src/xml/emitter.rs",
             "tests/portable.rs",
             "tests/lml.rs",
+            "tests/json.rs",
+            "tests/xml_hooks.rs",
+            "tests/fixtures/nested_hooks_bundle.json",
+            "tests/fixtures/nested_xml_hooks_bundle.json",
         ],
-        scope: "Hook names travel without bodies; every declared directional hook slot refuses by key and name until the consumer installs it.",
+        scope: "Hook names travel without bodies; every declared directional hook slot refuses by key and name until the consumer installs it. Nested hooked models carry the aggregate hook context in generated JSON (`JsonHooks`) and XML (`XmlHooks`) codecs; hook bodies remain consumer/Ruby host code.",
         aliases: &["serialization-hooks", "custom-hooks", "handwritten-serialization"],
     },
     CapabilityEntry {
@@ -724,30 +746,30 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         id: "model.executable-default",
         area: CapabilityArea::Model,
         title: "Proc/lambda/delegated defaults",
-        status: CapabilityStatus::Refused,
+        status: CapabilityStatus::RubyHostOnly,
         clause: Some(&MODEL_EXECUTABLE_DEFAULT),
-        evidence: &["src/lml/validate/defaults.rs", "src/lml/validate/mod.rs"],
-        scope: "Refused by name; use DefaultBindings constants instead.",
+        evidence: &["src/lml/validate/defaults.rs", "src/lml/validate/mod.rs", "src/portable/bindings.rs", "tests/capability_parity.rs"],
+        scope: "Ruby-host-only: Proc, lambda and delegated defaults execute Ruby code and have no declarative form (Ruby's v2 exporter refuses them as `lambda_default`). Supply constants through DefaultBindings (`model.bindings`).",
         aliases: &["proc-default", "lambda-default", "executable-default", "lambda_default"],
     },
     CapabilityEntry {
         id: "model.custom-method",
         area: CapabilityArea::Model,
         title: "Executable custom methods and callbacks",
-        status: CapabilityStatus::Refused,
+        status: CapabilityStatus::RubyHostOnly,
         clause: Some(&MODEL_CUSTOM_METHOD),
-        evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs"],
-        scope: "Refused by name; only named `custom` hook slots are declarative.",
+        evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "tests/capability_parity.rs"],
+        scope: "Ruby-host-only: executable `with:`/method/callback bodies are Ruby host code and refuse by name; only declared `custom` hook names travel in the portable contract (see model.serialization-hooks).",
         aliases: &["custom-methods", "custom_methods", "with", "callback", "method-backed"],
     },
     CapabilityEntry {
         id: "model.value-transformer",
         area: CapabilityArea::Model,
         title: "ValueTransformer and executable transforms",
-        status: CapabilityStatus::Refused,
+        status: CapabilityStatus::RubyHostOnly,
         clause: Some(&MODEL_VALUE_TRANSFORMER),
         evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "tests/parity.rs"],
-        scope: "Refused by name at declaration and mapping rule level.",
+        scope: "Ruby-host-only: ValueTransformer classes, proc/hash transforms and executable transform rules are Ruby code (Ruby's v2 exporter refuses them by name); declaration and rule transform keys refuse with the named clause. Value maps travel as the resolved `render` policy (see model.value-map).",
         aliases: &["value-transformer", "value_transformer", "transforms", "transform"],
     },
     CapabilityEntry {
@@ -806,20 +828,20 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         id: "model.delegate",
         area: CapabilityArea::Model,
         title: "Delegated mappings",
-        status: CapabilityStatus::Refused,
+        status: CapabilityStatus::RubyHostOnly,
         clause: Some(&MODEL_DELEGATE),
-        evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs"],
-        scope: "Refused by name; delegated values require Ruby host objects.",
+        evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "tests/capability_parity.rs"],
+        scope: "Ruby-host-only: delegated attribute mappings read and write live Ruby host objects and refuse by name; Ruby's v2 exporter refuses the `delegate` attribute option as `unsupported_mapping`.",
         aliases: &["delegate", "delegates", "delegated-default"],
     },
     CapabilityEntry {
         id: "model.derived-attribute",
         area: CapabilityArea::Model,
         title: "Derived attributes",
-        status: CapabilityStatus::Refused,
+        status: CapabilityStatus::RubyHostOnly,
         clause: Some(&MODEL_DERIVED_ATTRIBUTE),
-        evidence: &["src/lml/validate/mod.rs"],
-        scope: "Refused by name; method-backed derived readers are Ruby host behavior.",
+        evidence: &["src/lml/validate/mod.rs", "tests/capability_parity.rs"],
+        scope: "Ruby-host-only: derived method-backed attributes require Ruby host readers and refuse by name.",
         aliases: &["derived", "derived-attribute", "derived-attributes", "derived_attribute"],
     },
     CapabilityEntry {
@@ -829,47 +851,86 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         status: CapabilityStatus::Refused,
         clause: Some(&MODEL_WHEN_ATTRIBUTE),
         evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs"],
-        scope: "Refused by name; class-level polymorphism with a declared discriminator is supported instead.",
+        scope: "Refused by name: Ruby partitions XML elements and key-value occurrences from live mapping rules, and the Ruby v2 LML exporter drops the declaration (its validator has no rule key), so the portable contract has no spelling yet; use a declared discriminator (polymorphism).",
         aliases: &["when-attribute", "when_attribute", "when-attribute-partition"],
     },
     CapabilityEntry {
         id: "model.value-map",
         area: CapabilityArea::Model,
         title: "value_map conversions",
-        status: CapabilityStatus::Refused,
-        clause: Some(&MODEL_VALUE_MAP),
-        evidence: &["src/lml/validate/mod.rs", "src/plan/mod.rs"],
-        scope: "Refused by name at declaration and runtime override seams.",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &[
+            "src/contracts.rs",
+            "src/plan/mod.rs",
+            "src/portable/plan.rs",
+            "src/executor/hydrate.rs",
+            "src/executor/emit.rs",
+            "src/codecs/mod.rs",
+            "tests/portable.rs",
+            "tests/json.rs",
+            "tests/fixtures/render_policy_bundle.json",
+        ],
+        scope: "Ruby's v2 exporter resolves from/to value_map declarations into a rule `render` policy (nil/empty/default); the portable KV plan and generated JSON codecs execute that policy and match Ruby baseline cases. Static `value_map` from/to tables also execute on KV plan rows, and runtime override requests refuse with the named `kv.runtime_value_map_override` clause. A raw rule-level `value_map` key is not part of Ruby's v2 contract and refuses with `model.value-map` (a complete from/to map makes Ruby's v2 exporter raise KeyError).",
         aliases: &["value-map", "value_map", "value-map-override"],
     },
     CapabilityEntry {
         id: "model.inheritance-merge",
         area: CapabilityArea::Model,
         title: "Inheritance and mapping merge policy",
-        status: CapabilityStatus::Refused,
-        clause: Some(&MODEL_INHERITANCE_MERGE),
-        evidence: &["src/lml/validate/mod.rs"],
-        scope: "Refused by name; generated declarations are flat.",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &[
+            "src/lml/validate/mod.rs",
+            "src/lml/validate/mapping.rs",
+            "src/portable/plan.rs",
+            "tests/fixtures/inheritance_bundle.json",
+            "tests/portable.rs",
+        ],
+        scope: "Ruby class inheritance and mapping merge resolve before export: the Ruby v2 exporter flattens inherited attributes and rules into the child model declaration, which Rust validates, materializes, plans and emits (Ruby-matched fixture). Direct `inherits`/`parent`/`mapping_merge` declarations have no portable form and refuse by name with `model.inheritance-merge`; live Ruby class inheritance remains host-side.",
         aliases: &["inheritance", "mapping-merge", "mapping_merge", "inherits"],
     },
     CapabilityEntry {
         id: "model.evolution",
         area: CapabilityArea::Model,
         title: "Model evolution and versioning",
-        status: CapabilityStatus::Refused,
-        clause: Some(&MODEL_EVOLUTION),
-        evidence: &["src/lml/validate/mod.rs"],
-        scope: "Refused by name; schema versions are exact and evolution steps are not compiled.",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &[
+            "src/contracts.rs",
+            "src/lml/validate/mod.rs",
+            "src/lml/validate/graph.rs",
+            "src/portable/evolution.rs",
+            "src/portable/plan.rs",
+            "tests/portable.rs",
+            "tests/fixtures/evolution_bundle.json",
+            "tests/fixtures/evolution_cases.json",
+        ],
+        scope: "Declarative `evolution` descriptors (wire_rename, wire_move, wire_merge over hash values, wire_drop), evolution chains and the PortableRuntime evolve/evolve_json path execute and match Ruby baseline cases; the caller's source document is never mutated. Executable `wire_merge with:` blocks and `detect_version` blocks are Ruby-host-only and refuse by name (see model.evolution-executable).",
         aliases: &["evolution", "model-evolution", "versioning", "model-versions"],
+    },
+    CapabilityEntry {
+        id: "model.evolution-executable",
+        area: CapabilityArea::Model,
+        title: "Executable evolution hooks",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&MODEL_EVOLUTION_EXECUTABLE),
+        evidence: &["src/lml/validate/mod.rs", "tests/capability_parity.rs"],
+        scope: "Ruby-host-only: `wire_merge with:` blocks and `detect_version` blocks execute Ruby code; declare static wire steps instead.",
+        aliases: &["evolution-executable", "wire-merge-with", "detect-version"],
     },
     CapabilityEntry {
         id: "model.validation-framework",
         area: CapabilityArea::Model,
         title: "Validation profiles and reports",
-        status: CapabilityStatus::Refused,
-        clause: Some(&MODEL_VALIDATION_FRAMEWORK),
-        evidence: &["src/lml/validate/mod.rs"],
-        scope: "Refused by name; the Ruby profile/rule/report/remediation framework is not portable.",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &[
+            "src/validation.rs",
+            "tests/validation_framework.rs",
+            "tests/fixtures/validation_framework/expected.json",
+        ],
+        scope: "Portable `lutaml_rs::validation` ports the Ruby framework: Issue/LayerResult/Report/RemediationResult wire shapes (matched to Ruby baseline JSON), Context, Registry, YAML Profile loading and import/cycle resolution, the Rule and Remediation traits, validate/validate_with_profile and strict error aggregation. Ruby subclass file auto-discovery (`Registry.auto_discover`) is host-only; the LML document member `validation_framework` has no Ruby v2 slot and refuses with `model.validation-framework`.",
         aliases: &["validation-framework", "validation-profiles", "validation_profile", "remediation", "validations"],
     },
     CapabilityEntry {
@@ -1363,7 +1424,12 @@ pub fn refusal_clause(query: &str) -> Option<&'static RefusalClause> {
 
 /// The refused entry for a query, if any.
 pub fn refusal_for(query: &str) -> Option<&'static CapabilityEntry> {
-    lookup(query).filter(|entry| entry.status == CapabilityStatus::Refused)
+    lookup(query).filter(|entry| {
+        matches!(
+            entry.status,
+            CapabilityStatus::Refused | CapabilityStatus::RubyHostOnly
+        )
+    })
 }
 
 /// Resolve a clause id (or alias) to the static clause catalogue entry.
@@ -1578,7 +1644,10 @@ pub fn check_feature(feature: &str) -> Result<&'static CapabilityEntry, NamedRef
             format!("feature {feature} is not in the capability matrix"),
         )
     })?;
-    if entry.status == CapabilityStatus::Refused {
+    if matches!(
+        entry.status,
+        CapabilityStatus::Refused | CapabilityStatus::RubyHostOnly
+    ) {
         let clause = entry.clause.unwrap_or(&FORMAT_UNSUPPORTED);
         return Err(NamedRefusal::new(
             feature,
@@ -1597,7 +1666,10 @@ mod tests {
     fn each_refused_entry_has_a_unique_registered_clause() {
         let mut seen = std::collections::BTreeSet::new();
         for entry in all_capabilities() {
-            if entry.status == CapabilityStatus::Refused {
+            if matches!(
+                entry.status,
+                CapabilityStatus::Refused | CapabilityStatus::RubyHostOnly
+            ) {
                 let clause = entry
                     .clause
                     .unwrap_or_else(|| panic!("{} lacks clause", entry.id));

@@ -1,0 +1,35 @@
+{
+  "source": "Ruby baseline parityRender probe",
+  "cases": [
+    {
+      "id": "all-nil",
+      "input": "{\"a\":null,\"b\":null,\"c\":null}",
+      "json": "{\"a\":null}",
+      "xml": "<parityRender xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n  <a xsi:nil=\"true\"/>\n</parityRender>"
+    },
+    {
+      "id": "all-absent",
+      "input": "{}",
+      "json": "{\"a\":null}",
+      "xml": "<parityRender xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n  <a xsi:nil=\"true\"/>\n</parityRender>"
+    },
+    {
+      "id": "all-empty",
+      "input": "{\"a\":\"\",\"b\":\"\",\"c\":\"\"}",
+      "json": "{\"a\":\"\",\"c\":null}",
+      "xml": "<parityRender xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n  <a></a>\n  <c xsi:nil=\"true\"/>\n</parityRender>"
+    },
+    {
+      "id": "values",
+      "input": "{\"a\":\"x\",\"b\":\"y\",\"c\":\"z\"}",
+      "json": "{\"a\":\"x\",\"b\":\"y\",\"c\":\"z\"}",
+      "xml": "<parityRender>\n  <a>x</a>\n  <b>y</b>\n  <c>z</c>\n</parityRender>"
+    },
+    {
+      "id": "c-empty",
+      "input": "{\"c\":\"\"}",
+      "json": "{\"a\":null,\"c\":null}",
+      "xml": "<parityRender xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n  <a xsi:nil=\"true\"/>\n  <c xsi:nil=\"true\"/>\n</parityRender>"
+    }
+  ]
+}

@@ -247,7 +247,69 @@ pub fn nested_targets(bundle: &Bundle) -> BTreeSet<String> {
     }
     out
 }
+fn rules_target(rules: &[XmlRule], member: &str) -> bool {
+    rules.iter().any(|rule| {
+        rule.to == member
+            || rule
+                .members
+                .as_ref()
+                .is_some_and(|members| rules_target(members, member))
+    })
+}
 pub fn effective_discriminators(bundle: &Bundle) -> ContractResult<Bundle> {
+    // A key-value rule's `polymorphic_map` is a class-level discriminator for
+    // the model that declares it: every member of that type resolves its
+    // concrete class from the member document's discriminator key.
+    let mut class_maps: BTreeMap<String, Discriminator> = BTreeMap::new();
+    for (child_id, child) in &bundle.models {
+        let mut candidate: Option<Discriminator> = None;
+        for mapping in [
+            child.mappings.json.as_ref(),
+            child.mappings.yaml.as_ref(),
+            child.mappings.toml.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for rule in &mapping.rules {
+                let Some(map) = rule.polymorphic_map.as_ref().filter(|map| !map.is_empty()) else {
+                    continue;
+                };
+                let key = rule.key.first().cloned().unwrap_or_else(|| rule.to.clone());
+                let mut cases = BTreeMap::new();
+                for (value, class_path) in map {
+                    let target = bundle
+                        .resolve_model_class(class_path, &child.register)
+                        .ok_or_else(|| {
+                            error(
+                                ErrorReason::DanglingReference,
+                                child_id,
+                                &key,
+                                &format!("polymorphic_map class {class_path} is not in the bundle"),
+                            )
+                        })?;
+                    cases.insert(value.clone(), target.clone());
+                }
+                let disc = Discriminator {
+                    attribute: key,
+                    cases,
+                    strict: true,
+                };
+                if candidate.as_ref().is_some_and(|existing| existing != &disc) {
+                    return Err(error(
+                        ErrorReason::UnsupportedMapping,
+                        child_id,
+                        "",
+                        "class-level polymorphic_map disagrees across rules or formats",
+                    ));
+                }
+                candidate.get_or_insert(disc);
+            }
+        }
+        if let Some(disc) = candidate {
+            class_maps.insert(child_id.clone(), disc);
+        }
+    }
     let mut out = bundle.clone();
     for (id, m) in &mut out.models {
         let mut sources: Vec<(String, &'static str, Discriminator)> = Vec::new();
@@ -272,6 +334,30 @@ pub fn effective_discriminators(bundle: &Bundle) -> ContractResult<Bundle> {
                     .into_iter()
                     .map(|(f, d)| (attribute.name.clone(), f, d)),
             );
+            if let TypeRef::Model { id: target } = &attribute.value_type {
+                if let Some(class_map) = class_maps.get(target) {
+                    if let Some(xml) = &m.mappings.xml {
+                        if rules_target(&xml.rules, &attribute.name)
+                            || xml
+                                .sequence
+                                .as_ref()
+                                .is_some_and(|sequence| rules_target(sequence, &attribute.name))
+                        {
+                            return Err(error(
+                                ErrorReason::UnsupportedMapping,
+                                id,
+                                &attribute.name,
+                                "class-level polymorphic_map has no XML form; declare an XML discriminator on the rule",
+                            ));
+                        }
+                    }
+                    sources.push((
+                        attribute.name.clone(),
+                        "class polymorphic_map",
+                        class_map.clone(),
+                    ));
+                }
+            }
         }
         for attribute in &mut m.attributes {
             let mut all: Vec<(&'static str, Discriminator)> = Vec::new();
@@ -301,6 +387,21 @@ pub fn effective_discriminators(bundle: &Bundle) -> ContractResult<Bundle> {
                 && matches!(attribute.value_type, TypeRef::Model { .. })
             {
                 attribute.discriminator = Some(first);
+            }
+        }
+    }
+    // The hoisted key-value rule keeps its ordinary wire mapping; only the
+    // class-level dispatch metadata moved to the referencing attributes.
+    for m in out.models.values_mut() {
+        for mapping in [
+            &mut m.mappings.json,
+            &mut m.mappings.yaml,
+            &mut m.mappings.toml,
+        ] {
+            if let Some(mapping) = mapping {
+                for rule in &mut mapping.rules {
+                    rule.polymorphic_map = None;
+                }
             }
         }
     }
@@ -573,6 +674,7 @@ struct UnionPlan {
     tag_attribute: String,
     cases: Vec<UnionCase>,
     base_index: Option<usize>,
+    strict: bool,
 }
 struct UnionCase {
     tag: String,
@@ -1731,6 +1833,7 @@ fn plan_union(
         tag_attribute: d.attribute.clone(),
         cases,
         base_index,
+        strict: d.strict,
     })
 }
 /// Emit the closed union for one polymorphic attribute. The wire form is the
@@ -1778,9 +1881,15 @@ fn emit_union(output: &mut String, union: &UnionPlan, id: &str, has_sort: bool) 
         writeln!(output, "Some({}) => {{ {strip}Ok(Self::Case{index}(Box::new(serde_json::from_value(serde_json::Value::Object(payload)).map_err(serde::de::Error::custom)?))) }},", quote(&case.tag)).unwrap();
     }
     // An absent tag reads as the base case, matching the XML reader and Ruby.
-    match union.base_index {
-        Some(index) => writeln!(output, "None => {{ Ok(Self::Case{index}(Box::new(serde_json::from_value(serde_json::Value::Object(payload)).map_err(serde::de::Error::custom)?))) }},").unwrap(),
-        None => output.push_str("None => Err(serde::de::Error::custom(\"missing discriminator\")),\n"),
+    // A hoisted class-level polymorphic_map is strict: Ruby raises for a
+    // missing map key, even when the map also names the declared class.
+    if union.strict {
+        output.push_str("None => Err(serde::de::Error::custom(\"missing discriminator\")),\n");
+    } else {
+        match union.base_index {
+            Some(index) => writeln!(output, "None => {{ Ok(Self::Case{index}(Box::new(serde_json::from_value(serde_json::Value::Object(payload)).map_err(serde::de::Error::custom)?))) }},").unwrap(),
+            None => output.push_str("None => Err(serde::de::Error::custom(\"missing discriminator\")),\n"),
+        }
     }
     output.push_str("_ => Err(serde::de::Error::custom(\"unknown discriminator\")), } } }\n");
     writeln!(

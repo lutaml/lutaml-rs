@@ -24,29 +24,29 @@ directory: 40 type files and 19 format directories remain covered.
 `promotion_evidence` under the criteria below.
 
 |partial
-|81
+|84
 |Each names its open remainder and maps to a specific tracking issue in
 `tracking_issue`; builtin and restriction rows also link the open
 `builtin-follow-ups.adoc` card from `open_task`.
 
 |missing
 |13
-|`value-map`, `validation-framework`, `liquid`,
+|`type.metaschema-pattern`, `when-attribute`, `liquid`,
 `format.jsonld`, `format.yamlld`, `format.rdf`, `format.turtle`,
 `library.store`, `library.vformat`, `library.vcard`, `library.vobject`,
 `json.generator-options`, `adapters.engine-selection` — each maps to its
 specific tracking issue.
 
 |ruby-host-only
-|7
-|`type.uninitialized-class-guard`, `type.reference`, `custom-collections`,
-`transforms.ruby-proc`, `register.runtime`, `namespace.ruby-binding`,
-`library.native-bridge` — kept outside the pass denominator;
-`transforms.ruby-proc` has no tracking issue; `type.reference` resolves through
-the Ruby `Model::Store` with no declarative LML reference attribute.
+|12
+|`type.uninitialized-class-guard`, `custom-collections`, `transforms`,
+`transforms.ruby-proc`, `executable-default`, `custom-method`, `delegate`,
+`derived-attribute`, `evolution-executable`, `register.runtime`,
+`namespace.ruby-binding`, `library.native-bridge` — kept outside the pass
+denominator; `transforms.ruby-proc` has no tracking issue.
 |===
 
-Total: 103 features. The 94 partial and missing rows are mapped to the
+Total: 111 features. The 97 partial and missing rows are mapped to the
 specific capability issues #113–#136 and #138–#160; #106 is a consumer
 integration request (external `model_schema.json` lowering) and has no
 inventory row. See <<tracking-issue-map>> for the issue-to-feature mapping.
@@ -272,12 +272,9 @@ from rust-lml, the public artifact API, and its offline Cargo build/cache.
 Dependencies must be available locally (run `cargo fetch` if needed).
 
 Results are written to `target/parity/report.json` and
-`target/parity/summary.md`. The report includes all 32 vendored corpus case IDs
-plus the supplemental package cases (including the `builtin-scalars` package
-replayed from `tests/fixtures/builtin_scalars_corpus.json`, which records JSON
-and XML round trips for the builtin scalar codecs from the pinned Ruby
-baseline), actually executed IDs, individual failures, profiles, source
-revisions, and all inventory feature IDs. IDs in the report are qualified by package to avoid
+`target/parity/summary.md`. The report includes all 32 expected case IDs,
+actually executed IDs, individual failures, profiles, source revisions, and all
+inventory feature IDs. IDs in the report are qualified by package to avoid
 collisions. Every indexed case is required for its declared wire profile;
 unsupported formats and generation failures are failed, unexecuted cases.
 Exporter refusals are retained against their inventory features and also count
@@ -407,7 +404,7 @@ not a parity-inventory feature.
 |`model-formats.adoc`
 
 |#131
-|—
+|`when-attribute`
 |`when_attribute` refusal, `model-formats.adoc`.
 
 |#132
@@ -419,11 +416,11 @@ not a parity-inventory feature.
 |`model-formats.adoc`
 
 |#134
-|—
+|`executable-default`, `custom-method`, `delegate`, `derived-attribute`
 |Executable/host-backed model constructs, `model-formats.adoc`.
 
 |#135
-|—
+|`inheritance-merge`, `evolution`, `evolution-executable`
 |Inheritance merge and model evolution, `model-formats.adoc`.
 
 |#136
@@ -540,30 +537,19 @@ Feature IDs read from lutaml-rs `docs/parity/inventory.yaml` @
 The exporter index retains its original inventory revision; the harness validates
 all exported tags and refusals against this checkout's authoritative inventory.
 The 2026-12-31 refresh changed baseline, status, tracking and promotion-evidence
-fields only: feature IDs and vendored corpus bytes are unchanged.
+fields only: feature IDs and vendored corpus bytes are unchanged. The
+model-semantics classification update adds rows for `when-attribute`,
+`executable-default`, `custom-method`, `delegate`, `derived-attribute`,
+`inheritance-merge`, `evolution` and `evolution-executable`; existing feature
+IDs and vendored corpus bytes are unchanged.
 The older core/preservation packages have no tags, so `tests/support/parity.rs`
 contains explicit case-to-inventory associations. Unknown new cases or tags fail
 validation; this association table is not a replacement inventory.
-
-The builtin and restriction parity cases in
-`tests/fixtures/builtin_parity_corpus.json` are a checked-in supplemental Ruby
-fixture replayed by `tests/support/parity_builtins.rs` through the same c3
-harness; `tests/fixtures/builtin_parity_oracle.rb` records the Ruby model
-definitions and produced the corpus against the pinned `v0.12.73` baseline
-(`e8da9859c01dfe0634dd925493380293795aa9e3`). The fixture declares its own
-`source_revision`; it does not change the vendored `c2` corpus bytes.
 
 Never hand-edit the generated corpus files. In a Ruby checkout regenerate them
 with `bundle exec ruby scripts/lml/export_conformance.rb`,
 `bundle exec ruby scripts/lml/export_preservation.rb`, and
 `bundle exec ruby scripts/lml/export_parity_corpus.rb --inventory /path/to/lutaml-rs`.
-`tests/fixtures/builtin_scalars_corpus.json` is a checked-in supplemental
-fixture generated from the pinned Ruby baseline with `TZ=UTC`: it records the
-Ruby model JSON and XML round trips plus the type-level cast/serialize and
-`valid?` verdicts for each builtin scalar vector (with per-file producer
-hashes). `tests/builtins_parity.rs` checks the lexical verdicts and the
-`builtin-scalars` package in `tests/parity.rs` replays the wire cases.
-
 Review and commit the exporter output in that repository first. To refresh the
 vendored bytes and their provenance from an approved commit, run this from the
 Rust checkout (set the three inputs to the reviewed revisions and checkout):
