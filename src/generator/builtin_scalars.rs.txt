@@ -3,7 +3,7 @@
 // builtin cast pipeline.
 macro_rules! __lml_scalar {
     ($name:ident, $kind:expr) => {
-        #[derive(Clone, Debug, PartialEq, Eq)]
+        #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
         pub struct $name(String);
         impl $name {
             pub fn parse(text: &str) -> Result<Self, &'static str> {

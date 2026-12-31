@@ -43,7 +43,38 @@
           "collection": {"min": 0, "max": null, "sort": {"by": "rank", "direction": "asc", "ties": "input_order", "missing": "last"}}
         }
       ],
-      "mappings": {"json": {"rules": [{"key": ["items"], "to": "items"}]}}
+      "mappings": {
+        "json": {"rules": [{"key": ["items"], "to": "items"}]},
+        "xml": {
+          "namespace": {"mode": "inherit"},
+          "root": {"element": "numeric-items"},
+          "rules": [
+            {"kind": "element", "name": ["item"], "to": "items", "namespace": {"mode": "inherit"}}
+          ]
+        }
+      }
+    },
+    "TokenItems@default": {
+      "lml": 2,
+      "model": "TokenItems",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "items",
+          "type": {"kind": "model", "id": "SortItem@default"},
+          "collection": {"min": 0, "max": null, "sort": {"by": "code", "direction": "asc", "ties": "input_order", "missing": "last"}}
+        }
+      ],
+      "mappings": {
+        "json": {"rules": [{"key": ["items"], "to": "items"}]},
+        "xml": {
+          "namespace": {"mode": "inherit"},
+          "root": {"element": "token-items"},
+          "rules": [
+            {"kind": "element", "name": ["item"], "to": "items", "namespace": {"mode": "inherit"}}
+          ]
+        }
+      }
     },
     "SortItem@default": {
       "lml": 2,
@@ -53,20 +84,24 @@
         {"name": "id", "type": {"kind": "builtin", "name": "string"}},
         {"name": "name", "type": {"kind": "builtin", "name": "string"}},
         {"name": "description", "type": {"kind": "builtin", "name": "string"}},
-        {"name": "rank", "type": {"kind": "builtin", "name": "integer"}}
+        {"name": "rank", "type": {"kind": "builtin", "name": "integer"}},
+        {"name": "code", "type": {"kind": "builtin", "name": "token"}}
       ],
       "mappings": {
         "json": {"rules": [
           {"key": ["id"], "to": "id", "render": {"nil": true}},
           {"key": ["name"], "to": "name"},
           {"key": ["description"], "to": "description"},
-          {"key": ["rank"], "to": "rank"}
+          {"key": ["rank"], "to": "rank"},
+          {"key": ["code"], "to": "code"}
         ]},
         "xml": {
           "namespace": {"mode": "inherit"},
           "rules": [
             {"kind": "attribute", "name": ["id"], "to": "id", "namespace": {"mode": "inherit"}},
-            {"kind": "attribute", "name": ["name"], "to": "name", "namespace": {"mode": "inherit"}}
+            {"kind": "attribute", "name": ["name"], "to": "name", "namespace": {"mode": "inherit"}},
+            {"kind": "attribute", "name": ["code"], "to": "code", "namespace": {"mode": "inherit"}},
+            {"kind": "attribute", "name": ["rank"], "to": "rank", "namespace": {"mode": "inherit"}}
           ]
         }
       }

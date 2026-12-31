@@ -85,8 +85,11 @@ pub fn inventory(bytes: &[u8]) -> Result<Value> {
         ) {
             return Err(format!("invalid inventory status for {id}"));
         }
-        for key in ["area", "scope", "open_task"] {
+        for key in ["area", "scope", "open_task", "tracking_issue"] {
             text(row, key)?;
+        }
+        if text(row, "status")? == "passing" && row["promotion_evidence"].is_null() {
+            return Err(format!("passing feature {id} lacks promotion_evidence"));
         }
     }
     if ids.is_empty() {
