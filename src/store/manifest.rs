@@ -37,11 +37,12 @@ impl ManifestEntry {
     pub fn digest_for(body: &[u8]) -> String {
         let mut hasher = Sha256::new();
         hasher.update(body);
-        let hex: String = hasher
-            .finalize()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        use std::fmt::Write;
+        let digest = hasher.finalize();
+        let mut hex = String::with_capacity(digest.len() * 2);
+        for byte in digest {
+            let _ = write!(hex, "{byte:02x}");
+        }
         format!("sha256:{hex}")
     }
 

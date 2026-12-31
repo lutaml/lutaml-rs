@@ -49,11 +49,12 @@ pub fn digest(value: &Value) -> String {
     let bytes = canonical_bytes(value);
     let mut hasher = Sha256::new();
     hasher.update(&bytes);
-    let hex: String = hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    use std::fmt::Write;
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        let _ = write!(hex, "{byte:02x}");
+    }
     format!("sha256:{hex}")
 }
 
