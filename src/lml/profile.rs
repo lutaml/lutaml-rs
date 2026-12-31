@@ -173,6 +173,7 @@ impl LmlProfile {
         }
         let instance = instances
             .first()
+            .copied()
             .ok_or_else(|| ProfileDiagnostic::new("LML-PROF-MANIFEST-INVALID", "no <prefix>::Profile profile manifest instance is declared").to_lml_error())?;
         Ok(build_profile(instance))
     }
@@ -182,7 +183,7 @@ impl LmlProfile {
     /// while still reporting them).
     pub fn manifests_from_document(document: &LmlDocument) -> (Vec<LmlProfile>, Vec<ProfileDiagnostic>) {
         let instances = manifest_instances(document);
-        let profiles = instances.iter().map(build_profile).collect();
+        let profiles = instances.iter().map(|instance| build_profile(instance)).collect();
         (profiles, diagnostics_for(document, false))
     }
 
@@ -943,21 +944,11 @@ fn diagnostics_for(document: &LmlDocument, require_manifest: bool) -> Vec<Profil
 fn instance_diagnostics(instance: &LmlInstance) -> Vec<ProfileDiagnostic> {
     let mut diagnostics = Vec::new();
     let label = instance_label(instance);
-    let fields: Vec<(&str, &LmlAttribute)> = instance
-        .attributes
-        .iter()
-        .filter_map(|attribute| attribute.name.as_deref().map(|name| (name, attribute)))
-        .collect();
-    let field = |name: &str| fields.iter().find(|(key, _)| *key == name).map(|(_, value)| *value);
-    let span = |name: &str| {
-        field(name)
-            .and_then(|attribute| attribute.source_position())
-            .or_else(|| instance.position.as_ref().and_then(SourcePosition::span))
-    };
     let instance_span = instance.position.as_ref().and_then(SourcePosition::span);
+    let span = |name: &str| field_span(instance, name);
     let require_field = |diagnostics: &mut Vec<ProfileDiagnostic>, name: &str| {
         let value = attribute_string(instance, name);
-        if value.trim().is_empty() || field(name).is_none() {
+        if value.trim().is_empty() || field_node(instance, name).is_none() {
             diagnostics.push(
                 ProfileDiagnostic::new(
                     "LML-PROF-MANIFEST-INVALID",
@@ -1121,6 +1112,19 @@ fn instance_label(instance: &LmlInstance) -> String {
         Some(name) if !name.is_empty() => format!("'{name}'"),
         _ => format!("'{}'", instance.r#type.as_deref().unwrap_or("")),
     }
+}
+
+fn field_node<'a>(instance: &'a LmlInstance, name: &str) -> Option<&'a LmlAttribute> {
+    instance
+        .attributes
+        .iter()
+        .find(|attribute| attribute.name.as_deref() == Some(name))
+}
+
+fn field_span(instance: &LmlInstance, name: &str) -> Option<SourceSpan> {
+    field_node(instance, name)
+        .and_then(|attribute| attribute.source_position())
+        .or_else(|| instance.position.as_ref().and_then(SourcePosition::span))
 }
 
 fn attribute_node<'a>(instance: &'a LmlInstance, name: &str) -> Option<&'a LmlAttribute> {
