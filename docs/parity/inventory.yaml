@@ -411,6 +411,7 @@ features:
       test_cases:
         - "tests/collections_lazy.rs::unread_collections_stay_absent_and_initialize_empty_is_isolated_per_instance"
         - "tests/collections_lazy.rs::custom_collection_classes_require_a_trusted_binding_and_stay_host_bound"
+        - "tests/collection_sorting.rs::generated_lml_codecs_apply_declared_collection_sorting"
         - "tests/parity.rs::replay_corpus (preservation/cardinality-*, preservation/state-absent)"
       commands:
         - "cargo test --locked --features xml --test parity replay_corpus"
@@ -685,6 +686,7 @@ features:
       test_cases:
         - "tests/register_resolution.rs::attribute_and_mapping_discriminators_resolve_the_same_case"
         - "tests/register_resolution.rs::rejects_invalid_substitutions_and_ruby_runtime_declarations"
+        - "tests/register_resolution.rs::ruby_substitution_fixture_selects_the_enhanced_contact_mapping"
         - "tests/support/parity_collections.rs::substitution_package (substitution-json)"
         - "tests/parity.rs::replay_corpus"
         - "tests/type_resolution.rs::substitutions_apply_after_resolution_and_are_last_wins"

@@ -58,7 +58,7 @@ pub(super) fn numeric_member(out: &mut String, a: &Attribute, id: &str, encode: 
 }
 
 pub(super) fn finish(
-    _bundle: &Bundle,
+    bundle: &Bundle,
     names: &BTreeMap<String, String>,
     shared: String,
 ) -> ContractResult<SourceMap> {
@@ -68,6 +68,17 @@ pub(super) fn finish(
         "// Generated model-specific YAML codecs.\n#[allow(unused_imports)]\nuse super::{{contracts, models, values}};\n#[allow(dead_code)]\nmod mapping {{\n{shared}\n"
     );
     out.push_str(RUNTIME);
+    let sort = crate::generator::has_collection_sort(bundle);
+    let sort_read = if sort {
+        "model.__lml_sort_collections();"
+    } else {
+        ""
+    };
+    let sort_write = if sort {
+        "let mut sorted = model.clone(); sorted.__lml_sort_collections(); let model = &sorted;"
+    } else {
+        ""
+    };
     for (id, name) in names {
         let id = q(id);
         writeln!(
@@ -78,7 +89,7 @@ fn decode_yaml_{name}(wire: yeptris::Value) -> ContractResult<{name}> {{
     let data = decode_{name}(from_yaml(wire, {id})?, true).map_err(yaml_error)?;
     let mut model: {name} = serde_json::from_value(data).map_err(|e| yaml_failure({id}, "/input", e))?;
     model.apply_defaults().map_err(|e| yaml_error(failure(ErrorReason::InvalidDocument, e.model_id, e.attribute, "/input", e.reason)))?;
-    model.validate_shape().map_err(|e| yaml_error(failure(ErrorReason::InvalidDocument, e.model_id, e.attribute, "/input", e.reason)))?;
+    {sort_read}model.validate_shape().map_err(|e| yaml_error(failure(ErrorReason::InvalidDocument, e.model_id, e.attribute, "/input", e.reason)))?;
     Ok(model)
 }}
 #[allow(non_snake_case)]
@@ -92,7 +103,7 @@ pub fn read_{name}_yaml(input: &str) -> ContractResult<{name}> {{
 }}
 #[allow(non_snake_case)]
 pub fn write_{name}_yaml(model: &{name}) -> ContractResult<String> {{
-    model.validate_shape().map_err(|e| yaml_error(failure(ErrorReason::InvalidDocument, e.model_id, e.attribute, "/output", e.reason)))?;
+    {sort_write}model.validate_shape().map_err(|e| yaml_error(failure(ErrorReason::InvalidDocument, e.model_id, e.attribute, "/output", e.reason)))?;
     let data = serde_json::to_value(model).map_err(|e| yaml_failure({id}, "/output", e))?;
     let wire = encode_{name}(data, true).map_err(yaml_error)?;
     let value = to_yaml(wire, {id})?;

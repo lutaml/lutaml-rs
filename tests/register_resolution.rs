@@ -157,3 +157,29 @@ fn rejects_invalid_substitutions_and_ruby_runtime_declarations() {
         assert_eq!(error.location, location);
     }
 }
+
+#[test]
+fn ruby_substitution_fixture_selects_the_enhanced_contact_mapping() {
+    // Expected output produced by Ruby lutaml v0.12.73
+    // (spec/lutaml/model/register_key_value_spec.rb enhanced-contact case).
+    let bundle = include_bytes!("fixtures/type_substitution.json");
+    support::run_consumer(
+        "type-substitution-consumer",
+        bundle,
+        &[],
+        r##"
+#[test]
+fn ruby_oracle_substitution() {
+    use json_codecs::*;
+    let input = r#"{"contactInfo":{"phoneNumber":"555-5678","email":"jane@example.com","isPrimary":true}}"#;
+    let model = read_Person_json_ruby(input).unwrap();
+    let output = write_Person_json_ruby(&model).unwrap();
+    assert_eq!(output, input);
+    let model = read_Person_json(input).unwrap();
+    assert_eq!(write_Person_json(&model).unwrap(), input);
+}
+"##,
+        "",
+        &TypeBindings::new(),
+    );
+}
