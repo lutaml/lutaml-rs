@@ -16,9 +16,9 @@ pub mod include;
 pub mod live;
 pub mod model_schema;
 pub mod parse;
-pub mod profile;
 #[cfg(all(feature = "grammar", not(test)))]
 pub mod parser;
+pub mod profile;
 pub mod ruby_source;
 pub mod runtime;
 pub mod schema;

@@ -29,13 +29,19 @@ fn builtin_registry_exposes_the_reserved_profiles() {
     assert_eq!(primmel.namespace, "primmel");
     assert_eq!(primmel.uri, "urn:primmel:vocab:");
     assert_eq!(primmel.evaluator.as_deref(), Some("primmel-runtime"));
-    assert_eq!(primmel.constructs, vec!["primmel::Check", "primmel::Requirement"]);
+    assert_eq!(
+        primmel.constructs,
+        vec!["primmel::Check", "primmel::Requirement"]
+    );
 
     let selagraph = registry.resolve("selagraph", Some("1.0")).unwrap();
     assert_eq!(selagraph.namespace, "selm");
     assert_eq!(selagraph.uri, "https://www.selagraph.org/ns/selm#");
     assert_eq!(selagraph.evaluator.as_deref(), Some("selagraph-engine"));
-    assert_eq!(selagraph.constructs, vec!["selm::Document", "selm::Section"]);
+    assert_eq!(
+        selagraph.constructs,
+        vec!["selm::Document", "selm::Section"]
+    );
 
     let declaration = registry.capability_declaration();
     assert_eq!(
@@ -55,8 +61,8 @@ fn profile_fixtures_match_ruby_goldens_and_are_fixed_points() {
     for relative in expectations["positive"].as_array().unwrap() {
         let relative = relative.as_str().unwrap();
         let source = read_fixture(&format!("profiles/{relative}"));
-        let document = parse_lml(&source)
-            .unwrap_or_else(|error| panic!("cannot parse {relative}: {error}"));
+        let document =
+            parse_lml(&source).unwrap_or_else(|error| panic!("cannot parse {relative}: {error}"));
         let canonical = format_canonical(&document);
         assert_eq!(
             canonical,
@@ -70,10 +76,18 @@ fn profile_fixtures_match_ruby_goldens_and_are_fixed_points() {
         );
         let reparsed = parse_lml(&canonical)
             .unwrap_or_else(|error| panic!("cannot reparse canonical {relative}: {error}"));
-        assert_eq!(format_canonical(&reparsed), canonical, "canonical fixed point {relative}");
+        assert_eq!(
+            format_canonical(&reparsed),
+            canonical,
+            "canonical fixed point {relative}"
+        );
         let from_json = from_json(&to_json(&document).unwrap())
             .unwrap_or_else(|error| panic!("cannot read JSON transfer {relative}: {error}"));
-        assert_eq!(format_canonical(&from_json), canonical, "JSON roundtrip {relative}");
+        assert_eq!(
+            format_canonical(&from_json),
+            canonical,
+            "JSON roundtrip {relative}"
+        );
     }
 }
 
@@ -84,8 +98,8 @@ fn construct_fixtures_match_ruby_goldens_and_are_fixed_points() {
     for relative in expectations["fixtures"].as_array().unwrap() {
         let relative = relative.as_str().unwrap();
         let source = read_fixture(&format!("constructs/{relative}"));
-        let document = parse_lml(&source)
-            .unwrap_or_else(|error| panic!("cannot parse {relative}: {error}"));
+        let document =
+            parse_lml(&source).unwrap_or_else(|error| panic!("cannot parse {relative}: {error}"));
         let canonical = format_canonical(&document);
         assert_eq!(
             canonical,
@@ -99,7 +113,11 @@ fn construct_fixtures_match_ruby_goldens_and_are_fixed_points() {
         );
         let reparsed = parse_lml(&canonical)
             .unwrap_or_else(|error| panic!("cannot reparse canonical {relative}: {error}"));
-        assert_eq!(format_canonical(&reparsed), canonical, "canonical fixed point {relative}");
+        assert_eq!(
+            format_canonical(&reparsed),
+            canonical,
+            "canonical fixed point {relative}"
+        );
     }
 }
 
@@ -183,5 +201,8 @@ fn runtime_profile_api_matches_the_ruby_engine() {
     let profile = manifest.validate_profile_manifest().unwrap();
     assert_eq!(profile.name, "primmel");
     assert_eq!(profile.version, "1.0");
-    assert_eq!(manifest.profile("primmel").unwrap().uri, "urn:primmel:vocab:");
+    assert_eq!(
+        manifest.profile("primmel").unwrap().uri,
+        "urn:primmel:vocab:"
+    );
 }

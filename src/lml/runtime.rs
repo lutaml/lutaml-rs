@@ -344,7 +344,9 @@ impl LmlRuntime {
 
     /// The first inline profile manifest named `name`.
     pub fn profile(&self, name: &str) -> Option<LmlProfile> {
-        self.profiles().into_iter().find(|profile| profile.name == name)
+        self.profiles()
+            .into_iter()
+            .find(|profile| profile.name == name)
     }
 
     /// The document's parsed profile requirements (`require "<profile>/<version>"`).

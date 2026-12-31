@@ -171,19 +171,27 @@ impl LmlProfile {
         if let Some(first) = diagnostics.iter().find(|diagnostic| diagnostic.is_error()) {
             return Err(first.to_lml_error());
         }
-        let instance = instances
-            .first()
-            .copied()
-            .ok_or_else(|| ProfileDiagnostic::new("LML-PROF-MANIFEST-INVALID", "no <prefix>::Profile profile manifest instance is declared").to_lml_error())?;
+        let instance = instances.first().copied().ok_or_else(|| {
+            ProfileDiagnostic::new(
+                "LML-PROF-MANIFEST-INVALID",
+                "no <prefix>::Profile profile manifest instance is declared",
+            )
+            .to_lml_error()
+        })?;
         Ok(build_profile(instance))
     }
 
     /// Every manifest instance declared by the document, leniently (diagnostics
     /// are returned separately so a caller can preserve malformed manifests
     /// while still reporting them).
-    pub fn manifests_from_document(document: &LmlDocument) -> (Vec<LmlProfile>, Vec<ProfileDiagnostic>) {
+    pub fn manifests_from_document(
+        document: &LmlDocument,
+    ) -> (Vec<LmlProfile>, Vec<ProfileDiagnostic>) {
         let instances = manifest_instances(document);
-        let profiles = instances.iter().map(|instance| build_profile(instance)).collect();
+        let profiles = instances
+            .iter()
+            .map(|instance| build_profile(instance))
+            .collect();
         (profiles, diagnostics_for(document, false))
     }
 
@@ -391,10 +399,13 @@ impl ProfileRegistry {
         if let Some(first) = diagnostics.iter().find(|diagnostic| diagnostic.is_error()) {
             return Err(first.to_lml_error());
         }
-        if let Some(existing) = self.profiles.iter().find(|entry| {
-            entry.name == profile.name && entry.version == profile.version
-        }) {
-            let message = if existing.uri == profile.uri && existing.namespace == profile.namespace {
+        if let Some(existing) = self
+            .profiles
+            .iter()
+            .find(|entry| entry.name == profile.name && entry.version == profile.version)
+        {
+            let message = if existing.uri == profile.uri && existing.namespace == profile.namespace
+            {
                 format!(
                     "profile '{}' version '{}' is already registered",
                     profile.name, profile.version
@@ -405,11 +416,9 @@ impl ProfileRegistry {
                     profile.name, profile.version, existing.namespace, existing.uri
                 )
             };
-            return Err(
-                LmlError::validation(message)
-                    .with_code("LML-PROF-CONFLICT")
-                    .with_span(profile.span),
-            );
+            return Err(LmlError::validation(message)
+                .with_code("LML-PROF-CONFLICT")
+                .with_span(profile.span));
         }
         if let Some(conflict) = self.profiles.iter().find(|entry| {
             entry.name == profile.name
@@ -434,7 +443,11 @@ impl ProfileRegistry {
     }
 
     pub fn profile_names(&self) -> Vec<String> {
-        let mut names: Vec<String> = self.profiles.iter().map(|profile| profile.name.clone()).collect();
+        let mut names: Vec<String> = self
+            .profiles
+            .iter()
+            .map(|profile| profile.name.clone())
+            .collect();
         names.sort();
         names.dedup();
         names
@@ -464,9 +477,9 @@ impl ProfileRegistry {
                 .into_iter()
                 .find(|profile| LmlProfile::version_match(&profile.version, version));
         }
-        candidates.into_iter().max_by(|a, b| {
-            version_key(&a.version).cmp(&version_key(&b.version))
-        })
+        candidates
+            .into_iter()
+            .max_by(|a, b| version_key(&a.version).cmp(&version_key(&b.version)))
     }
 
     /// Resolve a parsed requirement.
@@ -650,10 +663,7 @@ pub fn resolve_profile_requirements(
 
     check_reserved_namespaces(document, &mut diagnostics);
     for profile in &manifest_profiles {
-        if capabilities
-            .iter()
-            .any(|entry| entry.name == profile.name)
-        {
+        if capabilities.iter().any(|entry| entry.name == profile.name) {
             continue;
         }
         let mut entry = registry.capability_for(profile, false);
@@ -685,9 +695,7 @@ fn parse_requirements(
         } else if ProfileRequirement::looks_like(text, &known_names) {
             diagnostics.push(ProfileDiagnostic::new(
                 "LML-PROF-UNKNOWN-PROFILE",
-                format!(
-                    "profile requirement '{text}' is not of the form \"<profile>/<version>\""
-                ),
+                format!("profile requirement '{text}' is not of the form \"<profile>/<version>\""),
             ));
         }
     }
@@ -701,7 +709,10 @@ fn deduplicate_requirements(
     let mut seen: Vec<ProfileRequirement> = Vec::new();
     let mut unique = Vec::new();
     for requirement in requirements {
-        if let Some(previous) = seen.iter().find(|entry| entry.profile == requirement.profile) {
+        if let Some(previous) = seen
+            .iter()
+            .find(|entry| entry.profile == requirement.profile)
+        {
             let message = if previous.version == requirement.version {
                 format!("profile '{requirement}' is required more than once")
             } else {
@@ -729,14 +740,20 @@ fn check_manifest_conflicts(
     registry: &ProfileRegistry,
     diagnostics: &mut Vec<ProfileDiagnostic>,
 ) {
-    let mut names: Vec<String> = manifests.iter().map(|profile| profile.name.clone()).collect();
+    let mut names: Vec<String> = manifests
+        .iter()
+        .map(|profile| profile.name.clone())
+        .collect();
     names.sort();
     names.dedup();
     for name in names {
         if name.is_empty() {
             continue;
         }
-        let entries: Vec<&LmlProfile> = manifests.iter().filter(|entry| entry.name == name).collect();
+        let entries: Vec<&LmlProfile> = manifests
+            .iter()
+            .filter(|entry| entry.name == name)
+            .collect();
         let mut versions: Vec<String> = entries.iter().map(|entry| entry.version.clone()).collect();
         versions.sort();
         versions.dedup();
@@ -815,7 +832,9 @@ fn check_namespace_declaration(
             "LML-PROF-CONFLICT",
             format!(
                 "namespace '{}' declares URI '{uri}' but profile '{}' binds '{}'",
-                declared.name.as_deref().unwrap_or(""), profile.name, profile.uri
+                declared.name.as_deref().unwrap_or(""),
+                profile.name,
+                profile.uri
             ),
         )
         .with_profile(profile.name.clone())
@@ -825,7 +844,10 @@ fn check_namespace_declaration(
 }
 
 fn check_reserved_namespaces(document: &LmlDocument, diagnostics: &mut Vec<ProfileDiagnostic>) {
-    let reported: Vec<String> = diagnostics.iter().map(|entry| entry.message.clone()).collect();
+    let reported: Vec<String> = diagnostics
+        .iter()
+        .map(|entry| entry.message.clone())
+        .collect();
     for namespace in &document.namespaces {
         let name = namespace.name.as_deref().unwrap_or("");
         let prefix = namespace.prefix.as_deref().unwrap_or("");
@@ -847,9 +869,8 @@ fn check_reserved_namespaces(document: &LmlDocument, diagnostics: &mut Vec<Profi
         if reported.contains(&message) {
             continue;
         }
-        diagnostics.push(
-            ProfileDiagnostic::new("LML-PROF-CONFLICT", message).with_span(namespace.span()),
-        );
+        diagnostics
+            .push(ProfileDiagnostic::new("LML-PROF-CONFLICT", message).with_span(namespace.span()));
     }
 }
 
@@ -915,7 +936,8 @@ fn build_profile(instance: &LmlInstance) -> LmlProfile {
         version: attribute_string(instance, "version"),
         namespace: attribute_string(instance, "namespace"),
         uri: attribute_string(instance, "uri"),
-        evaluator: attribute_node(instance, "evaluator").map(|_| attribute_string(instance, "evaluator")),
+        evaluator: attribute_node(instance, "evaluator")
+            .map(|_| attribute_string(instance, "evaluator")),
         constructs,
         span: instance.position.as_ref().and_then(SourcePosition::span),
     }
@@ -1039,7 +1061,9 @@ fn instance_diagnostics(instance: &LmlInstance) -> Vec<ProfileDiagnostic> {
                 diagnostics.push(
                     ProfileDiagnostic::new(
                         "LML-PROF-MANIFEST-INVALID",
-                        format!("profile manifest {label} constructs must be a list of construct names"),
+                        format!(
+                            "profile manifest {label} constructs must be a list of construct names"
+                        ),
                     )
                     .with_span(span("constructs").or(instance_span)),
                 );
@@ -1050,7 +1074,9 @@ fn instance_diagnostics(instance: &LmlInstance) -> Vec<ProfileDiagnostic> {
             diagnostics.push(
                 ProfileDiagnostic::new(
                     "LML-PROF-MANIFEST-INVALID",
-                    format!("profile manifest {label} constructs must be a list of construct names"),
+                    format!(
+                        "profile manifest {label} constructs must be a list of construct names"
+                    ),
                 )
                 .with_span(span("constructs").or(instance_span)),
             );
@@ -1079,12 +1105,17 @@ fn duplicate_manifest_diagnostics(instances: &[&LmlInstance]) -> Vec<ProfileDiag
         if name.is_empty() {
             continue;
         }
-        let group: Vec<&(String, String, Option<SourceSpan>)> =
-            entries.iter().filter(|(entry, _, _)| *entry == name).collect();
+        let group: Vec<&(String, String, Option<SourceSpan>)> = entries
+            .iter()
+            .filter(|(entry, _, _)| *entry == name)
+            .collect();
         if group.len() <= 1 {
             continue;
         }
-        let mut versions: Vec<String> = group.iter().map(|(_, version, _)| version.clone()).collect();
+        let mut versions: Vec<String> = group
+            .iter()
+            .map(|(_, version, _)| version.clone())
+            .collect();
         versions.sort();
         versions.dedup();
         let message = if versions.len() > 1 {
@@ -1156,9 +1187,9 @@ fn reserved_uri(namespace: &str) -> Option<&'static str> {
 
 fn version_pattern(text: &str) -> bool {
     !text.is_empty()
-        && text.split('.').all(|part| {
-            !part.is_empty() && part.chars().all(|ch| ch.is_ascii_digit())
-        })
+        && text
+            .split('.')
+            .all(|part| !part.is_empty() && part.chars().all(|ch| ch.is_ascii_digit()))
 }
 
 fn namespace_pattern(text: &str) -> bool {
