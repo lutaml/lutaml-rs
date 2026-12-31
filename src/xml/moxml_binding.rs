@@ -232,11 +232,7 @@ impl Doc {
         }
     }
 
-    fn hash_children(
-        &self,
-        ord: usize,
-        row: &ElementRow,
-    ) -> Result<Vec<(String, HashNode)>, ()> {
+    fn hash_children(&self, ord: usize, row: &ElementRow) -> Result<Vec<(String, HashNode)>, ()> {
         if !row.attributes.is_empty() {
             return Err(());
         }

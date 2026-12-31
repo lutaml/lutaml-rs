@@ -1262,7 +1262,8 @@ pub static EXECUTION_CAPABILITIES: &[CapabilityEntry] = &[
 ];
 
 /// The supported plan formats in stable display order.
-pub static SUPPORTED_PLAN_FORMATS: &[&str] = &["xml", "json", "yaml", "yamls", "jsonl", "toml", "hash"];
+pub static SUPPORTED_PLAN_FORMATS: &[&str] =
+    &["xml", "json", "yaml", "yamls", "jsonl", "toml", "hash"];
 
 // ---- Lookup and refusal helpers ---------------------------------------------
 

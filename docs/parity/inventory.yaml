@@ -783,7 +783,7 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/145"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/145"
-    scope: "Generated model YAML reads and writes use optional yeptris with Psych-compatible YAML 1.1 scalar resolution (yes/no/on/off, y/n attribute casts, underscores, octal/hex, sexagesimal, dates, symbols), aliases/merge keys and a Psych-compatible block emitter; the pinned SampleModel YAML and defaults cases pass, and the model XML hash mapping is supported for artifact generation. Ruby-matched YAML 1.1 and Psych byte cases replay in tests/fixtures/format_parity/cases.json; local-timezone timestamp casting and non-finite float fields remain host boundaries."
+    scope: "Generated model YAML reads and writes use optional yeptris with Psych-compatible YAML 1.1 scalar resolution (yes/no/on/off, y/n attribute casts, underscores, octal/hex, sexagesimal, dates), aliases/merge keys and a Psych-compatible block emitter; the pinned SampleModel YAML and defaults cases pass, and the model XML hash mapping is supported for artifact generation. Ruby-matched YAML 1.1 and Psych byte cases replay in tests/fixtures/format_parity/cases.json; local-timezone timestamp casting and non-finite float fields remain host boundaries."
     rust_evidence: ["src/codecs/yaml.rs", "src/codecs/yaml_runtime.rs.txt", "src/lml/yaml.rs", "tests/yaml.rs", "tests/parity.rs", "tests/format_parity.rs"]
     ruby_directory: "lib/lutaml/yaml"
 

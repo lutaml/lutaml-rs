@@ -92,7 +92,7 @@ fn yaml11_is_time(s: &str) -> bool {
     if bytes.get(i) == Some(&b'-') {
         i += 1;
     }
-    if !matches!(bytes.get(i..i + 4), Some(_)) || !bytes[i..i + 4].iter().all(u8::is_ascii_digit) {
+    if bytes.get(i..i + 4).is_none() || !bytes[i..i + 4].iter().all(u8::is_ascii_digit) {
         return false;
     }
     i += 4;
@@ -130,7 +130,7 @@ fn yaml11_is_time(s: &str) -> bool {
         return false;
     }
     i += 1;
-    if !matches!(bytes.get(i..i + 2), Some(_)) || !bytes[i..i + 2].iter().all(u8::is_ascii_digit)
+    if bytes.get(i..i + 2).is_none() || !bytes[i..i + 2].iter().all(u8::is_ascii_digit)
     {
         return false;
     }
@@ -139,7 +139,7 @@ fn yaml11_is_time(s: &str) -> bool {
         return false;
     }
     i += 1;
-    if !matches!(bytes.get(i..i + 2), Some(_)) || !bytes[i..i + 2].iter().all(u8::is_ascii_digit)
+    if bytes.get(i..i + 2).is_none() || !bytes[i..i + 2].iter().all(u8::is_ascii_digit)
     {
         return false;
     }
@@ -925,7 +925,7 @@ fn yaml_fold_chars(
             let next = chars.get(index + 1).copied();
             if col > YAML_WIDTH && next.is_some() && next != Some(' ') && next != Some('\n') {
                 out.push('\n');
-                out.extend(std::iter::repeat(' ').take(cont_indent));
+                out.push_str(&" ".repeat(cont_indent));
                 col = cont_indent;
                 index += 1;
                 continue;
@@ -957,7 +957,7 @@ fn yaml_render_string(s: &str, start_col: usize, cont_indent: usize, fold: bool)
             if line.is_empty() {
                 out.push('\n');
             } else {
-                out.extend(std::iter::repeat(' ').take(cont_indent));
+                out.push_str(&" ".repeat(cont_indent));
                 out.push_str(line);
                 out.push('\n');
             }

@@ -138,9 +138,7 @@ fn toml_escape_basic(out: &mut String, c: char) {
         '\t' => out.push_str("\\t"),
         '\u{8}' => out.push_str("\\b"),
         '\u{c}' => out.push_str("\\f"),
-        c if (c as u32) < 0x20 || c as u32 == 0x7f => {
-            out.push_str(&format!("\\u{:04X}", c as u32))
-        }
+        c if (c as u32) < 0x20 || c as u32 == 0x7f => out.push_str(&format!("\\u{:04X}", c as u32)),
         c => out.push(c),
     }
 }
@@ -180,9 +178,7 @@ fn toml_multiline_basic(chars: &[char], start: usize) -> (String, usize) {
                     out.push('u');
                 }
                 '\n' | ' ' | '\t' | '\r' => {
-                    while i + 1 < chars.len()
-                        && matches!(chars[i + 1], '\n' | ' ' | '\t' | '\r')
-                    {
+                    while i + 1 < chars.len() && matches!(chars[i + 1], '\n' | ' ' | '\t' | '\r') {
                         i += 1;
                     }
                 }

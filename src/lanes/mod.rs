@@ -450,9 +450,10 @@ pub fn hydrate_stream_lane_with(
     match format {
         PlanFormat::Jsonl => {
             gate_lane(executor, graph, plan_id)?;
-            let text = std::str::from_utf8(input).map_err(|error| ExecutionError::InvalidInput {
-                detail: error.to_string(),
-            })?;
+            let text =
+                std::str::from_utf8(input).map_err(|error| ExecutionError::InvalidInput {
+                    detail: error.to_string(),
+                })?;
             let mut documents = Vec::new();
             for line in text.split('\n') {
                 if line.trim().is_empty() {

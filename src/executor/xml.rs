@@ -2050,7 +2050,11 @@ mod lml_execution {
                     // Spelling rows group every declared spelling per attribute:
                     // hydration follows spelling declaration order, then document
                     // order inside each spelling (Ruby's spelling-group order).
-                    if frame.processed_spellings.iter().any(|name| name == &attribute) {
+                    if frame
+                        .processed_spellings
+                        .iter()
+                        .any(|name| name == &attribute)
+                    {
                         continue;
                     }
                     frame.processed_spellings.push(attribute.clone());

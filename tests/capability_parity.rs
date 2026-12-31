@@ -105,14 +105,8 @@ fn capability_matrices_are_complete_and_lookup_by_alias_and_clause() {
         supported_formats(),
         &["xml", "json", "yaml", "yamls", "jsonl", "toml", "hash"]
     );
-    assert_eq!(
-        capability_plan_format("jsonl").unwrap(),
-        PlanFormat::Jsonl
-    );
-    assert_eq!(
-        capability_plan_format("yamls").unwrap(),
-        PlanFormat::Yamls
-    );
+    assert_eq!(capability_plan_format("jsonl").unwrap(), PlanFormat::Jsonl);
+    assert_eq!(capability_plan_format("yamls").unwrap(), PlanFormat::Yamls);
     for name in [
         "xml",
         "json",

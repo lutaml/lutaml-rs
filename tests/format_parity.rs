@@ -229,8 +229,7 @@ mod format_parity_tests {
 fn stream_plan_lanes_match_ruby_stream_fixtures() {
     use lutaml_rs::portable::PortableDeclaration;
     let cases = fixture();
-    let declaration =
-        PortableDeclaration::load_json(&cases["bundle"].to_string()).unwrap();
+    let declaration = PortableDeclaration::load_json(&cases["bundle"].to_string()).unwrap();
     let executor = lutaml_rs::executor::Executor::new();
     for (section, format, plan_id) in [
         (
@@ -302,5 +301,8 @@ fn sample_model_xml_artifact_generation_supports_hash_element_mapping() {
     assert!(artifacts.files.contains_key("xml_codecs.rs"));
     assert!(artifacts.manifest.capabilities.contains(&"xml".into()));
     let xml = &artifacts.files["xml_codecs.rs"];
-    assert!(xml.contains("Preferences"), "the hash element rule must be generated");
+    assert!(
+        xml.contains("Preferences"),
+        "the hash element rule must be generated"
+    );
 }

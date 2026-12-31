@@ -588,15 +588,15 @@ fn field_plan(
                 (Child::Hash, own.clone())
             } else {
                 match &target {
-                Some(target) => {
-                    let tns = model_ns(bundle, id, target, &field.member)?;
-                    let base = names.get(target).cloned().ok_or_else(|| {
-                        refuse(id, ErrorReason::DanglingReference, &field.member, target)
-                    })?;
-                    match &field.discriminator {
-                        None => (Child::Model(base), tns),
-                        Some(d) => {
-                            let rule = bundle.models[target]
+                    Some(target) => {
+                        let tns = model_ns(bundle, id, target, &field.member)?;
+                        let base = names.get(target).cloned().ok_or_else(|| {
+                            refuse(id, ErrorReason::DanglingReference, &field.member, target)
+                        })?;
+                        match &field.discriminator {
+                            None => (Child::Model(base), tns),
+                            Some(d) => {
+                                let rule = bundle.models[target]
                                 .mappings
                                 .xml
                                 .as_ref()
@@ -617,37 +617,39 @@ fn field_plan(
                                         ),
                                     )
                                 })?;
-                            let dns = ns_of(&rule.namespace);
-                            let mut cases = Vec::new();
-                            for (tag, case) in &d.cases {
-                                bundle.models[case].mappings.xml.as_ref().ok_or_else(|| {
-                                    refuse(
-                                        id,
-                                        ErrorReason::UnsupportedMapping,
-                                        &field.member,
-                                        &format!("discriminator case {case} has no xml mapping"),
-                                    )
-                                })?;
-                                cases.push((tag.clone(), names[case].clone()));
+                                let dns = ns_of(&rule.namespace);
+                                let mut cases = Vec::new();
+                                for (tag, case) in &d.cases {
+                                    bundle.models[case].mappings.xml.as_ref().ok_or_else(|| {
+                                        refuse(
+                                            id,
+                                            ErrorReason::UnsupportedMapping,
+                                            &field.member,
+                                            &format!(
+                                                "discriminator case {case} has no xml mapping"
+                                            ),
+                                        )
+                                    })?;
+                                    cases.push((tag.clone(), names[case].clone()));
+                                }
+                                (
+                                    Child::Poly {
+                                        base,
+                                        union: format!("{}_{ident}_Union", names[id]),
+                                        names: rule.name.clone().unwrap_or_default(),
+                                        accept: accept_list(&[dns.as_ref().map(|n| n.0.as_str())]),
+                                        attribute: d.attribute.clone(),
+                                        cases,
+                                    },
+                                    tns,
+                                )
                             }
-                            (
-                                Child::Poly {
-                                    base,
-                                    union: format!("{}_{ident}_Union", names[id]),
-                                    names: rule.name.clone().unwrap_or_default(),
-                                    accept: accept_list(&[dns.as_ref().map(|n| n.0.as_str())]),
-                                    attribute: d.attribute.clone(),
-                                    cases,
-                                },
-                                tns,
-                            )
                         }
                     }
-                }
-                None => (
-                    Child::Scalar(scalar_kind(bundle, bindings, id, attribute)?),
-                    own.clone(),
-                ),
+                    None => (
+                        Child::Scalar(scalar_kind(bundle, bindings, id, attribute)?),
+                        own.clone(),
+                    ),
                 }
             };
             let (accept, outns) = match &field.namespace {
