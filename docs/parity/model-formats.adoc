@@ -9,7 +9,7 @@ coverage parity). The machine-readable source of truth is
 entries. `docs/parity/inventory.yaml` remains the separate reviewed inventory
 and is intentionally not rewritten here.
 
-Every matrix row has one of three statuses:
+Every matrix row has one of four statuses:
 
 [cols="1,4",options="header"]
 |===
@@ -26,6 +26,11 @@ stated in the row.
 |`refused`
 |Not implemented. The row carries a stable named refusal clause id; unsupported
 input refuses with that clause and never falls back silently.
+
+|`ruby-host-only`
+|Intrinsically a Ruby host mechanism (executable Ruby code or live class and
+registry objects). The row carries the stable named refusal clause that rejects
+its portable spellings.
 |===
 
 == Named refusal clauses
@@ -56,7 +61,8 @@ members, executable defaults and rules, bundle runtime
 declarations, and unsupported mapping formats. The plan executor and portable
 runtime use them for serialization hooks, runtime `value_map` overrides and
 unsupported formats; the registry uses the custom-adapter clause when a
-metadata-only custom declaration is parsed.
+metadata-only custom declaration is parsed. Rows marked `ruby-host-only` keep
+their clause so their executable Ruby spellings refuse by name.
 
 == Model architecture and validation matrix
 
@@ -67,33 +73,38 @@ metadata-only custom declaration is parsed.
 |`model.choices.v1`
 |`supported`
 |—
-|Explicit model choices v1 with `min`/`max`/`format`/`members`, nested groups and
-the `model.choices.v1` capability gate; codecs defer validation.
+|Version 1 explicit validation groups (min/max/format/members), nested groups
+and the model.choices.v1 capability gate load, materialize and validate;
+codecs defer group checks.
 Evidence: `src/lml/validate/mod.rs`, `src/portable/mod.rs`,
 `tests/model_choices.rs`, `tests/parity.rs`, `tests/capability_parity.rs`.
 
 |`model.enums`
 |`supported`
 |—
-|Attribute `values` metadata is type-checked, deduplicated and default-checked;
-named enum values are emitted.
+|Attribute `values` metadata is type-checked, deduplicated, default-checked and
+emitted as named enum values.
 Evidence: `src/lml/validate/defaults.rs`, `src/generator/named_values.rs`,
 `tests/named_enums.rs`, `tests/generator.rs`, `tests/capability_parity.rs`.
 
 |`model.facets`
 |`supported`
 |—
-|Pattern, `white_space` (preserve/replace/collapse), length bounds, digit
-facets, ordered bounds and enumeration facets validate declarations and
-checked defaults.
+|Pattern, white_space (preserve/replace/collapse),
+length/min_length/max_length, total/fraction digits, ordered numeric/temporal
+bounds and enumeration facets validate declarations and checked defaults and
+are enforced at runtime by generated named values (with cast-time white_space
+normalization).
 Evidence: `src/portable/mod.rs`, `src/lml/validate/defaults.rs`,
-`tests/portable.rs`, `tests/lml.rs`, `tests/capability_parity.rs`.
+`src/values/facets.rs`, `src/generator/named_values.rs`, `tests/portable.rs`,
+`tests/lml.rs`, `tests/values.rs`, `tests/parity.rs`,
+`tests/capability_parity.rs`.
 
 |`model.constraints`
 |`supported`
 |—
 |Required attributes, declared collection min/max bounds, enum membership,
-choice bounds and plan-time required/type checks.
+choice bounds and plan-time required/type checks are enforced.
 Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/defaults.rs`,
 `src/plan/mod.rs`, `tests/lml.rs`, `tests/model_choices.rs`,
 `tests/capability_parity.rs`.
@@ -102,7 +113,8 @@ Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/defaults.rs`,
 |`supported`
 |—
 |Typed neutral defaults (including null and collection defaults) validate
-against type, enum and facets and apply through plan absent actions.
+against the declared type, enum and facets, and apply through plan absent
+actions.
 Evidence: `src/lml/validate/defaults.rs`, `src/portable/mod.rs`,
 `src/generator/mod.rs`, `tests/lml.rs`, `tests/portable.rs`,
 `tests/plan_executor.rs`.
@@ -110,25 +122,31 @@ Evidence: `src/lml/validate/defaults.rs`, `src/portable/mod.rs`,
 |`model.collections`
 |`supported`
 |—
-|Bounded collections, `initialize_empty`, scalar/model collections, child maps
-and declarative sorting in generated plan rows.
+|Bounded collections, initialize_empty, scalar/model collections, child maps
+and declarative sorting in generated plan rows are supported. Unread
+collections stay Presence::Absent (the portable analogue of Ruby's lazy
+sentinel) and each instance owns its collection values; Ruby Collection class
+methods remain host-only under custom-collections.
 Evidence: `src/contracts.rs`, `src/lml/validate/defaults.rs`,
 `src/portable/plan.rs`, `tests/collection_sorting.rs`,
-`tests/serialization_lanes.rs`, `tests/capability_parity.rs`.
+`tests/collections_lazy.rs`, `tests/serialization_lanes.rs`,
+`tests/capability_parity.rs`.
 
 |`model.collections.sorting`
-|`partial`
+|`supported`
 |—
-|Sorting by a scalar string/token/integer member with asc/desc,
-`input_order` ties and `last` missing is supported; unmodelled Ruby collection
-APIs remain host-only.
-Evidence: `src/lml/validate/defaults.rs`, `tests/collection_sorting.rs`,
+|Stable sorting by a scalar string/token/integer member with asc/desc,
+input_order ties and last missing is supported in generated JSON, XML, YAML,
+TOML, Hash and LML codecs and plan rows; Ruby-proc ordering and collection
+class methods remain Ruby host features.
+Evidence: `src/lml/validate/defaults.rs`, `src/generator/mod.rs`,
+`tests/collection_sorting.rs`, `tests/yaml.rs`, `tests/toml.rs`,
 `tests/parity.rs`.
 
 |`model.namespace`
 |`supported`
 |—
-|`inherit`/`unqualified`/`uri` namespace modes, effective rule namespaces and
+|inherit/unqualified/uri namespace modes, effective rule namespaces and
 prefixed XML plan rows resolve as declared.
 Evidence: `src/portable/mod.rs`, `src/plan/xml.rs`,
 `src/lml/validate/mapping.rs`, `tests/portable.rs`,
@@ -137,17 +155,21 @@ Evidence: `src/portable/mod.rs`, `src/plan/xml.rs`,
 |`model.polymorphism`
 |`supported`
 |—
-|Declared and rule-level discriminator case maps, static class maps and
-trusted dynamic polymorphic bindings hydrate and emit through plan rows.
+|Declared and rule-level discriminator case maps, static class maps,
+class-level key-value `polymorphic_map` forms (concrete member plans and
+hoisted typed discriminators, with Ruby-strict missing/unknown rejection) and
+trusted dynamic polymorphic bindings hydrate and emit through plan rows. XML
+class-level `polymorphic_map` rows remain refused by name.
 Evidence: `src/lml/validate/graph.rs`, `src/portable/bindings.rs`,
-`src/plan/mod.rs`, `tests/portable.rs`, `tests/generator.rs`, `tests/parity.rs`,
-`tests/capability_parity.rs`.
+`src/portable/plan.rs`, `src/plan/mod.rs`, `tests/portable.rs`,
+`tests/generator.rs`, `tests/parity.rs`, `tests/capability_parity.rs`,
+`tests/fixtures/polymorphic_map_bundle.json`.
 
 |`model.custom-initialize`
 |`supported`
 |—
 |The `custom_initialize: true` marker loads, checksums, materializes and emits
-the named construction stub; no initializer body executes or exports.
+the named construction stub; no initializer body is executed or exported.
 Evidence: `src/lml/validate/mod.rs`, `src/portable/mod.rs`,
 `src/generator/mod.rs`, `tests/portable.rs`, `tests/generator.rs`,
 `tests/lml.rs`.
@@ -155,7 +177,7 @@ Evidence: `src/lml/validate/mod.rs`, `src/portable/mod.rs`,
 |`model.bindings`
 |`supported`
 |—
-|`DefaultBindings` constants and `PolymorphicBindings` dynamic case tables are
+|DefaultBindings constants and PolymorphicBindings dynamic case tables are
 validated, matched by name and refused when malformed or unused.
 Evidence: `src/portable/bindings.rs`, `src/portable/mod.rs`,
 `tests/portable.rs`, `tests/capability_parity.rs`.
@@ -163,7 +185,7 @@ Evidence: `src/portable/bindings.rs`, `src/portable/mod.rs`,
 |`model.registers`
 |`supported`
 |—
-|`Model@register` identifiers select declared models and mappings; same-name
+|Model@register identifiers select declared models and mappings; same-name
 models in different registers receive deterministic generated names.
 Evidence: `src/contracts.rs`, `src/generator/mod.rs`, `src/portable/mod.rs`,
 `tests/register_resolution.rs`, `tests/capability_parity.rs`.
@@ -171,7 +193,7 @@ Evidence: `src/contracts.rs`, `src/generator/mod.rs`, `src/portable/mod.rs`,
 |`model.type-substitution`
 |`supported`
 |—
-|Bundle-level `type_substitutions` rewrite model references and discriminator
+|Bundle-level type_substitutions rewrite model references and discriminator
 cases inside one register; cross-register or dangling substitutions refuse.
 Evidence: `src/lml/validate/graph.rs`, `src/lml/mod.rs`,
 `tests/register_resolution.rs`.
@@ -180,7 +202,7 @@ Evidence: `src/lml/validate/graph.rs`, `src/lml/mod.rs`,
 |`partial`
 |—
 |XML sequence/choice compositor declarations validate and lower into ordered
-XML plan rows; full Ruby `Sequence` reconstruction and positional enforcement
+XML plan rows; full Ruby Sequence reconstruction and positional enforcement
 remain open.
 Evidence: `src/contracts.rs`, `src/lml/validate/mapping.rs`,
 `src/portable/plan.rs`, `tests/lml.rs`.
@@ -188,170 +210,260 @@ Evidence: `src/contracts.rs`, `src/lml/validate/mapping.rs`,
 |`model.ordered-content`
 |`supported`
 |—
-|The versioned `ordered_content` descriptor (`__lml_content`, version 1)
-validates, checksums and validates instance mixed-content tokens.
-Evidence: `src/lml/validate/mod.rs`, `src/lml/mod.rs`, `tests/lml.rs`,
-`tests/lml_pipeline.rs`.
+|The versioned ordered_content descriptor (`__lml_content`, version 1)
+validates, checksums and validates instance mixed-content tokens: indices,
+duplicates, scalars, member kinds, namespace identity and attribute order.
+Token lists must cover every mapped member occurrence; omission refuses
+instead of regrouping (Ruby's LML capture appends later-added members).
+Evidence: `src/lml/validate/mod.rs`, `src/lml/mod.rs`,
+`src/xml/projection.rs`, `tests/lml.rs`, `tests/lml_pipeline.rs`,
+`tests/model_semantics_parity.rs`, `tests/xml_runtime.rs`.
 
 |`model.value-policy`
 |`partial`
 |—
-|Absent actions, explicit null vs absent, render policies and default
-provenance are represented; the complete Ruby `ValuePolicy` matrix (whole-value
-custom types, unions) is not.
+|Absent actions, explicit null vs absent, the Ruby render policy matrix
+(omit/as_nil/as_empty/as_blank with key-value, TOML and XML validation rules),
+default provenance, whole-value custom value types and union member selection
+are represented; XML union rows and plan-graph unions remain open under
+model.union.
 Evidence: `src/contracts.rs`, `src/plan/mod.rs`, `src/portable/plan.rs`,
-`tests/plan_executor.rs`, `tests/portable.rs`.
+`src/codecs/mod.rs`, `tests/plan_executor.rs`, `tests/portable.rs`,
+`tests/render_policy_matrix.rs`, `tests/value_policy.rs`.
 
 |`model.serialization-hooks`
 |`supported`
 |—
-|Hook names travel without bodies; every declared directional hook slot
-refuses by key and name until the consumer installs it.
+|Hook names travel without bodies; every declared directional hook slot refuses
+by key and name until the consumer installs it. Nested hooked models carry the
+aggregate hook context in generated JSON (`JsonHooks`) and XML (`XmlHooks`)
+codecs; hook bodies remain consumer/Ruby host code.
 Evidence: `src/contracts.rs`, `src/portable/bindings.rs`, `src/plan/mod.rs`,
-`tests/portable.rs`, `tests/lml.rs`.
+`src/codecs/mod.rs`, `src/xml/emitter.rs`, `tests/portable.rs`,
+`tests/lml.rs`, `tests/json.rs`, `tests/xml_hooks.rs`,
+`tests/fixtures/nested_hooks_bundle.json`,
+`tests/fixtures/nested_xml_hooks_bundle.json`.
 
 |`model.type-resolution`
-|`partial`
+|`supported`
 |—
-|Builtin, model, named value and register IDs resolve and validate references;
-custom Ruby `TypeResolver`/`TypeContext` fallback chains are refused
-separately.
+|Builtin, model, named value and register IDs resolve and validate refs;
+unbound facet-backed named values realize as generated newtypes while explicit
+trusted bindings take precedence; the portable
+TypeRegistry/TypeContext/TypeResolver implement primary-registry, substitution
+and ordered fallback-chain resolution with available-type diagnostics. Ruby
+class objects, const_get materialization and live context lookups remain
+host-only.
 Evidence: `src/lml/validate/graph.rs`, `src/portable/mod.rs`,
-`src/generator/mod.rs`.
+`src/generator/mod.rs`, `src/generator/named_values.rs`, `src/resolution.rs`,
+`tests/parity.rs`, `tests/type_resolution.rs`.
 
 |`model.custom-collection`
 |`partial`
 |—
-|A named collection class travels as `collection.class` and requires a trusted
-binding; Ruby collection methods and unbound custom classes refuse.
-Evidence: `src/portable/mod.rs`, `src/portable/plan.rs`, `tests/parity.rs`.
+|A named collection class travels as collection.class and requires a trusted
+binding; the bound class is metadata only because Ruby collection methods have
+no portable executable form, so unbound and bound custom classes refuse with
+MissingTypeBinding.
+Evidence: `src/portable/mod.rs`, `src/portable/plan.rs`, `tests/parity.rs`,
+`tests/collections_lazy.rs`.
 
 |`model.executable-default`
-|`refused`
+|`ruby-host-only`
 |`model.executable-default`
-|Proc/lambda/delegated defaults have no declarative form; supply constants
-through `DefaultBindings`.
-Evidence: `src/lml/validate/defaults.rs`, `src/lml/validate/mod.rs`.
+|Ruby-host-only: Proc, lambda and delegated defaults execute Ruby code and have
+no declarative form (Ruby's v2 exporter refuses them as `lambda_default`).
+Supply constants through DefaultBindings (`model.bindings`).
+Evidence: `src/lml/validate/defaults.rs`, `src/lml/validate/mod.rs`,
+`src/portable/bindings.rs`, `tests/capability_parity.rs`.
 
 |`model.custom-method`
-|`refused`
+|`ruby-host-only`
 |`model.custom-method`
-|Executable `with:`/method/callback hooks refuse by name; only declared
-`custom` hook names are portable.
-Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`.
+|Ruby-host-only: executable `with:`/method/callback bodies are Ruby host code
+and refuse by name; only declared `custom` hook names travel in the portable
+contract (see model.serialization-hooks).
+Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`,
+`tests/capability_parity.rs`.
 
 |`model.value-transformer`
-|`refused`
+|`ruby-host-only`
 |`model.value-transformer`
-|`ValueTransformer` classes and executable transform rules refuse by name at
-declaration and rule level.
+|Ruby-host-only: ValueTransformer classes, proc/hash transforms and executable
+transform rules are Ruby code (Ruby's v2 exporter refuses them by name);
+declaration and rule transform keys refuse with the named clause. Value maps
+travel as the resolved `render` policy (see model.value-map).
 Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`,
 `tests/parity.rs`.
 
 |`model.union`
 |`supported`
-|
+|—
 |Declarative union type declarations select the first conforming scalar or
-model member in declared order and generate typed Rust enums for JSON, YAML,
-TOML and LML codecs. XML union rows and plan-graph execution remain open.
+model member in declared order; JSON/YAML/TOML/LML model codecs serialize and
+deserialize union values.
 Evidence: `src/lml/validate/defaults.rs`, `src/generator/mod.rs`,
 `src/codecs/mod.rs`, `tests/parity.rs`.
 
 |`model.consolidation`
 |`refused`
 |`model.consolidation`
-|Consolidation maps and pattern chunking require Ruby host grouping and
-dispatch.
-Evidence: `src/lml/validate/mod.rs`.
+|Ruby-host-only (#139): consolidation maps and pattern chunking attach to Ruby
+Collection classes, group models and dispatch blocks; no portable LML
+declaration exists, so declarations refuse by name.
+Evidence: `src/lml/validate/mod.rs`, `tests/model_semantics_parity.rs`.
 
 |`model.organization`
 |`refused`
 |`model.organization`
-|Collection organization metadata requires Ruby host collection classes.
-Evidence: `src/lml/validate/mod.rs`.
+|Ruby-host-only (#139): collection organization metadata names Ruby Collection
+classes and group classes; declarations refuse by name.
+Evidence: `src/lml/validate/mod.rs`, `tests/model_semantics_parity.rs`.
 
 |`model.liquid`
-|`refused`
-|`model.liquid`
-|Liquid drops, mappings and indexed access are Ruby host features.
-Evidence: `src/lml/validate/mod.rs`.
+|`partial`
+|—
+|Portable subset (#138): declared attributes project into drop values, nested
+models and collections liquefy recursively, declarative attribute-only drop
+mappings add keys, and bracket fetch returns the exposed value or nil. Ruby
+custom drop classes, liquid_class, mappings to arbitrary Ruby methods,
+Liquid::IndexedAccess and Liquid template rendering are Ruby host-only; liquid
+declarations refuse with clause model.liquid.
+Evidence: `src/lml/validate/mod.rs`, `src/portable/liquid.rs`,
+`tests/liquid_drop.rs`, `tests/model_semantics_parity.rs`.
 
 |`model.delegate`
-|`refused`
+|`ruby-host-only`
 |`model.delegate`
-|Delegated attribute mappings require Ruby host objects.
-Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`.
+|Ruby-host-only: delegated attribute mappings read and write live Ruby host
+objects and refuse by name; Ruby's v2 exporter refuses the `delegate`
+attribute option as `unsupported_mapping`.
+Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`,
+`tests/capability_parity.rs`.
 
 |`model.derived-attribute`
-|`refused`
+|`ruby-host-only`
 |`model.derived-attribute`
-|Derived (method-backed) attributes require Ruby host readers.
-Evidence: `src/lml/validate/mod.rs`.
+|Ruby-host-only: derived method-backed attributes require Ruby host readers and
+refuse by name.
+Evidence: `src/lml/validate/mod.rs`, `tests/capability_parity.rs`.
 
 |`model.when-attribute`
 |`refused`
 |`model.when-attribute`
-|`when_attribute` partition rules are not implemented; use a declared
-discriminator (polymorphism).
+|Refused by name: Ruby partitions XML elements and key-value occurrences from
+live mapping rules, and the Ruby v2 LML exporter drops the declaration (its
+validator has no rule key), so the portable contract has no spelling yet; use
+a declared discriminator (polymorphism).
 Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`.
 
 |`model.value-map`
-|`refused`
-|`model.value-map`
-|`value_map` conversions have no portable declaration and runtime overrides
-refuse.
-Evidence: `src/lml/validate/mod.rs`, `src/plan/mod.rs`,
-`src/portable/plan.rs`.
+|`partial`
+|—
+|Ruby's v2 exporter resolves from/to value_map declarations into a rule
+`render` policy (nil/empty/default); the portable KV plan and generated JSON
+codecs execute that policy and match Ruby baseline cases. Static `value_map`
+from/to tables also execute on KV plan rows, and runtime override requests
+refuse with the named `kv.runtime_value_map_override` clause. A raw rule-level
+`value_map` key is not part of Ruby's v2 contract and refuses with
+`model.value-map` (a complete from/to map makes Ruby's v2 exporter raise
+KeyError).
+Evidence: `src/contracts.rs`, `src/plan/mod.rs`, `src/portable/plan.rs`,
+`src/executor/hydrate.rs`, `src/executor/emit.rs`, `src/codecs/mod.rs`,
+`tests/portable.rs`, `tests/json.rs`,
+`tests/fixtures/render_policy_bundle.json`.
 
 |`model.inheritance-merge`
-|`refused`
-|`model.inheritance-merge`
-|Ruby inheritance and mapping-merge policies are not portable.
-Evidence: `src/lml/validate/mod.rs`.
+|`partial`
+|—
+|Ruby class inheritance and mapping merge resolve before export: the Ruby v2
+exporter flattens inherited attributes and rules into the child model
+declaration, which Rust validates, materializes, plans and emits (Ruby-matched
+fixture). Direct `inherits`/`parent`/`mapping_merge` declarations have no
+portable form and refuse by name with `model.inheritance-merge`; live Ruby
+class inheritance remains host-side.
+Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`,
+`src/portable/plan.rs`, `tests/fixtures/inheritance_bundle.json`,
+`tests/portable.rs`.
 
 |`model.evolution`
-|`refused`
-|`model.evolution`
-|Model evolution and versioning steps require Ruby host metadata.
-Evidence: `src/lml/validate/mod.rs`.
+|`partial`
+|—
+|Declarative `evolution` descriptors (wire_rename, wire_move, wire_merge over
+hash values, wire_drop), evolution chains and the PortableRuntime
+evolve/evolve_json path execute and match Ruby baseline cases; the caller's
+source document is never mutated. Executable `wire_merge with:` blocks and
+`detect_version` blocks are Ruby-host-only and refuse by name (see
+model.evolution-executable).
+Evidence: `src/contracts.rs`, `src/lml/validate/mod.rs`,
+`src/lml/validate/graph.rs`, `src/portable/evolution.rs`,
+`src/portable/plan.rs`, `tests/portable.rs`,
+`tests/fixtures/evolution_bundle.json`, `tests/fixtures/evolution_cases.json`.
+
+|`model.evolution-executable`
+|`ruby-host-only`
+|`model.evolution-executable`
+|Ruby-host-only: `wire_merge with:` blocks and `detect_version` blocks execute
+Ruby code; declare static wire steps instead.
+Evidence: `src/lml/validate/mod.rs`, `tests/capability_parity.rs`.
 
 |`model.validation-framework`
-|`refused`
-|`model.validation-framework`
-|The Ruby validation profile/rule/report/remediation framework is not
-implemented.
-Evidence: `src/lml/validate/mod.rs`.
+|`partial`
+|—
+|Portable `lutaml_rs::validation` ports the Ruby framework:
+Issue/LayerResult/Report/RemediationResult wire shapes (matched to Ruby
+baseline JSON), Context, Registry, YAML Profile loading and import/cycle
+resolution, the Rule and Remediation traits, validate/validate_with_profile
+and strict error aggregation. Ruby subclass file auto-discovery
+(`Registry.auto_discover`) is host-only; the LML document member
+`validation_framework` has no Ruby v2 slot and refuses with
+`model.validation-framework`.
+Evidence: `src/validation.rs`, `tests/validation_framework.rs`,
+`tests/fixtures/validation_framework/expected.json`.
 
 |`model.runtime-register`
 |`refused`
 |`model.runtime-register`
-|Runtime register mutation requires Ruby host type-registry objects.
-Evidence: `src/lml/validate/graph.rs`, `tests/register_resolution.rs`.
+|Ruby-host-only (#140): dynamic registration mutates Ruby's live type registry;
+bundle-level runtime_register declarations refuse by name and registers travel
+as Model@register declarations.
+Evidence: `src/lml/validate/graph.rs`, `tests/register_resolution.rs`,
+`tests/model_semantics_parity.rs`.
 
 |`model.namespace-binding`
 |`refused`
 |`model.namespace-binding`
-|Live namespace binding objects require Ruby host classes.
-Evidence: `src/lml/validate/graph.rs`, `tests/register_resolution.rs`.
+|Ruby-host-only (#140): live namespace binding objects require Ruby namespace
+classes and the global registry; namespaces travel as URIs and prefixes, and
+namespace_binding declarations refuse by name.
+Evidence: `src/lml/validate/graph.rs`, `tests/register_resolution.rs`,
+`tests/model_semantics_parity.rs`.
 
 |`model.type-context`
-|`refused`
-|`model.type-context`
-|Custom type resolver/context fallbacks and live substitutions are Ruby host
-mechanisms.
-Evidence: `src/lml/validate/mod.rs`.
+|`partial`
+|—
+|Portable subset (#140): TypeRegistry, immutable TypeContext (isolated/derived,
+ordered fallbacks), substitutions and TypeResolver mirror Ruby's primary ->
+substitutions -> fallbacks -> legacy-builtin order with available-type
+diagnostics. Ruby class objects, const_get materialization and model contexts
+declarations remain host-only; contexts declarations refuse with clause
+model.type-context.
+Evidence: `src/lml/validate/mod.rs`, `src/resolution.rs`,
+`tests/type_resolution.rs`, `tests/model_semantics_parity.rs`.
 
 |`model.imperative-element-order`
 |`refused`
 |`model.imperative-element-order`
-|Imperative `element_order` and ordered callbacks have no declarative
-equivalent; declarative `ordered_content` is supported instead.
-Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`.
+|Ruby-host-only (#142): imperative element_order and ordered callbacks have no
+declarative equivalent and refuse by name; declarative ordered_content
+(model.ordered-content) carries per-instance order as tokens instead.
+Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`,
+`src/lml/mod.rs`, `tests/model_semantics_parity.rs`, `tests/xml_runtime.rs`.
 |===
 
 == Serialization format coverage matrix
 
-Supported formats: `xml`, `json`, `yaml`, `toml`, `hash`. LML declarations and
+Supported formats: `xml`, `json`, `yaml`, `yamls`, `jsonl`, `toml`, `hash`. LML declarations and
 the executable LML document graph are also supported.
 
 [cols="2,1,2,3",options="header"]
@@ -361,35 +473,30 @@ the executable LML document graph are also supported.
 |`format.xml`
 |`supported`
 |—
-|XML mapping declarations, XML plan rows on the host tree executor, the
-`leptris` lane behind its feature, moxml codegen behind `xml` and the XML
-plan tree parser over the moxml document arena. The LML XML transfer
-serializer keeps its direct writer: the moxml `Document::build` +
-`to_xml_with` path allocates 4.5x the transfer bytes, over the perf-ledger
-`lml.transfer_xml` budget. The LML XML transfer reader keeps its byte-offset
-source spans (required by the live-model contract) until moxml-rs exposes
-source ranges. The host plan writer remains a flat-arena guard because
-moxml-rs builds documents up to its 1024-level build depth while the
-executor contract stays heap-bounded at 20,000 levels. Ruby XML document
-options are implemented through `XmlSerializeOptions` and generated
-`write_*_xml_with_options` and Ruby-byte-verified; parsed declaration/doctype
-state and mapping-level raw/processing-instruction declarations remain outside
-the LML v2 wire.
-Evidence: `src/plan/xml.rs`, `src/executor/xml.rs`, `src/xml/tree.rs`,
-`src/lanes/leptris_lane.rs`, `src/lml/xml_transfer.rs`, `src/xml/mod.rs`,
-`src/xml/moxml_binding.rs`, `src/xml/writer_emitter.rs`,
-`tests/serialization_lanes.rs`, `tests/xml_runtime.rs`,
-`tests/xml_options_unit.rs`, `tests/fixtures/xml_document_options/cases.json`,
-`tests/lml_pipeline.rs`, `tests/lml_executable.rs`, `tests/live_models.rs`,
+|XML mapping declarations, XML plan rows on both the host tree executor and the
+LML XML executor (including multi-spelling rows, which hydrate in
+spelling-group order and emit the first declared spelling like Ruby), the
+leptris lane behind the `leptris` feature and the moxml codegen binding behind
+`xml` (including hash-attribute elements as child elements); document
+serialization options (declaration, encoding, standalone, doctype,
+omit_doctype, indentation and line endings) are implemented via
+XmlSerializeOptions and Ruby-verified. Parsed declaration/doctype state and
+mapping-level raw/processing-instruction declarations are outside the LML v2
+wire.
+Evidence: `src/plan/xml.rs`, `src/executor/xml.rs`,
+`src/lanes/leptris_lane.rs`, `src/xml/mod.rs`, `src/xml/moxml_binding.rs`,
+`src/xml/writer_emitter.rs`, `tests/serialization_lanes.rs`,
+`tests/xml_runtime.rs`, `tests/format_parity.rs`, `tests/xml_options_unit.rs`,
+`tests/fixtures/xml_document_options/cases.json`,
 `tests/capability_parity.rs`.
 
 |`format.json`
 |`supported`
 |—
 |JSON mapping declarations, key-value plan rows, generated JSON codecs, the
-`yeptris` lane behind the `yaml` feature and Ruby-compatible JSON generator
-options via `json_options`. Calendar types and parser `allow_duplicate_key`
-remain open.
+yeptris lane behind the `yaml` feature and Ruby-compatible JSON generator
+options via json_options. Calendar types and parser allow_duplicate_key remain
+open.
 Evidence: `src/plan/mod.rs`, `src/portable/plan.rs`,
 `src/lanes/yeptris_lane.rs`, `src/codecs/mod.rs`, `src/json_options.rs`,
 `tests/json.rs`, `tests/json_generator_options.rs`, `tests/portable.rs`,
@@ -398,37 +505,55 @@ Evidence: `src/plan/mod.rs`, `src/portable/plan.rs`,
 |`format.yaml`
 |`supported`
 |—
-|YAML plan rows and the `yeptris` lane, raw YAML tree loading for LML and
-registry parsing; multi-document streams are separately refused.
+|YAML plan rows, the yeptris lane behind the `yaml` feature with
+Psych-compatible YAML 1.1 scalar resolution and Psych block-emitter bytes, raw
+YAML tree loading for LML and registry parsing; multi-document streams are
+supported by format.yamls. Local-timezone timestamp casting and non-finite
+float fields remain host boundaries.
 Evidence: `src/lanes/yeptris_lane.rs`, `src/lml/tree.rs`,
-`src/registry/mod.rs`, `src/portable/plan.rs`, `tests/lml.rs`,
-`tests/registry.rs`, `tests/portable.rs`.
+`src/registry/mod.rs`, `src/portable/plan.rs`, `src/codecs/yaml.rs`,
+`src/codecs/yaml_runtime.rs.txt`, `tests/lml.rs`, `tests/registry.rs`,
+`tests/portable.rs`, `tests/format_parity.rs`.
 
 |`format.toml`
 |`supported`
 |—
-|TOML mapping rows, generated codecs and the `teptris` lane; TOML's no-null
-contract keeps null-valued shapes refused.
+|TOML mapping rows, generated codecs and the teptris lane behind the `toml`
+feature with Ruby-style double-quoted strings, comment round-trip (dropped,
+like toml_rb), and an explicit datetime policy: native datetimes require a
+lexical binding on a datetime-typed field and refuse otherwise (Ruby casts
+them to Time/DateTime). TOML's no-null contract keeps null-valued shapes
+refused; Ruby teptris/tomlib/toml_rb adapter selection is compile-time by
+design (format.engine-selection).
 Evidence: `src/lanes/toml_lane.rs`, `src/codecs/toml.rs`,
 `src/lml/executable/toml.rs`, `src/registry/mod.rs`, `tests/toml.rs`,
-`tests/portable.rs`.
+`tests/portable.rs`, `tests/format_parity.rs`.
 
 |`format.hash`
 |`supported`
 |—
-|The host key-value lane executes Hash plans and generated Hash readers/writers
-reuse the JSON mapping.
+|The host key-value lane executes Hash plans (aliases, child/root mappings,
+render policies, static value maps) and generated Hash readers/writers reuse
+the JSON mapping (default attribute mapping when no json mapping exists). A
+divergent Hash mapping has no portable LML v2 form: Ruby export_bundle refuses
+it and collapses identical derived mappings into the json/yaml twin; Ruby's
+json-only Hash default is recorded in tests/fixtures/format_parity/cases.json.
 Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`, `src/portable/plan.rs`,
-`src/portable/bindings.rs`, `tests/parity.rs`,
+`src/portable/bindings.rs`, `src/lml/validate/mod.rs`, `tests/parity.rs`,
+`tests/xml_kv_parity.rs`, `tests/format_parity.rs`,
 `tests/serialization_lanes.rs`, `tests/capability_parity.rs`.
 
 |`format.key-value`
 |`supported`
 |—
-|Shared key aliases, render policies, child/root mappings and plan refusal
-gates serve JSON, YAML, TOML and Hash.
+|Shared key aliases, render policies, child/root mappings, static value-map
+transformations and plan refusal gates serve JSON, YAML, YAMLS, JSONL, TOML
+and Hash. Ruby-host-only: custom serialization methods (kv.custom_method),
+runtime value-map overrides (kv.runtime_value_map_override) and bespoke keyed
+child-map/RootMap collection callbacks (model.custom-collection).
 Evidence: `src/contracts.rs`, `src/portable/plan.rs`, `src/lanes/mod.rs`,
-`tests/portable.rs`, `tests/plan_executor.rs`.
+`tests/portable.rs`, `tests/xml_kv_parity.rs`, `tests/format_parity.rs`,
+`tests/plan_executor.rs`.
 
 |`format.lml`
 |`supported`
@@ -443,38 +568,43 @@ Evidence: `src/lml/mod.rs`, `src/lml/validate/mod.rs`, `src/lml/executor.rs`,
 `tests/model_schema_lowering.rs`, `tests/portable.rs`.
 
 |`format.jsonl`
-|`refused`
-|`format.jsonl`
-|No stream lane or plan format; generated JSON codecs expose a JSONL helper,
-but format selection refuses.
-Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`.
+|`supported`
+|—
+|Generated JSONL codecs and the JSONL stream plan format/lane read
+blank-line-skipping compact records with malformed-line reporting and write
+newline-joined compact records; Ruby's separate jsonl mapping has no LML v2
+portable form, and JSON adapter options remain tracked separately (#155).
+Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`, `src/codecs/mod.rs`,
+`tests/format_parity.rs`, `tests/parity.rs`.
 
 |`format.yamls`
-|`refused`
-|`format.yamls`
-|Format selection refuses multi-document YAML streams; single-document YAML is
-supported, and generated models read and write YAML streams through the optional
-yeptris codec.
-Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`.
+|`supported`
+|—
+|Generated YAMLS codecs and the YAMLS stream plan format/lane read
+multi-document streams with null-document skipping, aliases, merge keys, YAML
+1.1 scalar resolution, invalid-document split fallback and Psych-byte
+emission; Ruby's separate yamls mapping has no LML v2 portable form.
+Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`, `src/codecs/yaml.rs`,
+`src/codecs/yaml_runtime.rs.txt`, `tests/format_parity.rs`, `tests/parity.rs`.
 
 |`format.jsonld`
 |`partial`
 |—
-|Portable JSON-LD adapter and linked-data transform over RDF mappings
-(contexts, `@id`, `@type`, predicates, `@graph` members, keyword stripping,
-language maps) with Ruby-generated fixtures; JSON-LD generation accepts
-`JsonGeneratorOptions` (pretty and the full generator option set). Ruby LML v2
-has no RDF mapping wire and subject Procs are ruby-host-only; Rust mappings use
-explicit `RdfMapping` declarations with `{attribute}` subject templates.
+|Portable JSON-LD adapter, RDF namespaces/literals and linked-data transform
+(contexts, @id, @type, predicates, @graph members, keyword stripping, language
+maps) with Ruby-matched fixtures; JSON-LD generation accepts
+JsonGeneratorOptions (pretty and the full generator option set). Ruby LML v2
+does not carry RDF mappings and subject Procs are host-only, so Rust mappings
+use explicit RdfMapping declarations with {attribute} subject templates.
 Evidence: `src/rdf/mod.rs`, `src/jsonld/mod.rs`, `tests/rdf_parity.rs`,
 `tests/fixtures/rdf_parity/cases.json`.
 
 |`format.yamlld`
 |`partial`
 |—
-|Portable YAML-LD adapter over strict YAML safe loading (anchors/tags and
+|Portable YAML-LD adapter over strict YAML safe loading (anchors/tags refused,
 malformed YAML refused) and the shared linked-data transform, with
-Ruby-generated fixtures. Emission uses the YAML serializer rather than Psych
+Ruby-matched fixtures. Emission uses the YAML serializer rather than Psych
 byte formatting and Psych dump/representation options remain ruby-host-only;
 Ruby LML v2 has no RDF mapping wire.
 Evidence: `src/rdf/mod.rs`, `src/yamlld/mod.rs`, `tests/rdf_parity.rs`,
@@ -483,22 +613,23 @@ Evidence: `src/rdf/mod.rs`, `src/yamlld/mod.rs`, `tests/rdf_parity.rs`,
 |`format.rdf`
 |`partial`
 |—
-|Portable RDF namespaces/namespace sets, IRIs, literals (language/datatype
-tags and Turtle/JSON-LD terms), predicate/member rules and linked-data
-transforms with Ruby-generated fixtures. Ruby LML v2 cannot carry RDF
-graph/predicate mappings; the Ruby class-bound `rdf do` DSL remains host-side.
+|Portable RDF namespaces/namespace sets, IRIs, literals (language/datatype tags
+and Turtle/JSON-LD terms), predicate/member rules and linked-data transforms
+with Ruby-matched fixtures. Ruby LML v2 does not carry RDF graph/predicate
+mappings; the Ruby class-bound rdf DSL remains host-side.
 Evidence: `src/rdf/mod.rs`, `tests/rdf_parity.rs`,
 `tests/fixtures/rdf_parity/cases.json`.
 
 |`format.turtle`
 |`partial`
 |—
-|Portable Turtle parser/writer and RDF graph serialization/deserialization
-(prefixes, compact names, blank nodes/property lists, language/datatype
-literals, numbers/booleans, member links), Ruby-verified by graph equivalence
-and attribute round trips. Writer formatting is deterministic Rust output
-rather than RDF::Turtle bytes; Ruby adapter options are ignored in Ruby itself
-and accepted here as no options.
+|Portable Turtle parser/writer and RDF graph serialization/deserialization over
+the RDF mapping (prefixes, compact names, blank nodes/property lists, literals
+with language/datatype tags, numbers/booleans, member links), Ruby-verified by
+graph equivalence and attribute round trips. Writer formatting is
+deterministic Rust output rather than RDF::Turtle bytes; Ruby adapter options
+are ignored in Ruby itself and no options are accepted here; LML v2 has no RDF
+mapping wire.
 Evidence: `src/rdf/mod.rs`, `src/turtle/mod.rs`, `tests/rdf_parity.rs`,
 `tests/fixtures/rdf_parity/cases.json`.
 
@@ -508,8 +639,8 @@ Evidence: `src/rdf/mod.rs`, `src/turtle/mod.rs`, `tests/rdf_parity.rs`,
 |Portable vObject content-line tokenizer/serializer and VFormat codec (RFC 6868
 parameters, text/list escaping, structured fields, 75-octet folding,
 source-byte preservation) with Ruby-matched fixtures. The Ruby `vformat do`
-mapping DSL registers `lml_export: false`, so generic model mapping
-declarations are host-side; typed vCard models cover the shipped mappings.
+mapping DSL registers lml_export: false, so generic model mapping declarations
+are host-side; typed vCard models cover the shipped mappings.
 Evidence: `src/vobject/mod.rs`, `src/vformat/mod.rs`, `src/vcard/mod.rs`,
 `tests/content_lines_parity.rs`,
 `tests/fixtures/content_lines_parity/cases.json`.
@@ -517,10 +648,10 @@ Evidence: `src/vobject/mod.rs`, `src/vformat/mod.rs`, `src/vcard/mod.rs`,
 |`format.custom-adapter`
 |`partial`
 |—
-|Portable `CustomAdapter` trait bound to `FormatKind::Custom` registry
-declarations for parse and emit, alongside grammar-lens declarations; an
-unbound custom declaration refuses with the inherited `format.custom-adapter`
-clause marker. Ruby runtime adapter-class registration is ruby-host-only.
+|Portable CustomAdapter trait bound to FormatKind::Custom registry declarations
+for parse and emit, alongside grammar-lens declarations; an unbound custom
+declaration refuses with the inherited format.custom-adapter clause marker.
+Ruby runtime adapter-class registration is ruby-host-only.
 Evidence: `src/registry/mod.rs`, `src/contracts.rs`, `src/xml/contract.rs`,
 `tests/adapters_parity.rs`.
 
@@ -528,25 +659,25 @@ Evidence: `src/registry/mod.rs`, `src/contracts.rs`, `src/xml/contract.rs`,
 |`partial`
 |—
 |Rust-native named mapping profiles (declare/resolve/remove/list, per-format
-selection, Ruby `UnknownMappingError` message, base-mapping isolation and
+selection, Ruby UnknownMappingError message, base-mapping isolation and
 root-only plan substitution keeping child base mappings, XML profile
-compilation). Ruby LML v2 does not export named profiles; Ruby DSL
-declarations, runtime mapping objects and per-call selection on Ruby objects
-are ruby-host-only, and Hash profiles have no compiled plan slot.
+compilation) over portable bundles. Ruby LML v2 does not export named
+profiles; Ruby DSL declarations, runtime mapping objects and per-call
+selection on Ruby objects are ruby-host-only, and Hash profiles have no
+compiled plan slot.
 Evidence: `src/portable/profiles.rs`, `tests/profiles.rs`.
 
 |`format.json.generator-options`
 |`supported`
 |—
-|Ruby JSON generator options: `pretty`, `indent`, `space`, `space_before`,
-`object_nl`, `array_nl`, `sort_keys`, `ascii_only`, `script_safe` with the
-`escape_slash` alias, `allow_nan`, `allow_duplicate_key`, `as_json`,
-`buffer_initial_length`, `depth`, `max_nesting`, `strict` and derived
-`rfc8785`, byte-verified against Ruby's json 3.2.0 generator. Executable
-`as_json`/`sort_keys` Procs are ruby-host-only (truthy non-Proc `as_json`
-refuses with Ruby's TypeError message); `allow_nan` has no effect because
-serde_json values cannot hold non-finite numbers; parser `allow_duplicate_key`
-is separate.
+|Ruby JSON generator options: pretty, indent, space, space_before, object_nl,
+array_nl, sort_keys, ascii_only, script_safe with the escape_slash alias,
+allow_nan, allow_duplicate_key, as_json, buffer_initial_length, depth,
+max_nesting, strict and derived rfc8785, byte-verified against Ruby's json
+3.2.0 generator through tests/fixtures/json_generator_options. Executable
+as_json/sort_keys Procs are ruby-host-only (truthy as_json refuses with Ruby's
+TypeError message); allow_nan has no effect because serde_json values cannot
+hold non-finite numbers; parser allow_duplicate_key is separate.
 Evidence: `src/json_options.rs`, `src/codecs/mod.rs`,
 `tests/json_generator_options.rs`, `tests/json.rs`,
 `tests/fixtures/json_generator_options/cases.json`.
@@ -554,16 +685,16 @@ Evidence: `src/json_options.rs`, `src/codecs/mod.rs`,
 |`format.xml.document-options`
 |`partial`
 |—
-|Ruby `to_xml` document options implemented and Ruby byte-verified via
-`XmlSerializeOptions` and generated `write_*_xml_with_options`: declaration
+|Ruby to_xml document options implemented and Ruby byte-verified via
+XmlSerializeOptions and generated write_*_xml_with_options: declaration
 true/false/version, encoding (including declaration forcing), standalone
-yes/no/text, doctype name/public/system, `omit_doctype`, indentation including
+yes/no/text, doctype name/public/system, omit_doctype, indentation including
 compact 0 and line endings on the declaration/doctype path. Parsed
 declaration/encoding/doctype preservation in model state, mapping-level raw
-rules, `map_processing_instruction` declarations and namespace-class
-`schema_location`/form metadata remain outside the LML v2 wire
-(ruby-host-only); root/no_root type-only models refuse as in Ruby and
-`map_all_attributes` travels as `any_attribute`.
+rules, map_processing_instruction declarations and namespace-class
+schema_location/form metadata remain outside the LML v2 wire (ruby-host-only);
+root/no_root type-only models refuse as in Ruby and map_all_attributes travels
+as any_attribute.
 Evidence: `src/xml/moxml_binding.rs`, `src/xml/writer_emitter.rs`,
 `tests/xml_runtime.rs`, `tests/xml_options_unit.rs`,
 `tests/fixtures/xml_document_options/cases.json`.
@@ -572,23 +703,22 @@ Evidence: `src/xml/moxml_binding.rs`, `src/xml/writer_emitter.rs`,
 |`partial`
 |—
 |Explicit request-time engine selection maps Ruby adapter names
-(`standard`/`standard_json`/`multi_json`/`oj`/`yeptris`, YAML
-`standard`/`yeptris`, TOML `teptris`/`tomlib`/`toml_rb`, XML
-`moxml`/`leptris`/`nokogiri`/`rexml`, Hash `standard`) onto compiled lanes or
-host codecs, returning named `Unavailable` selections for Ruby-gem-only or
-uncompiled engines and Ruby-shaped `UnknownAdapterType` errors for unknown
-names. Selection never reads environment variables or config files; Ruby
-adapter classes themselves are ruby-host-only.
+(standard/standard_json/multi_json/oj/yeptris, YAML standard/yeptris, TOML
+teptris/tomlib/toml_rb, XML moxml/leptris/nokogiri/rexml, Hash standard) onto
+compiled lanes or host codecs, returning named Unavailable selections for
+Ruby-gem-only or uncompiled engines and Ruby-shaped UnknownAdapterType errors
+for unknown names. Selection never reads environment variables or config
+files; Ruby adapter classes themselves are ruby-host-only.
 Evidence: `src/lanes/engine.rs`, `tests/adapters_parity.rs`.
 
 |`format.vcard`
 |`partial`
 |—
-|Portable vCard 3.0/4.0 models (`Card`, `Property`, `Name`, `Organization`,
-`Address`) with `from_vobject`/`to_vobject` over the vObject codec, structured
-fields, parameter preservation, scalar metadata and Ruby-verified fixtures.
-Ruby vCard classes and the `vobject do` DSL mapping registration are host-side
-model definitions.
+|Portable vCard 3.0/4.0 models (Card, Property, Name, Organization, Address)
+with from_vobject/to_vobject over the vObject codec, structured fields,
+parameter preservation, scalar metadata and Ruby-verified fixtures. Ruby vCard
+classes and the vobject DSL mapping registration are host-side model
+definitions.
 Evidence: `src/vcard/mod.rs`, `src/vobject/mod.rs`,
 `tests/content_lines_parity.rs`,
 `tests/fixtures/content_lines_parity/cases.json`.
@@ -596,10 +726,10 @@ Evidence: `src/vcard/mod.rs`, `src/vobject/mod.rs`,
 |`format.vobject`
 |`partial`
 |—
-|Portable vObject parser/serializer (line unfolding, grouped properties,
-quoted parameters, nested components in document order, 75-octet folding,
+|Portable vObject parser/serializer (line unfolding, grouped properties, quoted
+parameters, nested components in document order, 75-octet folding,
 escape-preserving text values and Ruby-matching error messages) with
-Ruby-matched fixtures. The Ruby `vobject do` mapping compiler is host-side; the
+Ruby-matched fixtures. The Ruby vobject DSL mapping compiler is host-side; the
 shipped vCard mappings are implemented as typed models.
 Evidence: `src/vobject/mod.rs`, `tests/content_lines_parity.rs`,
 `tests/fixtures/content_lines_parity/cases.json`.
@@ -614,20 +744,24 @@ Evidence: `src/vobject/mod.rs`, `tests/content_lines_parity.rs`,
 |`execution.plan-wire`
 |`supported`
 |Versioned plan graphs compile atomically and hydrate/emit through the explicit
-frame-stack executor with refusal gates. Evidence: `src/plan/mod.rs`,
-`src/executor/mod.rs`, `tests/plan_executor.rs`.
+frame-stack executor with refusal gates.
+Evidence: `src/plan/mod.rs`, `src/executor/mod.rs`, `src/executor/hydrate.rs`,
+`src/executor/emit.rs`, `tests/plan_executor.rs`.
 
 |`execution.lanes`
 |`supported`
 |Each format resolves to one explicit lane family
 (leptris/yeptris/teptris/host), probed by compiled capabilities and never
-environment-driven. Evidence: `src/lanes/mod.rs`, `tests/serialization_lanes.rs`.
+environment-driven.
+Evidence: `src/lanes/mod.rs`, `src/lanes/leptris_lane.rs`,
+`src/lanes/yeptris_lane.rs`, `src/lanes/toml_lane.rs`,
+`tests/serialization_lanes.rs`.
 
 |`execution.generated-codecs`
 |`supported`
 |Model, JSON and XML emitters generate deterministic Rust types, codecs and
-validation hooks from the same bundle identity. Evidence:
-`src/generator/mod.rs`, `src/codecs/mod.rs`, `src/xml/mod.rs`,
+validation hooks from the same bundle identity.
+Evidence: `src/generator/mod.rs`, `src/codecs/mod.rs`, `src/xml/mod.rs`,
 `tests/generator.rs`, `tests/json.rs`, `tests/xml_runtime.rs`.
 |===
 
@@ -641,14 +775,20 @@ validation hooks from the same bundle identity. Evidence:
   namespaces, polymorphism, `custom_initialize` and trusted bindings.
 * Supported union declarations (scalar/model member selection, empty and
   misplaced catch-all rejection, generated typed model code).
-* Refusal-clause coverage for Liquid, consolidations, organizations,
-  executable constructs, delegates, derived attributes, `when_attribute`,
-  `value_map`, runtime registers/namespace bindings and unsupported rule keys.
-* Round trips for XML/JSON/YAML/TOML/Hash and named-clause refusal for JSONL
-  and YAMLS; the narrowed `format.custom-adapter` clause for unbound custom
-  declarations; implemented-boundary statuses for JSON-LD, YAML-LD, RDF,
-  Turtle, VFormat, vCard, vObject, custom adapters, serialization profiles,
-  JSON generator options, XML document options and engine selection.
+* Refusal-clause coverage for Liquid declarations, consolidations,
+  organizations, executable constructs, delegates, derived attributes,
+  `when_attribute`, `value_map`, runtime registers/namespace bindings and
+  unsupported rule keys.
+* Round trips for XML/JSON/YAML/YAMLS/JSONL/TOML/Hash and the narrowed
+  `format.custom-adapter` clause for unbound custom declarations;
+  implemented-boundary statuses for JSON-LD, YAML-LD, RDF, Turtle, VFormat,
+  vCard, vObject, custom adapters, serialization profiles, JSON generator
+  options, XML document options and engine selection.
+
+`tests/model_semantics_parity.rs` checks the inventory classifications and
+ordered-content validation for #138-#143; `tests/builtins_parity.rs` compares
+every recorded builtin-scalar oracle vector and `tests/parity.rs` replays the
+vendored and supplemental Ruby corpora.
 
 Ruby-generated fixtures and their focused tests cover the implemented format
 boundaries: `tests/fixtures/content_lines_parity` (`tests/content_lines_parity.rs`),

@@ -339,14 +339,34 @@ binding gaps.
 
 `lutaml_rs::capability` records the model/validation and serialization-format
 capability matrices for issues #72 and #73, with each feature marked
-`supported`, `partial` or `refused`, parity evidence paths, and a stable named
-refusal clause for refused features. Unsupported declarations and formats
-refuse with a structured `refused clause <id>: <detail>` marker that
-`ContractError::refusal_clause()` recovers; `capability::require_format`,
-`capability::plan_format` and `registry::format_capability` return a
-`NamedRefusal` instead of silently falling back. The rendered matrices are in
-`docs/parity/model-formats.adoc`; `docs/parity/inventory.yaml` remains the
-separate reviewed inventory.
+`supported`, `partial`, `refused` or `ruby-host-only`, parity evidence paths,
+and a stable named refusal clause for refused or Ruby-host-only features.
+Unsupported declarations and formats refuse with a structured
+`refused clause <id>: <detail>` marker that `ContractError::refusal_clause()`
+recovers; `capability::require_format`, `capability::plan_format` and
+`registry::format_capability` return a `NamedRefusal` instead of silently
+falling back. The rendered matrices are in `docs/parity/model-formats.adoc`;
+`docs/parity/inventory.yaml` remains the separate reviewed inventory.
+
+## External model schema lowering
+
+`lutaml_rs::lml::ModelSchema` lowers an external runtime-neutral
+`model_schema.json` (the ceradoc-rs shared contract, issue #106) into LML
+documents and executable codecs. `ModelSchema::parse_json` validates the
+version-1 layer schema, and `lower_layer` (or `lower_layer_prefixed`) returns a
+`LoweredLayer` exposing the `LmlDocument`, `LmlRuntime`, per-class `ModelCodec`
+handles, `validate_json`/`validate_value`, and the `InstanceGraph` `GraphSchema`
+projection through `to_graph_schema`. Lowering supports scalar, nested model,
+collection, polymorphic (`poly`), `poly_scalar` and passthrough attributes,
+discriminator-keyed wire JSON (`wire_key` / `discriminator_attr`), wire
+renames, declared defaults including `render_nil` rules, and layer prefixes.
+The portable declaration API (`LmlDocument::from_json`,
+`PortableDeclaration::load_json`) accepts the same schema shapes directly. The
+supported attribute kinds and lowering rules are documented in
+`docs/parity/lml-tooling.adoc`; `tests/model_schema_lowering.rs` covers
+lowering, discriminator emission, defaults and null rules, passthrough
+preservation, polymorphic dispatch, JSON-transfer round trips and the
+graph-schema projection.
 
 ## Serialization lanes
 

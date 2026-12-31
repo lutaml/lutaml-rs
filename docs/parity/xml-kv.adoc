@@ -162,10 +162,12 @@ Key-value:
   transformation under the neutral plan row shape; Ruby's bespoke collection
   callbacks (custom collection classes and instance mappings) are classified
   `ruby-host-only` (`custom-collections`).
-* XML document options (declaration, encoding, custom formatting controls) are
-  compile-time host adapter settings and are not represented in the plan
-  graph (`format.xml.document-options`, ruby-host-only). The generated XML
-  codec follows Ruby's default layout: element-only content is indented by two
+* XML document options (declaration, encoding, standalone, doctype,
+  indentation and line endings) are implemented through `XmlSerializeOptions`
+  and generated `write_*_xml_with_options`, byte-verified against Ruby
+  (`format.xml.document-options`, partial); they are compile-time host adapter
+  settings and are not represented in the plan graph. The generated XML codec
+  follows Ruby's default layout: element-only content is indented by two
   spaces, while mixed or text content stays compact. Ordered-content tokens
   are captured whenever the model declares `ordered_content`, including source
   mappings that omit the explicit `mixed_content` flag.

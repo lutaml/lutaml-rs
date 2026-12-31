@@ -829,13 +829,28 @@ fn generation_refusals_name_the_mapping() {
     });
     assert_eq!(e.reason, ErrorReason::InvalidOrderedContent);
 
+    // Hash-valued XML elements lower to the child-element shape and generate.
+    let mut hash_element = full_bundle();
+    hash_element
+        .models
+        .get_mut("Doc@default")
+        .unwrap()
+        .attributes[0]
+        .value_type = TypeRef::Builtin {
+        name: BuiltinType::Hash,
+    };
+    assert!(RustXmlEmitter
+        .generate_xml_codecs(&hash_element, &TypeBindings::new())
+        .is_ok());
+
     let e = refusal(|b| {
         let m = b.models.get_mut("Doc@default").unwrap();
         m.attributes[0].value_type = TypeRef::Builtin {
             name: BuiltinType::Hash,
         };
+        m.mappings.xml.as_mut().unwrap().rules[0].kind = XmlRuleKind::Attribute;
     });
-    // Hash-valued elements have no XML text form; the XML planner refuses them by attribute.
+    // A hash-valued XML attribute has no text form; the XML planner refuses it by attribute.
     assert_eq!(e.reason, ErrorReason::UnsupportedMapping);
     assert_eq!(e.attribute.as_deref(), Some("a"), "{e:?}");
     assert!(e.format.is_some() || e.model_id.is_some(), "{e:?}");

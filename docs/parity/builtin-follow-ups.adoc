@@ -93,6 +93,7 @@ Status:: Open
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/122
 Feature IDs:: type.id-refs, type.nm-tokens
 Done when:: Define list representation and match Ruby tokenization, whitespace and invalid-member handling.
+Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records Ruby ↔ Rust JSON cases for mixed whitespace and valid forms (`scalars-list-whitespace`, `scalars-list-mixed-whitespace`), replayed through the `builtin-parity` package in `tests/parity.rs`; `tests/values.rs` pins Ruby `valid?` vectors for invalid members. Remaining: XML LIST schema lowering and the documented cast-time rejection difference.
 
 [[tokens]]
 == Token and Metaschema pattern parity
@@ -101,6 +102,7 @@ Status:: Open
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/123
 Feature IDs:: type.token, type.metaschema-pattern
 Done when:: Match Unicode token lexical rules and validate the shared Metaschema pattern behavior.
+Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records Unicode acceptance, combining-mark and leading-digit rejection cases replayed through the `builtin-parity` package in `tests/parity.rs`; `tests/values.rs` pins the token/hostname and shared pattern facets. `type.metaschema-pattern` is the shared mixin behavior rather than a standalone type. Remaining: Ruby validates lazily at model validation while the generated newtype rejects at deserialize.
 
 [[numeric]]
 == Ruby native numeric casts
@@ -109,6 +111,7 @@ Status:: Open
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/124
 Feature IDs:: type.integer, type.positive-integer, type.non-negative-integer, type.decimal, type.float
 Done when:: Replay native numeric casts, bounds and format cases while preserving portable exact values.
+Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records native numeric casts, nil fallbacks and domain rejections for `type.integer`, `type.positive-integer`, `type.non-negative-integer`, `type.decimal` and `type.float`, replayed through the `builtin-parity` package in `tests/parity.rs`; `tests/values.rs` keeps portable-exact values unchanged. Remaining: collection-element native casts and non-JSON formats are not separately recorded.
 
 [[scalar]]
 == Ruby native scalar casts
@@ -117,6 +120,7 @@ Status:: Open
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/125
 Feature IDs:: type.boolean, type.hash, type.string, type.symbol, type.reference, type.hostname
 Done when:: Replay Ruby native coercion and serialization for these builtins, including hostname object-to-string coercion.
+Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records native coercion, fallback, JSON-text resolution and rejection cases for `type.boolean`, `type.hash`, `type.string`, `type.symbol` and `type.hostname`, replayed through the `builtin-parity` package in `tests/parity.rs`. `type.reference` is classified `ruby-host-only`: it resolves through Ruby `Model::Store` and has no declarative LML spelling. Remaining: Ruby `to_s` for arbitrary classes and lazy-vs-eager error locations.
 
 [[custom-values]]
 == Custom value type parity
@@ -125,6 +129,7 @@ Status:: Open
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/126
 Feature IDs:: type.value
 Done when:: Extend portable declarations or trusted bindings and replay supported custom values against the Ruby corpus.
+Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records Ruby ↔ Rust cases for facet-backed custom value types replayed through the `builtin-parity` package in `tests/parity.rs`; `tests/values.rs` and `tests/generator.rs` cover generated newtypes and trusted bindings. Remaining: arbitrary Ruby cast/serialize method overrides require a trusted binding.
 
 [[string-facets]]
 == Runtime string facets
@@ -133,6 +138,7 @@ Status:: Open
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/127
 Feature IDs:: restriction.pattern, restriction.length, restriction.min-length, restriction.max-length, restriction.white-space
 Done when:: Implement cast-time whitespace and runtime length and pattern checks for named values. Review any regex dependency here and compare Ruby errors.
+Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records valid and invalid pattern, length, min/max-length and white_space cases replayed through the `builtin-parity` package in `tests/parity.rs`; generated named values enforce them at `validate_shape`. Remaining: Layer-1 attribute options have no LML declaration and Ruby Onigmo-only pattern constructs are not portable.
 
 [[ordered-facets]]
 == Runtime ordered facets
@@ -141,6 +147,7 @@ Status:: Open
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/128
 Feature IDs:: restriction.min-inclusive, restriction.max-inclusive, restriction.min-exclusive, restriction.max-exclusive
 Done when:: Enforce typed numeric and temporal bounds on generated named values and compare inclusive and exclusive boundary errors.
+Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records inclusive and exclusive boundary acceptance and rejection on numeric and temporal bases replayed through the `builtin-parity` package in `tests/parity.rs`. Remaining: Layer-1 attribute bounds, float-bound cases and `date_with_timezone`/`time` format variants are not separately recorded.
 
 [[digit-facets]]
 == Runtime digit facets
@@ -149,3 +156,4 @@ Status:: Open
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/129
 Feature IDs:: restriction.total-digits, restriction.fraction-digits
 Done when:: Apply significant and fractional digit checks to generated named values and compare Ruby error results.
+Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records `total_digits`/`fraction_digits` boundary acceptance, zero-value and rejection cases replayed through the `builtin-parity` package in `tests/parity.rs`. Remaining: Layer-1 digit options and float bases are not portable.
