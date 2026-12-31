@@ -69,6 +69,14 @@ impl Where<'_> {
 
 // ------------------------------------------------------------------ reading
 
+/// The Ruby hash-element read shape: plain text, nested element-only content,
+/// or the complex shape (attributes, mixed content, repeated keys).
+pub enum HashNode {
+    Text(String),
+    Nested(Vec<(String, HashNode)>),
+    Complex,
+}
+
 /// A parsed document as batch rows (document order, root = ordinal 0).
 pub struct Doc {
     rows: Vec<ElementRow>,
@@ -210,6 +218,69 @@ impl Doc {
             }
         }
         out
+    }
+
+    /// Ruby's `map_element` onto a `hash` attribute: each child element's
+    /// local name is a key, its text a string value, and an element-only
+    /// child recurses. Attributes, mixed content and repeated keys are the
+    /// complex shape Ruby represents as arrays of text/attribute hashes and
+    /// this portable reader refuses.
+    pub fn element_hash_node(&self, ord: usize) -> HashNode {
+        match self.hash_children(ord, &self.rows[ord]) {
+            Ok(entries) => HashNode::Nested(entries),
+            Err(()) => HashNode::Complex,
+        }
+    }
+
+    fn hash_children(
+        &self,
+        ord: usize,
+        row: &ElementRow,
+    ) -> Result<Vec<(String, HashNode)>, ()> {
+        if !row.attributes.is_empty() {
+            return Err(());
+        }
+        let mut entries: Vec<(String, HashNode)> = Vec::new();
+        let mut has_text = false;
+        for kid in &row.content {
+            match kid {
+                ContentRow::Text(t) | ContentRow::CData(t) => {
+                    if !t.trim().is_empty() {
+                        has_text = true;
+                    }
+                }
+                ContentRow::Element(child) => {
+                    let crow = &self.rows[*child];
+                    if !crow.attributes.is_empty() {
+                        return Err(());
+                    }
+                    let key = crow.name.local.clone();
+                    if entries.iter().any(|(existing, _)| existing == &key) {
+                        return Err(());
+                    }
+                    let child_has_elements = crow
+                        .content
+                        .iter()
+                        .any(|k| matches!(k, ContentRow::Element(_)));
+                    let text = self.text_of(*child);
+                    let node = if child_has_elements {
+                        if !text.trim().is_empty() {
+                            return Err(());
+                        }
+                        HashNode::Nested(self.hash_children(*child, crow)?)
+                    } else {
+                        HashNode::Text(text)
+                    };
+                    entries.push((key, node));
+                }
+                _ => {}
+            }
+        }
+        if has_text {
+            return Err(());
+        }
+        let _ = ord;
+        Ok(entries)
     }
 
     /// First attribute whose local name and namespace are accepted.
@@ -842,6 +913,22 @@ fn leaf(rule: &WElem, text: &str) -> ElementSpec {
     let mut el = ElementSpec::new(named(rule.name, rule.ns.as_ref()));
     if !text.is_empty() {
         el.content.push(text_node(text, rule.cdata));
+    }
+    el
+}
+
+/// Ruby `map_element` onto a `hash` attribute: one child element per hash
+/// key whose text is the value's Ruby `to_s`. The caller supplies the pairs
+/// in hash order; an empty hash yields an empty element (omitted by the
+/// caller when the rule's empty policy is omit).
+pub fn hash_element(rule: &WElem, pairs: &[(String, String)]) -> ElementSpec {
+    let mut el = ElementSpec::new(named(rule.name, rule.ns.as_ref()));
+    for (key, text) in pairs {
+        let mut child = ElementSpec::new(QName::local(key.as_str()));
+        if !text.is_empty() {
+            child.content.push(text_node(text, rule.cdata));
+        }
+        el.content.push(ContentSpec::Element(child));
     }
     el
 }

@@ -272,14 +272,6 @@ pub static MODEL_IMPERATIVE_ELEMENT_ORDER: RefusalClause = RefusalClause::new(
     "imperative element_order and ordered callbacks have no declarative equivalent",
 );
 
-pub static FORMAT_JSONL: RefusalClause = RefusalClause::new(
-    "format.jsonl",
-    "JSON Lines streaming is not a compiled lane or plan format; only a generated JSONL helper exists",
-);
-pub static FORMAT_YAMLS: RefusalClause = RefusalClause::new(
-    "format.yamls",
-    "multi-document YAML streams are not implemented as a lane or plan format",
-);
 pub static FORMAT_JSONLD: RefusalClause = RefusalClause::new(
     "format.jsonld",
     "JSON-LD contexts and linked-data mappings are not implemented",
@@ -330,7 +322,7 @@ pub static FORMAT_VOBJECT: RefusalClause = RefusalClause::new(
 );
 pub static FORMAT_UNSUPPORTED: RefusalClause = RefusalClause::new(
     "format.unsupported",
-    "the format is not one of the supported lutaml-rs serialization formats (xml, json, yaml, toml, hash, lml)",
+    "the format is not one of the supported lutaml-rs serialization formats (xml, json, yaml, yamls, jsonl, toml, hash, lml)",
 );
 
 /// Every named clause in the catalogue, for enumeration and tests.
@@ -353,8 +345,6 @@ pub static REFUSAL_CLAUSES: &[&RefusalClause] = &[
     &MODEL_TYPE_RESOLVER,
     &MODEL_CUSTOM_COLLECTION,
     &MODEL_IMPERATIVE_ELEMENT_ORDER,
-    &FORMAT_JSONL,
-    &FORMAT_YAMLS,
     &FORMAT_JSONLD,
     &FORMAT_YAMLLD,
     &FORMAT_RDF,
@@ -924,9 +914,10 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
             "src/xml/mod.rs",
             "tests/serialization_lanes.rs",
             "tests/xml_runtime.rs",
+            "tests/format_parity.rs",
             "tests/capability_parity.rs",
         ],
-        scope: "XML mapping declarations, XML plan rows on the host tree executor, the leptris lane behind the `leptris` feature and the moxml codegen binding behind `xml`; Ruby XML document/content options remain separately refused.",
+        scope: "XML mapping declarations, XML plan rows on both the host tree executor and the LML XML executor (including multi-spelling rows, which hydrate in spelling-group order and emit the first declared spelling like Ruby), the leptris lane behind the `leptris` feature and the moxml codegen binding behind `xml` (including hash-attribute elements as child elements); Ruby XML document/content options remain separately refused as compile-time host settings.",
         aliases: &["xml"],
     },
     CapabilityEntry {
@@ -959,11 +950,14 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
             "src/lml/tree.rs",
             "src/registry/mod.rs",
             "src/portable/plan.rs",
+            "src/codecs/yaml.rs",
+            "src/codecs/yaml_runtime.rs.txt",
             "tests/lml.rs",
             "tests/registry.rs",
             "tests/portable.rs",
+            "tests/format_parity.rs",
         ],
-        scope: "YAML plan rows and the yeptris lane behind the `yaml` feature, raw YAML tree loading for LML, and registry parsing; multi-document streams are separately refused.",
+        scope: "YAML plan rows, the yeptris lane behind the `yaml` feature with Psych-compatible YAML 1.1 scalar resolution and Psych block-emitter bytes, raw YAML tree loading for LML and registry parsing; multi-document streams are supported by format.yamls. Local-timezone timestamp casting and non-finite float fields remain host boundaries.",
         aliases: &["yaml", "yml"],
     },
     CapabilityEntry {
@@ -979,8 +973,9 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
             "src/registry/mod.rs",
             "tests/toml.rs",
             "tests/portable.rs",
+            "tests/format_parity.rs",
         ],
-        scope: "TOML mapping rows, generated codecs and the teptris lane behind the `toml` feature; TOML's no-null contract keeps null-valued shapes refused.",
+        scope: "TOML mapping rows, generated codecs and the teptris lane behind the `toml` feature with Ruby-style double-quoted strings, comment round-trip (dropped, like toml_rb), and an explicit datetime policy: native datetimes require a lexical binding on a datetime-typed field and refuse otherwise (Ruby casts them to Time/DateTime). TOML's no-null contract keeps null-valued shapes refused; Ruby teptris/tomlib/toml_rb adapter selection is compile-time by design (format.engine-selection).",
         aliases: &["toml"],
     },
     CapabilityEntry {
@@ -994,11 +989,14 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
             "src/lanes/mod.rs",
             "src/portable/plan.rs",
             "src/portable/bindings.rs",
+            "src/lml/validate/mod.rs",
             "tests/parity.rs",
+            "tests/xml_kv_parity.rs",
+            "tests/format_parity.rs",
             "tests/serialization_lanes.rs",
             "tests/capability_parity.rs",
         ],
-        scope: "The host key-value lane executes Hash plans and generated Hash readers/writers reuse the JSON mapping.",
+        scope: "The host key-value lane executes Hash plans (aliases, child/root mappings, render policies, static value maps) and generated Hash readers/writers reuse the JSON mapping (default attribute mapping when no json mapping exists). A divergent Hash mapping has no portable LML v2 form: Ruby export_bundle refuses it and collapses identical derived mappings into the json/yaml twin; Ruby's json-only Hash default is recorded in tests/fixtures/format_parity/cases.json.",
         aliases: &["hash"],
     },
     CapabilityEntry {
@@ -1012,9 +1010,11 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
             "src/portable/plan.rs",
             "src/lanes/mod.rs",
             "tests/portable.rs",
+            "tests/xml_kv_parity.rs",
+            "tests/format_parity.rs",
             "tests/plan_executor.rs",
         ],
-        scope: "Shared key aliases, render policies, child/root mappings and plan refusal gates serve JSON, YAML, TOML and Hash.",
+        scope: "Shared key aliases, render policies, child/root mappings, static value-map transformations and plan refusal gates serve JSON, YAML, YAMLS, JSONL, TOML and Hash. Ruby-host-only: custom serialization methods (kv.custom_method), runtime value-map overrides (kv.runtime_value_map_override) and bespoke keyed child-map/RootMap collection callbacks (model.custom-collection).",
         aliases: &["key-value", "key_value", "keyvalue", "kv"],
     },
     CapabilityEntry {
@@ -1039,20 +1039,33 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
         id: "format.jsonl",
         area: CapabilityArea::Format,
         title: "JSON Lines stream",
-        status: CapabilityStatus::Refused,
-        clause: Some(&FORMAT_JSONL),
-        evidence: &["src/plan/mod.rs", "src/lanes/mod.rs"],
-        scope: "No stream lane or plan format; generated JSON codecs expose a JSONL helper, but format selection refuses.",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/plan/mod.rs",
+            "src/lanes/mod.rs",
+            "src/codecs/mod.rs",
+            "tests/format_parity.rs",
+            "tests/parity.rs",
+        ],
+        scope: "Generated JSONL codecs and the JSONL stream plan format/lane read blank-line-skipping compact records with malformed-line reporting and write newline-joined compact records; Ruby's separate jsonl mapping has no LML v2 portable form, and JSON adapter options remain tracked separately (#155).",
         aliases: &["jsonl", "json-lines", "json-lines-stream", "jsonl-stream"],
     },
     CapabilityEntry {
         id: "format.yamls",
         area: CapabilityArea::Format,
         title: "YAML stream",
-        status: CapabilityStatus::Refused,
-        clause: Some(&FORMAT_YAMLS),
-        evidence: &["src/plan/mod.rs", "src/lanes/mod.rs"],
-        scope: "Format selection refuses multi-document YAML streams; single-document YAML is supported, and generated models read and write YAML streams through the optional yeptris codec.",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/plan/mod.rs",
+            "src/lanes/mod.rs",
+            "src/codecs/yaml.rs",
+            "src/codecs/yaml_runtime.rs.txt",
+            "tests/format_parity.rs",
+            "tests/parity.rs",
+        ],
+        scope: "Generated YAMLS codecs and the YAMLS stream plan format/lane read multi-document streams with null-document skipping, aliases, merge keys, YAML 1.1 scalar resolution, invalid-document split fallback and Psych-byte emission; Ruby's separate yamls mapping has no LML v2 portable form.",
         aliases: &["yamls", "yaml-stream", "yaml-streams"],
     },
     CapabilityEntry {
@@ -1249,7 +1262,7 @@ pub static EXECUTION_CAPABILITIES: &[CapabilityEntry] = &[
 ];
 
 /// The supported plan formats in stable display order.
-pub static SUPPORTED_PLAN_FORMATS: &[&str] = &["xml", "json", "yaml", "toml", "hash"];
+pub static SUPPORTED_PLAN_FORMATS: &[&str] = &["xml", "json", "yaml", "yamls", "jsonl", "toml", "hash"];
 
 // ---- Lookup and refusal helpers ---------------------------------------------
 
@@ -1529,6 +1542,8 @@ pub fn plan_format(name: &str) -> Result<PlanFormat, NamedRefusal> {
         "xml" => Some(PlanFormat::Xml),
         "json" => Some(PlanFormat::Json),
         "yaml" | "yml" => Some(PlanFormat::Yaml),
+        "yamls" => Some(PlanFormat::Yamls),
+        "jsonl" => Some(PlanFormat::Jsonl),
         "toml" => Some(PlanFormat::Toml),
         "hash" => Some(PlanFormat::Hash),
         _ => None,

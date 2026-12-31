@@ -1270,7 +1270,7 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         lutaml_rs::plan::XmlEngineRowKind::Wildcard
     );
     assert!(XmlRowKind::Scalar.is_serializable());
-    assert!(!XmlRowKind::Spelling.is_serializable());
+    assert!(XmlRowKind::Spelling.is_serializable());
     assert!(XmlRowKind::Content.is_content());
     assert!(plan.xml_serialization_refusals().is_empty());
     assert!(plan.xml_hydration_refusals(&TypeBindings::new()).is_empty());
@@ -1343,22 +1343,9 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
     );
     bad.validate().unwrap();
     let serialization = bad.xml_serialization_refusals();
-    assert!(serialization.iter().any(|refusal| matches!(
-        refusal,
-        Refusal::XmlRowNotSerializable {
-            row_kind: XmlRowKind::Spelling,
-            ..
-        }
-    )));
-    assert!(serialization.iter().any(|refusal| {
-        matches!(
-            refusal,
-            Refusal::XmlRowNotSerializable {
-                row_kind: XmlRowKind::Spelling,
-                ..
-            }
-        ) && refusal.clause() == lutaml_rs::plan::RefusalClause::XmlSpellingRow
-    }));
+    assert!(!serialization
+        .iter()
+        .any(|refusal| refusal.clause() == lutaml_rs::plan::RefusalClause::XmlSpellingRow));
     assert!(serialization.iter().any(|refusal| matches!(
         refusal,
         Refusal::XmlRowNotSerializable {

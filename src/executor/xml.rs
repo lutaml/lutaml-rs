@@ -1739,6 +1739,7 @@ mod lml_execution {
         content_order: Vec<ContentToken>,
         mixed_text_segments: Vec<String>,
         mixed_content_attr: Option<String>,
+        processed_spellings: Vec<String>,
     }
 
     enum HydrateStep<'a> {
@@ -1790,6 +1791,7 @@ mod lml_execution {
                 content_order: Vec::new(),
                 mixed_text_segments: Vec::new(),
                 mixed_content_attr: None,
+                processed_spellings: Vec::new(),
             };
             for attribute in &class.attributes {
                 if let Some(text) = element.attribute(local_name(&attribute.wire)) {
@@ -2044,6 +2046,55 @@ mod lml_execution {
                         frame.set_field(attribute, FieldValue::Value(value));
                     }
                 }
+                XmlRowKind::Spelling => {
+                    // Spelling rows group every declared spelling per attribute:
+                    // hydration follows spelling declaration order, then document
+                    // order inside each spelling (Ruby's spelling-group order).
+                    if frame.processed_spellings.iter().any(|name| name == &attribute) {
+                        continue;
+                    }
+                    frame.processed_spellings.push(attribute.clone());
+                    let group: Vec<XmlRow> = frame
+                        .rows
+                        .iter()
+                        .filter(|candidate| {
+                            candidate.kind == XmlRowKind::Spelling
+                                && !candidate.is_attribute()
+                                && !candidate.kind.is_content()
+                                && candidate.attribute.as_deref() == Some(attribute.as_str())
+                        })
+                        .cloned()
+                        .collect();
+                    let collection = group.iter().any(|row| row.collection);
+                    let mut values = Vec::new();
+                    for group_row in &group {
+                        let spellings: Vec<String> = row_spellings(group_row, &attribute)
+                            .into_iter()
+                            .map(str::to_owned)
+                            .collect();
+                        for spelling in spellings {
+                            let local = local_name(&spelling);
+                            for child in &frame.element.children {
+                                if child.local_name != local {
+                                    continue;
+                                }
+                                values.push(cast_text(group_row.value_type.as_ref(), &child.text)?);
+                            }
+                        }
+                    }
+                    if values.is_empty() {
+                        if !frame.fields.iter().any(|(name, _)| name == &attribute) {
+                            frame.set_field(attribute, FieldValue::Absent);
+                        }
+                    } else {
+                        let value = if collection {
+                            HydratedValue::Array(values)
+                        } else {
+                            values.into_iter().next().expect("one value")
+                        };
+                        frame.set_field(attribute, FieldValue::Value(value));
+                    }
+                }
                 XmlRowKind::CollectionNative => {
                     let indices = row_child_indices(frame.element, row, &attribute);
                     if let Some(child_plan) = &row.plan {
@@ -2255,6 +2306,7 @@ mod lml_execution {
         default_text: Vec<OutItem>,
         pending: Option<EmitPending>,
         content_order: Vec<ContentToken>,
+        emitted_spellings: std::collections::BTreeSet<String>,
     }
 
     enum EmitStep {
@@ -2358,6 +2410,7 @@ mod lml_execution {
                 default_text: Vec::new(),
                 pending: None,
                 content_order,
+                emitted_spellings: std::collections::BTreeSet::new(),
             })
         }
 
@@ -2536,6 +2589,43 @@ mod lml_execution {
                     }
                 }
                 XmlRowKind::Scalar => {
+                    let spellings = row_spellings(row, &attribute);
+                    let element_name =
+                        child_element_name(local_name(spellings[0]), frame.effective.as_ref());
+                    match field.and_then(FieldValue::value) {
+                        None | Some(HydratedValue::Null) => {
+                            if render_nil {
+                                let index = push_empty_out(arena, &element_name);
+                                frame.push_child_item(&attribute, OutItem::Element(index));
+                            }
+                        }
+                        Some(HydratedValue::Array(items)) => {
+                            for item in items {
+                                if matches!(item, HydratedValue::Null) {
+                                    if render_nil {
+                                        let index = push_empty_out(arena, &element_name);
+                                        frame.push_child_item(&attribute, OutItem::Element(index));
+                                    }
+                                    continue;
+                                }
+                                let text = value_text(item, &frame.plan_id)?;
+                                let index = push_scalar_out(arena, &element_name, text);
+                                frame.push_child_item(&attribute, OutItem::Element(index));
+                            }
+                        }
+                        Some(value) => {
+                            let text = value_text(value, &frame.plan_id)?;
+                            let index = push_scalar_out(arena, &element_name, text);
+                            frame.push_child_item(&attribute, OutItem::Element(index));
+                        }
+                    }
+                }
+                XmlRowKind::Spelling => {
+                    // Multi-spelling rows serialize under the first declared
+                    // spelling (Ruby's interpretive serializer), once per attribute.
+                    if !frame.emitted_spellings.insert(attribute.clone()) {
+                        continue;
+                    }
                     let spellings = row_spellings(row, &attribute);
                     let element_name =
                         child_element_name(local_name(spellings[0]), frame.effective.as_ref());

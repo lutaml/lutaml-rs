@@ -1,0 +1,2067 @@
+{
+  "generator": "format-parity-v1",
+  "ruby_commit": "e8da9859c01dfe0634dd925493380293795aa9e3",
+  "bundle": {
+    "lml_bundle": 1,
+    "roots": [
+      "FormatParityFixtures::JsonlRecord@default",
+      "FormatParityFixtures::KvRecord@default",
+      "FormatParityFixtures::KvRoot@default",
+      "FormatParityFixtures::TomlRecord@default",
+      "FormatParityFixtures::XmlHashBox@default",
+      "FormatParityFixtures::YamlEmit@default",
+      "FormatParityFixtures::YamlScalars@default",
+      "FormatParityFixtures::YamlsRecord@default"
+    ],
+    "models": {
+      "FormatParityFixtures::JsonlRecord@default": {
+        "lml": 2,
+        "model": "FormatParityFixtures::JsonlRecord",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "text",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "num",
+            "type": {
+              "kind": "builtin",
+              "name": "integer"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "flag",
+            "type": {
+              "kind": "builtin",
+              "name": "boolean"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "num"
+                ],
+                "to": "num",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "flag"
+                ],
+                "to": "flag",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "FormatParityFixtures::KvChild@default": {
+        "lml": 2,
+        "model": "FormatParityFixtures::KvChild",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "name",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "id"
+                ],
+                "to": "id",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "name"
+                ],
+                "to": "name",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "yaml": {
+            "rules": [
+              {
+                "key": [
+                  "id"
+                ],
+                "to": "id",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "name"
+                ],
+                "to": "name",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "toml": {
+            "rules": [
+              {
+                "key": [
+                  "id"
+                ],
+                "to": "id",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "name"
+                ],
+                "to": "name",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "FormatParityFixtures::KvRecord@default": {
+        "lml": 2,
+        "model": "FormatParityFixtures::KvRecord",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "title",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "enabled",
+            "type": {
+              "kind": "builtin",
+              "name": "boolean"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "items",
+            "type": {
+              "kind": "model",
+              "id": "FormatParityFixtures::KvChild@default"
+            },
+            "required": false,
+            "collection": {
+              "min": 0,
+              "max": null
+            },
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "meta",
+            "type": {
+              "kind": "builtin",
+              "name": "hash"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "label",
+                  "old_label"
+                ],
+                "to": "title",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "flag"
+                ],
+                "to": "enabled",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "items"
+                ],
+                "to": "items",
+                "child_mappings": {
+                  "id": "key",
+                  "name": [
+                    "path",
+                    "name"
+                  ]
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "extra"
+                ],
+                "to": "meta",
+                "render": {
+                  "nil": "omit",
+                  "empty": "as_empty",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "yaml": {
+            "rules": [
+              {
+                "key": [
+                  "label",
+                  "old_label"
+                ],
+                "to": "title",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "flag"
+                ],
+                "to": "enabled",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "items"
+                ],
+                "to": "items",
+                "child_mappings": {
+                  "id": "key",
+                  "name": [
+                    "path",
+                    "name"
+                  ]
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "extra"
+                ],
+                "to": "meta",
+                "render": {
+                  "nil": "omit",
+                  "empty": "as_empty",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "toml": {
+            "rules": [
+              {
+                "key": [
+                  "label",
+                  "old_label"
+                ],
+                "to": "title",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "flag"
+                ],
+                "to": "enabled",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "items"
+                ],
+                "to": "items",
+                "child_mappings": {
+                  "id": "key",
+                  "name": [
+                    "path",
+                    "name"
+                  ]
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "extra"
+                ],
+                "to": "meta",
+                "render": {
+                  "nil": "omit",
+                  "empty": "as_empty",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "FormatParityFixtures::KvRoot@default": {
+        "lml": 2,
+        "model": "FormatParityFixtures::KvRoot",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "entries",
+            "type": {
+              "kind": "model",
+              "id": "FormatParityFixtures::KvChild@default"
+            },
+            "required": false,
+            "collection": {
+              "min": 0,
+              "max": null
+            },
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "root_mapping"
+                ],
+                "to": "entries",
+                "root_mappings": {
+                  "id": "key",
+                  "name": "value"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "yaml": {
+            "rules": [
+              {
+                "key": [
+                  "root_mapping"
+                ],
+                "to": "entries",
+                "root_mappings": {
+                  "id": "key",
+                  "name": "value"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "toml": {
+            "rules": [
+              {
+                "key": [
+                  "root_mapping"
+                ],
+                "to": "entries",
+                "root_mappings": {
+                  "id": "key",
+                  "name": "value"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "FormatParityFixtures::TomlRecord@default": {
+        "lml": 2,
+        "model": "FormatParityFixtures::TomlRecord",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "title",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "note",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "count",
+            "type": {
+              "kind": "builtin",
+              "name": "integer"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "toml": {
+            "rules": [
+              {
+                "key": [
+                  "title"
+                ],
+                "to": "title",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "note"
+                ],
+                "to": "note",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "count"
+                ],
+                "to": "count",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "title"
+                ],
+                "to": "title",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "note"
+                ],
+                "to": "note",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "count"
+                ],
+                "to": "count",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "FormatParityFixtures::XmlHashBox@default": {
+        "lml": 2,
+        "model": "FormatParityFixtures::XmlHashBox",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "meta",
+            "type": {
+              "kind": "builtin",
+              "name": "hash"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "xml": {
+            "root": {
+              "element": "Box"
+            },
+            "rules": [
+              {
+                "kind": "element",
+                "name": [
+                  "Preferences"
+                ],
+                "to": "meta",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                },
+                "namespace": {
+                  "mode": "inherit"
+                }
+              }
+            ],
+            "namespace": {
+              "mode": "inherit"
+            }
+          },
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "meta"
+                ],
+                "to": "meta",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "FormatParityFixtures::YamlEmit@default": {
+        "lml": 2,
+        "model": "FormatParityFixtures::YamlEmit",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "text",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "items",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": {
+              "min": 0,
+              "max": null
+            },
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "meta",
+            "type": {
+              "kind": "builtin",
+              "name": "hash"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "yaml": {
+            "rules": [
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "items"
+                ],
+                "to": "items",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "meta"
+                ],
+                "to": "meta",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "items"
+                ],
+                "to": "items",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "meta"
+                ],
+                "to": "meta",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "FormatParityFixtures::YamlScalars@default": {
+        "lml": 2,
+        "model": "FormatParityFixtures::YamlScalars",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "text",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "flag",
+            "type": {
+              "kind": "builtin",
+              "name": "boolean"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "num",
+            "type": {
+              "kind": "builtin",
+              "name": "integer"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "ratio",
+            "type": {
+              "kind": "builtin",
+              "name": "float"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "items",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": {
+              "min": 0,
+              "max": null
+            },
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "yaml": {
+            "rules": [
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "flag"
+                ],
+                "to": "flag",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "num"
+                ],
+                "to": "num",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "ratio"
+                ],
+                "to": "ratio",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "items"
+                ],
+                "to": "items",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "flag"
+                ],
+                "to": "flag",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "num"
+                ],
+                "to": "num",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "ratio"
+                ],
+                "to": "ratio",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "items"
+                ],
+                "to": "items",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "FormatParityFixtures::YamlsRecord@default": {
+        "lml": 2,
+        "model": "FormatParityFixtures::YamlsRecord",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "text",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "mirror",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "flag",
+            "type": {
+              "kind": "builtin",
+              "name": "boolean"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "num",
+            "type": {
+              "kind": "builtin",
+              "name": "integer"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "yaml": {
+            "rules": [
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "mirror"
+                ],
+                "to": "mirror",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "flag"
+                ],
+                "to": "flag",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "num"
+                ],
+                "to": "num",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "mirror"
+                ],
+                "to": "mirror",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "flag"
+                ],
+                "to": "flag",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "num"
+                ],
+                "to": "num",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "value_types": {},
+    "capabilities": [
+      "json",
+      "toml",
+      "xml",
+      "yaml"
+    ]
+  },
+  "yaml_resolution": [
+    {
+      "id": "resolution-0",
+      "input": "text: yes\n",
+      "expected_data": {
+        "text": "true"
+      },
+      "expected_output": "---\ntext: 'true'\n"
+    },
+    {
+      "id": "resolution-1",
+      "input": "text: no\n",
+      "expected_data": {
+        "text": "false"
+      },
+      "expected_output": "---\ntext: 'false'\n"
+    },
+    {
+      "id": "resolution-2",
+      "input": "text: on\n",
+      "expected_data": {
+        "text": "true"
+      },
+      "expected_output": "---\ntext: 'true'\n"
+    },
+    {
+      "id": "resolution-3",
+      "input": "text: off\n",
+      "expected_data": {
+        "text": "false"
+      },
+      "expected_output": "---\ntext: 'false'\n"
+    },
+    {
+      "id": "resolution-4",
+      "input": "text: y\n",
+      "expected_data": {
+        "text": "y"
+      },
+      "expected_output": "---\ntext: \"y\"\n"
+    },
+    {
+      "id": "resolution-5",
+      "input": "text: n\n",
+      "expected_data": {
+        "text": "n"
+      },
+      "expected_output": "---\ntext: \"n\"\n"
+    },
+    {
+      "id": "resolution-6",
+      "input": "text: 1_000\n",
+      "expected_data": {
+        "text": "1000"
+      },
+      "expected_output": "---\ntext: '1000'\n"
+    },
+    {
+      "id": "resolution-7",
+      "input": "text: 012\n",
+      "expected_data": {
+        "text": "10"
+      },
+      "expected_output": "---\ntext: '10'\n"
+    },
+    {
+      "id": "resolution-8",
+      "input": "text: 0x1f\n",
+      "expected_data": {
+        "text": "31"
+      },
+      "expected_output": "---\ntext: '31'\n"
+    },
+    {
+      "id": "resolution-9",
+      "input": "text: 0o17\n",
+      "expected_data": {
+        "text": "0o17"
+      },
+      "expected_output": "---\ntext: 0o17\n"
+    },
+    {
+      "id": "resolution-10",
+      "input": "text: 1:20\n",
+      "expected_data": {
+        "text": "4800"
+      },
+      "expected_output": "---\ntext: '4800'\n"
+    },
+    {
+      "id": "resolution-11",
+      "input": "text: 2024-01-01\n",
+      "expected_data": {
+        "text": "2024-01-01"
+      },
+      "expected_output": "---\ntext: '2024-01-01'\n"
+    },
+    {
+      "id": "resolution-12",
+      "input": "text: .inf\n",
+      "expected_data": {
+        "text": "Infinity"
+      },
+      "expected_output": "---\ntext: Infinity\n"
+    },
+    {
+      "id": "resolution-13",
+      "input": "text: .nan\n",
+      "expected_data": {
+        "text": "NaN"
+      },
+      "expected_output": "---\ntext: NaN\n"
+    },
+    {
+      "id": "resolution-14",
+      "input": "text: ~\n",
+      "expected_data": {},
+      "expected_output": "--- {}\n"
+    },
+    {
+      "id": "resolution-15",
+      "input": "text: \"yes\"\n",
+      "expected_data": {
+        "text": "yes"
+      },
+      "expected_output": "---\ntext: 'yes'\n"
+    },
+    {
+      "id": "resolution-16",
+      "input": "flag: yes\n",
+      "expected_data": {
+        "flag": true
+      },
+      "expected_output": "---\nflag: true\n"
+    },
+    {
+      "id": "resolution-17",
+      "input": "flag: no\n",
+      "expected_data": {
+        "flag": false
+      },
+      "expected_output": "---\nflag: false\n"
+    },
+    {
+      "id": "resolution-18",
+      "input": "flag: on\n",
+      "expected_data": {
+        "flag": true
+      },
+      "expected_output": "---\nflag: true\n"
+    },
+    {
+      "id": "resolution-19",
+      "input": "flag: off\n",
+      "expected_data": {
+        "flag": false
+      },
+      "expected_output": "---\nflag: false\n"
+    },
+    {
+      "id": "resolution-20",
+      "input": "flag: y\n",
+      "expected_data": {
+        "flag": true
+      },
+      "expected_output": "---\nflag: true\n"
+    },
+    {
+      "id": "resolution-21",
+      "input": "flag: n\n",
+      "expected_data": {
+        "flag": false
+      },
+      "expected_output": "---\nflag: false\n"
+    },
+    {
+      "id": "resolution-22",
+      "input": "flag: true\n",
+      "expected_data": {
+        "flag": true
+      },
+      "expected_output": "---\nflag: true\n"
+    },
+    {
+      "id": "resolution-23",
+      "input": "flag: false\n",
+      "expected_data": {
+        "flag": false
+      },
+      "expected_output": "---\nflag: false\n"
+    },
+    {
+      "id": "resolution-24",
+      "input": "num: 1_000\n",
+      "expected_data": {
+        "num": 1000
+      },
+      "expected_output": "---\nnum: 1000\n"
+    },
+    {
+      "id": "resolution-25",
+      "input": "num: 012\n",
+      "expected_data": {
+        "num": 10
+      },
+      "expected_output": "---\nnum: 10\n"
+    },
+    {
+      "id": "resolution-26",
+      "input": "num: 0x1f\n",
+      "expected_data": {
+        "num": 31
+      },
+      "expected_output": "---\nnum: 31\n"
+    },
+    {
+      "id": "resolution-27",
+      "input": "num: 1:20\n",
+      "expected_data": {
+        "num": 4800
+      },
+      "expected_output": "---\nnum: 4800\n"
+    },
+    {
+      "id": "resolution-28",
+      "input": "ratio: 1_000.5\n",
+      "expected_data": {
+        "ratio": 1000.5
+      },
+      "expected_output": "---\nratio: 1000.5\n"
+    },
+    {
+      "id": "resolution-29",
+      "input": "ratio: 1:20.5\n",
+      "expected_data": {
+        "ratio": 4830.0
+      },
+      "expected_output": "---\nratio: 4830.0\n"
+    },
+    {
+      "id": "resolution-30",
+      "input": "ratio: 1.0e+3\n",
+      "expected_data": {
+        "ratio": 1000.0
+      },
+      "expected_output": "---\nratio: 1000.0\n"
+    },
+    {
+      "id": "resolution-31",
+      "input": "items: [a, b]\n",
+      "expected_data": {
+        "items": [
+          "a",
+          "b"
+        ]
+      },
+      "expected_output": "---\nitems:\n- a\n- b\n"
+    },
+    {
+      "id": "resolution-32",
+      "input": "text: a\nitems:\n- x\n- y\n",
+      "expected_data": {
+        "text": "a",
+        "items": [
+          "x",
+          "y"
+        ]
+      },
+      "expected_output": "---\ntext: a\nitems:\n- x\n- \"y\"\n"
+    }
+  ],
+  "yaml_emit": [
+    {
+      "id": "emit-0",
+      "input": "{\"text\":\"hello world\"}",
+      "expected_data": {
+        "text": "hello world"
+      },
+      "expected_output": "---\ntext: hello world\n"
+    },
+    {
+      "id": "emit-1",
+      "input": "{\"text\":\"has: colon\"}",
+      "expected_data": {
+        "text": "has: colon"
+      },
+      "expected_output": "---\ntext: 'has: colon'\n"
+    },
+    {
+      "id": "emit-2",
+      "input": "{\"text\":\"line1\\nline2\"}",
+      "expected_data": {
+        "text": "line1\nline2"
+      },
+      "expected_output": "---\ntext: |-\n  line1\n  line2\n"
+    },
+    {
+      "id": "emit-3",
+      "input": "{\"text\":\"line1\\nline2\\n\"}",
+      "expected_data": {
+        "text": "line1\nline2\n"
+      },
+      "expected_output": "---\ntext: |\n  line1\n  line2\n"
+    },
+    {
+      "id": "emit-4",
+      "input": "{\"text\":\"héllo wörld\"}",
+      "expected_data": {
+        "text": "héllo wörld"
+      },
+      "expected_output": "---\ntext: héllo wörld\n"
+    },
+    {
+      "id": "emit-5",
+      "input": "{\"text\":\"007\"}",
+      "expected_data": {
+        "text": "007"
+      },
+      "expected_output": "---\ntext: '007'\n"
+    },
+    {
+      "id": "emit-6",
+      "input": "{\"text\":\"yes\"}",
+      "expected_data": {
+        "text": "yes"
+      },
+      "expected_output": "---\ntext: 'yes'\n"
+    },
+    {
+      "id": "emit-7",
+      "input": "{\"text\":\"y\"}",
+      "expected_data": {
+        "text": "y"
+      },
+      "expected_output": "---\ntext: \"y\"\n"
+    },
+    {
+      "id": "emit-8",
+      "input": "{\"text\":\"null\"}",
+      "expected_data": {
+        "text": "null"
+      },
+      "expected_output": "---\ntext: 'null'\n"
+    },
+    {
+      "id": "emit-9",
+      "input": "{\"text\":\"81,2\"}",
+      "expected_data": {
+        "text": "81,2"
+      },
+      "expected_output": "---\ntext: '81,2'\n"
+    },
+    {
+      "id": "emit-10",
+      "input": "{\"text\":\"1_000\"}",
+      "expected_data": {
+        "text": "1_000"
+      },
+      "expected_output": "---\ntext: '1_000'\n"
+    },
+    {
+      "id": "emit-11",
+      "input": "{\"text\":\"true\"}",
+      "expected_data": {
+        "text": "true"
+      },
+      "expected_output": "---\ntext: 'true'\n"
+    },
+    {
+      "id": "emit-12",
+      "input": "{\"text\":\" leading\"}",
+      "expected_data": {
+        "text": " leading"
+      },
+      "expected_output": "---\ntext: \" leading\"\n"
+    },
+    {
+      "id": "emit-13",
+      "input": "{\"text\":\"trailing \"}",
+      "expected_data": {
+        "text": "trailing "
+      },
+      "expected_output": "---\ntext: 'trailing '\n"
+    },
+    {
+      "id": "emit-14",
+      "input": "{\"text\":\"#hash\"}",
+      "expected_data": {
+        "text": "#hash"
+      },
+      "expected_output": "---\ntext: \"#hash\"\n"
+    },
+    {
+      "id": "emit-15",
+      "input": "{\"text\":\"- dash\"}",
+      "expected_data": {
+        "text": "- dash"
+      },
+      "expected_output": "---\ntext: \"- dash\"\n"
+    },
+    {
+      "id": "emit-16",
+      "input": "{\"text\":\"a - b - c\"}",
+      "expected_data": {
+        "text": "a - b - c"
+      },
+      "expected_output": "---\ntext: a - b - c\n"
+    },
+    {
+      "id": "emit-17",
+      "input": "{\"text\":\"\"}",
+      "expected_data": {},
+      "expected_output": "--- {}\n"
+    },
+    {
+      "id": "emit-18",
+      "input": "{\"text\":\"line1 \\nline2\"}",
+      "expected_data": {
+        "text": "line1 \nline2"
+      },
+      "expected_output": "---\ntext: \"line1 \\nline2\"\n"
+    },
+    {
+      "id": "emit-19",
+      "input": "{\"text\":\"  indented\\nline2\"}",
+      "expected_data": {
+        "text": "  indented\nline2"
+      },
+      "expected_output": "---\ntext: |2-\n    indented\n  line2\n"
+    },
+    {
+      "id": "emit-20",
+      "input": "{\"text\":\"line1\\n\\nline2\"}",
+      "expected_data": {
+        "text": "line1\n\nline2"
+      },
+      "expected_output": "---\ntext: |-\n  line1\n\n  line2\n"
+    },
+    {
+      "id": "emit-21",
+      "input": "{\"text\":\"word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word\"}",
+      "expected_data": {
+        "text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word"
+      },
+      "expected_output": "---\ntext: word word word word word word word word word word word word word word word word\n  word word word word word word word word word word word word word word\n"
+    },
+    {
+      "id": "emit-22",
+      "input": "{\"text\":\"has: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word\"}",
+      "expected_data": {
+        "text": "has: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word"
+      },
+      "expected_output": "---\ntext: 'has: word word word word word word word word word word word word word word\n  word word word word word word word word word word word word word word word word'\n"
+    },
+    {
+      "id": "emit-23",
+      "input": "{\"text\":\"line1\\nline2 word word word word word word word word word word word word word word word word word word word word word\"}",
+      "expected_data": {
+        "text": "line1\nline2 word word word word word word word word word word word word word word word word word word word word word"
+      },
+      "expected_output": "---\ntext: |-\n  line1\n  line2 word word word word word word word word word word word word word word word word word word word word word\n"
+    },
+    {
+      "id": "emit-24",
+      "input": "{\"text\":\"процесс поглощения атмосферными газами электромагнитного излучения\"}",
+      "expected_data": {
+        "text": "процесс поглощения атмосферными газами электромагнитного излучения"
+      },
+      "expected_output": "---\ntext: процесс поглощения атмосферными газами электромагнитного излучения\n"
+    },
+    {
+      "id": "emit-25",
+      "input": "{\"items\":[\"a\",\"b\"]}",
+      "expected_data": {
+        "items": [
+          "a",
+          "b"
+        ]
+      },
+      "expected_output": "---\nitems:\n- a\n- b\n"
+    },
+    {
+      "id": "emit-26",
+      "input": "{\"items\":[]}",
+      "expected_data": {},
+      "expected_output": "--- {}\n"
+    },
+    {
+      "id": "emit-27",
+      "input": "{\"meta\":{\"notifications\":false,\"theme\":\"dark\"}}",
+      "expected_data": {
+        "meta": {
+          "notifications": false,
+          "theme": "dark"
+        }
+      },
+      "expected_output": "---\nmeta:\n  notifications: false\n  theme: dark\n"
+    },
+    {
+      "id": "emit-28",
+      "input": "{\"meta\":{}}",
+      "expected_data": {},
+      "expected_output": "--- {}\n"
+    },
+    {
+      "id": "emit-29",
+      "input": "{\"text\":\"a\",\"items\":[\"x\",\"yes\"],\"meta\":{\"k\":\"v\"}}",
+      "expected_data": {
+        "text": "a",
+        "items": [
+          "x",
+          "yes"
+        ],
+        "meta": {
+          "k": "v"
+        }
+      },
+      "expected_output": "---\ntext: a\nitems:\n- x\n- 'yes'\nmeta:\n  k: v\n"
+    },
+    {
+      "id": "emit-30",
+      "input": "{\"items\":[\"\",\"a\"]}",
+      "expected_data": {
+        "items": [
+          "",
+          "a"
+        ]
+      },
+      "expected_output": "---\nitems:\n- ''\n- a\n"
+    }
+  ],
+  "yamls": [
+    {
+      "id": "stream-0",
+      "input": "---\ntext: one\nnum: 1\n---\ntext: two\nnum: 2\n",
+      "expected_data": [
+        {
+          "text": "one",
+          "num": 1
+        },
+        {
+          "text": "two",
+          "num": 2
+        }
+      ],
+      "expected_output": "---\ntext: one\nnum: 1\n---\ntext: two\nnum: 2"
+    },
+    {
+      "id": "stream-1",
+      "input": "---\ntext: one\n---\n\n---\ntext: two\n---\n",
+      "expected_data": [
+        {
+          "text": "one"
+        },
+        {
+          "text": "two"
+        }
+      ],
+      "expected_output": "---\ntext: one\n---\ntext: two"
+    },
+    {
+      "id": "stream-2",
+      "input": "---\ntext: one\nflag: yes\n---\ntext: two\nflag: no\n",
+      "expected_data": [
+        {
+          "text": "one",
+          "flag": true
+        },
+        {
+          "text": "two",
+          "flag": false
+        }
+      ],
+      "expected_output": "---\ntext: one\nflag: true\n---\ntext: two\nflag: false"
+    },
+    {
+      "id": "stream-3",
+      "input": "---\ntext: &v shared\nmirror: *v\n---\ntext: normal\n",
+      "expected_data": [
+        {
+          "text": "shared",
+          "mirror": "shared"
+        },
+        {
+          "text": "normal"
+        }
+      ],
+      "expected_output": "---\ntext: shared\nmirror: shared\n---\ntext: normal"
+    },
+    {
+      "id": "stream-4",
+      "input": "---\n<<: &d\n  text: merged\nflag: true\n---\ntext: one\n",
+      "expected_data": [
+        {
+          "text": "merged",
+          "flag": true
+        },
+        {
+          "text": "one"
+        }
+      ],
+      "expected_output": "---\ntext: merged\nflag: true\n---\ntext: one"
+    },
+    {
+      "id": "stream-5",
+      "input": "---\ntext: one\nnum: 1\n---\ninvalid yaml: [\n---\ntext: three\nnum: 3\n",
+      "expected_data": [
+        {
+          "text": "one",
+          "num": 1
+        },
+        {
+          "text": "three",
+          "num": 3
+        }
+      ],
+      "expected_output": "---\ntext: one\nnum: 1\n---\ntext: three\nnum: 3"
+    },
+    {
+      "id": "stream-6",
+      "input": "text: no-marker\n---\ntext: two\n",
+      "expected_data": [
+        {
+          "text": "no-marker"
+        },
+        {
+          "text": "two"
+        }
+      ],
+      "expected_output": "---\ntext: no-marker\n---\ntext: two"
+    },
+    {
+      "id": "stream-7",
+      "input": "---\ntext: 1_000\nnum: 012\n---\nflag: off\n",
+      "expected_data": [
+        {
+          "text": "1000",
+          "num": 10
+        },
+        {
+          "flag": false
+        }
+      ],
+      "expected_output": "---\ntext: '1000'\nnum: 10\n---\nflag: false"
+    }
+  ],
+  "toml": [
+    {
+      "id": "toml-0",
+      "input": "title = \"a\" # trailing comment\n# full line\ncount = 3\n",
+      "expected_data": {
+        "title": "a",
+        "count": 3
+      },
+      "expected_output": "count = 3\ntitle = \"a\"\n"
+    },
+    {
+      "id": "toml-1",
+      "input": "title = 'single'\n",
+      "expected_data": {
+        "title": "single"
+      },
+      "expected_output": "title = \"single\"\n"
+    },
+    {
+      "id": "toml-2",
+      "input": "title = \"has # hash\"\n",
+      "expected_data": {
+        "title": "has # hash"
+      },
+      "expected_output": "title = \"has # hash\"\n"
+    },
+    {
+      "id": "toml-3",
+      "input": "title = \"esc \\\"quote\\\" \\\\ slash\\ttab\"\n",
+      "expected_data": {
+        "title": "esc \"quote\" \\ slash\ttab"
+      },
+      "expected_output": "title = \"esc \\\"quote\\\" \\\\ slash\\ttab\"\n"
+    },
+    {
+      "id": "toml-4",
+      "input": "title = \"\"\"multi\nline\"\"\"\n",
+      "expected_data": {
+        "title": "multi\nline"
+      },
+      "expected_output": "title = \"multi\\nline\"\n"
+    },
+    {
+      "id": "toml-5",
+      "input": "title = \"\"\n",
+      "expected_data": {},
+      "expected_output": ""
+    },
+    {
+      "id": "toml-6",
+      "input": "note = \"line1\\nline2\"\n",
+      "expected_data": {
+        "note": "line1\nline2"
+      },
+      "expected_output": "note = \"line1\\nline2\"\n"
+    },
+    {
+      "id": "toml-7",
+      "input": "title = \"line1\\nline2\"\n",
+      "expected_data": {
+        "title": "line1\nline2"
+      },
+      "expected_output": "title = \"line1\\nline2\"\n"
+    },
+    {
+      "id": "toml-invalid-escape",
+      "input": "title = \"bad \\^\"\n",
+      "expected_error": {
+        "reason": "invalid_document"
+      }
+    }
+  ],
+  "jsonl": [
+    {
+      "id": "jsonl-0",
+      "input": "{\"text\":\"a\",\"num\":1}\n{\"text\":\"b\",\"num\":2}\n",
+      "expected_data": [
+        {
+          "text": "a",
+          "num": 1
+        },
+        {
+          "text": "b",
+          "num": 2
+        }
+      ],
+      "expected_output": "{\"text\":\"a\",\"num\":1}\n{\"text\":\"b\",\"num\":2}"
+    },
+    {
+      "id": "jsonl-1",
+      "input": "{\"text\":\"a\"}\n\n{\"text\":\"b\"}\n\n\n",
+      "expected_data": [
+        {
+          "text": "a"
+        },
+        {
+          "text": "b"
+        }
+      ],
+      "expected_output": "{\"text\":\"a\"}\n{\"text\":\"b\"}"
+    },
+    {
+      "id": "jsonl-2",
+      "input": "{\"text\":\"a\"}\r\n{\"text\":\"b\"}\r\n",
+      "expected_data": [
+        {
+          "text": "a"
+        },
+        {
+          "text": "b"
+        }
+      ],
+      "expected_output": "{\"text\":\"a\"}\n{\"text\":\"b\"}"
+    },
+    {
+      "id": "jsonl-3",
+      "input": "{\"text\":\"a\"}\ninvalid json\n{\"text\":\"b\"}\n",
+      "expected_data": [
+        {
+          "text": "a"
+        },
+        {
+          "text": "b"
+        }
+      ],
+      "expected_output": "{\"text\":\"a\"}\n{\"text\":\"b\"}"
+    },
+    {
+      "id": "jsonl-4",
+      "input": "{\"text\":\"a\",\"num\":1}",
+      "expected_data": [
+        {
+          "text": "a",
+          "num": 1
+        }
+      ],
+      "expected_output": "{\"text\":\"a\",\"num\":1}"
+    }
+  ],
+  "xml_hash": [
+    {
+      "id": "xml-hash-0",
+      "input": "<Box><Preferences><notifications>true</notifications><theme>dark</theme></Preferences></Box>",
+      "expected_output": "<Box>\n  <Preferences>\n    <notifications>true</notifications>\n    <theme>dark</theme>\n  </Preferences>\n</Box>"
+    },
+    {
+      "id": "xml-hash-1",
+      "input": "<Box><Preferences><count>3</count></Preferences></Box>",
+      "expected_output": "<Box>\n  <Preferences>\n    <count>3</count>\n  </Preferences>\n</Box>"
+    },
+    {
+      "id": "xml-hash-2",
+      "input": "<Box><Preferences/></Box>",
+      "expected_output": "<Box/>"
+    },
+    {
+      "id": "xml-hash-3",
+      "input": "<Box/>",
+      "expected_output": "<Box/>"
+    }
+  ],
+  "kv_shared": [
+    {
+      "id": "kv-root-0",
+      "model": "FormatParityFixtures::KvRoot@default",
+      "input_format": "json",
+      "input": "{\"a\":\"A\",\"b\":\"B\"}",
+      "expected_json": "{\"a\":\"A\",\"b\":\"B\"}",
+      "expected_yaml": "---\na: A\nb: B\n",
+      "expected_hash": "{\"a\":\"A\",\"b\":\"B\"}"
+    },
+    {
+      "id": "kv-root-1",
+      "model": "FormatParityFixtures::KvRoot@default",
+      "input_format": "yaml",
+      "input": "a: A\nb: B\n",
+      "expected_json": "{\"a\":\"A\",\"b\":\"B\"}",
+      "expected_yaml": "---\na: A\nb: B\n",
+      "expected_hash": "{\"a\":\"A\",\"b\":\"B\"}"
+    },
+    {
+      "id": "kv-record-0",
+      "model": "FormatParityFixtures::KvRecord@default",
+      "input_format": "json",
+      "input": "{\"old_label\":\"hi\",\"items\":{\"a\":{\"path\":{\"name\":\"A\"}},\"b\":{\"path\":{\"name\":\"B\"}}},\"extra\":{}}",
+      "expected_json": "{\"label\":\"hi\",\"items\":{\"a\":{\"path\":{\"name\":\"A\"}},\"b\":{\"path\":{\"name\":\"B\"}}},\"extra\":{}}",
+      "expected_yaml": "---\nlabel: hi\nitems:\n  a:\n    path:\n      name: A\n  b:\n    path:\n      name: B\nextra: {}\n",
+      "expected_toml": "label = \"hi\"\n[extra]\n[items.a.path]\nname = \"A\"\n[items.b.path]\nname = \"B\"\n",
+      "expected_hash": "{\"label\":\"hi\",\"items\":{\"a\":{\"path\":{\"name\":\"A\"}},\"b\":{\"path\":{\"name\":\"B\"}}},\"extra\":{}}"
+    },
+    {
+      "id": "kv-record-1",
+      "model": "FormatParityFixtures::KvRecord@default",
+      "input_format": "yaml",
+      "input": "old_label: hi\nflag: true\nitems:\n  a:\n    path:\n      name: A\n",
+      "expected_json": "{\"label\":\"hi\",\"flag\":true,\"items\":{\"a\":{\"path\":{\"name\":\"A\"}}}}",
+      "expected_yaml": "---\nlabel: hi\nflag: true\nitems:\n  a:\n    path:\n      name: A\n",
+      "expected_toml": "flag = \"true\"\nlabel = \"hi\"\n[items.a.path]\nname = \"A\"\n",
+      "expected_hash": "{\"label\":\"hi\",\"flag\":true,\"items\":{\"a\":{\"path\":{\"name\":\"A\"}}}}"
+    },
+    {
+      "id": "kv-record-2",
+      "model": "FormatParityFixtures::KvRecord@default",
+      "input_format": "toml",
+      "input": "label = \"hi\"\nflag = true\n[items.a.path]\nname = \"A\"\n",
+      "expected_json": "{\"label\":\"hi\",\"flag\":true,\"items\":{\"a\":{\"path\":{\"name\":\"A\"}}}}",
+      "expected_yaml": "---\nlabel: hi\nflag: true\nitems:\n  a:\n    path:\n      name: A\n",
+      "expected_toml": "flag = \"true\"\nlabel = \"hi\"\n[items.a.path]\nname = \"A\"\n",
+      "expected_hash": "{\"label\":\"hi\",\"flag\":true,\"items\":{\"a\":{\"path\":{\"name\":\"A\"}}}}"
+    }
+  ],
+  "derived_mapping_evidence": {
+    "divergent_hash_mapping_export": "unsupported_mapping: format hash has no portable form",
+    "key_value_fanout_bundle_formats": [
+      "json",
+      "yaml",
+      "toml"
+    ],
+    "json_only_hash_output": "{\"title\":\"t\"}",
+    "json_only_json_output": "{\"label\":\"t\"}",
+    "json_only_hash_default_key_read": "{\"title\":\"x\"}"
+  }
+}

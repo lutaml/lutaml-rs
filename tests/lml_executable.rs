@@ -1100,6 +1100,76 @@ fn map_content_value_map_parsing_and_execution() {
 }
 
 #[test]
+fn xml_spelling_rows_round_trip_in_the_lml_executor() {
+    let rows = vec![
+        XmlRow {
+            kind: XmlRowKind::Spelling,
+            attribute: Some("name".into()),
+            spelling: vec!["name".into(), "alias".into()],
+            value_type: Some(ScalarType::Builtin(BuiltinType::String)),
+            ..Default::default()
+        },
+        XmlRow {
+            kind: XmlRowKind::Spelling,
+            attribute: Some("items".into()),
+            spelling: vec!["item".into()],
+            collection: true,
+            value_type: Some(ScalarType::Builtin(BuiltinType::String)),
+            ..Default::default()
+        },
+        XmlRow {
+            kind: XmlRowKind::Spelling,
+            attribute: Some("items".into()),
+            spelling: vec!["entry".into()],
+            collection: true,
+            value_type: Some(ScalarType::Builtin(BuiltinType::String)),
+            ..Default::default()
+        },
+    ];
+    let mut graph = PlanGraph::new();
+    graph.insert(
+        "s",
+        Plan::xml("ParitySpell", None, rows, None).with_root("s"),
+    );
+    let mut classes = BTreeMap::new();
+    classes.insert(
+        "s".to_string(),
+        XmlPlanClass {
+            element: "s".into(),
+            namespace: None,
+            attributes: Vec::new(),
+            render_nil: BTreeSet::new(),
+            mixed_content: false,
+            value_maps: BTreeMap::new(),
+        },
+    );
+    let plan = XmlPlanSet { graph, classes };
+    let input = "<s><alias>n</alias><entry>e1</entry><item>i1</item><entry>e2</entry></s>";
+    let document = XmlExecutor::new().hydrate(&plan, "s", input).unwrap();
+    assert_eq!(
+        document
+            .root_node()
+            .value("name")
+            .and_then(HydratedValue::as_text),
+        Some("n")
+    );
+    let items: Vec<_> = document
+        .root_node()
+        .value("items")
+        .and_then(HydratedValue::as_array)
+        .unwrap()
+        .iter()
+        .map(HydratedValue::as_text)
+        .collect();
+    assert_eq!(items, vec![Some("i1"), Some("e1"), Some("e2")]);
+    let emitted = XmlExecutor::new().emit(&plan, "s", &document).unwrap();
+    assert_eq!(
+        emitted,
+        "<s><name>n</name><item>i1</item><item>e1</item><item>e2</item></s>"
+    );
+}
+
+#[test]
 fn deep_xml_plan_execution_is_heap_bounded() {
     let mut graph = PlanGraph::new();
     let rows = vec![

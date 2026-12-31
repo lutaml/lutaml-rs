@@ -86,6 +86,7 @@ impl XmlRowKind {
             Self::Scalar
                 | Self::CollectionNative
                 | Self::CollectionCb
+                | Self::Spelling
                 | Self::Nested
                 | Self::OrderedDeferred
                 | Self::Raw
@@ -173,6 +174,7 @@ pub const SERIALIZABLE_KINDS: &[XmlRowKind] = &[
     XmlRowKind::Scalar,
     XmlRowKind::CollectionNative,
     XmlRowKind::CollectionCb,
+    XmlRowKind::Spelling,
     XmlRowKind::Nested,
     XmlRowKind::OrderedDeferred,
     XmlRowKind::Raw,

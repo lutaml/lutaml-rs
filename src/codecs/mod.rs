@@ -385,7 +385,7 @@ fn check_rule(rule: &KeyRule, id: &str) -> ContractResult<()> {
     }
     if let Some(policy) = &rule.render {
         if matches!(policy.nil, RenderAction::Other(_))
-            || matches!(policy.empty, RenderAction::Other(_))
+            || matches!(&policy.empty, RenderAction::Other(name) if name != "as_empty")
             || !matches!(
                 policy.default,
                 RenderAction::Absent | RenderAction::Boolean(_)
@@ -694,6 +694,10 @@ impl RustJsonEmitter {
                     #[cfg(feature = "yaml")]
                     if yaml {
                         yaml::numeric_member(&mut out, a, id, false);
+                        yaml::coerce_member(&mut out, a, id);
+                    }
+                    if toml {
+                        toml_member(&mut out, a, id, false);
                     }
                     member(&mut out, a, id, &names, false)?;
                 }
@@ -745,6 +749,9 @@ impl RustJsonEmitter {
                         if yaml {
                             yaml::numeric_member(&mut out, a, id, true);
                         }
+                        if toml {
+                            toml_member(&mut out, a, id, true);
+                        }
                     }
                     writeln!(out, "wire.insert({}.into(),v);}}", q(&rule.key[0])).unwrap();
                 }
@@ -759,6 +766,40 @@ impl RustJsonEmitter {
             return yaml::finish(bundle, &names, out);
         }
         Ok(BTreeMap::from([("json_codecs.rs".into(), out)]))
+    }
+}
+/// Ruby TOML type serializers: booleans and symbols ride the wire as
+/// strings (`"true"`, `":name:"`) and cast back on read; native TOML
+/// datetimes keep the explicit lexical-binding contract.
+fn toml_member(out: &mut String, a: &Attribute, _id: &str, encode: bool) {
+    let TypeRef::Builtin { name } = &a.value_type else {
+        return;
+    };
+    let transform = match name {
+        BuiltinType::Boolean if encode => {
+            "if let Value::Bool(flag)=&value { value=Value::String(flag.to_string()); }"
+        }
+        BuiltinType::Boolean => {
+            "if let Value::String(s)=&value { let lowered=s.to_ascii_lowercase(); \
+             if matches!(lowered.as_str(),\"true\"|\"t\"|\"yes\"|\"y\"|\"1\"){*value=Value::Bool(true);} \
+             else if matches!(lowered.as_str(),\"false\"|\"f\"|\"no\"|\"n\"|\"0\"){*value=Value::Bool(false);} }"
+        }
+        BuiltinType::Symbol if encode => {
+            "if let Value::String(text)=&value { if !(text.len()>=3 && text.starts_with(':') && text.ends_with(':')) { value=Value::String(format!(\":{text}:\")); } }"
+        }
+        BuiltinType::Symbol => {
+            "if let Value::String(text)=&value { if text.len()>=3 && text.starts_with(':') && text.ends_with(':') { value=Value::String(text[1..text.len()-1].to_owned()); } }"
+        }
+        _ => return,
+    };
+    if matches!(a.collection, Collection::Bounded { .. }) {
+        writeln!(
+            out,
+            "if let Value::Array(values) = &mut v {{ for value in values {{ {transform} }} }}"
+        )
+        .unwrap();
+    } else {
+        writeln!(out, "{{ let value = &mut v; {transform} }}").unwrap();
     }
 }
 /// The model records `apply_defaults` provenance exactly when a member declares a default.

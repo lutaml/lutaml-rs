@@ -93,6 +93,27 @@ impl NeutralHash {
  fn within_depth(&self) -> bool { self.0.iter().all(|e| Self::nested_ok(&e.1, 1)) }
 }
 impl Neutral {
+ /// Ruby `to_s` of a hash entry value (the XML hash-element text rule):
+ /// strings stay raw, scalars stringify, arrays and hashes use `inspect`.
+ pub fn ruby_to_s(&self) -> String {
+  match self {
+   Self::String(s) => s.clone(),
+   Self::Bool(flag) => flag.to_string(),
+   Self::Number(n) => n.0.clone(),
+   Self::Null => String::new(),
+   Self::Array(_) | Self::Object(_) => self.ruby_inspect(),
+  }
+ }
+ pub fn ruby_inspect(&self) -> String {
+  match self {
+   Self::Null => "nil".into(),
+   Self::Bool(flag) => flag.to_string(),
+   Self::Number(n) => n.0.clone(),
+   Self::String(s) => ruby_inspect_string(s),
+   Self::Array(items) => format!("[{}]", items.iter().map(Self::ruby_inspect).collect::<Vec<_>>().join(", ")),
+   Self::Object(hash) => format!("{{{}}}", hash.0.iter().map(|(k, v)| format!("{} => {}", ruby_inspect_string(k), v.ruby_inspect())).collect::<Vec<_>>().join(", ")),
+  }
+ }
  fn ser<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
   match self {
    Self::Null => s.serialize_unit(), Self::Bool(b) => s.serialize_bool(*b), Self::String(v) => s.serialize_str(v),
@@ -101,6 +122,23 @@ impl Neutral {
    Self::Object(h) => s.collect_map(h.0.iter().map(|(k, v)| (k, NeutralWire(v)))),
   }
  }
+}
+fn ruby_inspect_string(text: &str) -> String {
+ let mut out = String::from("\"");
+ for c in text.chars() {
+  match c {
+   '"' => out.push_str("\\\""),
+   '\\' => out.push_str("\\\\"),
+   '\n' => out.push_str("\\n"),
+   '\r' => out.push_str("\\r"),
+   '\t' => out.push_str("\\t"),
+   '\0' => out.push_str("\\0"),
+   c if (c as u32) < 0x20 || c == '\u{7f}' => out.push_str(&format!("\\x{:02X}", c as u32)),
+   c => out.push(c),
+  }
+ }
+ out.push('"');
+ out
 }
 struct NeutralWire<'a>(&'a Neutral);
 impl Serialize for NeutralWire<'_> { fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> { self.0.ser(s) } }

@@ -1,0 +1,1154 @@
+// Shared YAML 1.1 scalar resolution (Psych::ScalarScanner parity) and the
+// Psych-compatible block emitter used by the generated YAML/YAMLS codecs and
+// the YAML lane adapters. Included both by `src/codecs/yaml.rs` (generated
+// consumers) and `src/lanes/mod.rs` (this crate's lane adapters).
+
+#[derive(Clone, Debug, PartialEq)]
+enum YScalar {
+    Null,
+    Bool(bool),
+    Int(String),
+    Float(String),
+    Date(String),
+    Time(String),
+    Symbol(String),
+    NonFinite(String),
+    Str(String),
+}
+
+fn yaml_alphaish_class(c: char) -> bool {
+    c.is_alphabetic()
+        || c == '_'
+        || c.is_ascii_whitespace()
+        || "!@#$%^&*(){}<>|/\\~;=".contains(c)
+}
+
+fn yaml_alphaish(chars: &[char]) -> bool {
+    if chars.is_empty() {
+        return false;
+    }
+    let first = chars[0];
+    let first_ok = !(first.is_ascii_digit() || matches!(first, '.' | ':' | '-'));
+    if first_ok && chars.len() >= 2 && chars[1..].iter().all(|&c| yaml_alphaish_class(c)) {
+        return true;
+    }
+    chars.iter().all(|&c| yaml_alphaish_class(c))
+}
+
+fn yaml_digits(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())
+}
+
+fn yaml_is_leap(year: i32) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+}
+
+fn yaml_date_parts(s: &str) -> Option<(i32, u32, u32)> {
+    let bytes = s.as_bytes();
+    if bytes.len() < 8 {
+        return None;
+    }
+    let first = s.split('-').next()?;
+    if first.len() != 4 || !yaml_digits(first) {
+        return None;
+    }
+    let mut parts = s.split('-');
+    let year: i32 = parts.next()?.parse().ok()?;
+    let month_text = parts.next()?;
+    let day_text = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    if !(1..=2).contains(&month_text.len()) || !yaml_digits(month_text) {
+        return None;
+    }
+    if !(1..=2).contains(&day_text.len()) || !yaml_digits(day_text) {
+        return None;
+    }
+    let month: u32 = month_text.parse().ok()?;
+    let day: u32 = day_text.parse().ok()?;
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if yaml_is_leap(year) => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if day == 0 || day > max_day {
+        return None;
+    }
+    Some((year, month, day))
+}
+
+fn yaml11_is_date(s: &str) -> bool {
+    // Psych: /^\d{4}-(?:1[012]|0\d|\d)-(?:[12]\d|3[01]|0\d|\d)$/ then strptime.
+    yaml_date_parts(s).is_some()
+}
+
+fn yaml11_is_time(s: &str) -> bool {
+    // Psych TIME: /^-?\d{4}-\d{1,2}-\d{1,2}(?:[Tt]|\s+)\d{1,2}:\d\d:\d\d(?:\.\d*)?(?:\s*(?:Z|[-+]\d{1,2}:?(?:\d\d)?))?$/
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    if bytes.get(i) == Some(&b'-') {
+        i += 1;
+    }
+    if !matches!(bytes.get(i..i + 4), Some(_)) || !bytes[i..i + 4].iter().all(u8::is_ascii_digit) {
+        return false;
+    }
+    i += 4;
+    let read_1_2 = |i: &mut usize| -> bool {
+        let start = *i;
+        while bytes.get(*i).is_some_and(u8::is_ascii_digit) {
+            *i += 1;
+        }
+        (1..=2).contains(&(*i - start))
+    };
+    if bytes.get(i) != Some(&b'-') {
+        return false;
+    }
+    i += 1;
+    if !read_1_2(&mut i) || bytes.get(i) != Some(&b'-') {
+        return false;
+    }
+    i += 1;
+    if !read_1_2(&mut i) {
+        return false;
+    }
+    match bytes.get(i) {
+        Some(b'T' | b't') => i += 1,
+        Some(b' ' | b'\t' | b'\n' | b'\r') => {
+            while bytes
+                .get(i)
+                .is_some_and(|c| matches!(c, b' ' | b'\t' | b'\n' | b'\r'))
+            {
+                i += 1;
+            }
+        }
+        _ => return false,
+    }
+    if !read_1_2(&mut i) || bytes.get(i) != Some(&b':') {
+        return false;
+    }
+    i += 1;
+    if !matches!(bytes.get(i..i + 2), Some(_)) || !bytes[i..i + 2].iter().all(u8::is_ascii_digit)
+    {
+        return false;
+    }
+    i += 2;
+    if bytes.get(i) != Some(&b':') {
+        return false;
+    }
+    i += 1;
+    if !matches!(bytes.get(i..i + 2), Some(_)) || !bytes[i..i + 2].iter().all(u8::is_ascii_digit)
+    {
+        return false;
+    }
+    i += 2;
+    if bytes.get(i) == Some(&b'.') {
+        i += 1;
+        while bytes.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+    }
+    while bytes.get(i).is_some_and(|c| matches!(c, b' ' | b'\t')) {
+        i += 1;
+    }
+    match bytes.get(i) {
+        None => true,
+        Some(b'Z') => i + 1 == bytes.len(),
+        Some(b'+' | b'-') => {
+            i += 1;
+            let start = i;
+            while bytes.get(i).is_some_and(u8::is_ascii_digit) {
+                i += 1;
+            }
+            if !(1..=2).contains(&(i - start)) {
+                return false;
+            }
+            if bytes.get(i) == Some(&b':') {
+                i += 1;
+            }
+            let rest = &bytes[i..];
+            rest.is_empty() || (rest.len() == 2 && rest.iter().all(u8::is_ascii_digit))
+        }
+        _ => false,
+    }
+}
+
+fn yaml_ruby_to_i(s: &str) -> i128 {
+    // Ruby String#to_i: optional sign, then leading ASCII digits (stops at _ or .).
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    let mut sign: i128 = 1;
+    if bytes.first() == Some(&b'-') {
+        sign = -1;
+        i += 1;
+    } else if bytes.first() == Some(&b'+') {
+        i += 1;
+    }
+    let start = i;
+    let mut value: i128 = 0;
+    while bytes.get(i).is_some_and(u8::is_ascii_digit) {
+        value = value.saturating_mul(10).saturating_add(i128::from(bytes[i] - b'0'));
+        i += 1;
+    }
+    if i == start {
+        0
+    } else {
+        sign * value
+    }
+}
+
+fn yaml_ruby_to_f(s: &str) -> f64 {
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    if matches!(bytes.first(), Some(b'-' | b'+')) {
+        i += 1;
+    }
+    let mut text = String::new();
+    if bytes.first() == Some(&b'-') {
+        text.push('-');
+    }
+    let start = i;
+    while bytes.get(i).is_some_and(u8::is_ascii_digit) {
+        text.push(bytes[i] as char);
+        i += 1;
+    }
+    if i == start {
+        return 0.0;
+    }
+    if bytes.get(i) == Some(&b'.') {
+        text.push('.');
+        i += 1;
+        let frac_start = i;
+        while bytes.get(i).is_some_and(u8::is_ascii_digit) {
+            text.push(bytes[i] as char);
+            i += 1;
+        }
+        if i == frac_start {
+            text.push('0');
+        }
+    }
+    text.parse::<f64>().unwrap_or(0.0)
+}
+
+fn yaml11_sexagesimal_int(s: &str) -> Option<i128> {
+    // Psych: /^[-+]?[0-9][0-9_]*(:[0-5]?[0-9]){1,2}$/
+    let mut parts: Vec<&str> = s.split(':').collect();
+    if !(2..=3).contains(&parts.len()) {
+        return None;
+    }
+    let first = parts.remove(0);
+    let first_bytes = first.as_bytes();
+    let mut i = 0usize;
+    if matches!(first_bytes.first(), Some(b'-' | b'+')) {
+        i += 1;
+    }
+    if !first_bytes.get(i).is_some_and(u8::is_ascii_digit) {
+        return None;
+    }
+    if !first_bytes[i..]
+        .iter()
+        .all(|b| b.is_ascii_digit() || *b == b'_')
+    {
+        return None;
+    }
+    for part in &parts {
+        let pb = part.as_bytes();
+        if pb.is_empty() || pb.len() > 2 || !pb.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        let value: u32 = part.parse().ok()?;
+        if value > 59 {
+            return None;
+        }
+    }
+    let mut segments: Vec<&str> = vec![first];
+    segments.extend(parts.iter().copied());
+    let mut result: i128 = 0;
+    for (index, segment) in segments.iter().enumerate() {
+        let factor = 60i128.pow(((index as i32) - 2).unsigned_abs());
+        result += yaml_ruby_to_i(segment) * factor;
+    }
+    Some(result)
+}
+
+fn yaml11_sexagesimal_float(s: &str) -> Option<f64> {
+    // Psych: /^[-+]?[0-9][0-9_]*(:[0-5]?[0-9]){1,2}\.[0-9_]*$/
+    let parts: Vec<&str> = s.split(':').collect();
+    if !(2..=3).contains(&parts.len()) {
+        return None;
+    }
+    let first_bytes = parts[0].as_bytes();
+    let mut i = 0usize;
+    if matches!(first_bytes.first(), Some(b'-' | b'+')) {
+        i += 1;
+    }
+    if !first_bytes.get(i).is_some_and(u8::is_ascii_digit) {
+        return None;
+    }
+    if !first_bytes[i..]
+        .iter()
+        .all(|b| b.is_ascii_digit() || *b == b'_')
+    {
+        return None;
+    }
+    let last_index = parts.len() - 1;
+    for part in &parts[1..last_index] {
+        let pb = part.as_bytes();
+        if pb.is_empty() || pb.len() > 2 || !pb.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        let value: u32 = part.parse().ok()?;
+        if value > 59 {
+            return None;
+        }
+    }
+    let last = parts[last_index];
+    let (whole, frac) = last.split_once('.')?;
+    if whole.is_empty() || whole.len() > 2 || !whole.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if whole.parse::<u32>().ok()? > 59 {
+        return None;
+    }
+    if !frac.chars().all(|c| c.is_ascii_digit() || c == '_') {
+        return None;
+    }
+    let mut result = 0.0f64;
+    for (index, segment) in parts.iter().enumerate() {
+        let factor = 60f64.powi(((index as i32) - 2).abs());
+        result += yaml_ruby_to_f(segment) * factor;
+    }
+    Some(result)
+}
+
+fn yaml11_float(s: &str) -> Option<f64> {
+    // Psych FLOAT: /^(?:[-+]?([0-9][0-9_,]*)?\.[0-9]*([eE][-+][0-9]+)?)$/
+    if matches!(s, "." | "+." | "-.") {
+        return None;
+    }
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    if matches!(bytes.first(), Some(b'-' | b'+')) {
+        i += 1;
+    }
+    let int_start = i;
+    if bytes.get(i).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+        while bytes
+            .get(i)
+            .is_some_and(|b| b.is_ascii_digit() || *b == b'_' || *b == b',')
+        {
+            i += 1;
+        }
+    }
+    let _ = int_start;
+    if bytes.get(i) != Some(&b'.') {
+        return None;
+    }
+    i += 1;
+    while bytes.get(i).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+    }
+    if matches!(bytes.get(i), Some(b'e' | b'E')) {
+        i += 1;
+        if !matches!(bytes.get(i), Some(b'+' | b'-')) {
+            return None;
+        }
+        i += 1;
+        let exp_start = i;
+        while bytes.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        if i == exp_start {
+            return None;
+        }
+    }
+    if i != bytes.len() {
+        return None;
+    }
+    let mut clean: String = s.chars().filter(|c| *c != ',' && *c != '_').collect();
+    // Ruby: gsub(/\.([Ee]|$)/, '\1') removes a dot before an exponent or at end.
+    let dot = clean.find('.')?;
+    let after = &clean[dot + 1..];
+    if after.is_empty() || after.starts_with('e') || after.starts_with('E') {
+        clean.remove(dot);
+    }
+    if clean.starts_with('.') {
+        clean.insert(0, '0');
+    } else if clean.starts_with("+.") {
+        clean.insert(1, '0');
+    } else if clean.starts_with("-.") {
+        clean.insert(1, '0');
+    }
+    clean.parse::<f64>().ok()
+}
+
+fn yaml11_integer(s: &str) -> Option<String> {
+    // Psych INTEGER_LEGACY: base 2/8/10/16 with underscores and commas.
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    let negative = match bytes.first() {
+        Some(b'-') => {
+            i += 1;
+            true
+        }
+        Some(b'+') => {
+            i += 1;
+            false
+        }
+        _ => false,
+    };
+    let rest = &s[i..];
+    let parse_digits = |radix: u32, digits: &str| -> Option<u128> {
+        let mut value: u128 = 0;
+        for c in digits.chars() {
+            if matches!(c, '_' | ',') {
+                continue;
+            }
+            let digit = c.to_digit(radix)?;
+            value = value.checked_mul(u128::from(radix))?.checked_add(u128::from(digit))?;
+        }
+        Some(value)
+    };
+    let value: u128;
+    if rest.is_empty() {
+        return None;
+    } else if rest == "0" {
+        value = 0;
+    } else if let Some(body) = rest.strip_prefix("0b") {
+        let body = body.trim_start_matches(['_', ',']);
+        let first = body.chars().next()?;
+        if !matches!(first, '0' | '1') {
+            return None;
+        }
+        if !body.chars().all(|c| matches!(c, '0' | '1' | '_' | ',')) {
+            return None;
+        }
+        value = parse_digits(2, body)?;
+    } else if let Some(body) = rest.strip_prefix("0x") {
+        let body = body.trim_start_matches(['_', ',']);
+        let first = body.chars().next()?;
+        if !first.is_ascii_hexdigit() {
+            return None;
+        }
+        if !body.chars().all(|c| c.is_ascii_hexdigit() || c == '_' || c == ',') {
+            return None;
+        }
+        value = parse_digits(16, body)?;
+    } else if let Some(body) = rest.strip_prefix('0') {
+        let mut all_ok = true;
+        for c in body.chars() {
+            match c {
+                '_' | ',' => {}
+                '0'..='7' => {}
+                _ => {
+                    all_ok = false;
+                    break;
+                }
+            }
+        }
+        if !all_ok {
+            return None;
+        }
+        // YAML 1.1 octal: 0 followed by an octal digit (possibly after separators).
+        let first_digit = body.chars().find(|c| c.is_ascii_digit()).unwrap_or('\0');
+        if !matches!(first_digit, '0'..='7') {
+            return None;
+        }
+        value = parse_digits(8, body)?;
+    } else {
+        let mut chars = rest.chars();
+        let first = chars.next()?;
+        if !matches!(first, '1'..='9') {
+            return None;
+        }
+        // base 10: [1-9](?:[0-9]|,[0-9]|_[0-9])*
+        let mut prev_sep = false;
+        for c in chars {
+            match c {
+                '0'..='9' => prev_sep = false,
+                ',' | '_' => {
+                    if prev_sep {
+                        return None;
+                    }
+                    prev_sep = true;
+                }
+                _ => return None,
+            }
+        }
+        if prev_sep {
+            return None;
+        }
+        value = parse_digits(10, rest)?;
+    }
+    let signed: i128 = if negative {
+        -(value as i128)
+    } else {
+        value as i128
+    };
+    if value > u64::MAX as u128 {
+        Some(format!(
+            "{}{}",
+            if negative { "-" } else { "" },
+            value
+        ))
+    } else {
+        Some(signed.to_string())
+    }
+}
+
+fn yaml11_float_repr(value: f64) -> String {
+    if value.is_nan() {
+        return "NaN".into();
+    }
+    if value.is_infinite() {
+        return if value.is_sign_negative() {
+            "-Infinity".into()
+        } else {
+            "Infinity".into()
+        };
+    }
+    if value == 0.0 {
+        return if value.is_sign_negative() {
+            "-0.0".into()
+        } else {
+            "0.0".into()
+        };
+    }
+    let abs = value.abs();
+    if abs >= 1e15 || abs < 1e-4 {
+        let sci = format!("{:e}", abs);
+        let (mantissa, exponent) = sci.split_once('e').unwrap_or((sci.as_str(), "0"));
+        let mantissa = if mantissa.contains('.') {
+            mantissa.to_owned()
+        } else {
+            format!("{mantissa}.0")
+        };
+        let exponent: i32 = exponent.parse().unwrap_or(0);
+        let sign = if value < 0.0 { "-" } else { "" };
+        format!("{sign}{mantissa}e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs())
+    } else {
+        let text = format!("{abs}");
+        let body = if text.contains('.') {
+            text
+        } else {
+            format!("{text}.0")
+        };
+        if value < 0.0 {
+            format!("-{body}")
+        } else {
+            body
+        }
+    }
+}
+
+fn yaml11_classify_plain(s: &str) -> YScalar {
+    if s.is_empty() {
+        return YScalar::Null;
+    }
+    let chars: Vec<char> = s.chars().collect();
+    if yaml_alphaish(&chars) || s.contains('\n') {
+        if chars.len() > 5 {
+            return YScalar::Str(s.to_owned());
+        }
+        let first = chars[0].to_ascii_lowercase();
+        if !matches!(first, 'y' | 't' | 'o' | 'n' | 'f' | '~') {
+            return YScalar::Str(s.to_owned());
+        }
+        if s == "~" {
+            return YScalar::Null;
+        }
+        if s.eq_ignore_ascii_case("null") {
+            return YScalar::Null;
+        }
+        if s.eq_ignore_ascii_case("yes") || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("on") {
+            return YScalar::Bool(true);
+        }
+        if s.eq_ignore_ascii_case("no") || s.eq_ignore_ascii_case("false") || s.eq_ignore_ascii_case("off") {
+            return YScalar::Bool(false);
+        }
+        return YScalar::Str(s.to_owned());
+    }
+    if yaml11_is_time(s) {
+        return YScalar::Time(s.to_owned());
+    }
+    if yaml11_is_date(s) {
+        return YScalar::Date(s.to_owned());
+    }
+    if s.eq_ignore_ascii_case("+.inf") || s.eq_ignore_ascii_case(".inf") {
+        return YScalar::NonFinite("Infinity".into());
+    }
+    if s.eq_ignore_ascii_case("-.inf") {
+        return YScalar::NonFinite("-Infinity".into());
+    }
+    if s.eq_ignore_ascii_case(".nan") {
+        return YScalar::NonFinite("NaN".into());
+    }
+    if s.starts_with(':') && chars.len() > 1 {
+        let rest = &s[1..];
+        let name = if let Some(stripped) = rest.strip_prefix('"') {
+            stripped
+                .strip_suffix('"')
+                .or_else(|| stripped.rsplit_once('"').map(|(inner, _)| inner))
+                .unwrap_or(rest)
+        } else if let Some(stripped) = rest.strip_prefix('\'') {
+            stripped.strip_suffix('\'').unwrap_or(rest)
+        } else {
+            rest
+        };
+        return YScalar::Symbol(name.to_owned());
+    }
+    if let Some(value) = yaml11_sexagesimal_int(s) {
+        return YScalar::Int(value.to_string());
+    }
+    if let Some(value) = yaml11_sexagesimal_float(s) {
+        return YScalar::Float(yaml11_float_repr(value));
+    }
+    if let Some(value) = yaml11_float(s) {
+        return YScalar::Float(yaml11_float_repr(value));
+    }
+    if let Some(value) = yaml11_integer(s) {
+        return YScalar::Int(value);
+    }
+    YScalar::Str(s.to_owned())
+}
+
+fn yaml11_number_value(text: &str) -> serde_json::Value {
+    match serde_json::from_str::<serde_json::Value>(text) {
+        Ok(value @ serde_json::Value::Number(_)) => value,
+        _ => serde_json::Value::String(text.to_owned()),
+    }
+}
+
+fn yaml11_scalar_value(s: &str, style: yeptris::Style, tag: Option<&[u8]>) -> Result<serde_json::Value, String> {
+    if let Some(tag) = tag {
+        let tag = std::str::from_utf8(tag).map_err(|_| "invalid YAML tag".to_owned())?;
+        if tag == "tag:yaml.org,2002:str" || tag == "!!str" {
+            return Ok(serde_json::Value::String(s.to_owned()));
+        }
+        return Err("explicit YAML tags are unsupported".into());
+    }
+    let quoted = !matches!(style, yeptris::Style::Plain | yeptris::Style::Any);
+    if quoted {
+        return Ok(serde_json::Value::String(s.to_owned()));
+    }
+    Ok(match yaml11_classify_plain(s) {
+        YScalar::Null => serde_json::Value::Null,
+        YScalar::Bool(flag) => serde_json::Value::Bool(flag),
+        YScalar::Int(text) => yaml11_number_value(&text),
+        YScalar::Float(text) => yaml11_number_value(&text),
+        YScalar::Date(text) => serde_json::Value::String(text),
+        YScalar::Time(text) => serde_json::Value::String(text),
+        YScalar::Symbol(name) => serde_json::Value::String(name),
+        YScalar::NonFinite(text) => serde_json::Value::String(text),
+        YScalar::Str(text) => serde_json::Value::String(text),
+    })
+}
+
+fn yaml11_node(node: yeptris::Node<'_>, visiting: &mut std::collections::HashSet<u32>) -> Result<serde_json::Value, String> {
+    match node.kind() {
+        yeptris::NodeKind::Scalar => {
+            let text = node.str().unwrap_or("");
+            yaml11_scalar_value(text, node.style(), node.tag())
+        }
+        yeptris::NodeKind::Alias => {
+            let target = node
+                .alias_target()
+                .ok_or_else(|| "unresolved YAML alias".to_owned())?;
+            let id = target.id();
+            if !visiting.insert(id) {
+                return Err("cyclic YAML alias".into());
+            }
+            let value = yaml11_node(target, visiting);
+            visiting.remove(&id);
+            value
+        }
+        yeptris::NodeKind::Sequence => {
+            let mut items = Vec::new();
+            for index in 0..node.seq_count() {
+                let item = node.seq_at(index).ok_or_else(|| "invalid YAML sequence".to_owned())?;
+                items.push(yaml11_node(item, visiting)?);
+            }
+            Ok(serde_json::Value::Array(items))
+        }
+        yeptris::NodeKind::Mapping => {
+            let count = node.map_count();
+            let mut explicit: Vec<(String, serde_json::Value)> = Vec::new();
+            let mut merged: Vec<(String, serde_json::Value)> = Vec::new();
+            let insert_explicit = |key: String, value: serde_json::Value, explicit: &mut Vec<(String, serde_json::Value)>| {
+                if let Some(slot) = explicit.iter_mut().find(|(k, _)| k == &key) {
+                    slot.1 = value;
+                } else {
+                    explicit.push((key, value));
+                }
+            };
+            for index in 0..count {
+                let (key_node, value_node) = node
+                    .map_at(index)
+                    .ok_or_else(|| "invalid YAML mapping".to_owned())?;
+                let is_merge = key_node.kind() == yeptris::NodeKind::Scalar
+                    && matches!(key_node.style(), yeptris::Style::Plain | yeptris::Style::Any)
+                    && key_node.tag().is_none()
+                    && key_node.str() == Some("<<");
+                if is_merge {
+                    let value = yaml11_node(value_node, visiting)?;
+                    let push_map = |map: &serde_json::Map<String, serde_json::Value>, merged: &mut Vec<(String, serde_json::Value)>| {
+                        for (k, v) in map {
+                            if !merged.iter().any(|(mk, _)| mk == k) {
+                                merged.push((k.clone(), v.clone()));
+                            }
+                        }
+                    };
+                    match value {
+                        serde_json::Value::Object(map) => push_map(&map, &mut merged),
+                        serde_json::Value::Array(items) => {
+                            for item in items {
+                                if let serde_json::Value::Object(map) = item {
+                                    push_map(&map, &mut merged);
+                                } else {
+                                    return Err("YAML merge value must be a mapping".into());
+                                }
+                            }
+                        }
+                        _ => return Err("YAML merge value must be a mapping".into()),
+                    }
+                    continue;
+                }
+                let key = match key_node.kind() {
+                    yeptris::NodeKind::Scalar => {
+                        let text = key_node.str().unwrap_or("");
+                        match yaml11_scalar_value(text, key_node.style(), key_node.tag())? {
+                            serde_json::Value::String(key) => key,
+                            other => return Err(format!("expected a string YAML key, found {other}")),
+                        }
+                    }
+                    _ => return Err("expected a string YAML key".into()),
+                };
+                let value = yaml11_node(value_node, visiting)?;
+                insert_explicit(key, value, &mut explicit);
+            }
+            let mut object = serde_json::Map::new();
+            for (key, value) in merged {
+                if !explicit.iter().any(|(k, _)| k == &key) {
+                    object.insert(key, value);
+                }
+            }
+            for (key, value) in explicit {
+                object.insert(key, value);
+            }
+            Ok(serde_json::Value::Object(object))
+        }
+    }
+}
+
+pub fn yaml11_document(doc: &yeptris::Document<'_>, index: usize) -> Result<serde_json::Value, String> {
+    match doc.root(index) {
+        Some(root) => yaml11_node(root, &mut std::collections::HashSet::new()),
+        None => Ok(serde_json::Value::Null),
+    }
+}
+
+pub fn yaml11_parse_document(input: &[u8]) -> Result<serde_json::Value, String> {
+    let doc = yeptris::Document::parse(input).map_err(|e| e.to_string())?;
+    if doc.document_count() != 1 {
+        return Err("expected one YAML document".into());
+    }
+    yaml11_document(&doc, 0)
+}
+
+pub fn yaml11_parse_stream(input: &[u8]) -> Result<(Vec<serde_json::Value>, Vec<String>), String> {
+    let mut documents = Vec::new();
+    let mut warnings = Vec::new();
+    match yeptris::Document::parse(input) {
+        Ok(doc) => {
+            for index in 0..doc.document_count() {
+                match yaml11_document(&doc, index) {
+                    Ok(serde_json::Value::Null) => {}
+                    Ok(value) => documents.push(value),
+                    Err(error) => warnings.push(format!("Skipping invalid yaml: {error}")),
+                }
+            }
+            if documents.is_empty() && !warnings.is_empty() {
+                return Err(warnings.remove(0));
+            }
+            Ok((documents, warnings))
+        }
+        Err(original) => {
+            let original_error = original.to_string();
+            let text = match std::str::from_utf8(input) {
+                Ok(text) => text,
+                Err(_) => return Err(original_error),
+            };
+            let mut chunks: Vec<&str> = Vec::new();
+            let mut current_start = 0usize;
+            let mut offset = 0usize;
+            for line in text.split_inclusive('\n') {
+                let trimmed = line.trim_end_matches(['\n', '\r']);
+                let is_marker = trimmed.starts_with("---") && trimmed[3..].trim().is_empty();
+                if is_marker {
+                    if offset > current_start {
+                        chunks.push(&text[current_start..offset]);
+                    }
+                    current_start = offset + line.len();
+                }
+                offset += line.len();
+            }
+            if offset > current_start {
+                chunks.push(&text[current_start..]);
+            }
+            for chunk in chunks {
+                if chunk.trim().is_empty() {
+                    continue;
+                }
+                match yaml11_parse_document(chunk.as_bytes()) {
+                    Ok(serde_json::Value::Null) => {}
+                    Ok(value) => documents.push(value),
+                    Err(error) => warnings.push(format!("Skipping invalid yaml: {error}")),
+                }
+            }
+            if documents.is_empty() {
+                return Err(original_error);
+            }
+            Ok((documents, warnings))
+        }
+    }
+}
+
+// ---- Psych-compatible block emitter ----------------------------------------
+
+const YAML_WIDTH: usize = 80;
+
+fn yaml_plain_allowed(s: &str) -> bool {
+    if s.is_empty() {
+        return false;
+    }
+    if s == "y" || s == "Y" || s == "n" || s == "N" {
+        return false;
+    }
+    let chars: Vec<char> = s.chars().collect();
+    let first = chars[0];
+    if !(first.is_alphanumeric() || first == '_') {
+        return false;
+    }
+    if chars[chars.len() - 1].is_whitespace() {
+        return false;
+    }
+    let mut previous_blank = false;
+    for (index, &c) in chars.iter().enumerate() {
+        if c == '\n' || c == '\r' || c == '\t' || c < ' ' || c == '\u{7f}' || ('\u{80}'..='\u{9f}').contains(&c) {
+            return false;
+        }
+        if c == ':' && (index + 1 == chars.len() || chars[index + 1] == ' ' || chars[index + 1] == '\t') {
+            return false;
+        }
+        if c == '#' && previous_blank {
+            return false;
+        }
+        previous_blank = c == ' ' || c == '\t';
+    }
+    matches!(yaml11_classify_plain(s), YScalar::Str(_))
+}
+
+fn yaml_single_allowed(s: &str) -> bool {
+    if s == "y" || s == "Y" || s == "n" || s == "N" {
+        return false;
+    }
+    for c in s.chars() {
+        if c == '\n' || c == '\r' || c == '\t' || c < ' ' || c == '\u{7f}' || ('\u{80}'..='\u{9f}').contains(&c) {
+            return false;
+        }
+    }
+    match s.chars().next() {
+        None => true,
+        Some(first) => first.is_alphanumeric() || first == '_',
+    }
+}
+
+fn yaml_literal_allowed(s: &str) -> bool {
+    if !s.contains('\n') {
+        return false;
+    }
+    for c in s.chars() {
+        if c != '\n' && (c == '\r' || c == '\t' || c < ' ' || c == '\u{7f}' || ('\u{80}'..='\u{9f}').contains(&c)) {
+            return false;
+        }
+    }
+    let trailing = s.chars().rev().take_while(|c| *c == '\n').count();
+    if trailing > 1 {
+        return false;
+    }
+    let body = if trailing == 1 { &s[..s.len() - 1] } else { s };
+    if !body.contains('\n') {
+        return false;
+    }
+    for line in body.split('\n') {
+        if line.ends_with(' ') || line.ends_with('\t') {
+            return false;
+        }
+    }
+    true
+}
+
+fn yaml_double_escape(c: char, out: &mut String) {
+    match c {
+        '"' => out.push_str("\\\""),
+        '\\' => out.push_str("\\\\"),
+        '\n' => out.push_str("\\n"),
+        '\r' => out.push_str("\\r"),
+        '\t' => out.push_str("\\t"),
+        '\0' => out.push_str("\\0"),
+        '\u{7}' => out.push_str("\\a"),
+        '\u{8}' => out.push_str("\\b"),
+        '\u{b}' => out.push_str("\\v"),
+        '\u{c}' => out.push_str("\\f"),
+        '\u{1b}' => out.push_str("\\e"),
+        c if c < ' ' || c == '\u{7f}' => out.push_str(&format!("\\x{:02X}", c as u32)),
+        c => out.push(c),
+    }
+}
+
+fn yaml_fold_chars(
+    out: &mut String,
+    body: &str,
+    start_col: usize,
+    cont_indent: usize,
+    double: bool,
+) {
+    let chars: Vec<char> = body.chars().collect();
+    let mut col = start_col;
+    let mut index = 0usize;
+    while index < chars.len() {
+        let c = chars[index];
+        if c == ' ' {
+            let next = chars.get(index + 1).copied();
+            if col > YAML_WIDTH && next.is_some() && next != Some(' ') && next != Some('\n') {
+                out.push('\n');
+                out.extend(std::iter::repeat(' ').take(cont_indent));
+                col = cont_indent;
+                index += 1;
+                continue;
+            }
+            out.push(' ');
+            col += 1;
+        } else if double {
+            let mut escaped = String::new();
+            yaml_double_escape(c, &mut escaped);
+            col += escaped.chars().count();
+            out.push_str(&escaped);
+        } else {
+            out.push(c);
+            col += 1;
+        }
+        index += 1;
+    }
+}
+
+fn yaml_render_string(s: &str, start_col: usize, cont_indent: usize, fold: bool) -> String {
+    if yaml_literal_allowed(s) {
+        let trailing = s.chars().rev().take_while(|c| *c == '\n').count();
+        let body = if trailing == 1 { &s[..s.len() - 1] } else { s };
+        let first_line = body.split('\n').next().unwrap_or("");
+        let indicator = if first_line.starts_with(' ') { "2" } else { "" };
+        let chomp = if trailing == 1 { "" } else { "-" };
+        let mut out = format!("|{indicator}{chomp}\n");
+        for line in body.split('\n') {
+            if line.is_empty() {
+                out.push('\n');
+            } else {
+                out.extend(std::iter::repeat(' ').take(cont_indent));
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        // render_* callers expect the scalar itself; block form carries its own
+        // line terminators, so strip the final newline for uniform appending.
+        out.pop();
+        return out;
+    }
+    if yaml_plain_allowed(s) {
+        let mut out = String::new();
+        if fold {
+            yaml_fold_chars(&mut out, s, start_col, cont_indent, false);
+        } else {
+            out.push_str(s);
+        }
+        return out;
+    }
+    if yaml_single_allowed(s) {
+        let escaped = s.replace('\'', "''");
+        let mut out = String::from("'");
+        if fold {
+            yaml_fold_chars(&mut out, &escaped, start_col + 1, cont_indent, false);
+        } else {
+            out.push_str(&escaped);
+        }
+        out.push('\'');
+        return out;
+    }
+    let mut out = String::from("\"");
+    if fold {
+        yaml_fold_chars(&mut out, s, start_col + 1, cont_indent, true);
+    } else {
+        for c in s.chars() {
+            yaml_double_escape(c, &mut out);
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn yaml_number_text(n: &serde_json::Number) -> String {
+    let text = n.to_string();
+    let is_integer = !text.contains(['.', 'e', 'E']);
+    if is_integer {
+        return text;
+    }
+    match text.parse::<f64>() {
+        Ok(value) => yaml11_float_repr(value),
+        Err(_) => text,
+    }
+}
+
+fn yaml_inline_scalar(value: &serde_json::Value, start_col: usize, cont_indent: usize, fold: bool) -> String {
+    match value {
+        serde_json::Value::String(s) => yaml_render_string(s, start_col, cont_indent, fold),
+        serde_json::Value::Number(n) => yaml_number_text(n),
+        serde_json::Value::Bool(flag) => flag.to_string(),
+        serde_json::Value::Null => String::new(),
+        _ => String::new(),
+    }
+}
+
+fn yaml_spaces(count: usize) -> String {
+    " ".repeat(count)
+}
+
+fn yaml_emit_map(
+    map: &serde_json::Map<String, serde_json::Value>,
+    indent: usize,
+    first_line: Option<String>,
+    out: &mut String,
+) {
+    let mut first = true;
+    for (key, value) in map {
+        let line_start = if first {
+            first = false;
+            first_line
+                .clone()
+                .unwrap_or_else(|| yaml_spaces(indent))
+        } else {
+            yaml_spaces(indent)
+        };
+        let key_text = yaml_inline_scalar(&serde_json::Value::String(key.clone()), 0, indent + 2, false);
+        let key_col = line_start.chars().count() + key_text.chars().count() + 2;
+        match value {
+            serde_json::Value::Null => {
+                out.push_str(&line_start);
+                out.push_str(&key_text);
+                out.push_str(":\n");
+            }
+            serde_json::Value::Bool(_) | serde_json::Value::Number(_) | serde_json::Value::String(_) => {
+                let scalar = yaml_inline_scalar(value, key_col, indent + 2, true);
+                out.push_str(&line_start);
+                out.push_str(&key_text);
+                out.push_str(": ");
+                out.push_str(&scalar);
+                out.push('\n');
+            }
+            serde_json::Value::Array(items) if items.is_empty() => {
+                out.push_str(&line_start);
+                out.push_str(&key_text);
+                out.push_str(": []\n");
+            }
+            serde_json::Value::Object(child) if child.is_empty() => {
+                out.push_str(&line_start);
+                out.push_str(&key_text);
+                out.push_str(": {}\n");
+            }
+            serde_json::Value::Array(items) => {
+                out.push_str(&line_start);
+                out.push_str(&key_text);
+                out.push_str(":\n");
+                yaml_emit_seq(items, indent, None, out);
+            }
+            serde_json::Value::Object(child) => {
+                out.push_str(&line_start);
+                out.push_str(&key_text);
+                out.push_str(":\n");
+                yaml_emit_map(child, indent + 2, None, out);
+            }
+        }
+    }
+}
+
+fn yaml_emit_seq(
+    items: &[serde_json::Value],
+    indent: usize,
+    first_line: Option<String>,
+    out: &mut String,
+) {
+    let mut first = true;
+    for item in items {
+        let line_start = if first {
+            first = false;
+            first_line
+                .clone()
+                .unwrap_or_else(|| yaml_spaces(indent))
+        } else {
+            yaml_spaces(indent)
+        };
+        let prefix = format!("{line_start}- ");
+        match item {
+            serde_json::Value::Null => {
+                out.push_str(&line_start);
+                out.push_str("-\n");
+            }
+            serde_json::Value::Bool(_) | serde_json::Value::Number(_) | serde_json::Value::String(_) => {
+                let scalar = yaml_inline_scalar(item, prefix.chars().count(), indent + 2, true);
+                out.push_str(&prefix);
+                out.push_str(&scalar);
+                out.push('\n');
+            }
+            serde_json::Value::Array(inner) if inner.is_empty() => {
+                out.push_str(&prefix);
+                out.push_str("[]\n");
+            }
+            serde_json::Value::Object(child) if child.is_empty() => {
+                out.push_str(&prefix);
+                out.push_str("{}\n");
+            }
+            serde_json::Value::Array(inner) => {
+                yaml_emit_seq(inner, indent + 2, Some(prefix), out);
+            }
+            serde_json::Value::Object(child) => {
+                yaml_emit_map(child, indent + 2, Some(prefix), out);
+            }
+        }
+    }
+}
+
+pub fn yaml_psych_dump(value: &serde_json::Value) -> Result<String, String> {
+    let mut out = String::from("---");
+    match value {
+        serde_json::Value::Null => out.push('\n'),
+        serde_json::Value::Bool(_) | serde_json::Value::Number(_) | serde_json::Value::String(_) => {
+            out.push(' ');
+            let rendered = yaml_inline_scalar(value, 4, 2, true);
+            out.push_str(&rendered);
+            out.push('\n');
+        }
+        serde_json::Value::Array(items) if items.is_empty() => out.push_str(" []\n"),
+        serde_json::Value::Object(map) if map.is_empty() => out.push_str(" {}\n"),
+        serde_json::Value::Array(items) => {
+            out.push('\n');
+            yaml_emit_seq(items, 0, None, &mut out);
+        }
+        serde_json::Value::Object(map) => {
+            out.push('\n');
+            yaml_emit_map(map, 0, None, &mut out);
+        }
+    }
+    Ok(out)
+}

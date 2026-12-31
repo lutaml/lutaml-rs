@@ -154,6 +154,9 @@ pub(super) struct Hooks {
 
 pub(super) enum Child {
     Scalar(Kind),
+    /// A `hash` attribute mapped to an element: its child elements become
+    /// key/value entries (Ruby's `map_element ... to: <hash>` shape).
+    Hash,
     Model(String),
     Poly {
         base: String,
@@ -572,7 +575,19 @@ fn field_plan(
                 TypeRef::Model { id } => Some(id.clone()),
                 _ => None,
             });
-            let (child, target_ns) = match &target {
+            let hash_attribute = !collection
+                && field.discriminator.is_none()
+                && matches!(
+                    attribute.value_type,
+                    TypeRef::Builtin {
+                        name: BuiltinType::Hash
+                    }
+                )
+                && attribute.reference.is_none();
+            let (child, target_ns) = if hash_attribute {
+                (Child::Hash, own.clone())
+            } else {
+                match &target {
                 Some(target) => {
                     let tns = model_ns(bundle, id, target, &field.member)?;
                     let base = names.get(target).cloned().ok_or_else(|| {
@@ -633,6 +648,7 @@ fn field_plan(
                     Child::Scalar(scalar_kind(bundle, bindings, id, attribute)?),
                     own.clone(),
                 ),
+                }
             };
             let (accept, outns) = match &field.namespace {
                 Namespace::Uri { uri, prefix } => (
@@ -777,6 +793,11 @@ pub(super) fn emit_reader(out: &mut String, p: &Plan) {
             );
             let (prelude, value, optional) = match &e.child {
                 Child::Scalar(k) => (at.clone(), k.decode("hit.ord", "&text"), true),
+                Child::Hash => (
+                    at.clone(),
+                    "xml_hash_node(doc.element_hash_node(hit.ord), &at)?".into(),
+                    false,
+                ),
                 Child::Model(n) => (
                     String::new(),
                     format!("read_{n}_el(doc, hit.ord, &hit.loc{ca})?"),

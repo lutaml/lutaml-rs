@@ -40,8 +40,8 @@ impl HydrationLane for YamlLane {
     ) -> Result<HydratedDocument, ExecutionError> {
         gate_lane(executor, graph, plan_id)?;
         let document = yeptris::Document::parse(input).map_err(invalid)?;
-        let lane_value = yeptris::Value::from_document(&document).map_err(invalid)?;
-        let neutral = from_yeptris(&lane_value).map_err(|detail| fallback(plan_id, detail))?;
+        let neutral = super::yaml_runtime::yaml11_document(&document, 0).map_err(invalid)?;
+        let neutral = crate::value::Value::from(neutral);
         executor.hydrate(graph, plan_id, &neutral)
     }
 }
@@ -64,8 +64,8 @@ impl EmissionLane for YamlLane {
     ) -> Result<Vec<u8>, ExecutionError> {
         gate_lane(executor, graph, plan_id)?;
         let neutral = executor.emit(graph, plan_id, document)?;
-        let lane_value = to_yeptris(&neutral).map_err(|detail| fallback(plan_id, detail))?;
-        let text = yeptris::to_string(&lane_value).map_err(invalid)?;
+        let json: serde_json::Value = neutral.into();
+        let text = super::yaml_runtime::yaml_psych_dump(&json).map_err(invalid)?;
         Ok(text.into_bytes())
     }
 }

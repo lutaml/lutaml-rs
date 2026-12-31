@@ -432,7 +432,7 @@ features:
     status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/141"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/141"
-    scope: "Custom collection classes whose behavior lives in Ruby methods require the Ruby host."
+    scope: "Custom collection classes whose behavior lives in Ruby methods require the Ruby host; keyed child-map/RootMap bespoke collection callbacks (Ruby collection classes and instance mappings) are classified ruby-host-only while the declarative child_mappings/root_mappings plan rows execute natively."
     rust_evidence: ["src/generator/mod.rs"]
 
   - id: "polymorphism"
@@ -477,7 +477,7 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/143"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/143"
-    scope: "Declarative defaults include independently owned neutral hashes and apply only to absent fields, with provenance. SampleModel YAML defaults replay passes through the generated YAML codec; its XML hash mapping remains unsupported for artifact generation. Callable defaults need Ruby-host coverage."
+    scope: "Declarative defaults include independently owned neutral hashes and apply only to absent fields, with provenance. SampleModel YAML defaults replay passes through the generated YAML codec; its XML hash mapping is supported for artifact generation (scalar and nested child elements; attribute-bearing or repeated-key shapes are refused). Callable defaults need Ruby-host coverage."
     rust_evidence: ["src/generator/mod.rs", "tests/generator.rs", "tests/xml_defaults.rs", "tests/json.rs", "tests/parity.rs"]
 
   - id: "value-policy"
@@ -537,7 +537,7 @@ features:
     status: "missing"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/132"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/132"
-    scope: "Ruby from/to value_map conversion needs an LML representation. The with declaration returns UnsupportedMapping pending Transforms and value maps: LML bundle representation, validator and Rust emitter support."
+    scope: "Static row value_map metadata (nil/empty/omitted) executes and replays Ruby absent/nil outcomes across the key-value formats; runtime value-map overrides supplied through call options refuse with kv.runtime_value_map_override and are classified ruby-host-only. Ruby from/to value_map conversion needs an LML representation; with returns UnsupportedMapping pending Transforms and value maps support."
     rust_evidence: ["src/contracts.rs", "src/codecs/mod.rs"]
 
   - id: "transforms"
@@ -564,7 +564,7 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/133"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/133"
-    scope: "PR #8 JSON/XML hooks exist; nested hooked JSON models are refused."
+    scope: "PR #8 JSON/XML hooks exist as named hook slots; nested hooked JSON models are refused. Per-attribute custom serialization methods (kv.custom_method / model.custom-method) are refused by name and classified ruby-host-only."
     rust_evidence: ["tests/json.rs", "tests/xml_hooks.rs"]
 
   - id: "validation"
@@ -763,8 +763,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/147"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/147"
-    scope: "Generated Hash readers and writers reuse the Ruby JSON mapping on structured objects. Separate Hash mappings and broader Ruby option coverage remain open."
-    rust_evidence: ["src/codecs/mod.rs", "tests/parity.rs"]
+    scope: "Generated Hash readers and writers reuse the JSON mapping on structured objects and the default attribute mapping when no json mapping exists; the plan Hash lane executes shared key-value aliases, child/root maps, render policies and value maps in the Ruby fixture matrix. Classified: a divergent Hash/JSONL/YAMLS mapping has no portable LML v2 form (Ruby export_bundle refuses it with unsupported_mapping and collapses identical derived mappings into the json/yaml twin; Ruby's json-only Hash default is recorded in tests/fixtures/format_parity/cases.json); broader Ruby Hash options remain open."
+    rust_evidence: ["src/codecs/mod.rs", "src/plan/mod.rs", "src/lanes/mod.rs", "src/lml/validate/mod.rs", "tests/parity.rs", "tests/xml_kv_parity.rs", "tests/format_parity.rs"]
     ruby_directory: "lib/lutaml/hash_format"
 
   - id: "format.jsonl"
@@ -773,8 +773,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/148"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/148"
-    scope: "Generated JSONL reads skip blank lines and report malformed lines. Writes join compact records without a trailing newline. Separate JSONL mappings and JSON adapter options remain open."
-    rust_evidence: ["src/codecs/mod.rs", "src/codecs/runtime.rs.txt", "tests/parity.rs"]
+    scope: "Generated JSONL codecs and the JSONL stream plan format/lane skip blank lines, report malformed lines, and write newline-joined compact records without a trailing newline; Ruby-matched stream cases replay in tests/fixtures/format_parity/cases.json. Separate JSONL mappings have no portable LML v2 form (Ruby refuses/collapses derived mappings) and JSON adapter options remain tracked separately (#155)."
+    rust_evidence: ["src/codecs/mod.rs", "src/codecs/runtime.rs.txt", "src/lanes/mod.rs", "src/plan/mod.rs", "tests/parity.rs", "tests/format_parity.rs"]
     ruby_directory: "lib/lutaml/jsonl"
 
   - id: "format.yaml"
@@ -783,8 +783,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/145"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/145"
-    scope: "Generated model YAML reads and writes use optional yeptris with Ruby-compatible scalar quoting and defaults rendering. The pinned SampleModel YAML and defaults cases pass; the model’s XML hash mapping remains unsupported for artifact generation. Ruby YAML 1.1 resolution and Psych corner-case bytes remain open."
-    rust_evidence: ["src/codecs/yaml.rs", "src/lml/yaml.rs", "tests/yaml.rs", "tests/parity.rs"]
+    scope: "Generated model YAML reads and writes use optional yeptris with Psych-compatible YAML 1.1 scalar resolution (yes/no/on/off, y/n attribute casts, underscores, octal/hex, sexagesimal, dates, symbols), aliases/merge keys and a Psych-compatible block emitter; the pinned SampleModel YAML and defaults cases pass, and the model XML hash mapping is supported for artifact generation. Ruby-matched YAML 1.1 and Psych byte cases replay in tests/fixtures/format_parity/cases.json; local-timezone timestamp casting and non-finite float fields remain host boundaries."
+    rust_evidence: ["src/codecs/yaml.rs", "src/codecs/yaml_runtime.rs.txt", "src/lml/yaml.rs", "tests/yaml.rs", "tests/parity.rs", "tests/format_parity.rs"]
     ruby_directory: "lib/lutaml/yaml"
 
   - id: "format.yamls"
@@ -793,8 +793,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/149"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/149"
-    scope: "Generated multi-document reads and writes use optional yeptris; the Vase stream oracle passes byte-for-byte and null documents are skipped. Ruby YAML 1.1 resolution and broader invalid-document recovery remain open."
-    rust_evidence: ["src/codecs/yaml.rs", "tests/yaml.rs", "tests/parity.rs"]
+    scope: "Generated multi-document YAML codecs and the YAMLS stream plan format/lane skip null documents, resolve aliases and merge keys, apply YAML 1.1 scalar resolution, skip invalid documents with warnings and split-fallback parsing, and emit Psych bytes; the Vase stream oracle and Ruby-matched stream fixtures (aliases, merge keys, invalid-document recovery, null documents, split fallback) pass byte-for-byte. Separate YAMLS mappings have no portable LML v2 form; local-timezone timestamps remain a host boundary."
+    rust_evidence: ["src/codecs/yaml.rs", "src/codecs/yaml_runtime.rs.txt", "src/lanes/mod.rs", "src/plan/mod.rs", "tests/yaml.rs", "tests/parity.rs", "tests/format_parity.rs"]
     ruby_directory: "lib/lutaml/yamls"
 
   - id: "format.toml"
@@ -804,14 +804,19 @@ features:
     open_task: "https://github.com/lutaml/lutaml-rs/issues/146"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/146"
     scope: >-
-      Generated TOML mappings via teptris with canonical arrays and tables,
-      and Ruby-style basic double-quoted string literals. The pinned Vase TOML
-      oracle passes byte-for-byte. Native datetimes use explicit lexical
-      bindings for each of the four kinds.
-      Known difference: native TOML datetimes need a datetime-typed field; Ruby casts them to its Time#to_s string.
-      Comments and Ruby adapter selection remain open.
-      Ruby parity cases will come from the exporter card for native TOML datetime corpus cases.
-    rust_evidence: ["src/codecs/toml.rs", "tests/parity.rs", "tests/toml.rs"]
+      Generated TOML mappings via teptris with canonical arrays, tables and
+      Ruby-style basic double-quoted string literals. The pinned Vase TOML
+      oracle passes byte-for-byte. Comments are parsed and dropped on
+      round-trip, matching toml_rb, and Ruby-matched quoting/comment/error
+      cases replay in tests/fixtures/format_parity/cases.json.
+      Datetime policy: native TOML datetimes require an explicit lexical
+      binding on a datetime-typed field; unbound or mistyped values refuse
+      InvalidDocument rather than casting. Ruby instead casts to its
+      Time/DateTime value (model to_toml emits a quoted ISO string; a string
+      field receives Time#to_s) — recorded as an explicit documented policy
+      difference. Ruby adapter selection (teptris/tomlib/toml_rb) is replaced
+      by compile-time Cargo features and tracked in #153.
+    rust_evidence: ["src/codecs/toml.rs", "src/lanes/toml_lane.rs", "tests/parity.rs", "tests/toml.rs", "tests/format_parity.rs"]
     ruby_directory: "lib/lutaml/toml"
 
   - id: "format.xml"
@@ -870,8 +875,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/147"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/147"
-    scope: "Shared key/value aliases, root/child mapping, render policies and transformations; only JSON execution is credited."
-    rust_evidence: ["src/codecs/mod.rs", "tests/json.rs"]
+    scope: "Shared key-value aliases, root/child mapping, render policies and static value-map transformations execute on the host KV plan for JSON, YAML, TOML, Hash and the YAMLS/JSONL streams, with Ruby-matched lane fixtures (tests/fixtures/xml_kv_parity/cases.json, tests/fixtures/format_parity/cases.json) and generated-codec coverage. Classified Ruby-host-only: custom serialization methods (kv.custom_method), runtime value-map overrides (kv.runtime_value_map_override) and bespoke keyed child-map/RootMap collection callbacks."
+    rust_evidence: ["src/codecs/mod.rs", "src/plan/mod.rs", "src/lanes/mod.rs", "tests/json.rs", "tests/xml_kv_parity.rs", "tests/format_parity.rs"]
     ruby_directory: "lib/lutaml/key_value"
 
   - id: "format.lml"
@@ -1004,7 +1009,7 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/156"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/156"
-    scope: "XML declaration, encoding, doctype, indentation, root/no_root, attributes/content, raw/map_all and schema location require option-by-option parity."
+    scope: "XML declaration, encoding, doctype, indentation, root/no_root, attributes/content, raw/map_all and schema location are compile-time host adapter settings and ruby-host-only for the plan wire; the generated XML codec follows Ruby's default layout. Option-by-option parity remains tracked in #156."
     rust_evidence: ["src/xml/moxml_binding.rs", "tests/xml_runtime.rs"]
 
   - id: "adapters.engine-selection"

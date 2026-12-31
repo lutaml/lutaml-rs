@@ -351,8 +351,8 @@ Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`.
 
 == Serialization format coverage matrix
 
-Supported formats: `xml`, `json`, `yaml`, `toml`, `hash`. LML declarations and
-the executable LML document graph are also supported.
+Supported formats: `xml`, `json`, `yaml`, `yamls`, `jsonl`, `toml`, `hash`.
+LML declarations and the executable LML document graph are also supported.
 
 [cols="2,1,2,3",options="header"]
 |===
@@ -391,37 +391,57 @@ Evidence: `src/plan/mod.rs`, `src/portable/plan.rs`,
 |`format.yaml`
 |`supported`
 |—
-|YAML plan rows and the `yeptris` lane, raw YAML tree loading for LML and
-registry parsing; multi-document streams are separately refused.
-Evidence: `src/lanes/yeptris_lane.rs`, `src/lml/tree.rs`,
-`src/registry/mod.rs`, `src/portable/plan.rs`, `tests/lml.rs`,
+|YAML plan rows, the `yeptris` lane with Psych-compatible YAML 1.1 scalar
+resolution and Psych block-emitter bytes, raw YAML tree loading for LML and
+registry parsing; multi-document streams are supported by `format.yamls`.
+Evidence: `src/lanes/yeptris_lane.rs`, `src/codecs/yaml.rs`,
+`src/codecs/yaml_runtime.rs.txt`, `src/lml/tree.rs`, `src/registry/mod.rs`,
+`src/portable/plan.rs`, `tests/format_parity.rs`, `tests/lml.rs`,
 `tests/registry.rs`, `tests/portable.rs`.
 
 |`format.toml`
 |`supported`
 |—
-|TOML mapping rows, generated codecs and the `teptris` lane; TOML's no-null
-contract keeps null-valued shapes refused.
+|TOML mapping rows, generated codecs and the `teptris` lane with Ruby-style
+double-quoted strings, comment round-trip (dropped, like toml_rb), and an
+explicit datetime policy: native TOML datetimes require a lexical binding on a
+datetime-typed field and refuse otherwise (Ruby casts them to Time/DateTime).
+TOML's no-null contract keeps null-valued shapes refused. Ruby
+teptris/tomlib/toml_rb adapter selection is compile-time by design
+(`format.engine-selection`).
 Evidence: `src/lanes/toml_lane.rs`, `src/codecs/toml.rs`,
 `src/lml/executable/toml.rs`, `src/registry/mod.rs`, `tests/toml.rs`,
-`tests/portable.rs`.
+`tests/format_parity.rs`, `tests/portable.rs`.
 
 |`format.hash`
 |`supported`
 |—
-|The host key-value lane executes Hash plans and generated Hash readers/writers
-reuse the JSON mapping.
-Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`, `src/portable/plan.rs`,
-`src/portable/bindings.rs`, `tests/parity.rs`,
+|The host key-value lane executes Hash plans (aliases, child/root mappings,
+render policies, static value maps) and generated Hash readers/writers reuse
+the JSON mapping (default attribute mapping when no json mapping exists).
+Classified Ruby host boundary: a divergent Hash mapping has no portable LML v2
+form — Ruby `export_bundle` refuses it (`unsupported_mapping: format hash has
+no portable form`) and collapses identical derived mappings into the json/yaml
+twin. Ruby's json-only mapping leaves Hash at default attribute keys, recorded
+as evidence in `tests/fixtures/format_parity/cases.json`.
+Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`, `src/lml/validate/mod.rs`,
+`src/portable/plan.rs`, `src/portable/bindings.rs`, `tests/parity.rs`,
+`tests/xml_kv_parity.rs`, `tests/format_parity.rs`,
 `tests/serialization_lanes.rs`, `tests/capability_parity.rs`.
 
 |`format.key-value`
 |`supported`
 |—
-|Shared key aliases, render policies, child/root mappings and plan refusal
-gates serve JSON, YAML, TOML and Hash.
+|Shared key aliases, render policies, child/root mappings, static value-map
+transformations and plan refusal gates serve JSON, YAML, YAMLS, JSONL, TOML
+and Hash. Classified Ruby-host-only: custom serialization methods
+(`kv.custom_method`), runtime value-map overrides
+(`kv.runtime_value_map_override`) and bespoke keyed child-map/RootMap
+collection callbacks (`model.custom-collection` / `custom-collections`);
+declarative child/root mappings execute natively.
 Evidence: `src/contracts.rs`, `src/portable/plan.rs`, `src/lanes/mod.rs`,
-`tests/portable.rs`, `tests/plan_executor.rs`.
+`tests/portable.rs`, `tests/xml_kv_parity.rs`, `tests/format_parity.rs`,
+`tests/plan_executor.rs`.
 
 |`format.lml`
 |`supported`
@@ -433,19 +453,25 @@ Evidence: `src/lml/mod.rs`, `src/lml/validate/mod.rs`, `src/portable/mod.rs`,
 `tests/portable.rs`.
 
 |`format.jsonl`
-|`refused`
-|`format.jsonl`
-|No stream lane or plan format; generated JSON codecs expose a JSONL helper,
-but format selection refuses.
-Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`.
+|`supported`
+|—
+|Generated JSONL codecs and the `jsonl` stream plan format/lane skip blank
+lines, report malformed lines and write newline-joined compact records without
+a trailing newline. Separate JSONL mappings have no portable LML v2 form
+(Ruby refuses/collapses derived mappings); JSON adapter options remain refused
+by `format.json.generator-options`.
+Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`, `src/codecs/mod.rs`,
+`src/codecs/runtime.rs.txt`, `tests/format_parity.rs`, `tests/parity.rs`.
 
 |`format.yamls`
-|`refused`
-|`format.yamls`
-|Format selection refuses multi-document YAML streams; single-document YAML is
-supported, and generated models read and write YAML streams through the optional
-yeptris codec.
-Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`.
+|`supported`
+|—
+|Generated YAMLS codecs and the `yamls` stream plan format/lane read
+multi-document streams with null-document skipping, aliases, merge keys,
+YAML 1.1 scalar resolution, invalid-document warning and split fallback, and
+emit Psych bytes. Separate YAMLS mappings have no portable LML v2 form.
+Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`, `src/codecs/yaml.rs`,
+`src/codecs/yaml_runtime.rs.txt`, `tests/format_parity.rs`, `tests/parity.rs`.
 
 |`format.jsonld`
 |`refused`
@@ -505,8 +531,9 @@ Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`.
 |`refused`
 |`format.xml.document-options`
 |XML declaration, encoding, doctype, indentation and root/no-root option sets
-are refused.
-Evidence: `src/plan/mod.rs`, `src/plan/xml.rs`.
+are compile-time host settings refused as `ruby-host-only` for the plan wire
+(the generated XML codec follows Ruby's default layout).
+Evidence: `src/plan/mod.rs`, `src/plan/xml.rs`, `src/xml/writer_emitter.rs`.
 
 |`format.engine-selection`
 |`refused`
@@ -567,7 +594,14 @@ validation hooks from the same bundle identity. Evidence:
 * Refusal-clause coverage for Liquid, consolidations, organizations,
   executable constructs, delegates, derived attributes, `when_attribute`,
   `value_map`, runtime registers/namespace bindings and unsupported rule keys.
-* Round trips for XML/JSON/YAML/TOML/Hash and named-clause refusal for JSONL,
-  YAMLS, JSON-LD, YAML-LD, RDF, Turtle, VFormat, custom adapters,
+* Round trips for XML/JSON/YAML/YAMLS/JSONL/TOML/Hash and named-clause
+  refusal for JSON-LD, YAML-LD, RDF, Turtle, VFormat, custom adapters,
   serialization profiles and missing options, including the registry wrapper
   and the custom-adapter clause.
+* Ruby-matched generated codec and stream-lane fixtures in
+  `tests/fixtures/format_parity/cases.json` (generated by `generate.rb` from
+  the pinned Ruby baseline): YAML 1.1 scalar resolution and Psych bytes, YAMLS
+  streams (null documents, aliases, merge keys, invalid-document split
+  fallback), TOML quoted strings/comments/errors, JSONL records/warnings, XML
+  hash element mapping and shared key-value aliases/child-root/render policies
+  across YAML, TOML and Hash (`tests/format_parity.rs`).

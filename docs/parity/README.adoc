@@ -452,27 +452,27 @@ not a parity-inventory feature.
 
 |#144
 |—
-|KV plan remaining refusals, `xml-kv.adoc` and `model-formats.adoc`.
+|KV plan remaining refusals, `xml-kv.adoc` and `model-formats.adoc`; multi-spelling rows execute natively (Ruby first-declared-spelling emission), custom methods/runtime value-map overrides/collection callbacks/XML document options classified ruby-host-only.
 
 |#145
 |`format.yaml`
-|`model-formats.adoc`
+|`model-formats.adoc`; Ruby YAML 1.1 resolution, Psych emitter bytes and XML hash element mapping replayed in `tests/fixtures/format_parity/cases.json` (`tests/format_parity.rs`).
 
 |#146
 |`format.toml`
-|`model-formats.adoc`
+|`model-formats.adoc`; quoting/comment/error cases in `tests/fixtures/format_parity/cases.json`, datetime policy and compile-time adapter selection documented.
 
 |#147
 |`format.hash`, `format.key-value`
-|`model-formats.adoc`
+|`model-formats.adoc`; Hash lane fixture (`tests/xml_kv_parity.rs`) and shared KV alias/child/root/render/hash cases in `tests/fixtures/format_parity/cases.json`; divergent derived mappings classified non-portable.
 
 |#148
 |`format.jsonl`
-|`model-formats.adoc`
+|`model-formats.adoc`; `jsonl` stream plan format/lane and generated codec fixtures in `tests/format_parity.rs`.
 
 |#149
 |`format.yamls`
-|`model-formats.adoc`
+|`model-formats.adoc`; `yamls` stream plan format/lane with nil skipping, aliases/merge keys, invalid-document split fallback and Psych bytes in `tests/format_parity.rs`.
 
 |#150
 |`format.jsonld`, `format.yamlld`

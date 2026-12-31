@@ -15,6 +15,11 @@ pub mod leptris_lane;
 pub mod toml_lane;
 #[cfg(feature = "yaml")]
 pub mod yeptris_lane;
+#[cfg(feature = "yaml")]
+#[allow(dead_code)]
+pub(crate) mod yaml_runtime {
+    include!("../codecs/yaml_runtime.rs.txt");
+}
 
 use crate::contracts::TypeBindings;
 #[allow(unused_imports)]
@@ -49,7 +54,9 @@ impl LaneFamily {
 pub fn family_for(format: PlanFormat) -> LaneFamily {
     match format {
         PlanFormat::Xml => LaneFamily::Leptris,
-        PlanFormat::Json | PlanFormat::Yaml => LaneFamily::Yeptris,
+        PlanFormat::Json | PlanFormat::Yaml | PlanFormat::Jsonl | PlanFormat::Yamls => {
+            LaneFamily::Yeptris
+        }
         PlanFormat::Toml => LaneFamily::Teptris,
         PlanFormat::Hash => LaneFamily::Host,
     }
@@ -88,6 +95,8 @@ pub fn capabilities() -> Vec<LaneCapability> {
         PlanFormat::Xml,
         PlanFormat::Json,
         PlanFormat::Yaml,
+        PlanFormat::Yamls,
+        PlanFormat::Jsonl,
         PlanFormat::Toml,
         PlanFormat::Hash,
     ]
@@ -101,7 +110,9 @@ pub fn capability(format: PlanFormat) -> LaneCapability {
     let family = family_for(format);
     let available = match format {
         PlanFormat::Xml => cfg!(feature = "leptris"),
-        PlanFormat::Json | PlanFormat::Yaml => cfg!(feature = "yaml"),
+        PlanFormat::Json | PlanFormat::Yaml | PlanFormat::Yamls | PlanFormat::Jsonl => {
+            cfg!(feature = "yaml")
+        }
         PlanFormat::Toml => cfg!(feature = "toml"),
         PlanFormat::Hash => true,
     };
@@ -120,7 +131,6 @@ pub fn capability(format: PlanFormat) -> LaneCapability {
                 "attribute",
             ],
             vec![
-                "xml.spelling_row",
                 "xml.collection_cb_row",
                 "xml.child_deferred_row",
                 "xml.custom_method_row",
@@ -136,7 +146,7 @@ pub fn capability(format: PlanFormat) -> LaneCapability {
                 "xml.unsupported_row",
             ],
         ),
-        PlanFormat::Json | PlanFormat::Yaml => (
+        PlanFormat::Json | PlanFormat::Yaml | PlanFormat::Yamls | PlanFormat::Jsonl => (
             "kv-plan",
             vec!["scalar", "model", "child_map", "unmapped"],
             vec![
@@ -322,6 +332,9 @@ pub fn hydrate_lane(
                 })
             }
         }
+        PlanFormat::Jsonl | PlanFormat::Yamls => Err(ExecutionError::InvalidInput {
+            detail: format!("format {format} is a stream; use hydrate_stream_lane"),
+        }),
         PlanFormat::Hash => {
             let value = Value::parse_json(std::str::from_utf8(input).map_err(|error| {
                 ExecutionError::InvalidInput {
@@ -402,11 +415,229 @@ pub fn emit_lane(
                 })
             }
         }
+        PlanFormat::Jsonl | PlanFormat::Yamls => Err(ExecutionError::InvalidInput {
+            detail: format!("format {format} is a stream; use emit_stream_lane"),
+        }),
         PlanFormat::Hash => {
             let value = executor.emit(graph, plan_id, document)?;
             Ok(value.to_json_string().into_bytes())
         }
     }
+}
+
+/// Hydrate every document of a stream plan (`jsonl`, `yamls`); single-document
+/// formats operate on their one document. Malformed stream lines/documents are
+/// skipped and reported through `warn` (Ruby's adapter warning contract).
+pub fn hydrate_stream_lane(
+    executor: &Executor,
+    graph: &PlanGraph,
+    plan_id: &str,
+    input: &[u8],
+) -> Result<Vec<crate::executor::HydratedDocument>, ExecutionError> {
+    hydrate_stream_lane_with(executor, graph, plan_id, input, &mut |_| {})
+}
+
+/// [`hydrate_stream_lane`] with a warning sink.
+pub fn hydrate_stream_lane_with(
+    executor: &Executor,
+    graph: &PlanGraph,
+    plan_id: &str,
+    input: &[u8],
+    warn: &mut dyn FnMut(&str),
+) -> Result<Vec<crate::executor::HydratedDocument>, ExecutionError> {
+    let format = plan_format(graph, plan_id)?;
+    ensure_available(format)?;
+    match format {
+        PlanFormat::Jsonl => {
+            gate_lane(executor, graph, plan_id)?;
+            let text = std::str::from_utf8(input).map_err(|error| ExecutionError::InvalidInput {
+                detail: error.to_string(),
+            })?;
+            let mut documents = Vec::new();
+            for line in text.split('\n') {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let value = match Value::parse_json(line) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        warn(&format!("Skipping invalid line: {error}"));
+                        continue;
+                    }
+                };
+                documents.push(executor.hydrate(graph, plan_id, &value)?);
+            }
+            Ok(documents)
+        }
+        PlanFormat::Yamls => {
+            #[cfg(feature = "yaml")]
+            {
+                gate_lane(executor, graph, plan_id)?;
+                let (documents, warnings) = yaml_runtime::yaml11_parse_stream(input)
+                    .map_err(|detail| ExecutionError::InvalidInput { detail })?;
+                for warning in warnings {
+                    warn(&warning);
+                }
+                let mut hydrated = Vec::with_capacity(documents.len());
+                for document in documents {
+                    if document.is_null() {
+                        continue;
+                    }
+                    hydrated.push(executor.hydrate(graph, plan_id, &Value::from(document))?);
+                }
+                Ok(hydrated)
+            }
+            #[cfg(not(feature = "yaml"))]
+            {
+                let _ = (input, warn);
+                Err(ExecutionError::LaneUnavailable {
+                    format,
+                    lane: "yeptris",
+                })
+            }
+        }
+        _ => Ok(vec![hydrate_lane(executor, graph, plan_id, input)?]),
+    }
+}
+
+/// Emit documents through a stream plan (`jsonl`, `yamls`); single-document
+/// formats require one document.
+pub fn emit_stream_lane(
+    executor: &Executor,
+    graph: &PlanGraph,
+    plan_id: &str,
+    documents: &[crate::executor::HydratedDocument],
+) -> Result<Vec<u8>, ExecutionError> {
+    let format = plan_format(graph, plan_id)?;
+    ensure_available(format)?;
+    match format {
+        PlanFormat::Jsonl => {
+            gate_lane(executor, graph, plan_id)?;
+            let mut lines = Vec::with_capacity(documents.len());
+            for document in documents {
+                let value = executor.emit(graph, plan_id, document)?;
+                let value = ruby_stream_value(graph, plan_id, value);
+                lines.push(value.to_json_string());
+            }
+            Ok(lines.join("\n").into_bytes())
+        }
+        PlanFormat::Yamls => {
+            #[cfg(feature = "yaml")]
+            {
+                gate_lane(executor, graph, plan_id)?;
+                let mut out = String::new();
+                for (index, document) in documents.iter().enumerate() {
+                    let value = executor.emit(graph, plan_id, document)?;
+                    let value = ruby_stream_value(graph, plan_id, value);
+                    let json: serde_json::Value = value.into();
+                    let mut text = yaml_runtime::yaml_psych_dump(&json)
+                        .map_err(|detail| ExecutionError::InvalidInput { detail })?;
+                    if text.ends_with('\n') {
+                        text.pop();
+                    }
+                    if index > 0 {
+                        out.push('\n');
+                    }
+                    out.push_str(&text);
+                }
+                Ok(out.into_bytes())
+            }
+            #[cfg(not(feature = "yaml"))]
+            {
+                let _ = documents;
+                Err(ExecutionError::LaneUnavailable {
+                    format,
+                    lane: "yeptris",
+                })
+            }
+        }
+        _ => {
+            if documents.len() != 1 {
+                return Err(ExecutionError::InvalidInput {
+                    detail: format!(
+                        "format {format} is single-document; got {} documents",
+                        documents.len()
+                    ),
+                });
+            }
+            emit_lane(executor, graph, plan_id, &documents[0])
+        }
+    }
+}
+
+/// Ruby stream output writes numeric scalar rows as JSON/YAML numbers (the
+/// plan executor keeps exact scalars as text for the portable boundary).
+fn ruby_stream_value(graph: &PlanGraph, plan_id: &str, value: Value) -> Value {
+    let Some(plan) = graph.plan(plan_id) else {
+        return value;
+    };
+    let Some(rows) = plan.kv_rows() else {
+        return value;
+    };
+    let Value::Object(map) = value else {
+        return value;
+    };
+    let mut out = crate::value::ObjectMap::new();
+    for (key, item) in map.into_entries() {
+        let row = rows.iter().find(|row| row.wire() == Some(key.as_str()));
+        let item = match row {
+            Some(crate::plan::KvRow::Scalar {
+                scalar_type,
+                collection,
+                ..
+            }) if matches!(
+                scalar_type,
+                crate::plan::ScalarType::Builtin(
+                    crate::contracts::BuiltinType::Integer
+                        | crate::contracts::BuiltinType::PositiveInteger
+                        | crate::contracts::BuiltinType::NonNegativeInteger
+                        | crate::contracts::BuiltinType::Float
+                )
+            ) =>
+            {
+                let convert = |value: Value| match value {
+                    Value::String(text)
+                        if serde_json::from_str::<serde_json::Value>(&text)
+                            .is_ok_and(|parsed| parsed.is_number()) =>
+                    {
+                        Value::Number(text)
+                    }
+                    other => other,
+                };
+                if *collection {
+                    match item {
+                        Value::Array(items) => {
+                            Value::Array(items.into_iter().map(convert).collect())
+                        }
+                        other => convert(other),
+                    }
+                } else {
+                    convert(item)
+                }
+            }
+            Some(crate::plan::KvRow::Model {
+                plan: child_plan,
+                collection,
+                ..
+            }) => {
+                let child_plan = child_plan.to_owned();
+                let convert = |item: Value| ruby_stream_value(graph, &child_plan, item);
+                if *collection {
+                    match item {
+                        Value::Array(items) => {
+                            Value::Array(items.into_iter().map(convert).collect())
+                        }
+                        other => convert(other),
+                    }
+                } else {
+                    convert(item)
+                }
+            }
+            _ => item,
+        };
+        out.insert(key, item);
+    }
+    Value::Object(out)
 }
 
 /// Gate helper used by lane adapters before executing a plan.
