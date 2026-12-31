@@ -536,19 +536,20 @@ impl<'a> Generator<'a> {
                     namespace.uri.as_deref().unwrap_or(""),
                     namespace.prefix.as_deref().unwrap_or("")
                 );
-                if !self.inline_namespace_constants.contains_key(&key) {
-                    let leaf = name.split("::").last().unwrap_or(&name);
-                    let constant = self.unique_constant(&format!("{leaf}XmlNamespace"));
-                    self.namespace_specs.insert(
-                        constant.clone(),
-                        NamespaceSpec {
-                            constant: constant.clone(),
-                            uri: namespace.uri.clone().unwrap_or_default(),
-                            prefix: namespace.prefix.clone().unwrap_or_default(),
-                        },
-                    );
-                    self.inline_namespace_constants.insert(key, constant);
+                if self.inline_namespace_constants.get(&key).is_some() {
+                    continue;
                 }
+                let leaf = name.split("::").last().unwrap_or(&name);
+                let constant = self.unique_constant(&format!("{leaf}XmlNamespace"));
+                self.namespace_specs.insert(
+                    constant.clone(),
+                    NamespaceSpec {
+                        constant: constant.clone(),
+                        uri: namespace.uri.clone().unwrap_or_default(),
+                        prefix: namespace.prefix.clone().unwrap_or_default(),
+                    },
+                );
+                self.inline_namespace_constants.insert(key, constant);
             }
         }
     }

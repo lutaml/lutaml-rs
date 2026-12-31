@@ -61,7 +61,12 @@ pub fn calculate_checksum(data: &[u8], algorithm: &str) -> StoreResult<String> {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    use std::fmt::Write;
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
 }
 
 /// Verify a checksum, refusing with [`StoreError::ChecksumMismatch`].

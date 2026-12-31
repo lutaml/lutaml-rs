@@ -916,18 +916,22 @@ fn diff_node(
                 diff_node(&left[index], &right[index], path, result)?;
                 path.pop();
             }
-            if right.len() > left.len() {
-                for (index, item) in right.iter().enumerate().skip(left.len()) {
-                    path.push(PathToken::Index(index));
-                    add_put(path, item, result)?;
-                    path.pop();
+            match right.len().cmp(&left.len()) {
+                std::cmp::Ordering::Greater => {
+                    for (index, item) in right.iter().enumerate().skip(left.len()) {
+                        path.push(PathToken::Index(index));
+                        add_put(path, item, result)?;
+                        path.pop();
+                    }
                 }
-            } else if left.len() > right.len() {
-                for index in (right.len()..left.len()).rev() {
-                    path.push(PathToken::Index(index));
-                    add_delete(path, result)?;
-                    path.pop();
+                std::cmp::Ordering::Less => {
+                    for index in (right.len()..left.len()).rev() {
+                        path.push(PathToken::Index(index));
+                        add_delete(path, result)?;
+                        path.pop();
+                    }
                 }
+                std::cmp::Ordering::Equal => {}
             }
             Ok(())
         }
