@@ -116,6 +116,14 @@ pub fn generate(value: &Value) -> Result<String, JsonGeneratorError> {
     JsonGeneratorOptions::default().generate(value)
 }
 
+/// Generates JSON text with explicit Ruby generator options.
+pub fn generate_with_options(
+    value: &Value,
+    options: &JsonGeneratorOptions,
+) -> Result<String, JsonGeneratorError> {
+    options.generate(value)
+}
+
 struct State {
     indent: String,
     space: String,
@@ -555,10 +563,7 @@ pub fn filter_options(
             "allow_nan" => filtered.allow_nan = bool_value(value)?,
             "array_nl" => filtered.array_nl = text(value)?,
             "as_json" => {
-                filtered.as_json = match value {
-                    Value::Null | Value::Bool(false) => false,
-                    _ => true,
-                };
+                filtered.as_json = !matches!(value, Value::Null | Value::Bool(false));
             }
             "ascii_only" => filtered.ascii_only = bool_value(value)?,
             "buffer_initial_length" => {

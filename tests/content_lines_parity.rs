@@ -412,11 +412,9 @@ fn vcard_fixtures_match_ruby() {
     card.tel[0].types = vec!["voice".into(), "home".into()];
     assert_eq!(card.to_vobject().unwrap(), case["output"].as_str().unwrap());
     let case = mutation("new_organization_escaped");
-    let mut organization = Organization::default();
-    organization.components = vec!["Example; Inc.".into()];
-    let mut card = Card::default();
-    card.version = Some("4.0".into());
-    card.org = vec![organization];
+    let card = Card::new()
+        .with_version("4.0")
+        .with_organizations(vec![Organization::from_components(["Example; Inc."])]);
     assert_eq!(card.to_vobject().unwrap(), case["output"].as_str().unwrap());
     let case = mutation("literal_organization");
     let card = Card::from_vobject(case["input"].as_str().unwrap()).unwrap();

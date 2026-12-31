@@ -370,6 +370,14 @@ impl PartialEq for Organization {
 impl Eq for Organization {}
 
 impl Organization {
+    /// Builds an organization with the given structured components.
+    pub fn from_components(components: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            components: components.into_iter().map(Into::into).collect(),
+            ..Self::default()
+        }
+    }
+
     fn from_entry(entry: &LineProperty) -> Result<Self, CardError> {
         let pref = match first_param(&entry.params, "PREF") {
             Some(text) => Some(parse_integer(&text, "PREF")?),
@@ -640,11 +648,9 @@ fn read_scalar_meta(card: &mut Card, rule: &str, value: &str, entity: &LinePrope
     }
 }
 
-fn restore_scalar_meta(
-    card: &Card,
-    rule: &str,
-    value: &str,
-) -> Option<(Option<String>, Vec<(String, Vec<String>)>)> {
+type ScalarRestore = (Option<String>, Vec<(String, Vec<String>)>);
+
+fn restore_scalar_meta(card: &Card, rule: &str, value: &str) -> Option<ScalarRestore> {
     card.scalar_meta
         .iter()
         .find(|(name, meta)| name == rule && meta.original == value)
@@ -652,6 +658,23 @@ fn restore_scalar_meta(
 }
 
 impl Card {
+    /// An empty card.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the VERSION property.
+    pub fn with_version(mut self, version: impl Into<String>) -> Self {
+        self.version = Some(version.into());
+        self
+    }
+
+    /// Sets the ORG properties.
+    pub fn with_organizations(mut self, organizations: Vec<Organization>) -> Self {
+        self.org = organizations;
+        self
+    }
+
     /// Parses the first top-level `BEGIN:VCARD` component.
     pub fn from_vobject(input: &str) -> Result<Self, CardError> {
         let mut cards = parse_cards(input)?;

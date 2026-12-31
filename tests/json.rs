@@ -1545,7 +1545,6 @@ fn generated_json_codecs_accept_ruby_generator_options() {
     let consumer = r##"
 #[cfg(test)]
 mod tests {
-    use super::contracts::Presence;
     use super::json_codecs::*;
     use super::models::*;
     use lutaml_rs::json_options::JsonGeneratorOptions;
@@ -1576,17 +1575,15 @@ mod tests {
     }
 }
 "##;
-    let out = run_consumer(
-        "json-options-consumer",
-        &b,
-        consumer,
-        &["test", "--", "--nocapture"],
-    );
+    let out = run_consumer("json-options-consumer", &b, consumer, &["test"]);
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
         out.status.success(),
         "{stdout}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(stdout.contains("1 passed"), "{stdout}");
+    assert!(
+        stdout.contains("options_apply_to_generated_writers ... ok"),
+        "{stdout}"
+    );
 }

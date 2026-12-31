@@ -463,10 +463,7 @@ impl<'a> Parser<'a> {
         }
         self.advance(':');
         let mut local = String::new();
-        loop {
-            let Some(ch) = self.peek() else {
-                break;
-            };
+        while let Some(ch) = self.peek() {
             if ch == '\\' {
                 self.advance(ch);
                 let Some(escaped) = self.peek() else {

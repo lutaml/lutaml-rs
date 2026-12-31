@@ -348,7 +348,7 @@ fn child_models_keep_their_base_mapping_and_xml_profiles_compile() {
     assert_eq!(emitted.to_json(), r#"{"name":"Ed","badge":{"code":"B1"}}"#);
 
     // XML profile with its own root element and attribute rule.
-    let mut xml = XmlMapping {
+    let xml = XmlMapping {
         root: Some(lutaml_rs::contracts::XmlRoot {
             element: "registry-entry".into(),
             mixed: None,
@@ -362,7 +362,6 @@ fn child_models_keep_their_base_mapping_and_xml_profiles_compile() {
         }],
         ..Default::default()
     };
-    xml.rules[0].kind = XmlRuleKind::Attribute;
     profiles
         .declare(
             "Profile::Record@default",
