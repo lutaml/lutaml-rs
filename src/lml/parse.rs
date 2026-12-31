@@ -1017,7 +1017,9 @@ impl<'a> Parser<'a> {
             nested_classifier: body.nested_classifier,
             r#type: None,
             attributes: body.attributes,
-            modifier: body.modifier,
+            modifier: body
+                .modifier
+                .or_else(|| is_abstract.then(|| "abstract".to_string())),
             constraints: body.constraints,
             operations: body.operations,
             data_types: body.data_types,
@@ -1083,7 +1085,9 @@ impl<'a> Parser<'a> {
             nested_classifier: body.nested_classifier,
             r#type: None,
             attributes: body.attributes,
-            modifier: body.modifier,
+            modifier: body
+                .modifier
+                .or_else(|| is_abstract.then(|| "abstract".to_string())),
             constraints: body.constraints,
             operations: body.operations,
             data_types: body.data_types,
@@ -1824,9 +1828,14 @@ impl<'a> Parser<'a> {
         }
         self.skip_trivia()?;
         let mut return_type = None;
+        let mut return_cardinality = None;
         if self.consume_char(':') {
             let (kind, _) = self.read_type_token()?;
             return_type = Some(kind);
+            self.skip_trivia()?;
+            if self.peek_char() == Some('[') {
+                return_cardinality = Some(self.parse_cardinality_bracket()?);
+            }
         }
         let mut stereotypes = Vec::new();
         self.skip_trivia()?;
@@ -1850,6 +1859,7 @@ impl<'a> Parser<'a> {
             visibility: visibility.to_string(),
             id: None,
             return_type,
+            return_cardinality,
             parameter_type: None,
             is_static: false,
             is_abstract: false,
@@ -2288,16 +2298,18 @@ impl<'a> Parser<'a> {
             if self.peek_keyword("map_key") {
                 self.consume_keyword_now("map_key");
                 let first = self.read_scalar()?;
-                let (mode, field) = if first == "to_instance" || first == "as_attribute" {
-                    (Some(first), self.read_scalar()?)
+                let field = if first == "to_instance" || first == "as_attribute" {
+                    self.read_scalar()?
                 } else {
-                    (None, first)
+                    first
                 };
+                // The Ruby model does not carry a mode for `map_key`; the
+                // canonical form always renders `map_key to_instance <field>`.
                 mapping.rules.push(LmlMappingRule {
                     kind: Some("key".into()),
                     wire: None,
                     field: Some(field),
-                    mode,
+                    mode: None,
                     value_map: None,
                     discriminator: None,
                     polymorphic_map: std::collections::BTreeMap::new(),
@@ -2325,7 +2337,9 @@ impl<'a> Parser<'a> {
             }
             if self.peek_keyword("map") {
                 self.consume_keyword_now("map");
-                let wire = self.read_scalar()?;
+                self.skip_inline();
+                let quoted = matches!(self.peek_char(), Some('"' | '\''));
+                let first = self.read_scalar()?;
                 self.skip_inline();
                 let mut has_to = false;
                 if self.consume_char(',') {
@@ -2341,12 +2355,12 @@ impl<'a> Parser<'a> {
                     let field = self.read_scalar()?;
                     wire_entries.push(LmlMapping {
                         format: Some(format.clone()),
-                        wire: Some(wire),
+                        wire: Some(first),
                         to: Some(field),
                     });
                 } else {
                     self.skip_inline();
-                    let field = if self
+                    let second = if self
                         .peek_char()
                         .is_none_or(|c| c == '\n' || c == '\r' || c == '}' || c == ';')
                     {
@@ -2354,9 +2368,17 @@ impl<'a> Parser<'a> {
                     } else {
                         Some(self.read_scalar()?)
                     };
+                    // Match the grammar's `map_args`: a quoted token is the
+                    // wire name (optionally followed by the field); a bare
+                    // word is the field (`map mixed_content`).
+                    let (wire, field) = if quoted {
+                        (Some(first), second)
+                    } else {
+                        (None, Some(first))
+                    };
                     mapping.rules.push(LmlMappingRule {
                         kind: Some("map".into()),
-                        wire: Some(wire),
+                        wire,
                         field,
                         mode: None,
                         value_map: None,
@@ -2869,6 +2891,10 @@ impl<'a> Parser<'a> {
                 return Ok(AssignmentValue::Instances(instances));
             }
             return Ok(AssignmentValue::Literal(LmlLiteral::array(literals)));
+        }
+        if self.looks_like_instance_header() {
+            let instance = self.parse_instance_decl(false)?;
+            return Ok(AssignmentValue::Instances(vec![instance]));
         }
         Ok(AssignmentValue::Literal(self.parse_literal_value()?))
     }

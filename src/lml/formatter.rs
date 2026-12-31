@@ -768,6 +768,9 @@ impl<'a> CanonicalFormatter<'a> {
                 text.push_str(&format!(": {return_type}"));
             }
         }
+        if let Some(cardinality) = &operation.return_cardinality {
+            text.push_str(&format!("[{}]", cardinality_token(cardinality)));
+        }
         if !operation.stereotype.is_empty() {
             text.push_str(&format!(" {{ {} }}", operation.stereotype.join(", ")));
         }
@@ -1286,8 +1289,13 @@ fn instance_header(instance: &LmlInstance) -> String {
         }
     } else if kind.is_empty() {
         format!("instance {}", quote_always(name))
-    } else {
+    } else if is_bare_word(kind) {
         format!("{kind} {}", quote_always(name))
+    } else {
+        // A namespaced type (`primmel::Profile`) is not a bare `word`: the
+        // compact `Type "name"` form would not re-parse, so use the named
+        // instance form `instance "name" Type`.
+        format!("instance {} {kind}", quote_always(name))
     };
     if let Some(parent) = &instance.parent {
         if !parent.is_empty() {
