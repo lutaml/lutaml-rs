@@ -11,14 +11,34 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 ///
 /// Ruby's json 3.x parser rejects a duplicate object key with
 /// `JSON::ParserError` unless `allow_duplicate_key: true` is passed; the
-/// allow form keeps the last value at the first key position. LutaML's
-/// `StandardAdapter.parse` delegates to `JSON.parse(json)` and therefore
-/// rejects duplicates by default.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// allow form keeps the last value at the first key position. It rejects
+/// the non-finite literals `NaN`, `Infinity` and `-Infinity` unless
+/// `allow_nan: true` is passed, and bounds container nesting at
+/// `max_nesting` (default 100; `None` and `Some(0)` disable the check).
+/// LutaML's `StandardAdapter.parse` delegates to `JSON.parse(json)` and
+/// therefore rejects duplicates by default.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JsonParserOptions {
     /// `JSON.parse(..., allow_duplicate_key: true)`: later duplicate keys
     /// replace the earlier value while keeping the key's first position.
     pub allow_duplicate_key: bool,
+    /// `JSON.parse(..., allow_nan: true)`: accept the bare `NaN`,
+    /// `Infinity` and `-Infinity` literals as numeric spellings.
+    pub allow_nan: bool,
+    /// Ruby `max_nesting`: `None` and `Some(0)` disable the check; `Some(n)`
+    /// bounds container nesting at `n` (default `Some(100)`). Negative values
+    /// fail with Ruby's `ArgumentError` message.
+    pub max_nesting: Option<i64>,
+}
+
+impl Default for JsonParserOptions {
+    fn default() -> Self {
+        Self {
+            allow_duplicate_key: false,
+            allow_nan: false,
+            max_nesting: Some(100),
+        }
+    }
 }
 
 use std::collections::BTreeMap;
@@ -260,13 +280,36 @@ impl Value {
     /// Parse JSON with Ruby `JSON.parse` options. The default
     /// [`JsonParserOptions`] rejects duplicate object keys (`JSON::ParserError`
     /// shape); `allow_duplicate_key: true` keeps the last value at the first
-    /// key position like Ruby.
+    /// key position like Ruby. When the `yaml` feature links the yeptris
+    /// engine the parse rides `yeptris::json::ParseOptions`; the host parser
+    /// below is the fallback for builds without the engine and for integers
+    /// wider than 64 bits.
     pub fn parse_json_with_options(
         input: &str,
         options: &JsonParserOptions,
     ) -> Result<Self, ValueError> {
-        let parser = JsonParser::new(input, options.allow_duplicate_key);
-        parser.parse()
+        crate::json_options::parse_neutral_engine(input, options).map_err(|error| ValueError {
+            message: error.to_string(),
+            offset: 0,
+        })
+    }
+
+    /// The engine-free [`JsonParserOptions`] parse (also the wide-integer
+    /// fallback on engine builds): explicit heap stack, lexical number
+    /// spellings preserved, no nesting bound unless requested.
+    pub(crate) fn parse_json_with_options_fallback(
+        input: &str,
+        options: &JsonParserOptions,
+    ) -> Result<Self, ValueError> {
+        if let Some(max_nesting) = options.max_nesting {
+            if max_nesting < 0 {
+                return Err(ValueError {
+                    message: format!("max_nesting must be >= 0 (got {max_nesting})"),
+                    offset: 0,
+                });
+            }
+        }
+        JsonParser::with_options(input, options).parse()
     }
 
     /// Alias for `parse_json`.
@@ -490,6 +533,8 @@ struct JsonParser<'a> {
     input: &'a str,
     position: usize,
     allow_duplicate_key: bool,
+    allow_nan: bool,
+    max_nesting: usize,
 }
 
 enum ParseFrame {
@@ -504,6 +549,19 @@ impl<'a> JsonParser<'a> {
             input,
             position: 0,
             allow_duplicate_key,
+            allow_nan: false,
+            max_nesting: 0,
+        }
+    }
+
+    fn with_options(input: &'a str, options: &JsonParserOptions) -> Self {
+        Self {
+            bytes: input.as_bytes(),
+            input,
+            position: 0,
+            allow_duplicate_key: options.allow_duplicate_key,
+            allow_nan: options.allow_nan,
+            max_nesting: options.max_nesting.unwrap_or(0).max(0) as usize,
         }
     }
 
@@ -512,6 +570,17 @@ impl<'a> JsonParser<'a> {
             message: message.into(),
             offset: self.position,
         })
+    }
+
+    /// Ruby's parser nesting cap: `max_nesting` bounds container nesting;
+    /// `0` disables the check and a negative bound was rejected before the
+    /// parse. Opening the `max_nesting + 1`th container fails with Ruby's
+    /// message.
+    fn check_nesting(&self, stack: &[ParseFrame]) -> Result<(), ValueError> {
+        if self.max_nesting != 0 && stack.len() >= self.max_nesting {
+            return self.error(format!("nesting of {} is too deep", stack.len() + 1));
+        }
+        Ok(())
     }
 
     fn skip_whitespace(&mut self) {
@@ -580,6 +649,7 @@ impl<'a> JsonParser<'a> {
                     self.skip_whitespace();
                     match self.peek() {
                         Some(b'{') => {
+                            self.check_nesting(&stack)?;
                             self.position += 1;
                             stack.push(ParseFrame::Object {
                                 map: ObjectMap::new(),
@@ -588,6 +658,7 @@ impl<'a> JsonParser<'a> {
                             expect = Expect::ObjectKeyOrEnd;
                         }
                         Some(b'[') => {
+                            self.check_nesting(&stack)?;
                             self.position += 1;
                             stack.push(ParseFrame::Array { items: Vec::new() });
                             expect = Expect::ArrayValueOrEnd;
@@ -608,9 +679,34 @@ impl<'a> JsonParser<'a> {
                             self.expect_word("null")?;
                             expect = attach(&mut stack, Value::Null, &mut root);
                         }
+                        Some(b'N')
+                            if self.allow_nan && self.input[self.position..].starts_with("NaN") =>
+                        {
+                            self.position += 3;
+                            expect = attach(&mut stack, Value::Number("NaN".into()), &mut root);
+                        }
+                        Some(b'I')
+                            if self.allow_nan
+                                && self.input[self.position..].starts_with("Infinity") =>
+                        {
+                            self.position += 8;
+                            expect =
+                                attach(&mut stack, Value::Number("Infinity".into()), &mut root);
+                        }
                         Some(b'-') | Some(b'0'..=b'9') => {
-                            let value = Value::Number(self.parse_number()?);
-                            expect = attach(&mut stack, value, &mut root);
+                            if self.allow_nan
+                                && self.input[self.position..].starts_with("-Infinity")
+                            {
+                                self.position += 9;
+                                expect = attach(
+                                    &mut stack,
+                                    Value::Number("-Infinity".into()),
+                                    &mut root,
+                                );
+                            } else {
+                                let value = Value::Number(self.parse_number()?);
+                                expect = attach(&mut stack, value, &mut root);
+                            }
                         }
                         Some(_) => return self.error("unexpected character in JSON input"),
                         None => return self.error("unexpected end of JSON input"),

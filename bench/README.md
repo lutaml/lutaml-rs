@@ -241,6 +241,40 @@ them. To refresh after an intentional performance change:
 5. Review the ledger diff together with the source change and commit it in an
    owner-approved PR.
 
+## JSON option benchmark (`json-option-bench`)
+
+`src/bin/json-option-bench.rs` prices the Ruby-compatible JSON option paths
+(`JsonParserOptions::parse`, `parse_neutral`, and `JsonGeneratorOptions::generate`
+for default, pretty, ascii/script-safe and sorted options) over
+`bench/fixtures/expressir_kv.json` (325,203 bytes). Every workload records
+min-of-N wall time, median wall time, allocation count, allocation bytes, peak
+live bytes and an FNV-64 output digest; the digest and output size are checked
+between the verification pass and the counted pass.
+
+Built with default features the option paths run on the host implementation;
+built with `yaml` plus `yeptris/vendored` (or `YEPTRIS_LIB_PATH`) generation
+rides yeptris 0.6.131 `json::GenerateOptions` and `JsonParserOptions::parse`
+rides `json::ParseOptions`:
+
+```sh
+cargo build --locked --release --bin json-option-bench
+./target/release/json-option-bench --iterations 15 --warmup 3
+cargo build --locked --release --features "yaml,yeptris/vendored" --bin json-option-bench
+./target/release/json-option-bench --iterations 15 --warmup 3
+```
+
+`parse_neutral` stays on the host exact parser in both builds — the neutral
+store keeps lexical number spellings and arbitrary-precision integers that the
+engine's typed `Value` cannot carry — so it is the control row. On the engine
+build the generation rows use fewer allocations and lower wall time because
+the engine writer avoids the host writer's per-string `Vec<char>` and
+copy-on-append growth; the one-pass owned `yeptris::Value` conversion costs
+higher allocation bytes and peak live bytes on those rows. The serde parse
+rows convert the engine tree into `serde_json::Value` by move and lower
+allocation bytes and peak live bytes as well. The same option bytes and
+digests are asserted by `tests/json_generator_options.rs` and
+`tests/json_parser_options.rs` against the Ruby 3.3.2 fixtures.
+
 ## Remaining gaps
 
 - Python/Ruby/WASM bindings, WASM bundle size, binding overhead and Python

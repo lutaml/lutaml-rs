@@ -47,7 +47,7 @@ module JsonParserFixtures
         "input" => input,
         "options" => options,
         "status" => "ok",
-        "output" => JSON.generate(parsed),
+        "output" => JSON.generate(parsed, allow_nan: true),
         "keys" => parsed.is_a?(Hash) ? parsed.keys : nil,
       }
     rescue StandardError => e
@@ -103,6 +103,15 @@ module JsonParserFixtures
         parse_case("allow-duplicate-truthy-zero", %q({"a":"1","a":"2"}), { "allow_duplicate_key" => 0 }),
         parse_case("allow-duplicate-empty-string", %q({"a":"1","a":"2"}), { "allow_duplicate_key" => "" }),
         parse_case("allow-valid", %q({"a":"1","b":"2"}), { "allow_duplicate_key" => true }),
+        parse_case("max-nesting-ok", %q([[1]]), { "max_nesting" => 2 }),
+        parse_case("max-nesting-one", %q([[1]]), { "max_nesting" => 1 }),
+        parse_case("max-nesting-deep", %q([[[1]]]), { "max_nesting" => 2 }),
+        parse_case("max-nesting-zero", %q([[[1]]]), { "max_nesting" => 0 }),
+        parse_case("max-nesting-false", %q([[[1]]]), { "max_nesting" => false }),
+        parse_case("max-nesting-negative", %q([1]), { "max_nesting" => -1 }),
+        parse_case("allow-nan-default", %q([NaN]), {}),
+        parse_case("allow-nan-true", %q([NaN,Infinity,-Infinity]), { "allow_nan" => true }),
+        parse_case("allow-nan-false", %q([NaN]), { "allow_nan" => false }),
       ],
       "model_cases" => [
         model_case("model-valid", %q({"a":"1","b":"2"})),

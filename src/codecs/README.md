@@ -62,7 +62,12 @@ A hooked model may only be a root: a model holding one as a member is refused (`
 
 Readers also expose `read_<Model>_json_with_options(input, options)` and
 `read_<Model>_json_ruby_with_options` with `lutaml_rs::json_options::JsonParserOptions`
-(`allow_duplicate_key`, defaulting to Ruby json 3.x duplicate-key refusal).
+(`allow_duplicate_key`, `allow_nan` and `max_nesting`, defaulting to Ruby json
+3.3 duplicate-key refusal and the 100-container nesting cap; `allow_duplicate_key`
+and `max_nesting` are enforced by the generated parser, while `allow_nan` is
+not forwarded by Ruby LutaML's adapter). Generated readers enforce
+`max_nesting` before serde decoding so Ruby's boundary wins over serde_json's
+recursion limit; default readers use the same Ruby 100 cap.
 `write_<Model>_yaml_with_options` accepts Ruby Psych representation options:
 `indentation`, `line_width` and `header` are wired through yeptris `EmitOptions`
 (Psych-styled document re-emitted by yeptris; `header` prefixes `%YAML 1.1`),
