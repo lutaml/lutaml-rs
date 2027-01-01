@@ -918,8 +918,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/130"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/130"
-    scope: "PR #8 source-produced model-choice oracle and generated validation exist; broader Ruby choice coverage remains."
-    rust_evidence: ["src/generator/model_choices.rs", "tests/model_choices.rs"]
+    scope: "PR #8 source-produced model-choice oracle and generated validation exist, and generated XML codecs enforce sequence-nested choice appearance bounds against Ruby baseline fixtures. Broader Ruby choice coverage (model-level choice corpus replay and plan-graph choice validation) remains."
+    rust_evidence: ["src/generator/model_choices.rs", "src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "tests/model_choices.rs", "tests/sequence_parity.rs", "tests/fixtures/sequence_parity/cases.json"]
 
   - id: "sequence"
     area: "compositors"
