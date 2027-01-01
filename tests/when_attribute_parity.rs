@@ -28,6 +28,10 @@ fn fixture() -> Value {
     serde_json::from_str(FIXTURE).unwrap()
 }
 
+fn q(value: &str) -> String {
+    format!("{value:?}")
+}
+
 fn bundle_bytes(fixture: &Value) -> Vec<u8> {
     serde_json::to_vec(&fixture["bundle"]).unwrap()
 }
@@ -550,8 +554,7 @@ fn plan_executor_matches_ruby_when_attribute_fixtures() {
                 let bundle = fixture_bundle(&fixture);
                 let actual_data =
                     normalize_model_data(&neutral_document(&document), model_id, &bundle);
-                let expected_data =
-                    normalize_model_data(&case["expected_data"], model_id, &bundle);
+                let expected_data = normalize_model_data(&case["expected_data"], model_id, &bundle);
                 assert_eq!(actual_data, expected_data, "{id}: hydrated values");
                 let emitted = runtime
                     .emit(plan_format, model_id, &document)
@@ -871,13 +874,21 @@ name = "when-attribute-parity-consumer"
 version = "0.0.0"
 edition = "2021"
 [dependencies]
-lutaml-rs = {{ path = {}, default-features = false, features = ["xml", "toml", "yaml"] }}
-serde = {{ version = "1.0", features = ["derive"] }}
-serde_json = {{ version = "1.0", features = ["arbitrary_precision", "preserve_order"] }}
-num-bigint = "=0.4.6"
-num-rational = "=0.4.2"
+lutaml-rs = {{ path = {}, features = ["xml", "toml", "yaml"] }}
+serde = {{ version = "=1.0.230", features = ["derive"] }}
+serde_json = {{ version = "=1.0.157", features = ["arbitrary_precision", "preserve_order"] }}
+num-bigint = {{ version = "=0.4.6", features = ["serde"] }}
+num-rational = {{ version = "=0.4.2", features = ["serde", "num-bigint"] }}
 num-traits = "=0.2.19"
 yeptris = "=0.6.120"
+moxml = {{ version = "=0.1.19", default-features = false }}
+leptris = {{ version = "=1.10.22", default-features = false }}
+teptris = {{ version = "=0.4.7", default-features = false }}
+crypto-common = {{ version = "=0.1.6", default-features = false }}
+generic-array = {{ version = "=0.14.9", default-features = false }}
+ryu = {{ version = "=1.0.23", default-features = false }}
+smallvec = {{ version = "=1.16.7", default-features = false }}
+syn = {{ version = "=3.0.12", default-features = false }}
 "#,
             serde_json::to_string(root.to_str().unwrap()).unwrap()
         ),
@@ -888,11 +899,7 @@ yeptris = "=0.6.120"
         .arg(dir.join("Cargo.toml"))
         .args(["--", "--nocapture", "--test-threads=1"])
         .env("CARGO_BUILD_JOBS", "1")
-        .env("CARGO_PROFILE_DEV_DEBUG", "0")
-        .env(
-            "CARGO_TARGET_DIR",
-            root.join("target/when-attribute-consumer-build"),
-        )
+        .env("CARGO_TARGET_DIR", root.join("target"))
         .output()
         .unwrap();
     let log = [output.stdout.as_slice(), output.stderr.as_slice()].concat();
