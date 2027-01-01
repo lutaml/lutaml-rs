@@ -66,6 +66,31 @@ never by the document length. The writer builds one record tree and lets the
 engine serializer emit its bytes.
 |===
 
+=== Plan-free XML event stream
+
+For documents that are not a wrapper root of homogeneous record elements
+(for example Metanorma `metanorma` documents), `stream::xml` also exposes the
+event lane over the same chunk-feed SAX driver:
+
+* `XmlEventReader` / `xml_event_reader(reader, options)` yields `XmlEvent`
+  values in document order (`StartDocument`, `StartElement` with attributes
+  and namespace declarations, `Text`, `CData`, `Comment`,
+  `ProcessingInstruction`, `EndElement`, `EndDocument`) without a plan or
+  `XmlStreamSpec`.
+* `visit_xml_events(source, options, sink)` is the push-sink form; the sink
+  returns `Result<Flow, StreamError>` so `Flow::Stop`, errors, bounds and
+  cancellation stop reading between chunks/events.
+* `XmlEventStats` (serializable with `to_json`) reports delivered events,
+  element/text/CDATA/comment/PI counts, input bytes, chunks, maximum depth,
+  peak event payload bytes, elapsed time and stop state. On the event lane
+  `max_records` bounds delivered events and `max_record_bytes` bounds a single
+  event payload.
+
+This is the measurable hook for host layers such as Metanorma::Document and
+MXG: a consumer can stream a multi-megabyte document, apply backpressure,
+cancel, and record event/depth/byte/memory figures without building a DOM or
+a record plan.
+
 === Single-document formats
 
 `json`, `yaml`, `toml` and `hash` plans are single-document formats with no
@@ -210,7 +235,10 @@ refused rather than dropped.
   `XmlStreamSpec` (`new`, `with_namespace`, `from_plan`), `XmlEmitFraming`,
   `XmlWrapperSpec`, `XmlEmitOptions`, `XmlRecordReader`, `xml_record_reader`,
   `xml_reader`, `pump_xml`, `hydrate_xml_records`, `XmlRecordWriter`,
-  `xml_record_writer`, `xml_record_writer_with_options`, `write_xml_records`
+  `xml_record_writer`, `xml_record_writer_with_options`, `write_xml_records`;
+  event stream `XmlEvent`, `XmlEventReader`, `xml_event_reader`,
+  `visit_xml_events`, `XmlEventStats`; metrics `XmlStreamMetrics`
+  (`XmlRecordReader::metrics`), `XmlWriteMetrics` (`XmlRecordWriter::metrics`)
 * `stream::XML_STREAM_LANE_AVAILABLE` reports whether the XML stream lane is
   compiled into the build.
 
@@ -266,7 +294,11 @@ path over the same data, and checks:
   `--max-total-bytes`);
 * with `--streaming-only`, the batch materialization is skipped, the reference
   digest is computed one record at a time, and the process peak RSS is measured
-  against `--rss-cap-bytes` (default 64 MiB).
+  against `--rss-cap-bytes` (default 64 MiB);
+* with `--xml-file FILE`, profiles one real XML document through the generic
+  event stream and reports event/element/text/CDATA/comment/PI counts, input
+  bytes, chunks, maximum depth, peak event payload, wall time, counting
+  allocator peak live bytes and process peak RSS against the configured caps.
 
 [source,shell]
 ----
@@ -279,6 +311,10 @@ cargo run --release --features "yaml leptris" --bin stream-report -- --target-mb
 # streaming-only benchmark with a measured RSS ceiling (64 MiB default)
 cargo run --release --bin stream-report -- --streaming-only --formats xml \
   --target-mb 64 --rss-cap-bytes 67108864
+
+# profile a real XML document through the event stream (events, depth, RSS)
+cargo run --release --bin stream-report -- \
+  --xml-file /path/to/document.xml --format json
 
 # machine-readable report
 cargo run --release --bin stream-report -- --format json --out target/stream-report.json
@@ -326,6 +362,27 @@ about 2.6 MiB input, 512 KiB cap): streaming peak live allocation 164,632
 bytes versus materialized peak 13,750,680 bytes, output digest equal to the
 standalone record bytes.
 
+`stream-report --xml-file` over the ISO 10303-41 SRL outputs in this
+environment (debug build, so wall times are not production figures):
+
+[cols="2,4",options="header"]
+|===
+|Document |Measured event-stream figures
+
+|`document.xml` (semantic, 5,279,397 bytes)
+|73,544 events, 27,684 start/end elements, 18,174 text events, max depth 10,
+peak event payload 116,616 bytes, 93 ms, peak live allocation 389,880 bytes,
+peak RSS 10,485,760 bytes (64 MiB cap)
+
+|`document.presentation.xml` (presentation, 13,137,894 bytes)
+|200,992 events, 75,030 start/end elements, 50,930 text events, max depth 12,
+peak event payload 116,616 bytes, 635 ms, peak live allocation 389,880 bytes,
+peak RSS 18,956,288 bytes (64 MiB cap)
+|===
+
+Both documents are streamed with no DOM and no whole-file buffer: retained
+live memory stays at 389,880 bytes at 13 MiB input on the debug build.
+
 == Tests
 
 * `tests/streaming.rs` — JSONL parity with the batch semantics and edge-case
@@ -335,8 +392,10 @@ standalone record bytes.
   the batch lane, incremental XML pulls across tiny chunk boundaries, spec
   derivation from the record plan, XML bounds/cancellation/IO errors,
   namespace/text/CDATA/comment/PI preservation, emit options
-  (declaration/encoding/indent/indent unit/empty form), root-content refusals,
-  wrapper-emit refusal, capability probes and wire helpers.
+  (declaration/encoding/indent/indent unit/empty form), event stream ordering
+  and counters, bounds/stop/IO errors on the event lane, reader/writer metrics
+  snapshots, root-content refusals, wrapper-emit refusal, capability probes
+  and wire helpers.
 * `tests/streaming_memory.rs` — 8192 x 256-byte (about 2.1 MiB) generated
   JSONL stream processed under a 512 KiB peak live-allocation cap with output
   equal to the batch path. Measured in the debug test build: streaming peak
@@ -371,6 +430,14 @@ standalone record bytes.
   surface derives the record shape from the model plan.
 * Ruby and Python binding wrappers are maintained in their own repositories;
   this crate exposes the Rust API and the WASM surface, and the contract error
-  shape needed to forward clause refusals.
+  shape needed to forward clause refusals. The Ruby extension's native stream
+  binding (lutaml/lutaml) still needs an XML arm that calls the new event/record
+  APIs; until then Metanorma::Document and MXG can consume the Rust event lane
+  or `stream-report --xml-file` for profiling.
+* Metanorma::Document and MXG have not yet adopted the event lane in their
+  document pipelines (their current XML paths read the whole file into a DOM);
+  the hooks are exposed and measured here, and wiring them is a downstream
+  change. For ISO 10303-41, the semantic (5.3 MB) and presentation (13.1 MB)
+  outputs profile in well under the 4 MiB live-memory cap on the event lane.
 * JSON arrays inside a single JSON document have no per-element streaming
   path; they refuse with `stream.full-tree-required`.

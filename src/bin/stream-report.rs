@@ -19,6 +19,8 @@
 //!                          runs (default 67108864, 64 MiB)
 //!   --streaming-only       run only the streaming workloads (no batch
 //!                          materialization) and enforce the RSS ceiling
+//!   --xml-file FILE        profile one XML document through the incremental
+//!                          event stream (events, depth, bytes, memory, RSS)
 //!   --format table|json    output format (default table)
 //!   --out FILE             also write the JSON report to FILE
 //!   --formats LIST         comma list of jsonl,yamls,xml (default: every
@@ -71,6 +73,7 @@ Options:
   --rss-cap-bytes N      peak process RSS ceiling for --streaming-only runs
                          (default 67108864 = 64 MiB)
   --streaming-only       run only streaming workloads and enforce the RSS cap
+  --xml-file FILE        profile one XML document through the event stream
   --format table|json    output format (default table)
   --out FILE             also write the JSON report to FILE
   --formats LIST         comma list of jsonl,yamls,xml (default: compiled lanes)
@@ -106,6 +109,7 @@ struct Options {
     memory_cap_bytes: usize,
     rss_cap_bytes: usize,
     streaming_only: bool,
+    xml_file: Option<String>,
     format: OutputFormat,
     out: Option<String>,
     formats: Option<Vec<String>>,
@@ -124,6 +128,7 @@ impl Default for Options {
             memory_cap_bytes: 4 * 1024 * 1024,
             rss_cap_bytes: 64 * 1024 * 1024,
             streaming_only: false,
+            xml_file: None,
             format: OutputFormat::Table,
             out: None,
             formats: None,
@@ -144,6 +149,7 @@ fn parse_args() -> Result<Option<Options>, String> {
             }
             "--list" => options.list = true,
             "--streaming-only" => options.streaming_only = true,
+            "--xml-file" => options.xml_file = Some(value()?),
             "--target-mb" => {
                 options.target_mb = value()?
                     .parse()
@@ -1075,7 +1081,127 @@ fn wanted_formats(options: &Options) -> Result<Vec<String>, String> {
     Ok(formats)
 }
 
+fn run_xml_file(options: &Options, path: &str) -> Result<(), String> {
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        any(feature = "generator", feature = "runtime")
+    ))]
+    {
+        let file = std::fs::File::open(path)
+            .map_err(|error| format!("cannot open XML file {path}: {error}"))?;
+        let mut stream = StreamOptions::default();
+        if let Some(limit) = options.max_record_bytes {
+            stream = stream.with_max_record_bytes(limit);
+        }
+        if let Some(limit) = options.max_records {
+            stream = stream.with_max_records(limit);
+        }
+        if let Some(limit) = options.max_total_bytes {
+            stream = stream.with_max_total_bytes(limit);
+        }
+        alloc::start();
+        let started = Instant::now();
+        let result = (|| -> Result<lutaml_rs::stream::xml::XmlEventStats, String> {
+            let mut reader = lutaml_rs::stream::xml::xml_event_reader(
+                BufReader::with_capacity(64 * 1024, file),
+                stream,
+            )
+            .map_err(|error| error.to_string())?;
+            while let Some(event) = reader.next_event() {
+                event.map_err(|error| error.to_string())?;
+            }
+            Ok(reader.stats())
+        })();
+        let wall_ms = started.elapsed().as_millis() as u64;
+        let alloc_stats = alloc::stop();
+        let stats = result?;
+        let peak_rss_bytes = rss::peak_rss_bytes();
+        let memory_cap_ok = alloc_stats.peak_live_bytes <= options.memory_cap_bytes as u64;
+        let rss_cap_ok = peak_rss_bytes
+            .map(|bytes| bytes <= options.rss_cap_bytes as u64)
+            .unwrap_or(true);
+        let report = json!({
+            "schema": "lutaml-rs-stream-report-v1",
+            "mode": "xml-file-events",
+            "xml_file": path,
+            "event_stats": stats,
+            "wall_ms": wall_ms,
+            "alloc_count": alloc_stats.alloc_count,
+            "alloc_bytes": alloc_stats.alloc_bytes,
+            "peak_live_bytes": alloc_stats.peak_live_bytes,
+            "memory_cap_bytes": options.memory_cap_bytes,
+            "memory_cap_ok": memory_cap_ok,
+            "rss_cap_bytes": options.rss_cap_bytes,
+            "peak_rss_bytes": peak_rss_bytes,
+            "rss_cap_ok": rss_cap_ok,
+        });
+        let pretty = serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?;
+        if let Some(out) = &options.out {
+            std::fs::write(out, &pretty).map_err(|error| format!("cannot write {out}: {error}"))?;
+        }
+        match options.format {
+            OutputFormat::Json => println!("{pretty}"),
+            OutputFormat::Table => {
+                println!("xml file: {path}");
+                println!(
+                    "events: {} (start_elements {}, end_elements {}, text {}, cdata {}, comments {}, pi {})",
+                    stats.events,
+                    stats.start_elements,
+                    stats.end_elements,
+                    stats.text_events,
+                    stats.cdata_events,
+                    stats.comment_events,
+                    stats.processing_instruction_events
+                );
+                println!(
+                    "input_bytes: {} chunks: {} max_depth: {} peak_event_bytes: {} wall_ms: {}",
+                    stats.input_bytes,
+                    stats.chunks,
+                    stats.max_depth,
+                    stats.peak_event_bytes,
+                    wall_ms
+                );
+                println!(
+                    "memory cap: {} bytes ({}) — rss cap: {} bytes ({}) — peak rss: {}",
+                    options.memory_cap_bytes,
+                    if memory_cap_ok { "ok" } else { "BREACHED" },
+                    options.rss_cap_bytes,
+                    if rss_cap_ok { "ok" } else { "BREACHED" },
+                    peak_rss_bytes
+                        .map(|bytes| bytes.to_string())
+                        .unwrap_or_else(|| "unavailable".to_owned())
+                );
+            }
+        }
+        if !memory_cap_ok {
+            return fail(format!(
+                "streaming peak live bytes exceeded the memory cap of {} bytes",
+                options.memory_cap_bytes
+            ));
+        }
+        if !rss_cap_ok {
+            return fail(format!(
+                "process peak RSS {} exceeded the RSS cap of {} bytes",
+                peak_rss_bytes.unwrap_or_default(),
+                options.rss_cap_bytes
+            ));
+        }
+        Ok(())
+    }
+    #[cfg(not(all(
+        not(target_arch = "wasm32"),
+        any(feature = "generator", feature = "runtime")
+    )))]
+    {
+        let _ = (options, path);
+        fail("--xml-file requires the native XML stream lane".into())
+    }
+}
+
 fn run(options: &Options) -> Result<(), String> {
+    if let Some(path) = &options.xml_file {
+        return run_xml_file(options, path);
+    }
     let formats = wanted_formats(options)?;
     if options.list {
         println!("stream.jsonl.batch \tjsonl\tbatch executor hydrate/emit over the whole fixture");

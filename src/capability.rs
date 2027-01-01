@@ -1930,7 +1930,7 @@ pub static EXECUTION_CAPABILITIES: &[CapabilityEntry] = &[
             "tests/streaming_memory_xml.rs",
             "docs/streaming.adoc",
         ],
-        scope: "Record-at-a-time plan execution with explicit record/byte/time bounds, cooperative cancellation, pull backpressure and per-record complement preservation: JSONL streams incrementally from any BufRead; YAMLS streams document-at-a-time over the yeptris stream iterator (slice-based); XML streams repeated record elements incrementally through the libleptris chunk-feed SAX parser from any Read, with pull (RecordStream) and push readers, inherited namespace resolution, text/CDATA/comment/PI preservation and bounded chunk-plus-record memory. Single-document formats and wrapper-framed XML emission refuse with named clauses.",
+        scope: "Record-at-a-time plan execution with explicit record/byte/time bounds, cooperative cancellation, pull backpressure and per-record complement preservation: JSONL streams incrementally from any BufRead; YAMLS streams document-at-a-time over the yeptris stream iterator (slice-based); XML streams repeated record elements incrementally through the libleptris chunk-feed SAX parser from any Read, with pull (RecordStream) and push readers, inherited namespace resolution, text/CDATA/comment/PI preservation, bounded chunk-plus-record memory, a plan-free XML event stream (XmlEventReader/visit_xml_events/XmlEventStats) and per-run XmlStreamMetrics/XmlWriteMetrics hooks for host profilers. Single-document formats and wrapper-framed XML emission refuse with named clauses.",
         aliases: &["streaming", "bounded-streaming", "stream", "record-stream"],
     },
     CapabilityEntry {

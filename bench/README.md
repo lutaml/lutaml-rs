@@ -18,8 +18,11 @@ reads the generated fixture incrementally through the chunk-feed SAX reader,
 so the whole document never exists in memory on the streaming path. It reuses
 the counting allocator in `src/bin/perf-ledger/alloc.rs` and, with
 `--streaming-only`, the process peak RSS probe in
-`src/bin/perf-ledger/rss.rs` against `--rss-cap-bytes`. See
-`docs/streaming.adoc` for the supported shapes, bounds and report options.
+`src/bin/perf-ledger/rss.rs` against `--rss-cap-bytes`; `--xml-file FILE`
+profiles a real XML document through the plan-free event stream and reports
+event/element counts, maximum depth, peak event payload, wall time, peak live
+bytes and peak RSS. See `docs/streaming.adoc` for the supported shapes, bounds
+and report options.
 
 ## Layout
 

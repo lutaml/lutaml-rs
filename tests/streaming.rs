@@ -1095,9 +1095,9 @@ mod xml {
     use lutaml_rs::executor::xml::{XmlAttribute, XmlDocument, XmlElement, XmlName, XmlNode};
     use lutaml_rs::plan::{XmlNamespaceForm, XmlRow, XmlRowKind};
     use lutaml_rs::stream::xml::{
-        hydrate_xml_records, pump_xml, write_xml_records, xml_reader, xml_record_reader,
-        xml_record_writer, xml_record_writer_with_options, XmlEmitFraming, XmlEmitOptions,
-        XmlRecordReader, XmlStreamSpec, XmlWrapperSpec,
+        hydrate_xml_records, pump_xml, visit_xml_events, write_xml_records, xml_event_reader,
+        xml_reader, xml_record_reader, xml_record_writer, xml_record_writer_with_options,
+        XmlEmitFraming, XmlEmitOptions, XmlEvent, XmlRecordReader, XmlStreamSpec, XmlWrapperSpec,
     };
     use std::io::Read;
 
@@ -2225,6 +2225,321 @@ mod xml {
             ));
         }
         assert!(out.is_empty());
+    }
+
+    #[test]
+    fn xml_event_reader_and_visitor_yield_document_order_events() {
+        let xml = concat!(
+            "<records xmlns=\"urn:test\" version=\"1\">",
+            "<record id=\"1\">a &amp; b<![CDATA[x<y]]><!-- c --><?pi data?></record>",
+            "</records>"
+        );
+        let events: Vec<XmlEvent> = xml_event_reader(
+            std::io::Cursor::new(xml.as_bytes()),
+            StreamOptions::default(),
+        )
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+        assert_eq!(events.first(), Some(&XmlEvent::StartDocument));
+        assert_eq!(events.last(), Some(&XmlEvent::EndDocument));
+
+        let start_records = events
+            .iter()
+            .find_map(|event| match event {
+                XmlEvent::StartElement {
+                    name,
+                    attributes,
+                    namespaces,
+                } if name == "records" => Some((attributes, namespaces)),
+                _ => None,
+            })
+            .expect("records start element");
+        assert_eq!(
+            start_records.0,
+            &vec![("version".to_owned(), "1".to_owned())]
+        );
+        assert_eq!(
+            start_records
+                .1
+                .iter()
+                .map(|decl| (decl.prefix.clone(), decl.uri.as_str()))
+                .collect::<Vec<_>>(),
+            vec![(None, "urn:test")]
+        );
+        let record_position = events
+            .iter()
+            .position(|event| {
+                matches!(
+                    event,
+                    XmlEvent::StartElement { name, attributes, .. }
+                        if name == "record"
+                            && attributes == &vec![("id".to_owned(), "1".to_owned())]
+                )
+            })
+            .expect("record start element");
+        let end_record = events
+            .iter()
+            .position(|event| matches!(event, XmlEvent::EndElement { name } if name == "record"))
+            .expect("record end element");
+        assert!(record_position < end_record);
+        let inner = &events[record_position + 1..end_record];
+        let text: String = inner
+            .iter()
+            .filter_map(|event| match event {
+                XmlEvent::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(text, "a & b");
+        assert!(inner
+            .iter()
+            .any(|event| matches!(event, XmlEvent::CData(value) if value == "x<y")));
+        assert!(inner
+            .iter()
+            .any(|event| matches!(event, XmlEvent::Comment(value) if value.trim() == "c")));
+        assert!(inner.iter().any(|event| matches!(
+            event,
+            XmlEvent::ProcessingInstruction { target, data }
+                if target == "pi" && data == "data"
+        )));
+        let order: Vec<usize> = [
+            inner
+                .iter()
+                .position(|event| matches!(event, XmlEvent::Text(_))),
+            inner
+                .iter()
+                .position(|event| matches!(event, XmlEvent::CData(_))),
+            inner
+                .iter()
+                .position(|event| matches!(event, XmlEvent::Comment(_))),
+            inner
+                .iter()
+                .position(|event| matches!(event, XmlEvent::ProcessingInstruction { .. })),
+        ]
+        .into_iter()
+        .map(|position| position.expect("content event"))
+        .collect();
+        assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+
+        let mut reader = xml_event_reader(
+            ChunkedRead::new(xml.as_bytes().to_vec(), 5),
+            StreamOptions::default(),
+        )
+        .unwrap();
+        let mut events = Vec::new();
+        while let Some(event) = reader.next_event() {
+            events.push(event.unwrap());
+        }
+        let stats = reader.stats();
+        assert_eq!(stats.start_elements, 2);
+        assert_eq!(stats.end_elements, 2);
+        let streamed_text: String = events
+            .iter()
+            .filter_map(|event| match event {
+                XmlEvent::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(streamed_text, "a & b");
+        assert_eq!(
+            stats.text_events,
+            events
+                .iter()
+                .filter(|event| matches!(event, XmlEvent::Text(_)))
+                .count()
+        );
+        assert_eq!(stats.cdata_events, 1);
+        assert_eq!(stats.comment_events, 1);
+        assert_eq!(stats.processing_instruction_events, 1);
+        assert_eq!(stats.events, events.len());
+        assert_eq!(stats.input_bytes, xml.len());
+        assert_eq!(stats.max_depth, 2);
+        assert!(stats.chunks > 1);
+        assert!(stats.peak_event_bytes >= "urn:test".len());
+        assert!(!stats.stopped);
+        // Event counts match the JSON wire shape used by host bindings.
+        let json: serde_json::Value = serde_json::from_str(&stats.to_json()).unwrap();
+        assert_eq!(json["start_elements"], 2);
+        assert_eq!(json["max_depth"], 2);
+
+        // Push visitor hook: the sink sees events and can stop early.
+        let mut seen = Vec::new();
+        let stats = visit_xml_events(
+            std::io::Cursor::new(xml.as_bytes()),
+            StreamOptions::default(),
+            |event| {
+                seen.push(event);
+                Ok(Flow::Continue)
+            },
+        )
+        .unwrap();
+        assert_eq!(stats.events, seen.len());
+        assert_eq!(stats.start_elements, 2);
+
+        let mut stopped_events = 0usize;
+        let stats = visit_xml_events(
+            std::io::Cursor::new(xml.as_bytes()),
+            StreamOptions::default(),
+            |event| {
+                stopped_events += 1;
+                if matches!(event, XmlEvent::StartElement { name, .. } if name == "record") {
+                    Ok(Flow::Stop)
+                } else {
+                    Ok(Flow::Continue)
+                }
+            },
+        )
+        .unwrap();
+        assert!(stats.stopped);
+        assert_eq!(stats.events, stopped_events);
+        assert_eq!(stats.start_elements, 2);
+    }
+
+    #[test]
+    fn xml_event_stream_bounds_cancellation_and_errors() {
+        let xml = RICH_WRAPPER;
+
+        // max_records bounds delivered events on the event lane.
+        let mut reader = xml_event_reader(
+            std::io::Cursor::new(xml.as_bytes()),
+            StreamOptions::default().with_max_records(2),
+        )
+        .unwrap();
+        assert!(reader.next_event().unwrap().is_ok());
+        assert!(reader.next_event().unwrap().is_ok());
+        let error = reader.next_event().unwrap().unwrap_err();
+        assert_eq!(error, StreamError::RecordLimit { limit: 2 });
+        assert!(reader.next_event().is_none());
+
+        // max_record_bytes bounds one event payload.
+        let error = visit_xml_events(
+            std::io::Cursor::new(xml.as_bytes()),
+            StreamOptions::default().with_max_record_bytes(5),
+            |_| Ok(Flow::Continue),
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(
+            error,
+            StreamError::RecordTooLarge { limit: 5, .. }
+        ));
+
+        // Pre-cancelled token stops before reading.
+        let token = CancelToken::new();
+        token.cancel();
+        let error = visit_xml_events(
+            std::io::Cursor::new(xml.as_bytes()),
+            StreamOptions::default().with_cancel(token),
+            |_| Ok(Flow::Continue),
+        )
+        .err()
+        .unwrap();
+        assert_eq!(error, StreamError::Cancelled);
+
+        // Zero duration expires immediately.
+        let error = visit_xml_events(
+            std::io::Cursor::new(xml.as_bytes()),
+            StreamOptions::default().with_max_duration(Duration::ZERO),
+            |_| Ok(Flow::Continue),
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(error, StreamError::TimeLimit { limit_ms: 0 }));
+
+        // Sink errors propagate unchanged.
+        let error = visit_xml_events(
+            std::io::Cursor::new(xml.as_bytes()),
+            StreamOptions::default(),
+            |_| Err(StreamError::Cancelled),
+        )
+        .err()
+        .unwrap();
+        assert_eq!(error, StreamError::Cancelled);
+
+        // Malformed and rootless documents are structured input errors.
+        for input in [
+            b"<records><record id=\"1\">".as_slice(),
+            b"".as_slice(),
+            b"<!-- comment only -->".as_slice(),
+        ] {
+            let mut reader =
+                xml_event_reader(std::io::Cursor::new(input), StreamOptions::default()).unwrap();
+            let error = loop {
+                match reader.next_event() {
+                    Some(Ok(_)) => continue,
+                    Some(Err(error)) => break error,
+                    None => panic!("expected an input error"),
+                }
+            };
+            assert!(matches!(error, StreamError::InvalidInput { .. }), "{error}");
+        }
+
+        // Source IO errors surface as Io after queued events drain.
+        let mut reader = xml_event_reader(
+            FailingRead {
+                data: xml.as_bytes().to_vec(),
+                delivered: false,
+            },
+            StreamOptions::default(),
+        )
+        .unwrap();
+        let error = loop {
+            match reader.next_event() {
+                Some(Ok(_)) => continue,
+                Some(Err(error)) => break error,
+                None => panic!("expected an IO error"),
+            }
+        };
+        assert!(matches!(error, StreamError::Io { .. }), "{error}");
+    }
+
+    #[test]
+    fn xml_record_and_writer_metrics_expose_profile_hooks() {
+        let graph = rich_graph();
+        let executor = Executor::new();
+        let spec = XmlStreamSpec::new("record@default", "record");
+        let mut reader = xml_record_reader(
+            &executor,
+            &graph,
+            &spec,
+            std::io::Cursor::new(RICH_WRAPPER.as_bytes()),
+            StreamOptions::default(),
+        )
+        .unwrap();
+        let document = reader.next_record().unwrap().unwrap();
+        assert!(reader.next_record().is_none());
+        let metrics = reader.metrics();
+        assert!(metrics.events > 0);
+        assert!(metrics.elements >= 2);
+        assert_eq!(metrics.records_hydrated, 1);
+        assert_eq!(metrics.records_delivered, 1);
+        assert_eq!(metrics.input_bytes, RICH_WRAPPER.len());
+        assert!(metrics.peak_record_bytes > 0);
+        assert!(metrics.hydrate_nanos <= metrics.elapsed_nanos);
+        let json: serde_json::Value = serde_json::from_str(&metrics.to_json()).unwrap();
+        assert_eq!(json["records_hydrated"], 1);
+        assert!(json["hydrate_nanos"].as_u64().is_some());
+
+        let mut out = Vec::new();
+        let mut writer = xml_record_writer(
+            &executor,
+            &graph,
+            &spec,
+            XmlEmitFraming::Records,
+            &mut out,
+            StreamOptions::default(),
+        )
+        .unwrap();
+        writer.write_record(&document).unwrap();
+        let metrics = writer.metrics();
+        assert_eq!(metrics.records, 1);
+        assert_eq!(metrics.output_bytes, RICH_RECORD.len());
+        assert!(metrics.emit_nanos <= metrics.elapsed_nanos);
+        assert!(metrics.serialize_nanos <= metrics.elapsed_nanos);
+        let json: serde_json::Value = serde_json::from_str(&metrics.to_json()).unwrap();
+        assert_eq!(json["records"], 1);
+        writer.finish().unwrap();
     }
 }
 

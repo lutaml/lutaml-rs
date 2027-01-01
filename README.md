@@ -45,8 +45,13 @@ Single-document formats, wrapper-framed XML emission (no incremental push
 writer in the engine yet; moxml-rs#129, leptris-rs#215) and uncompiled lanes
 refuse with named clauses (`stream.full-tree-required`,
 `stream.lane-unavailable`, `stream.xml.unsupported-root-content`,
-`stream.xml.wrapper-emit`). The WASM surface exposes JSONL/YAMLS streaming and
-the same refusals (WebAssembly builds do not link the XML engine). See
+`stream.xml.wrapper-emit`). A plan-free XML event stream (`XmlEventReader`,
+`visit_xml_events`, `XmlEventStats`) and per-run metrics (`XmlStreamMetrics`,
+`XmlWriteMetrics`) expose measurable hooks for host layers such as
+Metanorma::Document and MXG, and `stream-report --xml-file` profiles a real XML
+document (events, depth, peak event, wall time, RSS). The WASM surface exposes
+JSONL/YAMLS streaming and the same refusals (WebAssembly builds do not link
+the XML engine). See
 https://github.com/lutaml/lutaml-rs/blob/main/docs/streaming.adoc[`docs/streaming.adoc`]
 for the supported shapes, engine envelope, bounds semantics and the
 `cargo run --release --bin stream-report` benchmark/report command.

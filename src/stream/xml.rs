@@ -59,6 +59,7 @@ use crate::executor::xml::{
 use crate::executor::{ExecutionError, Executor, HydratedDocument};
 use crate::plan::{PlanFormat, PlanGraph};
 use crate::xml::engine::{self, EngineSerializeOptions, LeptrisSaxHandler, RawSaxParser};
+use serde::{Deserialize, Serialize};
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
@@ -66,6 +67,7 @@ use std::ffi::CStr;
 use std::io::{Read, Write};
 use std::os::raw::{c_char, c_void};
 use std::rc::Rc;
+use std::time::Instant;
 
 /// Bytes read and fed to the SAX state machine per step. Retained input
 /// memory is one chunk plus the parser's token carry, independent of document
@@ -145,6 +147,48 @@ pub enum XmlEmitFraming {
 pub struct XmlWrapperSpec {
     pub root_element: String,
     pub root_namespace: Option<String>,
+}
+
+/// Per-run measurement hooks for a pull XML record stream.
+///
+/// Snapshot of the counters and timings accumulated so far: event and element
+/// counts observed by the SAX handler, records hydrated through the record
+/// plan versus records delivered to the consumer, input bytes, peak record
+/// size, cumulative hydration time and wall time. Host bindings and profilers
+/// can sample this between pulls or after the stream ends without changing
+/// the streaming contract.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XmlStreamMetrics {
+    pub events: usize,
+    pub elements: usize,
+    pub records_hydrated: usize,
+    pub records_delivered: usize,
+    pub input_bytes: usize,
+    pub peak_record_bytes: usize,
+    pub hydrate_nanos: u64,
+    pub elapsed_nanos: u64,
+}
+
+impl XmlStreamMetrics {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).expect("xml stream metrics serialize")
+    }
+}
+
+/// Per-run measurement hooks for an XML record writer.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XmlWriteMetrics {
+    pub records: usize,
+    pub output_bytes: usize,
+    pub emit_nanos: u64,
+    pub serialize_nanos: u64,
+    pub elapsed_nanos: u64,
+}
+
+impl XmlWriteMetrics {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).expect("xml write metrics serialize")
+    }
 }
 
 /// Document options for standalone record emission.
@@ -379,6 +423,29 @@ impl RecordDelivery for QueueDelivery {
     }
 }
 
+// ---- SAX event handler contract ------------------------------------------
+
+/// Common event surface implemented by the record state machine and the
+/// generic event stream state. The engine callbacks dispatch through these
+/// methods under a panic guard.
+trait SaxEventHandler {
+    fn start_document(&mut self) {}
+    fn end_document(&mut self) {}
+    fn start_element(&mut self, name: &str, attrs: &[(String, String)]);
+    fn end_element(&mut self, name: &str);
+    fn characters(&mut self, text: &str);
+    fn cdata(&mut self, text: &str);
+    fn comment(&mut self, text: &str);
+    fn processing_instruction(&mut self, target: &str, data: &str);
+    fn start_prefix_mapping(&mut self, prefix: &str, uri: &str);
+    fn sax_error(&mut self, message: String);
+    fn take_error(&mut self) -> Option<StreamError>;
+    fn take_sax_error(&mut self) -> Option<String>;
+    fn take_panic(&mut self) -> Option<Box<dyn Any + Send>>;
+    fn set_panic(&mut self, payload: Box<dyn Any + Send>);
+    fn has_root(&self) -> bool;
+}
+
 // ---- SAX record state machine --------------------------------------------
 
 struct RecordState<'a, D: RecordDelivery> {
@@ -398,6 +465,10 @@ struct RecordState<'a, D: RecordDelivery> {
     error: Option<StreamError>,
     sax_error: Option<String>,
     panic: Option<Box<dyn Any + Send>>,
+    events: usize,
+    elements: usize,
+    hydrated_records: usize,
+    hydrate_nanos: u64,
 }
 
 impl<'a, D: RecordDelivery> RecordState<'a, D> {
@@ -425,6 +496,10 @@ impl<'a, D: RecordDelivery> RecordState<'a, D> {
             error: None,
             sax_error: None,
             panic: None,
+            events: 0,
+            elements: 0,
+            hydrated_records: 0,
+            hydrate_nanos: 0,
         }
     }
 
@@ -527,6 +602,7 @@ impl<'a, D: RecordDelivery> RecordState<'a, D> {
             return;
         }
         let neutral = XmlDocument::new(element).to_value();
+        let hydrate_started = std::time::Instant::now();
         let hydrated = match self
             .executor
             .hydrate(self.graph, &self.spec.record_plan, &neutral)
@@ -537,6 +613,9 @@ impl<'a, D: RecordDelivery> RecordState<'a, D> {
                 return;
             }
         };
+        let hydrate_nanos = hydrate_started.elapsed().as_nanos().min(u64::MAX as u128) as u64;
+        self.hydrate_nanos = self.hydrate_nanos.saturating_add(hydrate_nanos);
+        self.hydrated_records += 1;
         if self.delivery.counts_on_hydrate() {
             self.run.record_delivered();
         } else {
@@ -619,6 +698,78 @@ impl<'a, D: RecordDelivery> RecordState<'a, D> {
     }
 }
 
+impl<D: RecordDelivery> SaxEventHandler for RecordState<'_, D> {
+    fn start_document(&mut self) {
+        self.events += 1;
+    }
+
+    fn end_document(&mut self) {
+        self.events += 1;
+    }
+
+    fn start_element(&mut self, name: &str, attrs: &[(String, String)]) {
+        self.events += 1;
+        self.elements += 1;
+        self.on_start(name, attrs);
+    }
+
+    fn end_element(&mut self, name: &str) {
+        self.events += 1;
+        self.on_end(name);
+    }
+
+    fn characters(&mut self, text: &str) {
+        self.events += 1;
+        self.on_text(text, false);
+    }
+
+    fn cdata(&mut self, text: &str) {
+        self.events += 1;
+        self.on_text(text, true);
+    }
+
+    fn comment(&mut self, text: &str) {
+        self.events += 1;
+        self.on_comment(text);
+    }
+
+    fn processing_instruction(&mut self, target: &str, data: &str) {
+        self.events += 1;
+        self.on_pi(target, data);
+    }
+
+    fn start_prefix_mapping(&mut self, prefix: &str, uri: &str) {
+        self.events += 1;
+        self.on_start_prefix(prefix, uri);
+    }
+
+    fn sax_error(&mut self, message: String) {
+        self.sax_error = Some(message);
+    }
+
+    fn take_error(&mut self) -> Option<StreamError> {
+        self.error.take()
+    }
+
+    fn take_sax_error(&mut self) -> Option<String> {
+        self.sax_error.take()
+    }
+
+    fn take_panic(&mut self) -> Option<Box<dyn Any + Send>> {
+        self.panic.take()
+    }
+
+    fn set_panic(&mut self, payload: Box<dyn Any + Send>) {
+        self.panic = Some(payload);
+        self.stop = true;
+        self.building.clear();
+    }
+
+    fn has_root(&self) -> bool {
+        self.root_seen
+    }
+}
+
 // ---- Engine SAX trampolines ----------------------------------------------
 
 unsafe fn cstr_to_string(ptr: *const c_char) -> String {
@@ -656,47 +807,50 @@ unsafe fn sax_attributes(attrs: *const *const c_char) -> Vec<(String, String)> {
     pairs
 }
 
-fn store_panic<D: RecordDelivery>(
-    state: &RefCell<RecordState<'_, D>>,
-    payload: Box<dyn Any + Send>,
-) {
-    if let Ok(mut guard) = state.try_borrow_mut() {
-        guard.panic = Some(payload);
-        guard.stop = true;
-        guard.building.clear();
+/// Run a state callback under `catch_unwind`; a panic is stored in the state
+/// and resumed by `SaxDriver::feed` after the engine returns, so no panic
+/// unwinds across the C boundary.
+fn run_callback<H: SaxEventHandler>(state: &RefCell<H>, callback: impl FnOnce(&mut H)) {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        callback(&mut state.borrow_mut());
+    }));
+    if let Err(payload) = result {
+        if let Ok(mut guard) = state.try_borrow_mut() {
+            guard.set_panic(payload);
+        }
     }
 }
 
-unsafe extern "C" fn tr_start_element<D: RecordDelivery>(
+unsafe extern "C" fn tr_start_document<H: SaxEventHandler>(data: *mut c_void) {
+    let state = unsafe { &*(data as *const RefCell<H>) };
+    run_callback(state, SaxEventHandler::start_document);
+}
+
+unsafe extern "C" fn tr_end_document<H: SaxEventHandler>(data: *mut c_void) {
+    let state = unsafe { &*(data as *const RefCell<H>) };
+    run_callback(state, SaxEventHandler::end_document);
+}
+
+unsafe extern "C" fn tr_start_element<H: SaxEventHandler>(
     data: *mut c_void,
     name: *const c_char,
     attrs: *const *const c_char,
 ) {
     // SAFETY: `data` is the Rc-backed RefCell pointer registered with the
     // parser, which outlives the parse call.
-    let state = unsafe { &*(data as *const RefCell<RecordState<'_, D>>) };
+    let state = unsafe { &*(data as *const RefCell<H>) };
     let name = unsafe { cstr_to_string(name) };
     let attrs = unsafe { sax_attributes(attrs) };
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        state.borrow_mut().on_start(&name, &attrs);
-    }));
-    if let Err(payload) = result {
-        store_panic(state, payload);
-    }
+    run_callback(state, |handler| handler.start_element(&name, &attrs));
 }
 
-unsafe extern "C" fn tr_end_element<D: RecordDelivery>(data: *mut c_void, name: *const c_char) {
-    let state = unsafe { &*(data as *const RefCell<RecordState<'_, D>>) };
+unsafe extern "C" fn tr_end_element<H: SaxEventHandler>(data: *mut c_void, name: *const c_char) {
+    let state = unsafe { &*(data as *const RefCell<H>) };
     let name = unsafe { cstr_to_string(name) };
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        state.borrow_mut().on_end(&name);
-    }));
-    if let Err(payload) = result {
-        store_panic(state, payload);
-    }
+    run_callback(state, |handler| handler.end_element(&name));
 }
 
-unsafe extern "C" fn tr_characters<D: RecordDelivery>(
+unsafe extern "C" fn tr_characters<H: SaxEventHandler>(
     data: *mut c_void,
     text: *const c_char,
     len: usize,
@@ -704,106 +858,84 @@ unsafe extern "C" fn tr_characters<D: RecordDelivery>(
     if text.is_null() || len == 0 {
         return;
     }
-    let state = unsafe { &*(data as *const RefCell<RecordState<'_, D>>) };
+    let state = unsafe { &*(data as *const RefCell<H>) };
     // SAFETY: the engine provides `len` readable bytes for this callback.
     let bytes = unsafe { std::slice::from_raw_parts(text as *const u8, len) };
     let text = String::from_utf8_lossy(bytes).into_owned();
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        state.borrow_mut().on_text(&text, false);
-    }));
-    if let Err(payload) = result {
-        store_panic(state, payload);
-    }
+    run_callback(state, |handler| handler.characters(&text));
 }
 
-unsafe extern "C" fn tr_cdata<D: RecordDelivery>(data: *mut c_void, text: *const c_char) {
-    let state = unsafe { &*(data as *const RefCell<RecordState<'_, D>>) };
+unsafe extern "C" fn tr_cdata<H: SaxEventHandler>(data: *mut c_void, text: *const c_char) {
+    let state = unsafe { &*(data as *const RefCell<H>) };
     let text = unsafe { cstr_to_string(text) };
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        state.borrow_mut().on_text(&text, true);
-    }));
-    if let Err(payload) = result {
-        store_panic(state, payload);
-    }
+    run_callback(state, |handler| handler.cdata(&text));
 }
 
-unsafe extern "C" fn tr_comment<D: RecordDelivery>(data: *mut c_void, text: *const c_char) {
-    let state = unsafe { &*(data as *const RefCell<RecordState<'_, D>>) };
+unsafe extern "C" fn tr_comment<H: SaxEventHandler>(data: *mut c_void, text: *const c_char) {
+    let state = unsafe { &*(data as *const RefCell<H>) };
     let text = unsafe { cstr_to_string(text) };
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        state.borrow_mut().on_comment(&text);
-    }));
-    if let Err(payload) = result {
-        store_panic(state, payload);
-    }
+    run_callback(state, |handler| handler.comment(&text));
 }
 
-unsafe extern "C" fn tr_pi<D: RecordDelivery>(
+unsafe extern "C" fn tr_pi<H: SaxEventHandler>(
     data: *mut c_void,
     target: *const c_char,
     data_text: *const c_char,
 ) {
-    let state = unsafe { &*(data as *const RefCell<RecordState<'_, D>>) };
+    let state = unsafe { &*(data as *const RefCell<H>) };
     let target = unsafe { cstr_to_string(target) };
     let data_text = unsafe { cstr_to_string(data_text) };
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        state.borrow_mut().on_pi(&target, &data_text);
-    }));
-    if let Err(payload) = result {
-        store_panic(state, payload);
-    }
+    run_callback(state, |handler| {
+        handler.processing_instruction(&target, &data_text)
+    });
 }
 
-unsafe extern "C" fn tr_start_prefix_mapping<D: RecordDelivery>(
+unsafe extern "C" fn tr_start_prefix_mapping<H: SaxEventHandler>(
     data: *mut c_void,
     prefix: *const c_char,
     uri: *const c_char,
 ) {
-    let state = unsafe { &*(data as *const RefCell<RecordState<'_, D>>) };
+    let state = unsafe { &*(data as *const RefCell<H>) };
     let prefix = unsafe { cstr_to_string(prefix) };
     let uri = unsafe { cstr_to_string(uri) };
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        state.borrow_mut().on_start_prefix(&prefix, &uri);
-    }));
-    if let Err(payload) = result {
-        store_panic(state, payload);
-    }
+    run_callback(state, |handler| handler.start_prefix_mapping(&prefix, &uri));
 }
 
-unsafe extern "C" fn tr_error<D: RecordDelivery>(
+unsafe extern "C" fn tr_error<H: SaxEventHandler>(
     data: *mut c_void,
     message: *const c_char,
     line: std::os::raw::c_int,
     column: std::os::raw::c_int,
 ) {
-    let state = unsafe { &*(data as *const RefCell<RecordState<'_, D>>) };
+    let state = unsafe { &*(data as *const RefCell<H>) };
     let message = unsafe { cstr_to_string(message) };
-    if let Ok(mut guard) = state.try_borrow_mut() {
-        guard.sax_error = Some(format!("{message} (line {line}, column {column})"));
-    }
+    let message = format!("{message} (line {line}, column {column})");
+    run_callback(state, |handler| handler.sax_error(message));
 }
 
 // ---- SAX driver -----------------------------------------------------------
 
 /// Owns the engine chunk-feed parser and its callback table for the lifetime
 /// of the parse. Drop frees the parser before the handler table drops.
-struct SaxDriver<'a, D: RecordDelivery> {
-    state: Rc<RefCell<RecordState<'a, D>>>,
+struct SaxDriver<H: SaxEventHandler> {
+    state: Rc<RefCell<H>>,
     _handler: Box<LeptrisSaxHandler>,
     parser: *mut RawSaxParser,
 }
 
-impl<'a, D: RecordDelivery> SaxDriver<'a, D> {
-    fn new(state: Rc<RefCell<RecordState<'a, D>>>) -> Result<Self, StreamError> {
+impl<H: SaxEventHandler> SaxDriver<H> {
+    fn new(state: Rc<RefCell<H>>) -> Result<Self, StreamError> {
         let mut handler = Box::new(LeptrisSaxHandler::empty());
-        handler.start_element = Some(tr_start_element::<D>);
-        handler.end_element = Some(tr_end_element::<D>);
-        handler.characters = Some(tr_characters::<D>);
-        handler.cdata = Some(tr_cdata::<D>);
-        handler.comment = Some(tr_comment::<D>);
-        handler.processing_instruction = Some(tr_pi::<D>);
-        handler.start_prefix_mapping = Some(tr_start_prefix_mapping::<D>);
-        handler.error = Some(tr_error::<D>);
+        handler.start_document = Some(tr_start_document::<H>);
+        handler.end_document = Some(tr_end_document::<H>);
+        handler.start_element = Some(tr_start_element::<H>);
+        handler.end_element = Some(tr_end_element::<H>);
+        handler.characters = Some(tr_characters::<H>);
+        handler.cdata = Some(tr_cdata::<H>);
+        handler.comment = Some(tr_comment::<H>);
+        handler.processing_instruction = Some(tr_pi::<H>);
+        handler.start_prefix_mapping = Some(tr_start_prefix_mapping::<H>);
+        handler.error = Some(tr_error::<H>);
         let user_data = Rc::as_ptr(&state) as *mut c_void;
         let parser = unsafe { engine::leptris_sax_parser_create(&mut *handler, user_data) };
         if parser.is_null() {
@@ -834,18 +966,22 @@ impl<'a, D: RecordDelivery> SaxDriver<'a, D> {
             engine::leptris_sax_parser_feed(self.parser, pointer, chunk.len(), i32::from(is_final))
         };
         let mut state = self.state.borrow_mut();
-        if let Some(payload) = state.panic.take() {
+        if let Some(payload) = state.take_panic() {
             drop(state);
             std::panic::resume_unwind(payload);
         }
-        if let Some(error) = state.error.take() {
+        if let Some(error) = state.take_error() {
             return Err(error);
         }
-        if status != 0 || state.sax_error.is_some() {
+        if status != 0 {
             let detail = state
-                .sax_error
-                .take()
+                .take_sax_error()
                 .unwrap_or_else(|| format!("leptris sax parser status {status}"));
+            return Err(StreamError::InvalidInput {
+                detail: format!("xml parse failed: {detail}"),
+            });
+        }
+        if let Some(detail) = state.take_sax_error() {
             return Err(StreamError::InvalidInput {
                 detail: format!("xml parse failed: {detail}"),
             });
@@ -856,7 +992,7 @@ impl<'a, D: RecordDelivery> SaxDriver<'a, D> {
     /// Confirm the document had a root element once the final chunk is fed.
     fn finish_check(&self) -> Result<(), StreamError> {
         let state = self.state.borrow();
-        if state.root_seen {
+        if state.has_root() {
             Ok(())
         } else {
             Err(StreamError::InvalidInput {
@@ -866,7 +1002,7 @@ impl<'a, D: RecordDelivery> SaxDriver<'a, D> {
     }
 }
 
-impl<D: RecordDelivery> Drop for SaxDriver<'_, D> {
+impl<H: SaxEventHandler> Drop for SaxDriver<H> {
     fn drop(&mut self) {
         if !self.parser.is_null() {
             // SAFETY: the parser was returned by `leptris_sax_parser_create`
@@ -942,7 +1078,7 @@ where
 /// the same contract as the JSONL and YAMLS readers.
 pub struct XmlRecordReader<'a, R: Read> {
     state: Rc<RefCell<RecordState<'a, QueueDelivery>>>,
-    driver: SaxDriver<'a, QueueDelivery>,
+    driver: SaxDriver<RecordState<'a, QueueDelivery>>,
     reader: R,
     buffer: Vec<u8>,
     pending_error: Option<StreamError>,
@@ -1083,6 +1219,23 @@ impl<R: Read> XmlRecordReader<'_, R> {
     pub fn stats(&self) -> StreamStats {
         self.state.borrow().run.stats()
     }
+
+    /// Measurement snapshot for this record stream: SAX event/element counts,
+    /// records hydrated versus delivered, hydration time and elapsed time.
+    pub fn metrics(&self) -> XmlStreamMetrics {
+        let state = self.state.borrow();
+        let stats = state.run.stats();
+        XmlStreamMetrics {
+            events: state.events,
+            elements: state.elements,
+            records_hydrated: state.hydrated_records,
+            records_delivered: stats.records,
+            input_bytes: stats.input_bytes,
+            peak_record_bytes: stats.peak_record_bytes,
+            hydrate_nanos: state.hydrate_nanos,
+            elapsed_nanos: state.run.elapsed_nanos(),
+        }
+    }
 }
 
 impl<R: Read> RecordStream for XmlRecordReader<'_, R> {
@@ -1136,6 +1289,8 @@ pub struct XmlRecordWriter<'a, W: Write> {
     state: RunState,
     emit_options: EngineSerializeOptions,
     written: usize,
+    emit_nanos: u64,
+    serialize_nanos: u64,
 }
 
 fn build_writer<'a, W: Write>(
@@ -1163,6 +1318,8 @@ fn build_writer<'a, W: Write>(
         state: RunState::new(options),
         emit_options,
         written: 0,
+        emit_nanos: 0,
+        serialize_nanos: 0,
     })
 }
 
@@ -1215,13 +1372,19 @@ impl<W: Write> XmlRecordWriter<'_, W> {
     /// checked against `max_record_bytes` before any byte is written.
     pub fn write_record(&mut self, document: &HydratedDocument) -> Result<(), StreamError> {
         self.state.check_record_start()?;
+        let emit_started = Instant::now();
         let neutral = self
             .executor
             .emit(self.graph, &self.spec.record_plan, document)
             .map_err(StreamError::Execution)?;
         let xml = XmlDocument::from_value(&neutral).map_err(StreamError::Execution)?;
+        self.emit_nanos = self.emit_nanos.saturating_add(nanos_since(emit_started));
+        let serialize_started = Instant::now();
         let bytes = engine::serialize_document_with(&xml, &self.emit_options)
             .map_err(StreamError::Execution)?;
+        self.serialize_nanos = self
+            .serialize_nanos
+            .saturating_add(nanos_since(serialize_started));
         if let Some(limit) = self.state.options().max_record_bytes {
             if bytes.len() > limit {
                 return Err(StreamError::RecordTooLarge {
@@ -1251,6 +1414,23 @@ impl<W: Write> XmlRecordWriter<'_, W> {
     pub fn stats(&self) -> StreamStats {
         self.state.stats()
     }
+
+    /// Measurement snapshot for this writer: records, output bytes, model
+    /// emission time, engine serialization time and elapsed time.
+    pub fn metrics(&self) -> XmlWriteMetrics {
+        let stats = self.state.stats();
+        XmlWriteMetrics {
+            records: self.written,
+            output_bytes: stats.output_bytes,
+            emit_nanos: self.emit_nanos,
+            serialize_nanos: self.serialize_nanos,
+            elapsed_nanos: self.state.elapsed_nanos(),
+        }
+    }
+}
+
+fn nanos_since(started: Instant) -> u64 {
+    started.elapsed().as_nanos().min(u64::MAX as u128) as u64
 }
 
 /// Write a slice of hydrated records as standalone XML record documents.
@@ -1311,5 +1491,599 @@ where
 fn write_error(error: std::io::Error) -> StreamError {
     StreamError::Io {
         detail: error.to_string(),
+    }
+}
+
+// ---- Generic XML event stream --------------------------------------------
+
+/// One SAX event in document order.
+///
+/// `StartElement` carries the wire element name, non-namespace attributes as
+/// `(qualified name, value)` pairs and the namespace declarations in scope on
+/// that element; text, CDATA, comments and processing instructions map to
+/// their own variants. Events are owned values so each can be dropped as soon
+/// as the consumer has handled it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum XmlEvent {
+    StartDocument,
+    EndDocument,
+    StartElement {
+        name: String,
+        attributes: Vec<(String, String)>,
+        namespaces: Vec<XmlNamespaceDecl>,
+    },
+    EndElement {
+        name: String,
+    },
+    Text(String),
+    CData(String),
+    Comment(String),
+    ProcessingInstruction {
+        target: String,
+        data: String,
+    },
+}
+
+/// Counters and timings for an XML event stream, serializable for host
+/// bindings and profiling reports.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XmlEventStats {
+    /// Events handed to the consumer.
+    pub events: usize,
+    pub start_elements: usize,
+    pub end_elements: usize,
+    pub text_events: usize,
+    pub cdata_events: usize,
+    pub comment_events: usize,
+    pub processing_instruction_events: usize,
+    pub input_bytes: usize,
+    pub chunks: usize,
+    pub max_depth: usize,
+    /// Largest single event payload observed (bytes of names, attributes,
+    /// namespace declarations, text or PI content).
+    pub peak_event_bytes: usize,
+    pub elapsed_ms: u64,
+    pub stopped: bool,
+}
+
+impl XmlEventStats {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).expect("xml event stats serialize")
+    }
+}
+
+trait EventDelivery {
+    fn deliver(&mut self, event: XmlEvent) -> Result<Flow, StreamError>;
+    fn pop_queued(&mut self) -> Option<XmlEvent> {
+        None
+    }
+    fn has_queued(&self) -> bool {
+        false
+    }
+    fn counts_on_emit(&self) -> bool {
+        true
+    }
+}
+
+struct EventSink<F>(F);
+
+impl<F> EventDelivery for EventSink<F>
+where
+    F: FnMut(XmlEvent) -> Result<Flow, StreamError>,
+{
+    fn deliver(&mut self, event: XmlEvent) -> Result<Flow, StreamError> {
+        (self.0)(event)
+    }
+}
+
+struct EventQueue {
+    queue: VecDeque<XmlEvent>,
+}
+
+impl EventQueue {
+    fn new() -> Self {
+        Self {
+            queue: VecDeque::new(),
+        }
+    }
+}
+
+impl EventDelivery for EventQueue {
+    fn deliver(&mut self, event: XmlEvent) -> Result<Flow, StreamError> {
+        self.queue.push_back(event);
+        Ok(Flow::Continue)
+    }
+
+    fn pop_queued(&mut self) -> Option<XmlEvent> {
+        self.queue.pop_front()
+    }
+
+    fn has_queued(&self) -> bool {
+        !self.queue.is_empty()
+    }
+
+    fn counts_on_emit(&self) -> bool {
+        false
+    }
+}
+
+struct EventState<D: EventDelivery> {
+    run: RunState,
+    delivery: D,
+    pending: Vec<XmlNamespaceDecl>,
+    depth: usize,
+    max_depth: usize,
+    root_seen: bool,
+    events_accepted: usize,
+    stats: XmlEventStats,
+    stop: bool,
+    stopped_by_sink: bool,
+    error: Option<StreamError>,
+    sax_error: Option<String>,
+    panic: Option<Box<dyn Any + Send>>,
+}
+
+impl<D: EventDelivery> EventState<D> {
+    fn new(run: RunState, delivery: D) -> Self {
+        Self {
+            run,
+            delivery,
+            pending: Vec::new(),
+            depth: 0,
+            max_depth: 0,
+            root_seen: false,
+            events_accepted: 0,
+            stats: XmlEventStats::default(),
+            stop: false,
+            stopped_by_sink: false,
+            error: None,
+            sax_error: None,
+            panic: None,
+        }
+    }
+
+    fn fail(&mut self, error: StreamError) {
+        if self.error.is_none() {
+            self.error = Some(error);
+        }
+        self.stop = true;
+    }
+
+    fn note_chunk(&mut self) {
+        self.stats.chunks += 1;
+    }
+
+    fn count_delivered_event(&mut self, event: &XmlEvent) {
+        self.stats.events += 1;
+        match event {
+            XmlEvent::StartDocument | XmlEvent::EndDocument => {}
+            XmlEvent::StartElement { .. } => self.stats.start_elements += 1,
+            XmlEvent::EndElement { .. } => self.stats.end_elements += 1,
+            XmlEvent::Text(_) => self.stats.text_events += 1,
+            XmlEvent::CData(_) => self.stats.cdata_events += 1,
+            XmlEvent::Comment(_) => self.stats.comment_events += 1,
+            XmlEvent::ProcessingInstruction { .. } => self.stats.processing_instruction_events += 1,
+        }
+    }
+
+    fn emit(&mut self, event: XmlEvent, event_bytes: usize) {
+        if self.stop {
+            return;
+        }
+        if let Err(error) = self.run.check_control() {
+            self.fail(error);
+            return;
+        }
+        if let Some(limit) = self.run.options().max_records {
+            if self.events_accepted >= limit {
+                self.fail(StreamError::RecordLimit { limit });
+                return;
+            }
+        }
+        if let Some(limit) = self.run.options().max_record_bytes {
+            if event_bytes > limit {
+                self.fail(StreamError::RecordTooLarge {
+                    limit,
+                    observed: event_bytes,
+                });
+                return;
+            }
+        }
+        if event_bytes > self.stats.peak_event_bytes {
+            self.stats.peak_event_bytes = event_bytes;
+        }
+        self.events_accepted += 1;
+        if self.delivery.counts_on_emit() {
+            self.count_delivered_event(&event);
+        }
+        match self.delivery.deliver(event) {
+            Ok(Flow::Continue) => {}
+            Ok(Flow::Stop) => {
+                self.stopped_by_sink = true;
+                self.stop = true;
+            }
+            Err(error) => self.fail(error),
+        }
+    }
+
+    fn state_stats(&self) -> XmlEventStats {
+        let mut stats = self.stats.clone();
+        let run = self.run.stats();
+        stats.input_bytes = run.input_bytes;
+        stats.elapsed_ms = run.elapsed_ms;
+        stats.max_depth = self.max_depth;
+        stats.stopped = self.stopped_by_sink;
+        stats
+    }
+
+    fn on_start_document(&mut self) {
+        self.emit(XmlEvent::StartDocument, 0);
+    }
+
+    fn on_end_document(&mut self) {
+        self.emit(XmlEvent::EndDocument, 0);
+    }
+
+    fn on_start_element(&mut self, name: &str, attrs: &[(String, String)]) {
+        if self.stop {
+            return;
+        }
+        let mut namespaces = std::mem::take(&mut self.pending);
+        let mut attributes = Vec::with_capacity(attrs.len());
+        for (attr_name, value) in attrs {
+            if attr_name == "xmlns" {
+                if !namespaces.iter().any(|decl| decl.prefix.is_none()) {
+                    namespaces.push(XmlNamespaceDecl {
+                        prefix: None,
+                        uri: value.clone(),
+                    });
+                }
+            } else if let Some(prefix) = attr_name.strip_prefix("xmlns:") {
+                if !namespaces
+                    .iter()
+                    .any(|decl| decl.prefix.as_deref() == Some(prefix))
+                {
+                    namespaces.push(XmlNamespaceDecl {
+                        prefix: Some(prefix.to_owned()),
+                        uri: value.clone(),
+                    });
+                }
+            } else {
+                attributes.push((attr_name.clone(), value.clone()));
+            }
+        }
+        self.depth += 1;
+        if self.depth > self.max_depth {
+            self.max_depth = self.depth;
+        }
+        self.root_seen = true;
+        let event_bytes = name.len()
+            + attributes
+                .iter()
+                .map(|(key, value)| key.len() + value.len())
+                .sum::<usize>()
+            + namespaces
+                .iter()
+                .map(|decl| decl.prefix.as_ref().map_or(0, String::len) + decl.uri.len())
+                .sum::<usize>();
+        self.emit(
+            XmlEvent::StartElement {
+                name: name.to_owned(),
+                attributes,
+                namespaces,
+            },
+            event_bytes,
+        );
+    }
+
+    fn on_end_element(&mut self, name: &str) {
+        if self.stop {
+            return;
+        }
+        self.depth = self.depth.saturating_sub(1);
+        self.emit(
+            XmlEvent::EndElement {
+                name: name.to_owned(),
+            },
+            name.len(),
+        );
+    }
+
+    fn on_characters(&mut self, text: &str) {
+        self.emit(XmlEvent::Text(text.to_owned()), text.len());
+    }
+
+    fn on_cdata(&mut self, text: &str) {
+        self.emit(XmlEvent::CData(text.to_owned()), text.len());
+    }
+
+    fn on_comment(&mut self, text: &str) {
+        self.emit(XmlEvent::Comment(text.to_owned()), text.len());
+    }
+
+    fn on_processing_instruction(&mut self, target: &str, data: &str) {
+        self.emit(
+            XmlEvent::ProcessingInstruction {
+                target: target.to_owned(),
+                data: data.to_owned(),
+            },
+            target.len() + data.len(),
+        );
+    }
+
+    fn on_start_prefix_mapping(&mut self, prefix: &str, uri: &str) {
+        if self.stop {
+            return;
+        }
+        self.pending.push(XmlNamespaceDecl {
+            prefix: (!prefix.is_empty()).then(|| prefix.to_owned()),
+            uri: uri.to_owned(),
+        });
+    }
+}
+
+impl<D: EventDelivery> SaxEventHandler for EventState<D> {
+    fn start_document(&mut self) {
+        self.on_start_document();
+    }
+
+    fn end_document(&mut self) {
+        self.on_end_document();
+    }
+
+    fn start_element(&mut self, name: &str, attrs: &[(String, String)]) {
+        self.on_start_element(name, attrs);
+    }
+
+    fn end_element(&mut self, name: &str) {
+        self.on_end_element(name);
+    }
+
+    fn characters(&mut self, text: &str) {
+        self.on_characters(text);
+    }
+
+    fn cdata(&mut self, text: &str) {
+        self.on_cdata(text);
+    }
+
+    fn comment(&mut self, text: &str) {
+        self.on_comment(text);
+    }
+
+    fn processing_instruction(&mut self, target: &str, data: &str) {
+        self.on_processing_instruction(target, data);
+    }
+
+    fn start_prefix_mapping(&mut self, prefix: &str, uri: &str) {
+        self.on_start_prefix_mapping(prefix, uri);
+    }
+
+    fn sax_error(&mut self, message: String) {
+        self.sax_error = Some(message);
+    }
+
+    fn take_error(&mut self) -> Option<StreamError> {
+        self.error.take()
+    }
+
+    fn take_sax_error(&mut self) -> Option<String> {
+        self.sax_error.take()
+    }
+
+    fn take_panic(&mut self) -> Option<Box<dyn Any + Send>> {
+        self.panic.take()
+    }
+
+    fn set_panic(&mut self, payload: Box<dyn Any + Send>) {
+        self.panic = Some(payload);
+        self.stop = true;
+    }
+
+    fn has_root(&self) -> bool {
+        self.root_seen
+    }
+}
+
+/// Visit a generic XML document from any [`Read`] as a stream of
+/// [`XmlEvent`]s in document order without a plan or record shape.
+///
+/// This is the event-level hook for host layers such as Metanorma::Document
+/// and MXG: the consumer receives start/end elements (with attributes and
+/// namespace declarations), text, CDATA, comments, processing instructions and
+/// document boundaries, and controls the pace through [`Flow::Stop`] or an
+/// error. The same `StreamOptions` bounds, cancellation token and
+/// [`XmlEventStats`] counters (events, elements, text/CDATA/comment/PI counts,
+/// input bytes, chunks, maximum depth, peak event bytes, elapsed time) apply.
+/// `max_records` bounds delivered events and `max_record_bytes` bounds a single
+/// event payload. Memory stays bounded by the 16 KiB input chunk and the
+/// current event.
+pub fn visit_xml_events<R: Read, F>(
+    mut source: R,
+    options: StreamOptions,
+    sink: F,
+) -> Result<XmlEventStats, StreamError>
+where
+    F: FnMut(XmlEvent) -> Result<Flow, StreamError>,
+{
+    let state = Rc::new(RefCell::new(EventState::new(
+        RunState::new(options),
+        EventSink(sink),
+    )));
+    let mut driver = SaxDriver::new(Rc::clone(&state))?;
+    let mut buffer = vec![0u8; XML_CHUNK_BYTES];
+    loop {
+        if state.borrow().stop {
+            break;
+        }
+        state.borrow().run.check_control()?;
+        let read = source.read(&mut buffer).map_err(|error| StreamError::Io {
+            detail: error.to_string(),
+        })?;
+        {
+            let mut guard = state.borrow_mut();
+            guard.run.add_input_bytes(read)?;
+            if read > 0 {
+                guard.note_chunk();
+            }
+        }
+        let is_final = read == 0;
+        driver.feed(&buffer[..read], is_final)?;
+        if is_final {
+            break;
+        }
+    }
+    let stopped_by_sink = state.borrow().stopped_by_sink;
+    if !stopped_by_sink {
+        driver.finish_check()?;
+    }
+    let stats = state.borrow().state_stats();
+    Ok(stats)
+}
+
+/// Pull-based XML event reader over any [`Read`].
+///
+/// Yields [`XmlEvent`]s in document order one at a time with the same bounded
+/// chunk memory envelope as [`XmlRecordReader`], without requiring a plan.
+/// `next_event` returns `None` after a clean end (or after a terminal error was
+/// returned); `stats()` reports the [`XmlEventStats`] counters accumulated so
+/// far.
+pub struct XmlEventReader<R: Read> {
+    state: Rc<RefCell<EventState<EventQueue>>>,
+    driver: SaxDriver<EventState<EventQueue>>,
+    reader: R,
+    buffer: Vec<u8>,
+    pending_error: Option<StreamError>,
+    final_sent: bool,
+    done: bool,
+}
+
+/// Open a bounded XML event stream over `reader`.
+pub fn xml_event_reader<R: Read>(
+    reader: R,
+    options: StreamOptions,
+) -> Result<XmlEventReader<R>, StreamError> {
+    let state = Rc::new(RefCell::new(EventState::new(
+        RunState::new(options),
+        EventQueue::new(),
+    )));
+    let driver = SaxDriver::new(Rc::clone(&state))?;
+    Ok(XmlEventReader {
+        state,
+        driver,
+        reader,
+        buffer: vec![0u8; XML_CHUNK_BYTES],
+        pending_error: None,
+        final_sent: false,
+        done: false,
+    })
+}
+
+impl<R: Read> XmlEventReader<R> {
+    fn has_queued(&self) -> bool {
+        self.state.borrow().delivery.has_queued()
+    }
+
+    fn pop_queued(&self) -> Option<XmlEvent> {
+        let mut state = self.state.borrow_mut();
+        let event = state.delivery.pop_queued()?;
+        state.count_delivered_event(&event);
+        Some(event)
+    }
+
+    fn advance(&mut self) -> Result<Option<XmlEvent>, StreamError> {
+        loop {
+            if let Err(error) = self.state.borrow().run.check_control() {
+                self.final_sent = true;
+                return Err(error);
+            }
+            if let Some(event) = self.pop_queued() {
+                return Ok(Some(event));
+            }
+            if let Some(error) = self.pending_error.take() {
+                self.final_sent = true;
+                return Err(error);
+            }
+            if self.final_sent {
+                return Ok(None);
+            }
+            let mut buffer = std::mem::take(&mut self.buffer);
+            let read = self.reader.read(&mut buffer);
+            let count = match read {
+                Ok(count) => count,
+                Err(error) => {
+                    self.buffer = buffer;
+                    self.final_sent = true;
+                    return Err(StreamError::Io {
+                        detail: error.to_string(),
+                    });
+                }
+            };
+            {
+                let mut state = self.state.borrow_mut();
+                if let Err(error) = state.run.add_input_bytes(count) {
+                    self.buffer = buffer;
+                    self.final_sent = true;
+                    return Err(error);
+                }
+                if count > 0 {
+                    state.note_chunk();
+                }
+            }
+            let is_final = count == 0;
+            let fed = self.driver.feed(&buffer[..count], is_final);
+            self.buffer = buffer;
+            if is_final {
+                self.final_sent = true;
+            }
+            if let Err(error) = fed {
+                self.final_sent = true;
+                if self.has_queued() {
+                    self.pending_error = Some(error);
+                } else {
+                    return Err(error);
+                }
+            } else if is_final {
+                if let Err(error) = self.driver.finish_check() {
+                    self.final_sent = true;
+                    if self.has_queued() {
+                        self.pending_error = Some(error);
+                    } else {
+                        return Err(error);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Pull the next event in document order.
+    pub fn next_event(&mut self) -> Option<Result<XmlEvent, StreamError>> {
+        if self.done {
+            return None;
+        }
+        match self.advance() {
+            Ok(Some(event)) => Some(Ok(event)),
+            Ok(None) => {
+                self.done = true;
+                None
+            }
+            Err(error) => {
+                self.done = true;
+                Some(Err(error))
+            }
+        }
+    }
+
+    /// Counters accumulated so far.
+    pub fn stats(&self) -> XmlEventStats {
+        self.state.borrow().state_stats()
+    }
+}
+
+impl<R: Read> Iterator for XmlEventReader<R> {
+    type Item = Result<XmlEvent, StreamError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.next_event()
     }
 }

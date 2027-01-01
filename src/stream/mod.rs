@@ -679,6 +679,12 @@ impl RunState {
         stats
     }
 
+    /// Elapsed wall time in nanoseconds since the run was constructed.
+    #[allow(dead_code)]
+    pub(crate) fn elapsed_nanos(&self) -> u64 {
+        self.started.elapsed().as_nanos().min(u64::MAX as u128) as u64
+    }
+
     pub(crate) fn note_skipped(&mut self) {
         self.stats.skipped += 1;
     }
