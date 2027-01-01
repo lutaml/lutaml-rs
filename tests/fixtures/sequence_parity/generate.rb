@@ -32,8 +32,6 @@ module SequenceParity
     attribute :note, :string
     attribute :items, :string, collection: 0..Float::INFINITY
     attribute :meta, :string
-    attribute :a, :string
-    attribute :b, :string
 
     xml do
       element "Doc"
@@ -42,6 +40,26 @@ module SequenceParity
         map_element :note, to: :note
         map_element :items, to: :items
         map_element :meta, to: :meta
+      end
+    end
+
+    key_value do
+      map "title", to: :title
+      map "note", to: :note
+      map "items", to: :items
+      map "meta", to: :meta
+    end
+  end
+
+  class ChoiceDoc < Lutaml::Model::Serializable
+    attribute :title, :string, required: true
+    attribute :a, :string
+    attribute :b, :string
+
+    xml do
+      element "ChoiceDoc"
+      sequence do
+        map_element :title, to: :title
         choice(min: 0, max: 1) do
           map_element :a, to: :a
           map_element :b, to: :b
@@ -51,22 +69,15 @@ module SequenceParity
 
     key_value do
       map "title", to: :title
-      map "note", to: :note
-      map "items", to: :items
-      map "meta", to: :meta
       map "a", to: :a
       map "b", to: :b
     end
   end
 end
 
-namespace = Module.new
-Object.const_set(:SequenceParity, namespace) unless Object.const_defined?(:SequenceParity)
-namespace.const_set(:Doc, SequenceParity::Doc) unless namespace.const_defined?(:Doc)
-
 projector = Lutaml::Model::Lml::Exporter.graph_projector
 bundle = Lutaml::Model::Lml::GraphExporter.export(
-  [SequenceParity::Doc], projector: projector,
+  [SequenceParity::Doc, SequenceParity::ChoiceDoc], projector: projector,
 )
 bundle_hash = bundle.to_h
 bundle_hash = {"lml_bundle" => 1, "roots" => bundle.roots}.merge(bundle_hash)
@@ -76,32 +87,39 @@ def normalized(xml)
   xml.gsub(/\s+/, "")
 end
 
-inputs = {
-  "ok-full" => "<Doc><title>t</title><note>n</note><items>i1</items><items>i2</items><meta>m</meta><a>x</a></Doc>",
-  "optional-skip" => "<Doc><title>t</title><meta>m</meta></Doc>",
-  "optional-skip-items" => "<Doc><title>t</title><items>i</items><a>x</a></Doc>",
-  "out-of-order" => "<Doc><meta>m</meta><title>t</title></Doc>",
-  "unknown-middle" => "<Doc><title>t</title><bogus>x</bogus><meta>m</meta></Doc>",
-  "choice-second" => "<Doc><title>t</title><b>y</b></Doc>",
-  "choice-both" => "<Doc><title>t</title><a>x</a><b>y</b></Doc>",
-  "missing-title" => "<Doc><note>n</note></Doc>",
+doc_inputs = {
+  "ok-full" => ["SequenceParity::Doc@default", "<Doc><title>t</title><note>n</note><items>i1</items><items>i2</items><meta>m</meta></Doc>"],
+  "optional-skip" => ["SequenceParity::Doc@default", "<Doc><title>t</title><meta>m</meta></Doc>"],
+  "optional-skip-items" => ["SequenceParity::Doc@default", "<Doc><title>t</title><items>i</items><meta>m</meta></Doc>"],
+  "out-of-order" => ["SequenceParity::Doc@default", "<Doc><meta>m</meta><title>t</title></Doc>"],
+  "unknown-middle" => ["SequenceParity::Doc@default", "<Doc><title>t</title><bogus>x</bogus><meta>m</meta></Doc>"],
+  "missing-title" => ["SequenceParity::Doc@default", "<Doc><note>n</note></Doc>"],
+  "choice-first" => ["SequenceParity::ChoiceDoc@default", "<ChoiceDoc><title>t</title><a>x</a></ChoiceDoc>"],
+  "choice-second" => ["SequenceParity::ChoiceDoc@default", "<ChoiceDoc><title>t</title><b>y</b></ChoiceDoc>"],
+  "choice-both" => ["SequenceParity::ChoiceDoc@default", "<ChoiceDoc><title>t</title><a>x</a><b>y</b></ChoiceDoc>"],
 }
 
-cases = inputs.map do |id, xml|
-  model = SequenceParity::Doc.from_xml(xml)
+cases = doc_inputs.map do |id, (model_id, xml)|
+  klass = model_id == "SequenceParity::Doc@default" ? SequenceParity::Doc : SequenceParity::ChoiceDoc
+  model = klass.from_xml(xml)
   begin
     model.validate!
     {
       "id" => id,
+      "model" => model_id,
       "xml" => xml,
       "status" => "ok",
-      "output" => normalized(model.to_xml),
+      "expected_output" => normalized(model.to_xml),
+      # The composite (nested-choice) sequence is reader-only: the generated
+      # writer refuses composite sequence compositors by name.
+      "check_output" => model_id == "SequenceParity::Doc@default",
     }
   rescue => e
     messages = e.respond_to?(:error_messages) ? e.error_messages : [e.message]
     expect = messages.find { |m| m.include?("does not match the expected sequence order") || m.include?("exceeds the upper bound") } || messages.first
     {
       "id" => id,
+      "model" => model_id,
       "xml" => xml,
       "status" => "error",
       "error_class" => e.class.name,

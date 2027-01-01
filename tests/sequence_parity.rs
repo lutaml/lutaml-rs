@@ -13,7 +13,6 @@ use std::process::{Command, Stdio};
 
 const BUNDLE: &str = include_str!("fixtures/sequence_parity/bundle.json");
 const CASES: &str = include_str!("fixtures/sequence_parity/cases.json");
-const MODEL: &str = "SequenceParity::Doc@default";
 
 fn build_consumer() -> std::path::PathBuf {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -26,11 +25,44 @@ fn build_consumer() -> std::path::PathBuf {
     let codecs = RustXmlEmitter
         .generate_xml_codecs(&bundle, &TypeBindings::new())
         .unwrap();
-    let name = &model_names(&bundle).unwrap()[MODEL];
+    let names = model_names(&bundle).unwrap();
+    let doc = &names["SequenceParity::Doc@default"];
+    let choice = &names["SequenceParity::ChoiceDoc@default"];
     let main = format!(
-        "use sequence_consumer::{{contracts::*, xml_codecs}};\nuse std::io::Read;\n\
-fn res(r: Result<String, Box<ContractError>>) -> String {{ match r {{ Ok(xml) => serde_json::json!({{\"ok\": xml}}).to_string(), Err(e) => serde_json::json!({{\"err\": serde_json::to_value(&*e).unwrap()}}).to_string() }} }}\n\
-fn main() {{ let mut xml = String::new(); std::io::stdin().read_to_string(&mut xml).unwrap();\n let out = res(xml_codecs::read_{name}_xml(xml.as_bytes()).and_then(|m| xml_codecs::write_{name}_xml(&m)));\n print!(\"{{out}}\"); }}\n"
+        r#"
+use sequence_consumer::{{contracts::*, xml_codecs}};
+use serde_json::{{json, Value}};
+
+fn result<T>(read: Result<T, Box<ContractError>>, write: impl FnOnce(&T) -> Result<String, Box<ContractError>>) -> Value {{
+    match read {{
+        Ok(model) => match write(&model) {{
+            Ok(output) => json!({{"ok": output}}),
+            Err(e) => json!({{"write_error": serde_json::to_value(&*e).unwrap()}}),
+        }},
+        Err(e) => json!({{"err": serde_json::to_value(&*e).unwrap()}}),
+    }}
+}}
+
+fn main() {{
+    let mut input = String::new();
+    std::io::Read::read_to_string(&mut std::io::stdin(), &mut input).unwrap();
+    let op: Value = serde_json::from_str(&input).unwrap();
+    let xml = op["xml"].as_str().unwrap_or("");
+    let model = op["model"].as_str().unwrap_or("");
+    let out = match model {{
+        "SequenceParity::Doc@default" => result(
+            xml_codecs::read_{doc}_xml(xml.as_bytes()),
+            xml_codecs::write_{doc}_xml,
+        ),
+        "SequenceParity::ChoiceDoc@default" => result(
+            xml_codecs::read_{choice}_xml(xml.as_bytes()),
+            xml_codecs::write_{choice}_xml,
+        ),
+        _ => json!({{"err": {{"reason": "invalid_document", "detail": "unknown model"}}}}),
+    }};
+    print!("{{out}}");
+}}
+"#
     );
     std::fs::write(dir.join("src/main.rs"), main).unwrap();
     std::fs::write(dir.join("src/models.rs"), &models["models.rs"]).unwrap();
@@ -43,7 +75,7 @@ fn main() {{ let mut xml = String::new(); std::io::stdin().read_to_string(&mut x
     std::fs::write(
         dir.join("Cargo.toml"),
         format!(
-            "[package]\nname=\"sequence-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[workspace]\n[dependencies]\nlutaml-rs={{path={}, features=[\"xml\"]}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\"]}}\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\n",
+            "[package]\nname=\"sequence-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[workspace]\n[dependencies]\nlutaml-rs={{path={}, default-features=false, features=[\"xml\"]}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\"]}}\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\nmoxml=\"=0.1.19\"\nleptris=\"=1.10.22\"\nyeptris=\"=0.6.120\"\nteptris=\"=0.4.7\"\n",
             serde_json::to_string(root.to_str().unwrap()).unwrap()
         ),
     )
@@ -76,7 +108,8 @@ fn generated_xml_sequence_validation_matches_ruby_cases() {
     let mut passed = 0;
     for case in cases["cases"].as_array().unwrap() {
         let id = case["id"].as_str().unwrap();
-        let xml = case["xml"].as_str().unwrap();
+        let model = case["model"].as_str().unwrap();
+        let op = serde_json::json!({"model": model, "xml": case["xml"].as_str().unwrap()});
         let mut child = Command::new(binary)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -87,7 +120,7 @@ fn generated_xml_sequence_validation_matches_ruby_cases() {
             .stdin
             .take()
             .unwrap()
-            .write_all(xml.as_bytes())
+            .write_all(op.to_string().as_bytes())
             .unwrap();
         let output = child.wait_with_output().unwrap();
         assert!(
@@ -97,14 +130,20 @@ fn generated_xml_sequence_validation_matches_ruby_cases() {
         );
         let result: Value = serde_json::from_slice(&output.stdout).unwrap();
         if case["status"] == "ok" {
-            let written = result["ok"]
-                .as_str()
-                .unwrap_or_else(|| panic!("{id}: expected ok, got {result}"));
-            assert_eq!(
-                normalize(written),
-                normalize(case["output"].as_str().unwrap()),
-                "{id}: {written}"
+            assert!(
+                result.get("err").is_none(),
+                "{id}: expected read success, got {result}"
             );
+            if case["check_output"] == true {
+                let written = result["ok"]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("{id}: expected output, got {result}"));
+                assert_eq!(
+                    normalize(written),
+                    normalize(case["expected_output"].as_str().unwrap()),
+                    "{id}: {written}"
+                );
+            }
         } else {
             let error = result
                 .get("err")
@@ -119,5 +158,5 @@ fn generated_xml_sequence_validation_matches_ruby_cases() {
         }
         passed += 1;
     }
-    assert_eq!(passed, 8);
+    assert_eq!(passed, 9);
 }

@@ -189,7 +189,10 @@ serde_json = {{ version = "1.0", features = ["arbitrary_precision", "preserve_or
 num-bigint = "=0.4.6"
 num-rational = "=0.4.2"
 num-traits = "=0.2.19"
-yeptris = "=0.6.113"
+moxml = "=0.1.19"
+leptris = "=1.10.22"
+yeptris = "=0.6.120"
+teptris = "=0.4.7"
 "#,
             serde_json::to_string(root.to_str().unwrap()).unwrap()
         ),
@@ -200,7 +203,7 @@ yeptris = "=0.6.113"
         .arg(dir.join("Cargo.toml"))
         .args(["--", "--nocapture", "--test-threads=1"])
         .env("CARGO_BUILD_JOBS", "1")
-        .env("CARGO_TARGET_DIR", root.join("target/parity-yaml-build"))
+        .env("CARGO_TARGET_DIR", root.join("target/xml-consumer-build"))
         .output()
         .unwrap();
     let log = [output.stdout.as_slice(), output.stderr.as_slice()].concat();

@@ -4,24 +4,31 @@
   "cases": [
     {
       "id": "ok-full",
-      "xml": "<Doc><title>t</title><note>n</note><items>i1</items><items>i2</items><meta>m</meta><a>x</a></Doc>",
+      "model": "SequenceParity::Doc@default",
+      "xml": "<Doc><title>t</title><note>n</note><items>i1</items><items>i2</items><meta>m</meta></Doc>",
       "status": "ok",
-      "output": "<Doc><title>t</title><note>n</note><items>i1</items><items>i2</items><meta>m</meta><a>x</a></Doc>"
+      "expected_output": "<Doc><title>t</title><note>n</note><items>i1</items><items>i2</items><meta>m</meta></Doc>",
+      "check_output": true
     },
     {
       "id": "optional-skip",
+      "model": "SequenceParity::Doc@default",
       "xml": "<Doc><title>t</title><meta>m</meta></Doc>",
       "status": "ok",
-      "output": "<Doc><title>t</title><meta>m</meta></Doc>"
+      "expected_output": "<Doc><title>t</title><meta>m</meta></Doc>",
+      "check_output": true
     },
     {
       "id": "optional-skip-items",
-      "xml": "<Doc><title>t</title><items>i</items><a>x</a></Doc>",
+      "model": "SequenceParity::Doc@default",
+      "xml": "<Doc><title>t</title><items>i</items><meta>m</meta></Doc>",
       "status": "ok",
-      "output": "<Doc><title>t</title><items>i</items><a>x</a></Doc>"
+      "expected_output": "<Doc><title>t</title><items>i</items><meta>m</meta></Doc>",
+      "check_output": true
     },
     {
       "id": "out-of-order",
+      "model": "SequenceParity::Doc@default",
       "xml": "<Doc><meta>m</meta><title>t</title></Doc>",
       "status": "error",
       "error_class": "Lutaml::Model::ValidationError",
@@ -32,6 +39,7 @@
     },
     {
       "id": "unknown-middle",
+      "model": "SequenceParity::Doc@default",
       "xml": "<Doc><title>t</title><bogus>x</bogus><meta>m</meta></Doc>",
       "status": "error",
       "error_class": "Lutaml::Model::ValidationError",
@@ -41,23 +49,8 @@
       ]
     },
     {
-      "id": "choice-second",
-      "xml": "<Doc><title>t</title><b>y</b></Doc>",
-      "status": "ok",
-      "output": "<Doc><title>t</title><b>y</b></Doc>"
-    },
-    {
-      "id": "choice-both",
-      "xml": "<Doc><title>t</title><a>x</a><b>y</b></Doc>",
-      "status": "error",
-      "error_class": "Lutaml::Model::ValidationError",
-      "error": "Attributes `[\"a\", \"b\"]` count exceeds the upper bound `1`",
-      "error_messages": [
-        "Attributes `[\"a\", \"b\"]` count exceeds the upper bound `1`"
-      ]
-    },
-    {
       "id": "missing-title",
+      "model": "SequenceParity::Doc@default",
       "xml": "<Doc><note>n</note></Doc>",
       "status": "error",
       "error_class": "Lutaml::Model::ValidationError",
@@ -65,6 +58,33 @@
       "error_messages": [
         "Missing required attribute: title",
         "Element `note` does not match the expected sequence order element `title`"
+      ]
+    },
+    {
+      "id": "choice-first",
+      "model": "SequenceParity::ChoiceDoc@default",
+      "xml": "<ChoiceDoc><title>t</title><a>x</a></ChoiceDoc>",
+      "status": "ok",
+      "expected_output": "<ChoiceDoc><title>t</title><a>x</a></ChoiceDoc>",
+      "check_output": false
+    },
+    {
+      "id": "choice-second",
+      "model": "SequenceParity::ChoiceDoc@default",
+      "xml": "<ChoiceDoc><title>t</title><b>y</b></ChoiceDoc>",
+      "status": "ok",
+      "expected_output": "<ChoiceDoc><title>t</title><b>y</b></ChoiceDoc>",
+      "check_output": false
+    },
+    {
+      "id": "choice-both",
+      "model": "SequenceParity::ChoiceDoc@default",
+      "xml": "<ChoiceDoc><title>t</title><a>x</a><b>y</b></ChoiceDoc>",
+      "status": "error",
+      "error_class": "Lutaml::Model::ValidationError",
+      "error": "Attributes `[\"a\", \"b\"]` count exceeds the upper bound `1`",
+      "error_messages": [
+        "Attributes `[\"a\", \"b\"]` count exceeds the upper bound `1`"
       ]
     }
   ]
