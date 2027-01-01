@@ -1112,7 +1112,7 @@ pub fn check_sequence(
             if member.collection {
                 if member.min == 0
                     && order.get(index).copied() != Some(member.name)
-                    && !order.iter().any(|name| *name == member.name)
+                    && !order.contains(&member.name)
                 {
                     order.insert(index, member.name);
                     index += 1;
@@ -1140,7 +1140,7 @@ pub fn check_sequence(
                 index += 1;
                 continue;
             }
-            if !member.required && !order.iter().any(|name| *name == member.name) {
+            if !member.required && !order.contains(&member.name) {
                 continue;
             }
             let found = order.get(index).copied().unwrap_or("");
