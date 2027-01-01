@@ -24,6 +24,9 @@ fn scalar_row(wire: &str, attribute: &str, builtin: BuiltinType, collection: boo
         custom: None,
         render_default: false,
         value_map: None,
+
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     }
 }
 
@@ -47,6 +50,8 @@ fn scalar_row_render(
             render_empty,
             custom,
             value_map,
+            when_attribute,
+            unmatched,
             ..
         } => KvRow::Scalar {
             wire,
@@ -61,6 +66,8 @@ fn scalar_row_render(
             render_default,
             custom,
             value_map,
+            when_attribute,
+            unmatched,
         },
         other => other,
     }
@@ -88,6 +95,9 @@ fn model_row(
         custom: None,
         render_default: false,
         value_map: None,
+
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     }
 }
 
@@ -918,6 +928,9 @@ fn refusal_gates_signal_unsupported_shapes() {
         custom: None,
         render_default: false,
         value_map: None,
+
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     }];
     let mut custom_graph = PlanGraph::new();
     custom_graph.insert(
@@ -1294,6 +1307,9 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         ns: None,
         collection: false,
         attribute_row: false,
+
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     };
     let wildcard = XmlRow {
         kind: XmlRowKind::WildcardAny,
@@ -1308,6 +1324,9 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         ns: None,
         collection: false,
         attribute_row: false,
+
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     };
     let ordered = XmlRow {
         kind: XmlRowKind::OrderedDeferred,
@@ -1322,6 +1341,9 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         ns: None,
         collection: false,
         attribute_row: false,
+
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     };
     let custom = XmlRow {
         kind: XmlRowKind::CustomMethod,
@@ -1339,6 +1361,9 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         ns: None,
         collection: false,
         attribute_row: false,
+
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     };
     let mut bad = PlanGraph::new();
     bad.insert(
@@ -1424,6 +1449,9 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         ns: None,
         collection: false,
         attribute_row: false,
+
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     };
     let polymorphic = XmlRow {
         kind: XmlRowKind::Polymorphic,
@@ -1438,6 +1466,9 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         ns: None,
         collection: false,
         attribute_row: false,
+
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     };
     let mut more = PlanGraph::new();
     more.insert(

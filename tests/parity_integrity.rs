@@ -96,6 +96,7 @@ fn inventory_rows_map_to_existing_tracking_issues() {
         assert!(
             number == 98
                 || number == 106
+                || number == 217
                 || (113..=136).contains(&number)
                 || (138..=160).contains(&number),
             "{id}: tracking issue #{number} is not one of the parity issues"

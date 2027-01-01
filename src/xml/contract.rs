@@ -1,8 +1,9 @@
 //! Target-local XML adapter boundary. No upstream DOM or parser API is assumed.
 use crate::contracts::{
     Attribute, Compositor, ContentToken, ContractResult, CustomSerialization, Discriminator,
-    Namespace, RenderPolicy, TypeRef, XmlRuleKind,
+    Namespace, RenderPolicy, TypeRef, UnmatchedPolicy, XmlRuleKind,
 };
+use std::collections::BTreeMap;
 
 /// Static field information consumed by generated, target-specific codecs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +24,10 @@ pub struct Field {
     /// Names of handwritten hooks. A rule with `custom` may have no declared attribute (hook-only:
     /// `member` is empty and `attribute` a placeholder).
     pub custom: Option<CustomSerialization>,
+    /// `when_attribute` partition pairs (`sibling attribute name => value`).
+    pub when_attribute: BTreeMap<String, String>,
+    /// Policy for occurrences no partition rule claims.
+    pub unmatched: UnmatchedPolicy,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

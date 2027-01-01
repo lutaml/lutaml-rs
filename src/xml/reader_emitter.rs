@@ -196,6 +196,10 @@ pub(super) struct ElemPlan {
     pub cdata: bool,
     pub nil: Pol,
     pub empty: Pol,
+    /// `when_attribute` discriminator pairs of this partition rule.
+    pub when: Vec<(String, String)>,
+    /// `unmatched: :raise` on this partition rule.
+    pub raise: bool,
 }
 
 pub(super) struct ContentPlan {
@@ -684,6 +688,12 @@ fn field_plan(
                 nil,
                 empty,
                 skip_empty_collection: repeated_sequence,
+                when: field
+                    .when_attribute
+                    .iter()
+                    .map(|(name, value)| (name.clone(), value.clone()))
+                    .collect(),
+                raise: field.unmatched.is_raise(),
             });
         }
         _ => {}
@@ -727,15 +737,22 @@ pub(super) fn emit_reader(out: &mut String, p: &Plan) {
         .elems
         .iter()
         .map(|e| {
+            let when = e
+                .when
+                .iter()
+                .map(|(name, value)| format!("({}, {})", q(name), q(value)))
+                .collect::<Vec<_>>()
+                .join(", ");
             format!(
-                "rt::ElemRule {{ to: {}, names: {}, ns: {}, collection: {}, nullable: {}, scalar: {}, cdata: {} }}, ",
+                "rt::ElemRule {{ to: {}, names: {}, ns: {}, collection: {}, nullable: {}, scalar: {}, cdata: {}, when: &[{when}], raise: {} }}, ",
                 q(&e.member),
                 str_list(&e.names),
                 str_list(&e.accept),
                 e.collection || e.hooks.only,
                 nullable(&e.child),
                 matches!(e.child, Child::Scalar(_)),
-                e.cdata
+                e.cdata,
+                e.raise
             )
         })
         .collect();

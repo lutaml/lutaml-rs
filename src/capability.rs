@@ -242,7 +242,7 @@ pub static MODEL_DERIVED_ATTRIBUTE: RefusalClause = RefusalClause::new(
 );
 pub static MODEL_WHEN_ATTRIBUTE: RefusalClause = RefusalClause::new(
     "model.when-attribute",
-    "when_attribute partition rules are not implemented; use a declared discriminator (polymorphism)",
+    "when_attribute partition rules apply only to XML element and key-value mapping rules; other positions and combined keyed/custom spellings are not portable",
 );
 pub static MODEL_VALUE_MAP: RefusalClause = RefusalClause::new(
     "model.value-map",
@@ -822,10 +822,23 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         id: "model.when-attribute",
         area: CapabilityArea::Model,
         title: "when_attribute partitions",
-        status: CapabilityStatus::Refused,
-        clause: Some(&MODEL_WHEN_ATTRIBUTE),
-        evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs"],
-        scope: "Refused by name: Ruby partitions XML elements and key-value occurrences from live mapping rules, and the Ruby v2 LML exporter drops the declaration (its validator has no rule key), so the portable contract has no spelling yet; use a declared discriminator (polymorphism).",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &[
+            "src/contracts.rs",
+            "src/lml/validate/mapping.rs",
+            "src/plan/mod.rs",
+            "src/plan/xml.rs",
+            "src/portable/plan.rs",
+            "src/executor/hydrate.rs",
+            "src/executor/emit.rs",
+            "src/executor/xml.rs",
+            "src/codecs/mod.rs",
+            "src/xml/projection.rs",
+            "tests/when_attribute_parity.rs",
+            "docs/parity/model-formats.adoc",
+        ],
+        scope: "The portable LML v2 spelling is the expanded per-rule form (`when_attribute` maps wire attribute/key names to expected string values; `unmatched` is `drop` or `raise`). Validation, plan lowering and the native plan executor plus generated JSON/YAML/TOML/XML codecs partition XML element occurrences and key-value array/object items by sibling attribute values, claim the unclaimed complement for a plain rule sharing the wire name, re-emit the discriminator pairs unless the value's own mapping writes them, and refuse an unclaimed occurrence under `unmatched: raise` with UnknownDiscriminator. Ordered when_attribute interleaving and keyed/child-mapping combinations remain refused by name.",
         aliases: &["when-attribute", "when_attribute", "when-attribute-partition"],
     },
     CapabilityEntry {

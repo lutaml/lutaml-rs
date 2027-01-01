@@ -5,11 +5,12 @@ use super::{
     ScalarValue,
 };
 use crate::plan::{
-    AbsentAction, ChildMapPath, ChildMapPlan, KvRow, KvValueMap, Plan, PlanGraph, PlanId,
-    PolymorphicMap, Refusal, RefusalClause, ScalarType, ValueMapAction,
+    kv_partition_groups, AbsentAction, ChildMapPath, ChildMapPlan, KvPartitionGroup, KvRow,
+    KvValueMap, Plan, PlanGraph, PlanId, PolymorphicMap, Refusal, RefusalClause, ScalarType,
+    ValueMapAction,
 };
 use crate::value::{ObjectMap, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 /// A reference to a document node: borrowed from the caller's input tree, or
@@ -75,6 +76,9 @@ struct Frame<'p, 'a> {
     present_attributes: BTreeSet<String>,
     absent_rows: Vec<usize>,
     pending: Option<Pending<'a>>,
+    partition_group_of: Vec<Option<usize>>,
+    partition_groups: Vec<KvPartitionGroup>,
+    partition_values: BTreeMap<usize, Value>,
 }
 
 enum Step<'p, 'a> {
@@ -99,6 +103,7 @@ impl<'p, 'a> Frame<'p, 'a> {
                 plan_id: plan_id.clone(),
             });
         }
+        let (partition_group_of, partition_groups) = kv_partition_groups(rows);
         Ok(Self {
             plan_id,
             plan,
@@ -109,6 +114,9 @@ impl<'p, 'a> Frame<'p, 'a> {
             present_attributes: BTreeSet::new(),
             absent_rows: Vec::new(),
             pending: None,
+            partition_group_of,
+            partition_groups,
+            partition_values: BTreeMap::new(),
         })
     }
 
@@ -257,7 +265,86 @@ fn advance_frame<'p, 'a>(
             .to_owned();
         // A root mapping row (`root_mappings:`) reads the whole document as
         // its keyed map; the wire key is not looked up.
-        let document = if row.is_root_map() {
+        let filtered = if let Some(gid) = frame.partition_group_of[index] {
+            if !frame.partition_values.contains_key(&index) {
+                if let Some(source) = frame.document.child(&wire) {
+                    let rows = frame.rows;
+                    let group = frame.partition_groups[gid].clone();
+                    let value = source.value();
+                    let occurrences: Vec<&Value> = match value {
+                        Value::Array(items) => items.iter().collect(),
+                        other => vec![other],
+                    };
+                    if group.raise && !group.has_plain {
+                        let tested = partition_tested_names(rows, &group);
+                        for item in &occurrences {
+                            let claimed = group.rows.iter().any(|&ri| {
+                                let sibling = &rows[ri];
+                                sibling.is_partition()
+                                    && kv_item_matches_when(item, sibling.when_attribute())
+                            });
+                            if !claimed {
+                                return Err(ExecutionError::UnknownDiscriminator {
+                                    plan_id: frame.plan_id.clone(),
+                                    detail: kv_unmatched_detail(&wire, item, &tested),
+                                });
+                            }
+                        }
+                    }
+                    let mut computed = Vec::with_capacity(group.rows.len());
+                    for &ri in &group.rows {
+                        let sibling = &rows[ri];
+                        let filtered = if value.is_null() {
+                            Value::Null
+                        } else {
+                            let selected: Vec<Value> = if sibling.is_partition() {
+                                occurrences
+                                    .iter()
+                                    .filter(|item| {
+                                        kv_item_matches_when(item, sibling.when_attribute())
+                                    })
+                                    .map(|item| (*item).clone())
+                                    .collect()
+                            } else {
+                                occurrences
+                                    .iter()
+                                    .filter(|item| {
+                                        !group.rows.iter().any(|&si| {
+                                            let candidate = &rows[si];
+                                            candidate.is_partition()
+                                                && kv_item_matches_when(
+                                                    item,
+                                                    candidate.when_attribute(),
+                                                )
+                                        })
+                                    })
+                                    .map(|item| (*item).clone())
+                                    .collect()
+                            };
+                            if matches!(value, Value::Array(_)) {
+                                Value::Array(selected)
+                            } else if let Some(first) = selected.into_iter().next() {
+                                first
+                            } else if sibling.collection() {
+                                Value::Array(Vec::new())
+                            } else {
+                                Value::Null
+                            }
+                        };
+                        computed.push((ri, filtered));
+                    }
+                    for (ri, filtered) in computed {
+                        frame.partition_values.insert(ri, filtered);
+                    }
+                }
+            }
+            frame.partition_values.get(&index).cloned()
+        } else {
+            None
+        };
+        let document = if let Some(filtered) = filtered {
+            DocRef::Owned(Rc::new(filtered))
+        } else if row.is_root_map() {
             frame.document.clone()
         } else {
             let Some(document) = frame.document.child(&wire) else {
@@ -812,4 +899,79 @@ fn default_state(value: &Value) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// Whether a key-value occurrence satisfies every `when_attribute` pair: the
+/// item must be an object whose key carries the expected value under Ruby's
+/// `actual.to_s == expected.to_s` comparison.
+pub(crate) fn kv_item_matches_when(item: &Value, pairs: &BTreeMap<String, String>) -> bool {
+    let Some(object) = item.as_object() else {
+        return false;
+    };
+    pairs.iter().all(|(name, expected)| {
+        object
+            .get(name)
+            .and_then(ruby_wire_text)
+            .is_some_and(|actual| actual == *expected)
+    })
+}
+
+/// The Ruby `to_s` spelling of a non-nil wire value used by the discriminator
+/// comparison (`nil` never matches).
+fn ruby_wire_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.clone()),
+        Value::Bool(flag) => Some(flag.to_string()),
+        Value::Null => None,
+        other => Some(other.to_json_string()),
+    }
+}
+
+/// Discriminator keys tested by a partition group, in declaration order and
+/// without duplicates.
+fn partition_tested_names(rows: &[KvRow], group: &KvPartitionGroup) -> Vec<String> {
+    let mut tested: Vec<String> = Vec::new();
+    for &ri in &group.rows {
+        for name in rows[ri].when_attribute().keys() {
+            if !tested.contains(name) {
+                tested.push(name.clone());
+            }
+        }
+    }
+    tested
+}
+
+/// Ruby's `inspect` spelling of a wire value in the unclaimed-item diagnostic.
+fn ruby_inspect(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(format!(
+            "\"{}\"",
+            text.replace('\\', "\\\\").replace('"', "\\\"")
+        )),
+        Value::Number(number) => Some(number.clone()),
+        Value::Bool(flag) => Some(flag.to_string()),
+        Value::Null => None,
+        other => Some(other.to_json_string()),
+    }
+}
+
+/// The `unmatched: :raise` diagnostic Ruby raises as
+/// `Lutaml::Model::UnknownDiscriminatorError` for key-value formats.
+fn kv_unmatched_detail(wire: &str, item: &Value, tested: &[String]) -> String {
+    let object = item.as_object();
+    let values: Vec<String> = tested
+        .iter()
+        .filter_map(|name| {
+            let value = object?.get(name)?;
+            if matches!(value, Value::Null | Value::Bool(false)) {
+                return None;
+            }
+            Some(format!("{name}={}", ruby_inspect(value)?))
+        })
+        .collect();
+    format!(
+        "Item at <{wire}> ({}) is claimed by no rule: it matches no when_attribute discriminator and no plain rule shares the key. Cover the value, add a plain rule, or opt out with unmatched: :drop",
+        values.join(", ")
+    )
 }

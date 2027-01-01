@@ -4,11 +4,11 @@ use super::{
     ExecutionError, Executor, FieldValue, HydratedDocument, HydratedValue, NodeId, ScalarValue,
 };
 use crate::plan::{
-    ChildMapPath, ChildMapPlan, KvRow, KvValueMap, Plan, PlanGraph, Refusal, RenderNil,
-    ValueMapAction,
+    kv_partition_groups, ChildMapPath, ChildMapPlan, KvPartitionGroup, KvRow, KvValueMap, Plan,
+    PlanGraph, Refusal, RenderNil, ValueMapAction,
 };
 use crate::value::{ObjectMap, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) enum EmitItem {
     Model(NodeId),
@@ -39,6 +39,32 @@ struct EmitFrame<'p, 'd> {
     row_index: usize,
     output: ObjectMap,
     pending: Option<EmitPending>,
+    partition_group_of: Vec<Option<usize>>,
+    partition_groups: Vec<KvPartitionGroup>,
+    partition_done: BTreeSet<usize>,
+    partition_pending: Option<PartitionPending>,
+}
+
+enum PartitionItem {
+    Immediate(Value),
+    Model(NodeId),
+}
+
+struct PartitionStep {
+    rule: usize,
+    item: PartitionItem,
+}
+
+/// One `when_attribute` partition group being emitted: the rules' items merge
+/// under the shared wire key, each stamped with its rule's discriminator
+/// pairs unless the item already carries the key.
+struct PartitionPending {
+    wire: String,
+    steps: Vec<PartitionStep>,
+    cursor: usize,
+    in_flight_rule: Option<usize>,
+    built: Vec<Value>,
+    present: bool,
 }
 
 enum EmitStep {
@@ -59,6 +85,7 @@ impl<'p, 'd> EmitFrame<'p, 'd> {
                 plan_id,
                 detail: "plan has no key-value rows".into(),
             })?;
+        let (partition_group_of, partition_groups) = kv_partition_groups(rows);
         Ok(Self {
             node_id,
             plan,
@@ -67,10 +94,24 @@ impl<'p, 'd> EmitFrame<'p, 'd> {
             row_index: 0,
             output: ObjectMap::new(),
             pending: None,
+            partition_group_of,
+            partition_groups,
+            partition_done: BTreeSet::new(),
+            partition_pending: None,
         })
     }
 
     fn deliver_child(&mut self, value: Value) -> Result<(), ExecutionError> {
+        let rows = self.rows;
+        if let Some(partition) = self.partition_pending.as_mut() {
+            if let Some(rule) = partition.in_flight_rule.take() {
+                let stamped = stamp_discriminator(value, rows[rule].when_attribute());
+                partition.built.push(stamped);
+                partition.present = true;
+                partition.cursor += 1;
+                return Ok(());
+            }
+        }
         let Some(pending) = self.pending.as_mut() else {
             return Err(ExecutionError::UnsupportedRow {
                 plan_id: self.document.node(self.node_id).plan_id.clone(),
@@ -203,6 +244,40 @@ fn advance_emit_frame(
 ) -> Result<EmitStep, ExecutionError> {
     let _ = executor;
     loop {
+        let completed_partition = if let Some(partition) = frame.partition_pending.as_mut() {
+            let rows = frame.rows;
+            while partition.cursor < partition.steps.len() {
+                let step = &partition.steps[partition.cursor];
+                match &step.item {
+                    PartitionItem::Immediate(value) => {
+                        let value = value.clone();
+                        let stamped = stamp_discriminator(value, rows[step.rule].when_attribute());
+                        partition.built.push(stamped);
+                        partition.present = true;
+                        partition.cursor += 1;
+                    }
+                    PartitionItem::Model(node_id) => {
+                        let node_id = *node_id;
+                        partition.in_flight_rule = Some(step.rule);
+                        return Ok(EmitStep::NeedChild { node_id });
+                    }
+                }
+            }
+            Some((
+                partition.wire.clone(),
+                partition.present,
+                std::mem::take(&mut partition.built),
+            ))
+        } else {
+            None
+        };
+        if let Some((wire, present, built)) = completed_partition {
+            frame.partition_pending = None;
+            if present {
+                frame.output.insert(wire, Value::Array(built));
+            }
+            continue;
+        }
         if let Some(pending) = &mut frame.pending {
             while pending.cursor < pending.items.len() {
                 match &pending.items[pending.cursor] {
@@ -238,6 +313,25 @@ fn advance_emit_frame(
         let rows = frame.rows;
         let index = frame.row_index;
         let row = &rows[index];
+        if let Some(gid) = frame.partition_group_of.get(index).copied().flatten() {
+            frame.row_index += 1;
+            if frame.partition_done.contains(&gid) {
+                continue;
+            }
+            frame.partition_done.insert(gid);
+            let plan_id = frame.document.node(frame.node_id).plan_id.clone();
+            let group = frame.partition_groups[gid].clone();
+            let (present, steps) = partition_steps(frame, &group, &plan_id)?;
+            frame.partition_pending = Some(PartitionPending {
+                wire: group.wire,
+                steps,
+                cursor: 0,
+                in_flight_rule: None,
+                built: Vec::new(),
+                present,
+            });
+            continue;
+        }
         frame.row_index += 1;
         let plan_id = frame.document.node(frame.node_id).plan_id.clone();
         let value_map = row.parsed_value_map().map_err(|clause| {
@@ -259,62 +353,15 @@ fn advance_emit_frame(
                 ..
             } => {
                 let field = frame.document.node(frame.node_id).field(attribute);
-                let to_action = |state: &str| {
-                    value_map
-                        .as_ref()
-                        .and_then(|m: &KvValueMap| m.to_action(state))
-                };
-                match field {
-                    None | Some(FieldValue::Absent) => {
-                        if let Some(action) = to_action("omitted") {
-                            if let Some(value) = apply_value_map_to(action, *collection, None) {
-                                frame.output.insert(wire.clone(), value);
-                            }
-                        } else if let Some(value) = apply_render_nil(*render_nil, *collection) {
-                            frame.output.insert(wire.clone(), value);
-                        }
-                    }
-                    Some(FieldValue::Null) => {
-                        if let Some(action) = to_action("nil") {
-                            if let Some(value) =
-                                apply_value_map_to(action, *collection, Some(Value::Null))
-                            {
-                                frame.output.insert(wire.clone(), value);
-                            }
-                        } else if let Some(value) = apply_render_nil(*render_nil, *collection) {
-                            frame.output.insert(wire.clone(), value);
-                        }
-                    }
-                    Some(FieldValue::Value(HydratedValue::Null)) => {
-                        if let Some(action) = to_action("nil") {
-                            if let Some(value) =
-                                apply_value_map_to(action, *collection, Some(Value::Null))
-                            {
-                                frame.output.insert(wire.clone(), value);
-                            }
-                        } else if let Some(value) = apply_render_nil(*render_nil, *collection) {
-                            frame.output.insert(wire.clone(), value);
-                        }
-                    }
-                    Some(FieldValue::Value(value)) => {
-                        let emitted = convert_field_value(value, &plan_id)?;
-                        let is_empty = value_is_empty(&emitted);
-                        if is_empty {
-                            if let Some(action) = to_action("empty") {
-                                if let Some(value) =
-                                    apply_value_map_to(action, *collection, Some(emitted))
-                                {
-                                    frame.output.insert(wire.clone(), value);
-                                }
-                            } else if let Some(emitted) =
-                                apply_render_empty(*render_empty, emitted, true)
-                            {
-                                frame.output.insert(wire.clone(), emitted);
-                            }
-                        } else {
-                            frame.output.insert(wire.clone(), emitted);
-                        }
-                    }
+                if let Some(value) = scalar_row_value(
+                    field,
+                    *collection,
+                    *render_nil,
+                    *render_empty,
+                    value_map.as_ref(),
+                    &plan_id,
+                )? {
+                    frame.output.insert(wire.clone(), value);
                 }
             }
             KvRow::Model {
@@ -680,4 +727,184 @@ fn insert_nested_path(root: &mut ObjectMap, parts: &[String], value: Value) {
         }
     }
     current.insert(parts[parts.len() - 1].clone(), value);
+}
+
+/// The emitted wire value of one scalar row (or None when its render/value
+/// policy omits it). Shared by ordinary row emission and partition groups.
+fn scalar_row_value(
+    field: Option<&FieldValue>,
+    collection: bool,
+    render_nil: RenderNil,
+    render_empty: RenderNil,
+    value_map: Option<&KvValueMap>,
+    plan_id: &str,
+) -> Result<Option<Value>, ExecutionError> {
+    let to_action = |state: &str| value_map.and_then(|m| m.to_action(state));
+    match field {
+        None | Some(FieldValue::Absent) => {
+            if let Some(action) = to_action("omitted") {
+                Ok(apply_value_map_to(action, collection, None))
+            } else {
+                Ok(apply_render_nil(render_nil, collection))
+            }
+        }
+        Some(FieldValue::Null) | Some(FieldValue::Value(HydratedValue::Null)) => {
+            if let Some(action) = to_action("nil") {
+                Ok(apply_value_map_to(action, collection, Some(Value::Null)))
+            } else {
+                Ok(apply_render_nil(render_nil, collection))
+            }
+        }
+        Some(FieldValue::Value(value)) => {
+            let emitted = convert_field_value(value, plan_id)?;
+            let is_empty = value_is_empty(&emitted);
+            if is_empty {
+                if let Some(action) = to_action("empty") {
+                    Ok(apply_value_map_to(action, collection, Some(emitted)))
+                } else {
+                    Ok(apply_render_empty(render_empty, emitted, true))
+                }
+            } else {
+                Ok(Some(emitted))
+            }
+        }
+    }
+}
+
+/// Collect one partition group's emitted items in rule declaration order. Each
+/// rule keeps its own render policy; empty or nil values that its policy omits
+/// contribute nothing, while an empty collection it keeps marks the group
+/// present (Ruby emits the shared key as an empty array).
+fn partition_steps(
+    frame: &EmitFrame<'_, '_>,
+    group: &KvPartitionGroup,
+    plan_id: &str,
+) -> Result<(bool, Vec<PartitionStep>), ExecutionError> {
+    let rows = frame.rows;
+    let node = frame.document.node(frame.node_id);
+    let mut present = false;
+    let mut steps: Vec<PartitionStep> = Vec::new();
+    for &ri in &group.rows {
+        let row = &rows[ri];
+        let Some(attribute) = row.attribute() else {
+            continue;
+        };
+        let field = node.field(attribute);
+        let value_map = row.parsed_value_map().map_err(|clause| {
+            ExecutionError::Refusal(Refusal::UnsupportedShape {
+                plan: plan_id.to_owned(),
+                detail: "unsupported value_map entry".into(),
+                clause,
+            })
+        })?;
+        match row {
+            KvRow::Scalar {
+                collection,
+                render_nil,
+                render_empty,
+                ..
+            } => {
+                if let Some(value) = scalar_row_value(
+                    field,
+                    *collection,
+                    *render_nil,
+                    *render_empty,
+                    value_map.as_ref(),
+                    plan_id,
+                )? {
+                    push_partition_value(&mut steps, ri, value, &mut present);
+                }
+            }
+            KvRow::Model {
+                collection,
+                render_nil,
+                render_empty,
+                ..
+            } => match field.and_then(FieldValue::value) {
+                None | Some(HydratedValue::Null) => {
+                    if let Some(value) = apply_render_nil(*render_nil, *collection) {
+                        push_partition_value(&mut steps, ri, value, &mut present);
+                    }
+                }
+                Some(value) => {
+                    let items = build_model_items(value, *collection, plan_id)?;
+                    if *collection && items.is_empty() {
+                        if let Some(value) =
+                            apply_render_empty(*render_empty, Value::Array(Vec::new()), true)
+                        {
+                            push_partition_value(&mut steps, ri, value, &mut present);
+                        }
+                    } else {
+                        present = true;
+                        for item in items {
+                            match item {
+                                EmitItem::Model(node_id) => steps.push(PartitionStep {
+                                    rule: ri,
+                                    item: PartitionItem::Model(node_id),
+                                }),
+                                EmitItem::Immediate(value) => match value {
+                                    Value::Null => {}
+                                    other => steps.push(PartitionStep {
+                                        rule: ri,
+                                        item: PartitionItem::Immediate(other),
+                                    }),
+                                },
+                            }
+                        }
+                    }
+                }
+            },
+            _ => {
+                return Err(ExecutionError::UnsupportedRow {
+                    plan_id: plan_id.to_owned(),
+                    detail: "when_attribute partition rows must be scalar or model rows".into(),
+                })
+            }
+        }
+    }
+    Ok((present, steps))
+}
+
+/// Stamp a rule's discriminator pairs onto an emitted object item, keeping
+/// any key the item's own mapping already wrote (Ruby `kv_stamp_discriminator`).
+fn stamp_discriminator(value: Value, pairs: &BTreeMap<String, String>) -> Value {
+    if pairs.is_empty() {
+        return value;
+    }
+    let Value::Object(mut map) = value else {
+        return value;
+    };
+    for (name, expected) in pairs {
+        if map.get(name).is_none() {
+            map.insert(name.clone(), Value::String(expected.clone()));
+        }
+    }
+    Value::Object(map)
+}
+
+fn push_partition_value(
+    steps: &mut Vec<PartitionStep>,
+    rule: usize,
+    value: Value,
+    present: &mut bool,
+) {
+    match value {
+        Value::Null => {}
+        Value::Array(items) => {
+            *present = true;
+            for item in items {
+                steps.push(PartitionStep {
+                    rule,
+                    item: PartitionItem::Immediate(item),
+                });
+            }
+        }
+        other => {
+            *present = true;
+            steps.push(PartitionStep {
+                rule,
+                item: PartitionItem::Immediate(other),
+            });
+        }
+    }
 }

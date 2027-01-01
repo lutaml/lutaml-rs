@@ -122,6 +122,9 @@ fn custom_row() -> KvRow {
         render_default: false,
         custom: None,
         value_map: None,
+
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     }
 }
 

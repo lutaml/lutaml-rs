@@ -429,6 +429,32 @@ impl XmlRuleKind {
         matches!(self, Self::Unspecified)
     }
 }
+/// Ruby `unmatched:` policy of a `when_attribute` partition rule: an
+/// occurrence on the shared wire name that no rule claims is either dropped
+/// (the default) or refused with an unknown-discriminator diagnostic.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnmatchedPolicy {
+    #[default]
+    Drop,
+    Raise,
+}
+impl UnmatchedPolicy {
+    pub fn is_drop(&self) -> bool {
+        matches!(self, Self::Drop)
+    }
+
+    pub fn is_raise(&self) -> bool {
+        matches!(self, Self::Raise)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Drop => "drop",
+            Self::Raise => "raise",
+        }
+    }
+}
 /// Shared declarative rule shape: XML groups recursively carry full rules,
 /// while JSON/YAML rules carry ordered key aliases. Defaults retain old callers.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -467,6 +493,22 @@ pub struct XmlRule {
     /// A rule with `custom` may omit `to` (a hook-only rule: `to` is then empty).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom: Option<CustomSerialization>,
+    /// Ruby `when_attribute: { name => value }`: the rule claims only the
+    /// occurrences whose sibling attribute (XML) or object key (key-value)
+    /// carries every expected value. Several same-name rules partition the
+    /// occurrences; a rule without the pairs claims the unclaimed complement.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub when_attribute: BTreeMap<String, String>,
+    /// Policy for occurrences no `when_attribute` rule claims; absent is
+    /// Ruby's `:drop`.
+    #[serde(default, skip_serializing_if = "UnmatchedPolicy::is_drop")]
+    pub unmatched: UnmatchedPolicy,
+}
+impl XmlRule {
+    /// Whether the rule declares a `when_attribute` partition.
+    pub fn is_partition(&self) -> bool {
+        !self.when_attribute.is_empty()
+    }
 }
 /// `to` is the WRITE hook `(model, document)`, `from` the READ hook `(model, value)`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

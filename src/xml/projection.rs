@@ -3,6 +3,13 @@ use super::contract::{Field, Operation, Projection};
 use crate::contracts::*;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// The `when_attribute` refusal marker for non-portable XML shapes. The
+/// string keeps the stable clause id without importing the capability matrix
+/// (this module is also compiled standalone by the projection tests).
+fn when_attribute_refusal(detail: &str) -> String {
+    format!("refused clause model.when-attribute: {detail}")
+}
+
 fn error(id: &str, reason: ErrorReason, location: &str, detail: &str) -> Box<ContractError> {
     Box::new(ContractError {
         reason,
@@ -433,6 +440,8 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
                 render: None,
                 discriminator: None,
                 custom: None,
+                when_attribute: BTreeMap::new(),
+                unmatched: UnmatchedPolicy::Drop,
             })));
             continue;
         }
@@ -519,6 +528,26 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
                 "cdata on attribute",
             ));
         }
+        if !rule.when_attribute.is_empty() || !rule.unmatched.is_drop() {
+            if rule.kind != XmlRuleKind::Element {
+                return Err(error(
+                    id,
+                    ErrorReason::UnsupportedMapping,
+                    &location,
+                    &when_attribute_refusal("when_attribute applies only to XML element rules"),
+                ));
+            }
+            if rule.unmatched.is_raise() && rule.when_attribute.is_empty() {
+                return Err(error(
+                    id,
+                    ErrorReason::UnsupportedMapping,
+                    &format!("{location}/unmatched"),
+                    &when_attribute_refusal(
+                        "unmatched: raise requires a when_attribute declaration",
+                    ),
+                ));
+            }
+        }
         if let (Some(a), Some(b)) = (&rule.discriminator, &attribute.discriminator) {
             if a != b {
                 return Err(error(
@@ -551,6 +580,8 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
             render: rule.render.clone(),
             discriminator: selected.cloned(),
             custom: rule.custom.clone(),
+            when_attribute: rule.when_attribute.clone(),
+            unmatched: rule.unmatched,
         })));
     }
     for (index, group) in groups.iter().enumerate() {
@@ -561,6 +592,20 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
             Compositor::Sequence { .. } => Operation::Sequence(lowered),
             Compositor::Choice { .. } => Operation::Choice(lowered),
         });
+    }
+    let ordered_with_partitions = (mapping.ordered == Some(true)
+        || mapping.mixed_content == Some(true)
+        || mapping.root.as_ref().is_some_and(|root| root.mixed == Some(true)))
+        && operations.iter().any(|operation| {
+            matches!(operation, Operation::Field(field) if !field.when_attribute.is_empty())
+        });
+    if ordered_with_partitions {
+        return Err(error(
+            id,
+            ErrorReason::UnsupportedMapping,
+            &format!("{path}/rules"),
+            &when_attribute_refusal("ordered when_attribute interleaving has no portable codec"),
+        ));
     }
     if let Some(order) = &model.ordered_content {
         if attributes.contains_key("__lml_content") {

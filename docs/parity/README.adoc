@@ -25,14 +25,14 @@ directory: 40 type files and 19 format directories remain covered.
 `promotion_evidence` under the criteria below.
 
 |partial
-|92
+|93
 |Each names its open remainder and maps to a specific tracking issue in
 `tracking_issue`; builtin and restriction rows also link the open
 `builtin-follow-ups.adoc` card from `open_task`.
 
 |missing
-|1
-|`when-attribute` — maps to its specific tracking issue.
+|0
+|(none)
 
 |ruby-host-only
 |16
@@ -44,8 +44,8 @@ directory: 40 type files and 19 format directories remain covered.
 denominator; `transforms.ruby-proc` has no tracking issue.
 |===
 
-Total: 115 features. The 93 partial and missing rows are mapped to the
-specific capability issues #113–#136 and #138–#160; #106 is a consumer
+Total: 115 features. The 93 partial rows are mapped to the specific
+capability issues #113–#136, #138–#160 and #217; #106 is a consumer
 integration request (external `model_schema.json` lowering) and has no
 inventory row. See <<tracking-issue-map>> for the issue-to-feature mapping.
 
@@ -417,7 +417,9 @@ not a parity-inventory feature.
 
 |#131
 |`when-attribute`
-|`when_attribute` refusal, `model-formats.adoc`.
+|`when_attribute` per-rule LML spelling, plan executor and generated codecs
+(`partial`; ordered/keyed combinations refuse; tracked by #217),
+`model-formats.adoc`.
 
 |#132
 |`value-map`, `transforms`

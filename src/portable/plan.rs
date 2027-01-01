@@ -315,7 +315,9 @@ fn default_rules(model: &ModelDocument) -> Vec<KeyRule> {
 
 fn rules_for_format(model: &ModelDocument, format: PlanFormat) -> Vec<KeyRule> {
     let mapping = match format {
-        PlanFormat::Json | PlanFormat::Jsonl => model.mappings.json.as_ref(),
+        // Hash shares the JSON mapping (Ruby's derived Hash mapping is
+        // collapsed into the json twin by the exporter).
+        PlanFormat::Json | PlanFormat::Jsonl | PlanFormat::Hash => model.mappings.json.as_ref(),
         PlanFormat::Yaml | PlanFormat::Yamls => model.mappings.yaml.as_ref(),
         PlanFormat::Toml => model.mappings.toml.as_ref(),
         _ => None,
@@ -367,6 +369,30 @@ fn xml_rule_names(rule: &XmlRule) -> Vec<String> {
     }
 }
 
+fn when_attribute_refusal(
+    id: &str,
+    attribute: &str,
+    location: &str,
+    detail: impl AsRef<str>,
+) -> Box<ContractError> {
+    failure(
+        ErrorReason::UnsupportedMapping,
+        Some(id),
+        Some(attribute),
+        location,
+        crate::capability::clause_detail(&crate::capability::MODEL_WHEN_ATTRIBUTE, detail),
+    )
+}
+
+fn rule_declares_when_attribute(rule: &XmlRule) -> bool {
+    !rule.when_attribute.is_empty()
+        || !rule.unmatched.is_drop()
+        || rule
+            .members
+            .as_deref()
+            .is_some_and(|members| members.iter().any(rule_declares_when_attribute))
+}
+
 fn compile_xml_rules(
     id: &str,
     model: &ModelDocument,
@@ -390,6 +416,14 @@ fn compile_xml_rules(
             continue;
         }
         if rule.kind == XmlRuleKind::AnyAttribute {
+            if rule_declares_when_attribute(rule) {
+                return Err(when_attribute_refusal(
+                    id,
+                    &rule.to,
+                    "/mappings/xml",
+                    "when_attribute applies only to XML element rules",
+                ));
+            }
             rows.push(XmlRow {
                 kind: XmlRowKind::WildcardAny,
                 attribute: (!rule.to.is_empty()).then(|| rule.to.clone()),
@@ -401,6 +435,14 @@ fn compile_xml_rules(
         let is_attribute = rule.kind == XmlRuleKind::Attribute;
         let ns = xml_namespace_form(rule, mapping, is_attribute);
         if rule.kind == XmlRuleKind::Content {
+            if rule_declares_when_attribute(rule) {
+                return Err(when_attribute_refusal(
+                    id,
+                    &rule.to,
+                    "/mappings/xml",
+                    "when_attribute applies only to XML element rules",
+                ));
+            }
             let Some(attribute) = model.attributes.iter().find(|a| a.name == rule.to) else {
                 return Err(failure(
                     ErrorReason::DanglingReference,
@@ -439,6 +481,14 @@ fn compile_xml_rules(
             ));
         };
         if rule.to.is_empty() {
+            if rule_declares_when_attribute(rule) {
+                return Err(when_attribute_refusal(
+                    id,
+                    &rule.to,
+                    "/mappings/xml",
+                    "when_attribute applies only to XML element rules",
+                ));
+            }
             // Hook-only rule: keep a placeholder row so the refusal gate
             // reports the hook by name.
             rows.push(XmlRow {
@@ -452,6 +502,14 @@ fn compile_xml_rules(
         }
         let collection = !matches!(attribute.collection, Collection::Scalar(_));
         if is_attribute {
+            if rule_declares_when_attribute(rule) {
+                return Err(when_attribute_refusal(
+                    id,
+                    &attribute.name,
+                    "/mappings/xml",
+                    "when_attribute applies only to XML element rules",
+                ));
+            }
             let value_type = match &attribute.value_type {
                 TypeRef::Builtin { name } => Some(ScalarType::Builtin(name.clone())),
                 TypeRef::Value { id } => Some(ScalarType::Custom(id.clone())),
@@ -494,6 +552,8 @@ fn compile_xml_rules(
                 ns,
                 custom: rule.custom.clone(),
                 cdata: rule.cdata,
+                when_attribute: rule.when_attribute.clone(),
+                unmatched: rule.unmatched,
                 ..XmlRow::default()
             });
             continue;
@@ -506,6 +566,8 @@ fn compile_xml_rules(
                 ns,
                 collection,
                 cdata: rule.cdata,
+                when_attribute: rule.when_attribute.clone(),
+                unmatched: rule.unmatched,
                 ..XmlRow::default()
             });
             continue;
@@ -520,6 +582,8 @@ fn compile_xml_rules(
                     ns,
                     collection,
                     cdata: rule.cdata,
+                    when_attribute: rule.when_attribute.clone(),
+                    unmatched: rule.unmatched,
                     ..XmlRow::default()
                 });
             }
@@ -537,6 +601,8 @@ fn compile_xml_rules(
                     collection,
                     custom: rule.custom.clone(),
                     cdata: rule.cdata,
+                    when_attribute: rule.when_attribute.clone(),
+                    unmatched: rule.unmatched,
                     ..XmlRow::default()
                 });
             }
@@ -554,6 +620,8 @@ fn compile_xml_rules(
                     collection,
                     custom: rule.custom.clone(),
                     cdata: rule.cdata,
+                    when_attribute: rule.when_attribute.clone(),
+                    unmatched: rule.unmatched,
                     ..XmlRow::default()
                 });
             }
@@ -633,6 +701,24 @@ fn compile_xml_model(id: &str, model: &ModelDocument) -> ContractResult<Plan> {
     };
     let mut rows = Vec::new();
     let mut order_names = Vec::new();
+    let ordered_mapping = mapping.ordered == Some(true)
+        || mapping.mixed_content == Some(true)
+        || mapping.root.as_ref().and_then(|root| root.mixed) == Some(true)
+        || mapping.sequence.is_some();
+    if ordered_mapping
+        && (mapping.rules.iter().any(rule_declares_when_attribute)
+            || mapping
+                .sequence
+                .as_deref()
+                .is_some_and(|groups| groups.iter().any(rule_declares_when_attribute)))
+    {
+        return Err(when_attribute_refusal(
+            id,
+            "",
+            "/mappings/xml",
+            "ordered when_attribute interleaving has no portable plan",
+        ));
+    }
     compile_xml_rules(
         id,
         model,
@@ -962,7 +1048,7 @@ fn class_level_polymorphic_map(
         return Ok(None);
     };
     let mapping = match format {
-        PlanFormat::Json => child.mappings.json.as_ref(),
+        PlanFormat::Json | PlanFormat::Hash => child.mappings.json.as_ref(),
         PlanFormat::Yaml => child.mappings.yaml.as_ref(),
         PlanFormat::Toml => child.mappings.toml.as_ref(),
         _ => None,
@@ -1023,7 +1109,9 @@ fn compile_model(
         return compile_xml_model(id, model);
     }
     let mapping = match format {
-        PlanFormat::Json | PlanFormat::Jsonl => model.mappings.json.as_ref(),
+        // Hash shares the JSON mapping (Ruby's derived Hash mapping is
+        // collapsed into the json twin by the exporter).
+        PlanFormat::Json | PlanFormat::Jsonl | PlanFormat::Hash => model.mappings.json.as_ref(),
         PlanFormat::Yaml | PlanFormat::Yamls => model.mappings.yaml.as_ref(),
         PlanFormat::Toml => model.mappings.toml.as_ref(),
         _ => None,
@@ -1086,9 +1174,29 @@ fn compile_model(
             "root mapping cannot be combined with other mappings",
         ));
     }
+    if (mapping_keyed.is_some() || has_rule_root)
+        && rules
+            .iter()
+            .any(|rule| rule.is_partition() || !rule.unmatched.is_drop())
+    {
+        return Err(when_attribute_refusal(
+            id,
+            "",
+            "/mappings",
+            "when_attribute cannot be combined with keyed/child mappings",
+        ));
+    }
     let mut rows = Vec::with_capacity(rules.len());
     for (index, rule) in rules.iter().enumerate() {
         let wire = rule.key.first().cloned().unwrap_or_else(|| rule.to.clone());
+        if (rule.is_partition() || !rule.unmatched.is_drop()) && rule.custom.is_some() {
+            return Err(when_attribute_refusal(
+                id,
+                &rule.to,
+                "/mappings",
+                "when_attribute cannot be combined with custom with:/delegate hooks in key-value mappings",
+            ));
+        }
         if rule.to.is_empty() {
             // Hook-only rule (`custom` without `to`): a placeholder row carrying
             // the hook names so the plan refusal gate reports it by name.
@@ -1106,6 +1214,8 @@ fn compile_model(
                 render_default: false,
                 custom: rule.custom.clone(),
                 value_map: None,
+                when_attribute: Default::default(),
+                unmatched: Default::default(),
             });
             continue;
         }
@@ -1168,6 +1278,14 @@ fn compile_model(
             None
         };
         if let Some(descriptor) = descriptor {
+            if rule.is_partition() || !rule.unmatched.is_drop() {
+                return Err(when_attribute_refusal(
+                    id,
+                    &attribute.name,
+                    "/mappings",
+                    "when_attribute cannot be combined with keyed/child mappings",
+                ));
+            }
             rows.push(keyed_row(KeyedRowSpec {
                 id,
                 bundle,
@@ -1241,6 +1359,8 @@ fn compile_model(
                     render_default: false,
                     custom: rule.custom.clone(),
                     value_map: None,
+                    when_attribute: rule.when_attribute.clone(),
+                    unmatched: rule.unmatched,
                 });
             }
             TypeRef::Builtin { name } => {
@@ -1257,6 +1377,8 @@ fn compile_model(
                     render_default: false,
                     custom: rule.custom.clone(),
                     value_map: None,
+                    when_attribute: rule.when_attribute.clone(),
+                    unmatched: rule.unmatched,
                 });
             }
             TypeRef::Value { id: type_id } => {
@@ -1273,6 +1395,8 @@ fn compile_model(
                     render_default: false,
                     custom: rule.custom.clone(),
                     value_map: None,
+                    when_attribute: rule.when_attribute.clone(),
+                    unmatched: rule.unmatched,
                 });
             }
             TypeRef::Union { .. } => {
@@ -1416,7 +1540,13 @@ impl PortableRuntime {
         })?;
         self.executor()
             .hydrate(graph, model_id, input)
-            .map_err(execution_error)
+            .map_err(|error| {
+                let mut failure = execution_error(error);
+                if failure.format.is_none() {
+                    failure.format = Some(format.as_str().to_owned());
+                }
+                failure
+            })
     }
 
     pub fn hydrate_json(&self, model_id: &str, input: &str) -> ContractResult<HydratedDocument> {
@@ -1452,7 +1582,13 @@ impl PortableRuntime {
         })?;
         self.executor()
             .emit(graph, model_id, document)
-            .map_err(execution_error)
+            .map_err(|error| {
+                let mut failure = execution_error(error);
+                if failure.format.is_none() {
+                    failure.format = Some(format.as_str().to_owned());
+                }
+                failure
+            })
     }
 
     pub fn emit_json(&self, document: &HydratedDocument) -> ContractResult<String> {

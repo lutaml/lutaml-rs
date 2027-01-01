@@ -61,8 +61,14 @@ pub(super) fn emit_writer(out: &mut String, p: &Plan) {
     let elems: String = elems_w
         .iter()
         .map(|e| {
+            let when = e
+                .when
+                .iter()
+                .map(|(name, value)| format!("({}, {})", q(name), q(value)))
+                .collect::<Vec<_>>()
+                .join(", ");
             format!(
-                "rt::WElem {{ to: {}, name: {}, ns: {}, collection: {}, cdata: {}, nil: {}, empty: {} }}, ",
+                "rt::WElem {{ to: {}, name: {}, ns: {}, collection: {}, cdata: {}, nil: {}, empty: {}, when: &[{when}] }}, ",
                 q(&e.member),
                 q(&e.names[0]),
                 ns_lit(&e.out),

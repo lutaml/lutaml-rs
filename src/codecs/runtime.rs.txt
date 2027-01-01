@@ -211,3 +211,96 @@ fn read_json_lines<T>(
     }
     Ok(models)
 }
+
+// ---- lutaml#88 when_attribute partition helpers (key-value formats) ----
+#[allow(dead_code)]
+fn when_text(value:&Value)->Option<String>{ match value {
+    Value::String(s)=>Some(s.clone()),
+    Value::Number(n)=>Some(n.to_string()),
+    Value::Bool(b)=>Some(if *b{"true".into()}else{"false".into()}),
+    Value::Null=>None,
+    other=>Some(other.to_string()),
+} }
+#[allow(dead_code)]
+fn when_item_matches(item:&Value,pairs:&[(&str,&str)])->bool{
+    let Value::Object(o)=item else { return false; };
+    pairs.iter().all(|(k,v)| o.get(*k).and_then(when_text).as_deref()==Some(*v))
+}
+#[allow(dead_code)]
+fn when_inspect(value:&Value)->Option<String>{ match value {
+    Value::String(s)=>Some(format!("\"{}\"",s.replace('\\',"\\\\").replace('"',"\\\""))),
+    Value::Number(n)=>Some(n.to_string()),
+    Value::Bool(b)=>Some(b.to_string()),
+    Value::Null=>None,
+    other=>Some(other.to_string()),
+} }
+#[allow(dead_code)]
+fn when_unmatched(id:&str,wire:&str,item:&Value,tested:&[&str])->Box<ContractError>{
+    let values:Vec<String>=tested.iter().filter_map(|name|{
+        let o=item.as_object()?;
+        let v=o.get(*name)?;
+        if matches!(v,Value::Null|Value::Bool(false)){return None;}
+        Some(format!("{name}={}",when_inspect(v)?))
+    }).collect();
+    failure(ErrorReason::UnknownDiscriminator,id,"","/input",format!("Item at <{wire}> ({}) is claimed by no rule: it matches no when_attribute discriminator and no plain rule shares the key. Cover the value, add a plain rule, or opt out with unmatched: :drop",values.join(", ")))
+}
+#[allow(dead_code)]
+fn when_filter(value:Value,pairs:&[(&str,&str)],discriminators:&[&[(&str,&str)]],collection:bool)->Value{
+    if value.is_null(){return Value::Null;}
+    match value {
+        Value::Array(items)=>{
+            let selected:Vec<Value>=items.into_iter().filter(|item| if pairs.is_empty(){!discriminators.iter().any(|d|when_item_matches(item,d))}else{when_item_matches(item,pairs)}).collect();
+            Value::Array(selected)
+        }
+        other=>{
+            let keep=if pairs.is_empty(){!discriminators.iter().any(|d|when_item_matches(&other,d))}else{when_item_matches(&other,pairs)};
+            if keep{other}else if collection{Value::Array(Vec::new())}else{Value::Null}
+        }
+    }
+}
+#[allow(dead_code)]
+fn when_check_unclaimed(id:&str,wire:&str,value:&Value,pairs_all:&[&[(&str,&str)]],tested:&[&str])->ContractResult<()>{
+    let items:Vec<&Value>=match value{Value::Array(a)=>a.iter().collect(),other=>vec![other]};
+    for item in items{
+        if !pairs_all.iter().any(|p|when_item_matches(item,p)){
+            return Err(when_unmatched(id,wire,item,tested));
+        }
+    }
+    Ok(())
+}
+#[allow(dead_code)]
+fn when_stamp(mut item:Value,pairs:&[(&str,&str)])->Value{
+    if let Value::Object(ref mut o)=item{
+        for (k,v) in pairs{
+            if !o.contains_key(*k){o.insert((*k).to_string(),Value::String((*v).to_string()));}
+        }
+    }
+    item
+}
+#[allow(dead_code)]
+fn when_merge(items:&mut Vec<Value>,value:Value,pairs:&[(&str,&str)]){
+    match value{
+        Value::Null=>{}
+        Value::Array(values)=>{for v in values{items.push(when_stamp(v,pairs));}}
+        other=>items.push(when_stamp(other,pairs)),
+    }
+}
+
+// Remove partition discriminator keys the child model does not map before the
+// child decode runs (Ruby ignores them as complement residue). Keys the child
+// maps stay so the value's own mapping keeps precedence.
+#[allow(dead_code)]
+fn when_strip(value: Value, keys: &[&str]) -> Value {
+    fn strip(mut value: Value, keys: &[&str]) -> Value {
+        if let Value::Object(ref mut object) = value {
+            for key in keys {
+                object.remove(*key);
+            }
+        }
+        value
+    }
+    match value {
+        Value::Array(items) => Value::Array(items.into_iter().map(|item| strip(item, keys)).collect()),
+        other => strip(other, keys),
+    }
+}

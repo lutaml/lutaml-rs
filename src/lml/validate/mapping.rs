@@ -148,6 +148,8 @@ fn rule(n: &Node, names: &BTreeSet<&str>, at: &str, xml: bool) -> ContractResult
             "root_mappings",
             "polymorphic_map",
             "custom",
+            "when_attribute",
+            "unmatched",
         ],
         at,
     )?;
@@ -210,6 +212,109 @@ fn rule(n: &Node, names: &BTreeSet<&str>, at: &str, xml: bool) -> ContractResult
     for key in ["child_mappings", "root_mappings"] {
         if let Some(value) = n.get(key) {
             object(value, &pointer(at, key))?;
+        }
+    }
+    when_attribute(n, at, xml)?;
+    Ok(())
+}
+
+/// Ruby `when_attribute:`/`unmatched:` partition declaration (lutaml#88).
+///
+/// The canonical LML v2 spelling is the expanded per-rule form Ruby's DSL
+/// produces: `when_attribute` maps non-empty wire attribute/key names to
+/// expected string values (several pairs are AND); `unmatched` is `drop`
+/// (default) or `raise`, and only an XML element or key-value rule may carry
+/// either declaration. Non-portable combinations refuse by name.
+fn when_attribute(n: &Node, at: &str, xml: bool) -> ContractResult<()> {
+    let kind = n.get("kind").and_then(Node::string);
+    let pairs = n.get("when_attribute");
+    if let Some(node) = pairs {
+        let at_pairs = pointer(at, "when_attribute");
+        let entries = object(node, &at_pairs)?;
+        if entries.is_empty() {
+            return Err(failure(
+                ErrorReason::UnsupportedMapping,
+                &at_pairs,
+                "when_attribute must declare at least one attribute/value pair",
+            ));
+        }
+        for (name, value) in entries {
+            if name.is_empty() || !matches!(value, Node::String(_)) {
+                return Err(invalid(
+                    &pointer(&at_pairs, name),
+                    "when_attribute maps non-empty attribute names to string values",
+                ));
+            }
+        }
+        if xml && kind.is_some_and(|kind| kind != "element") {
+            return Err(failure(
+                ErrorReason::UnsupportedMapping,
+                &at_pairs,
+                crate::capability::clause_detail(
+                    &crate::capability::MODEL_WHEN_ATTRIBUTE,
+                    "when_attribute applies only to XML element rules",
+                ),
+            ));
+        }
+    }
+    if let Some(node) = n.get("unmatched") {
+        let at_unmatched = pointer(at, "unmatched");
+        let value = match node.string() {
+            Some(value @ ("drop" | "raise")) => value,
+            _ => {
+                return Err(failure(
+                    ErrorReason::UnsupportedMapping,
+                    &at_unmatched,
+                    "unmatched must be drop or raise",
+                ))
+            }
+        };
+        if xml && kind.is_some_and(|kind| kind != "element") {
+            return Err(failure(
+                ErrorReason::UnsupportedMapping,
+                &at_unmatched,
+                crate::capability::clause_detail(
+                    &crate::capability::MODEL_WHEN_ATTRIBUTE,
+                    "unmatched applies only to XML element rules",
+                ),
+            ));
+        }
+        let has_pairs = pairs
+            .and_then(Node::object)
+            .is_some_and(|entries| !entries.is_empty());
+        if value == "raise" && !has_pairs {
+            return Err(failure(
+                ErrorReason::UnsupportedMapping,
+                &at_unmatched,
+                "unmatched: raise requires a when_attribute declaration",
+            ));
+        }
+    }
+    let has_pairs = pairs
+        .and_then(Node::object)
+        .is_some_and(|entries| !entries.is_empty());
+    if has_pairs && !xml {
+        if n.get("custom").is_some() {
+            return Err(failure(
+                ErrorReason::UnsupportedMapping,
+                &pointer(at, "when_attribute"),
+                crate::capability::clause_detail(
+                    &crate::capability::MODEL_WHEN_ATTRIBUTE,
+                    "when_attribute cannot be combined with custom with:/delegate hooks in key-value mappings",
+                ),
+            ));
+        }
+        for key in ["child_mappings", "root_mappings"] {
+            if n.get(key).is_some() {
+                return Err(failure(
+                    ErrorReason::UnsupportedMapping,
+                    &pointer(at, "when_attribute"),
+                    crate::capability::clause_detail(
+                        &crate::capability::MODEL_WHEN_ATTRIBUTE,
+                        "when_attribute cannot be combined with keyed/child mappings",
+                    ),
+                ));
+            }
         }
     }
     Ok(())
@@ -407,6 +512,11 @@ pub(super) fn key_mapping(n: &Node, names: &BTreeSet<&str>, at: &str) -> Contrac
             object(value, &pointer(at, key))?;
         }
     }
+    let keyed_descriptor = ["root_mappings", "child_mappings"].iter().any(|key| {
+        n.get(key)
+            .and_then(Node::object)
+            .is_some_and(|entries| !entries.is_empty())
+    });
     if let Some(rules) = n.get("rules") {
         for (i, r) in array(rules, &pointer(at, "rules"))?.iter().enumerate() {
             let loc = format!("{at}/rules/{i}");
@@ -415,6 +525,20 @@ pub(super) fn key_mapping(n: &Node, names: &BTreeSet<&str>, at: &str) -> Contrac
                 e.attribute = r.get("to").and_then(Node::string).map(str::to_owned);
                 e
             })?;
+            if keyed_descriptor
+                && r.get("when_attribute")
+                    .and_then(Node::object)
+                    .is_some_and(|entries| !entries.is_empty())
+            {
+                return Err(failure(
+                    ErrorReason::UnsupportedMapping,
+                    &pointer(&loc, "when_attribute"),
+                    crate::capability::clause_detail(
+                        &crate::capability::MODEL_WHEN_ATTRIBUTE,
+                        "when_attribute cannot be combined with keyed/child mappings",
+                    ),
+                ));
+            }
         }
         any_attribute_rules(rules.array().unwrap_or(&[]), &BTreeSet::new(), at, false)?;
     }
