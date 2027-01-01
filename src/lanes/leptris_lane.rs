@@ -458,7 +458,7 @@ impl HydrationLane for LeptrisLane {
         plan_id: &str,
         input: &[u8],
     ) -> Result<HydratedDocument, ExecutionError> {
-        gate_lane(executor, graph, plan_id)?;
+        gate_lane(executor, graph, plan_id, crate::host::HostDirection::Read)?;
         let document = parse_sax(input).map_err(|error| match error {
             ExecutionError::InvalidInput { detail } => {
                 fallback(plan_id, format!("xml parse failed: {detail}"))
@@ -486,7 +486,7 @@ impl EmissionLane for LeptrisLane {
         plan_id: &str,
         document: &HydratedDocument,
     ) -> Result<Vec<u8>, ExecutionError> {
-        gate_lane(executor, graph, plan_id)?;
+        gate_lane(executor, graph, plan_id, crate::host::HostDirection::Write)?;
         let neutral = executor.emit(graph, plan_id, document)?;
         let xml_document = XmlDocument::from_value(&neutral)?;
         serialize_document(&xml_document)

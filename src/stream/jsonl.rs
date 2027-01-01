@@ -35,7 +35,13 @@ pub fn jsonl_reader<'a, R: BufRead>(
     reader: R,
     options: StreamOptions,
 ) -> Result<JsonlReader<'a, R>, StreamError> {
-    check_plan(executor, graph, plan_id, PlanFormat::Jsonl)?;
+    check_plan(
+        executor,
+        graph,
+        plan_id,
+        PlanFormat::Jsonl,
+        crate::host::HostDirection::Read,
+    )?;
     Ok(JsonlReader {
         executor,
         graph,
@@ -56,7 +62,13 @@ pub fn jsonl_reader_with_warnings<'a, R: BufRead>(
     options: StreamOptions,
     warn: &'a mut dyn FnMut(&str),
 ) -> Result<JsonlReader<'a, R>, StreamError> {
-    check_plan(executor, graph, plan_id, PlanFormat::Jsonl)?;
+    check_plan(
+        executor,
+        graph,
+        plan_id,
+        PlanFormat::Jsonl,
+        crate::host::HostDirection::Read,
+    )?;
     Ok(JsonlReader {
         executor,
         graph,
@@ -202,7 +214,13 @@ pub fn jsonl_writer<'a, W: Write>(
     writer: W,
     options: StreamOptions,
 ) -> Result<JsonlWriter<'a, W>, StreamError> {
-    check_plan(executor, graph, plan_id, PlanFormat::Jsonl)?;
+    check_plan(
+        executor,
+        graph,
+        plan_id,
+        PlanFormat::Jsonl,
+        crate::host::HostDirection::Write,
+    )?;
     Ok(JsonlWriter {
         executor,
         graph,

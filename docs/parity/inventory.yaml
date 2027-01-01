@@ -601,8 +601,8 @@ features:
     status: "ruby-host-only"
     open_task: "builtin-follow-ups.adoc#scalar"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/125"
-    scope: "Ruby Type::Reference resolves model instances through Lutaml::Model::Store and carries `ref: [model, key]` attribute metadata. LML v2 has no declarative reference attribute (the portable materializer refuses attribute-level reference), and the Rust contract exposes reference targets only as string key passthrough. Store registration/resolution is a Ruby host mechanism tracked by library.store; no portable reference declaration exists."
-    rust_evidence: ["src/contracts.rs", "src/executor/cast.rs", "src/values/lexical.rs", "src/portable/mod.rs", "tests/plan_executor.rs", "tests/values.rs"]
+    scope: "Ruby Type::Reference resolves model instances through Lutaml::Model::Store and carries `ref: [model, key]` attribute metadata. LML v2 has no declarative reference attribute (the portable materializer refuses attribute-level reference), and the Rust contract exposes reference targets only as string key passthrough. Store registration/resolution is a Ruby host mechanism tracked by library.store; no portable reference declaration exists. Host bridge (#228): the host.reference callback contract (HostCall::reference_resolve carrying the target model id in context and the key in value) resolves a reference through a registered host handler; unhandled calls refuse with clause model.type-reference."
+    rust_evidence: ["src/contracts.rs", "src/executor/cast.rs", "src/values/lexical.rs", "src/portable/mod.rs", "src/host.rs", "src/capability.rs", "tests/plan_executor.rs", "tests/values.rs", "tests/host_bridge.rs"]
 
   - id: "type.string"
     area: "types"
@@ -697,8 +697,8 @@ features:
     status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
-    scope: "Ruby class allocation guard, not a portable value type."
-    rust_evidence: []
+    scope: "Ruby class allocation guard, not a portable value type. Host bridge (#228): explicit host boundary with no callback; addressing it as a portable feature refuses with clause type.uninitialized-class-guard (host.class-allocation-guard capability atom)."
+    rust_evidence: ["src/host.rs", "src/capability.rs", "tests/host_bridge.rs"]
 
   - id: "type.uri"
     area: "types"
@@ -864,8 +864,8 @@ features:
     status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/141"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/141"
-    scope: "Custom collection classes whose behavior lives in Ruby methods require the Ruby host; keyed child-map/RootMap bespoke collection callbacks (Ruby collection classes and instance mappings) are classified ruby-host-only while the declarative child_mappings/root_mappings plan rows execute natively."
-    rust_evidence: ["src/generator/mod.rs"]
+    scope: "Custom collection classes whose behavior lives in Ruby methods require the Ruby host; keyed child-map/RootMap bespoke collection callbacks (Ruby collection classes and instance mappings) are classified ruby-host-only while the declarative child_mappings/root_mappings plan rows execute natively. Host bridge (#228): the host.collection callback contract (HostCall::collection_operation keyed by model, attribute and operation) dispatches custom collection operations; unhandled calls refuse with clause model.custom-collection."
+    rust_evidence: ["src/generator/mod.rs", "src/host.rs", "src/capability.rs", "tests/host_bridge.rs"]
 
   - id: "consolidation"
     area: "consolidation"
@@ -873,8 +873,8 @@ features:
     status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/139"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/139"
-    scope: "Consolidation maps attach to Ruby Collection subclasses and use Ruby group models, gather rules and dispatch blocks; there is no portable LML declaration, and consolidation members refuse by clause model.consolidation."
-    rust_evidence: ["src/lml/validate/mod.rs", "src/capability.rs", "tests/model_semantics_parity.rs"]
+    scope: "Consolidation maps attach to Ruby Collection subclasses and use Ruby group models, gather rules and dispatch blocks; there is no portable LML declaration, and consolidation members refuse by clause model.consolidation. Host bridge (#228): the host.consolidation callback contract dispatches group/dispatch operations through an installed HostBridge; unhandled calls refuse with clause model.consolidation."
+    rust_evidence: ["src/lml/validate/mod.rs", "src/capability.rs", "src/host.rs", "tests/model_semantics_parity.rs", "tests/host_bridge.rs"]
 
   - id: "organization"
     area: "consolidation"
@@ -882,8 +882,8 @@ features:
     status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/139"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/139"
-    scope: "Collection organization metadata names a Ruby Collection class attribute and group class; it requires Rails collection classes and refuses by clause model.organization."
-    rust_evidence: ["src/lml/validate/mod.rs", "src/capability.rs", "tests/model_semantics_parity.rs"]
+    scope: "Collection organization metadata names a Ruby Collection class attribute and group class; it requires Rails collection classes and refuses by clause model.organization. Host bridge (#228): the host.organization callback contract dispatches organization operations through an installed HostBridge; unhandled calls refuse with clause model.organization."
+    rust_evidence: ["src/lml/validate/mod.rs", "src/capability.rs", "src/host.rs", "tests/model_semantics_parity.rs", "tests/host_bridge.rs"]
 
   - id: "imperative-element-order"
     area: "xml"
@@ -891,8 +891,8 @@ features:
     status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/142"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/142"
-    scope: "Imperative element_order methods and ordered callbacks have no declarative form and refuse by clause model.imperative-element-order; declarative ordered_content (member __lml_content version 1) is the portable token representation and is validated separately under model.ordered-content."
-    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "src/lml/mod.rs", "src/capability.rs", "tests/model_semantics_parity.rs", "tests/xml_runtime.rs"]
+    scope: "Imperative element_order methods and ordered callbacks have no declarative form and refuse by clause model.imperative-element-order; declarative ordered_content (member __lml_content version 1) is the portable token representation and is validated separately under model.ordered-content. Host bridge (#228): the host.imperative-element-order callback contract dispatches ordered callbacks keyed by model, attribute and operation; unhandled calls refuse with clause model.imperative-element-order."
+    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "src/lml/mod.rs", "src/capability.rs", "src/host.rs", "tests/model_semantics_parity.rs", "tests/xml_runtime.rs", "tests/host_bridge.rs"]
 
   - id: "polymorphism"
     area: "polymorphism"
@@ -1005,8 +1005,8 @@ features:
     status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/132"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/132"
-    scope: "ValueTransformer classes, hash-proc transforms and symbol-method transforms are executable Ruby code; Ruby's v2 exporter refuses transform declarations by name (unsupported_mapping), so no declarative transform exists to port. Named serialization hooks (serialization-hooks) are the portable seam; declaration and rule transform keys refuse with model.value-transformer."
-    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "src/capability.rs", "tests/capability_parity.rs", "tests/parity.rs"]
+    scope: "ValueTransformer classes, hash-proc transforms and symbol-method transforms are executable Ruby code; Ruby's v2 exporter refuses transform declarations by name (unsupported_mapping), so no declarative transform exists to port. Named serialization hooks (serialization-hooks) are the portable seam; declaration and rule transform keys refuse with model.value-transformer. Host bridge (#228): host import/export transform callbacks registered by model, attribute and direction execute on KV plan rows during hydration and emission, and Ruby-generated transform fixtures replay on the plan lane with mock host callbacks (tests/fixtures/host_bridge_parity/); unhandled calls refuse with clause model.value-transformer."
+    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "src/capability.rs", "src/host.rs", "src/executor/hydrate.rs", "src/executor/emit.rs", "tests/capability_parity.rs", "tests/parity.rs", "tests/host_bridge.rs", "tests/fixtures/host_bridge_parity/cases.json", "tests/fixtures/host_bridge_parity/generate.rb"]
 
   - id: "transforms.ruby-proc"
     area: "transforms"
@@ -1014,8 +1014,8 @@ features:
     status: "ruby-host-only"
     open_task: "None (permanent Ruby host exclusion)"
     tracking_issue: "None (permanent Ruby host exclusion)"
-    scope: "Transform logic lives in a Ruby proc."
-    rust_evidence: ["src/lml/validate/mod.rs", "tests/parity.rs"]
+    scope: "Transform logic lives in a Ruby proc. Host bridge (#228): the host.transform callback contract dispatches import/export proc callbacks keyed by model, attribute and direction; unhandled calls refuse with clause model.value-transformer, and Ruby-generated transform fixtures replay on the KV plan lane with mock host callbacks (tests/fixtures/host_bridge_parity/)."
+    rust_evidence: ["src/lml/validate/mod.rs", "src/host.rs", "src/executor/hydrate.rs", "src/executor/emit.rs", "tests/parity.rs", "tests/host_bridge.rs", "tests/fixtures/host_bridge_parity/cases.json", "tests/fixtures/host_bridge_parity/generate.rb"]
 
   - id: "when-attribute"
     area: "mapping"
@@ -1032,8 +1032,8 @@ features:
     status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/134"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/134"
-    scope: "Proc, lambda and delegated attribute defaults execute Ruby code; the Ruby v2 exporter refuses them as lambda_default. Supply constants through DefaultBindings instead."
-    rust_evidence: ["src/lml/validate/defaults.rs", "src/portable/bindings.rs", "tests/capability_parity.rs"]
+    scope: "Proc, lambda and delegated attribute defaults execute Ruby code; the Ruby v2 exporter refuses them as lambda_default. Supply constants through DefaultBindings instead. Host bridge (#228): an absent Set plan row with no static default consults a registered executable-default callback (HostCall::executable_default), casts or stores the returned neutral value, and refuses unhandled calls with clause model.executable-default."
+    rust_evidence: ["src/lml/validate/defaults.rs", "src/portable/bindings.rs", "src/host.rs", "src/executor/hydrate.rs", "tests/capability_parity.rs", "tests/host_bridge.rs"]
 
   - id: "custom-method"
     area: "transforms"
@@ -1041,8 +1041,8 @@ features:
     status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/134"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/134"
-    scope: "Executable with:/method/callback bodies are Ruby methods; only declared custom hook names travel in the portable contract (serialization-hooks). Executable bodies refuse by name with model.custom-method."
-    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "tests/capability_parity.rs"]
+    scope: "Executable with:/method/callback bodies are Ruby methods; only declared custom hook names travel in the portable contract (serialization-hooks). Executable bodies refuse by name with model.custom-method. Host bridge (#228): the KV plan executor dispatches declared custom hook slots through an installed HostBridge: read hooks receive the wire value and current model fields and return attribute updates; write hooks receive the model fields and current output document and return the wire value or updated document; the plan gate is direction-aware. Ruby-generated custom-serialization JSON fixtures replay on the native plan lane with mock host callbacks (tests/fixtures/host_bridge_parity/). Without a handler the hook refuses with model.custom-method; XML custom-method rows stay host-refused."
+    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "src/host.rs", "src/plan/mod.rs", "src/portable/plan.rs", "src/executor/hydrate.rs", "src/executor/emit.rs", "tests/capability_parity.rs", "tests/host_bridge.rs", "tests/fixtures/host_bridge_parity/cases.json", "tests/fixtures/host_bridge_parity/generate.rb"]
 
   - id: "delegate"
     area: "mapping"
@@ -1050,8 +1050,8 @@ features:
     status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/134"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/134"
-    scope: "Delegated attribute mappings read and write live Ruby host objects; the Ruby v2 exporter refuses the delegate option as unsupported_mapping and LML refuses the key with model.delegate."
-    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "tests/capability_parity.rs"]
+    scope: "Delegated attribute mappings read and write live Ruby host objects; the Ruby v2 exporter refuses the delegate option as unsupported_mapping and LML refuses the key with model.delegate. Host bridge (#228): the host.delegate callback contract dispatches delegate read/write calls keyed by model, attribute and direction; unhandled calls refuse with clause model.delegate."
+    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "src/host.rs", "tests/capability_parity.rs", "tests/host_bridge.rs"]
 
   - id: "derived-attribute"
     area: "mapping"
@@ -1059,8 +1059,8 @@ features:
     status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/134"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/134"
-    scope: "Derived method-backed attributes require Ruby host readers; LML refuses the key with model.derived-attribute."
-    rust_evidence: ["src/lml/validate/mod.rs", "tests/capability_parity.rs"]
+    scope: "Derived method-backed attributes require Ruby host readers; LML refuses the key with model.derived-attribute. Host bridge (#228): the host.derived-attribute callback contract dispatches derived readers keyed by model and attribute; unhandled calls refuse with clause model.derived-attribute."
+    rust_evidence: ["src/lml/validate/mod.rs", "src/host.rs", "tests/capability_parity.rs", "tests/host_bridge.rs"]
 
   - id: "inheritance-merge"
     area: "mapping"
@@ -1086,8 +1086,8 @@ features:
     status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/135"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/135"
-    scope: "wire_merge with: blocks and detect_version blocks execute Ruby code; declare static wire steps instead."
-    rust_evidence: ["src/lml/validate/mod.rs", "tests/capability_parity.rs"]
+    scope: "wire_merge with: blocks and detect_version blocks execute Ruby code; declare static wire steps instead. Host bridge (#228): the host.evolution-hook callback contract dispatches executable evolution steps keyed by model and step; unhandled calls refuse with clause model.evolution-executable."
+    rust_evidence: ["src/lml/validate/mod.rs", "src/host.rs", "tests/capability_parity.rs", "tests/host_bridge.rs"]
 
   - id: "serialization-hooks"
     area: "transforms"
@@ -1147,8 +1147,8 @@ features:
     status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/140"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/140"
-    scope: "Dynamic registration mutates Ruby's live type registry and requires the Ruby host."
-    rust_evidence: ["src/lml/validate/graph.rs", "tests/register_resolution.rs"]
+    scope: "Dynamic registration mutates Ruby's live type registry and requires the Ruby host. Host bridge (#228): the host.runtime-register callback contract dispatches live register operations; unhandled calls refuse with clause model.runtime-register."
+    rust_evidence: ["src/lml/validate/graph.rs", "src/host.rs", "tests/register_resolution.rs", "tests/host_bridge.rs"]
 
   - id: "namespace"
     area: "resolution"
@@ -1180,8 +1180,8 @@ features:
     status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/140"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/140"
-    scope: "Live namespace binding objects require the Ruby classes and registry."
-    rust_evidence: ["src/lml/validate/graph.rs", "tests/register_resolution.rs"]
+    scope: "Live namespace binding objects require the Ruby classes and registry. Host bridge (#228): the host.namespace-binding callback contract dispatches live namespace binding lookups; unhandled calls refuse with clause model.namespace-binding."
+    rust_evidence: ["src/lml/validate/graph.rs", "src/host.rs", "tests/register_resolution.rs", "tests/host_bridge.rs"]
 
   - id: "type-substitution"
     area: "resolution"
@@ -1493,8 +1493,8 @@ features:
     status: "ruby-host-only"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
-    scope: "Ruby-side seam that converts models and mappings to the native plan wire and hydrates/emits through the bundled lutaml-rs extension; the engine itself is this crate's native lanes."
-    rust_evidence: ["src/lanes/mod.rs"]
+    scope: "Ruby-side seam that converts models and mappings to the native plan wire and hydrates/emits through the bundled lutaml-rs extension; the engine itself is this crate's native lanes. Host bridge (#228): the portable contract for this seam is the plan wire plus the versioned host callback ABI (src/host.rs HostBridge/HostCall/HostReply); addressed as a portable feature the seam is an explicit boundary with no callback and refuses with clause library.native-bridge (host.native-bridge capability atom)."
+    rust_evidence: ["src/lanes/mod.rs", "src/host.rs", "src/capability.rs", "tests/host_bridge.rs", "docs/parity/host-bridge.adoc"]
     ruby_directory: "lib/lutaml/native"
 
   - id: "library.store"

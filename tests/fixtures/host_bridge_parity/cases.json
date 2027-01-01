@@ -1,0 +1,149 @@
+{
+  "source_revision": "a77958049d4a8af0ba8883ccaa2168a2d177c807",
+  "custom_model": "HostBridgeParity::CustomJson",
+  "custom_rules": [
+    {
+      "wire": "name",
+      "attribute": "full_name",
+      "to": "name_to_json",
+      "from": "name_from_json"
+    },
+    {
+      "wire": "color",
+      "attribute": "color",
+      "to": "color_to_json",
+      "from": "color_from_json"
+    },
+    {
+      "wire": "size",
+      "attribute": "size",
+      "to": "size_to_json",
+      "from": "size_from_json"
+    },
+    {
+      "wire": "description",
+      "attribute": "description",
+      "to": "description_to_json",
+      "from": "description_from_json"
+    }
+  ],
+  "custom_serialize_cases": [
+    {
+      "id": "custom-serialize-basic",
+      "fields": {
+        "full_name": "Alice",
+        "size": 10,
+        "color": "Blue",
+        "description": "Hi"
+      },
+      "output": "{\"name\":\"JSON Masterpiece: Alice\",\"color\":\"BLUE\",\"size\":13,\"description\":\"JSON Description: Hi\"}"
+    },
+    {
+      "id": "custom-serialize-defaults",
+      "fields": {
+        "full_name": "",
+        "size": 0,
+        "color": "red",
+        "description": ""
+      },
+      "output": "{\"name\":\"JSON Masterpiece: \",\"color\":\"RED\",\"size\":3,\"description\":\"JSON Description: \"}"
+    },
+    {
+      "id": "custom-serialize-unicode-and-quotes",
+      "fields": {
+        "full_name": "Zoë",
+        "size": -2,
+        "color": "GrEen",
+        "description": "A \"quote\" & <tag>"
+      },
+      "output": "{\"name\":\"JSON Masterpiece: Zoë\",\"color\":\"GREEN\",\"size\":1,\"description\":\"JSON Description: A \\\"quote\\\" & <tag>\"}"
+    }
+  ],
+  "custom_deserialize_cases": [
+    {
+      "id": "custom-deserialize-basic",
+      "input": "{\"name\":\"JSON Masterpiece: Bob\",\"color\":\"RED\",\"size\":13,\"description\":\"JSON Description: Yo\"}",
+      "expected_fields": {
+        "full_name": "Bob",
+        "size": 10,
+        "color": "red",
+        "description": "Yo"
+      },
+      "reemitted": "{\"name\":\"JSON Masterpiece: Bob\",\"color\":\"RED\",\"size\":13,\"description\":\"JSON Description: Yo\"}"
+    },
+    {
+      "id": "custom-deserialize-negative-size",
+      "input": "{\"name\":\"JSON Masterpiece: Ada\",\"color\":\"Green\",\"size\":0,\"description\":\"JSON Description: Zero\"}",
+      "expected_fields": {
+        "full_name": "Ada",
+        "size": -3,
+        "color": "green",
+        "description": "Zero"
+      },
+      "reemitted": "{\"name\":\"JSON Masterpiece: Ada\",\"color\":\"GREEN\",\"size\":0,\"description\":\"JSON Description: Zero\"}"
+    },
+    {
+      "id": "custom-deserialize-partial",
+      "input": "{\"name\":\"JSON Masterpiece: Sam\"}",
+      "partial": true,
+      "expected_fields": {
+        "full_name": "Sam",
+        "size": null,
+        "color": null,
+        "description": null
+      }
+    }
+  ],
+  "transform_model": "HostBridgeParity::TransformedEvent",
+  "transform_rules": [
+    {
+      "wire": "eventDate",
+      "attribute": "event_date",
+      "import": "ddmmyyyy_to_iso",
+      "export": "iso_to_ddmmyyyy"
+    },
+    {
+      "wire": "name",
+      "attribute": "name"
+    }
+  ],
+  "transform_note": "Ruby's LML v2 exporter refuses transform declarations by name; these cases record Ruby's JSON oracle for the transform semantics that the Rust plan lane executes through a host import/export callback.",
+  "transform_serialize_cases": [
+    {
+      "id": "transform-serialize-basic",
+      "fields": {
+        "event_date": "2024-12-25",
+        "name": "Christmas"
+      },
+      "output": "{\"eventDate\":\"25122024\",\"name\":\"Christmas\"}"
+    },
+    {
+      "id": "transform-serialize-another",
+      "fields": {
+        "event_date": "1999-01-02",
+        "name": "New Year"
+      },
+      "output": "{\"eventDate\":\"02011999\",\"name\":\"New Year\"}"
+    }
+  ],
+  "transform_deserialize_cases": [
+    {
+      "id": "transform-deserialize-basic",
+      "input": "{\"eventDate\":\"25122024\",\"name\":\"Christmas\"}",
+      "expected_fields": {
+        "event_date": "2024-12-25",
+        "name": "Christmas"
+      },
+      "reemitted": "{\"eventDate\":\"25122024\",\"name\":\"Christmas\"}"
+    },
+    {
+      "id": "transform-deserialize-missing",
+      "input": "{\"name\":\"Christmas\"}",
+      "expected_fields": {
+        "event_date": null,
+        "name": "Christmas"
+      },
+      "reemitted": "{\"name\":\"Christmas\"}"
+    }
+  ]
+}

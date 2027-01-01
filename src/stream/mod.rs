@@ -604,8 +604,9 @@ pub(crate) fn check_plan(
     graph: &PlanGraph,
     plan_id: &str,
     expected: PlanFormat,
+    phase: crate::host::HostDirection,
 ) -> Result<(), StreamError> {
-    crate::lanes::gate_lane(executor, graph, plan_id).map_err(StreamError::Execution)?;
+    crate::lanes::gate_lane(executor, graph, plan_id, phase).map_err(StreamError::Execution)?;
     let plan = graph.plan(plan_id).ok_or_else(|| {
         StreamError::Execution(ExecutionError::UnknownPlan {
             plan_id: plan_id.to_owned(),

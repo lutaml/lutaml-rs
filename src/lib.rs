@@ -24,6 +24,7 @@ pub mod generator;
 #[cfg(feature = "grammar")]
 pub mod grammar;
 pub mod graph;
+pub mod host;
 pub mod json_options;
 pub mod jsonld;
 pub mod lanes;

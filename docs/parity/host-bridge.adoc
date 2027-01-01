@@ -1,0 +1,312 @@
+= Host-only feature bridge and callback contract
+
+Status:: Active parity record for lutaml/lutaml-rs issue #228
+Ruby reference:: `lib/lutaml/model/value_transformer.rb`, `lib/lutaml/model/mapping/mapping_rule.rb`, `lib/lutaml/model/attribute.rb`, `lib/lutaml/model/collection.rb`, `lib/lutaml/model/consolidation_map.rb`, `lib/lutaml/model/organization.rb`, `lib/lutaml/model/evolution_steps.rb`, `lib/lutaml/model/register.rb`, `lib/lutaml/model/register/namespace_binding.rb`, `lib/lutaml/model/type/reference.rb`, `lib/lutaml/model/type/uninitialized_class_guard.rb`, `lib/lutaml/native.rb` and `lib/lutaml/native/**` in the pinned Ruby lutaml checkout.
+Rust surface:: `src/host.rs`, `src/plan/mod.rs`, `src/portable/plan.rs`, `src/executor/{mod,hydrate,emit}.rs`, `src/lanes/mod.rs`, `src/capability.rs`.
+Fixtures:: `tests/fixtures/host_bridge_parity/cases.json`, `tests/fixtures/host_bridge_parity/generate.rb`.
+Tests:: `tests/host_bridge.rs`, `tests/capability_parity.rs`, `tests/model_semantics_parity.rs`.
+Machine-readable source:: `crate::host` and `crate::capability::HOST_CAPABILITIES` (`src/host.rs`, `src/capability.rs`).
+
+This record documents the portable bridge from the Rust engine to a host
+runtime for the sixteen reviewed `ruby-host-only` inventory rows. Executable
+Ruby code and live Ruby objects cannot become portable Rust, but they no longer
+force the pure-Ruby lane either: the engine dispatches a typed, versioned
+callback to an installed `HostBridge`, or refuses with a stable named clause
+when no handler answers. Nothing is silently skipped, approximated or dropped.
+`docs/parity/inventory.yaml` remains the separate reviewed inventory.
+
+== Host-only feature matrix
+
+[cols="1.6,1.4,1,1.4,1",options="header"]
+|===
+|Inventory row |Clause |Disposition |Host capability atom |Capability status
+
+|`type.reference`
+|`model.type-reference`
+|callback
+|`host.reference`
+|`partial`
+
+|`type.uninitialized-class-guard`
+|`type.uninitialized-class-guard`
+|boundary
+|`host.class-allocation-guard`
+|`ruby-host-only`
+
+|`custom-collections`
+|`model.custom-collection`
+|callback
+|`host.collection`
+|`partial`
+
+|`transforms`
+|`model.value-transformer`
+|callback
+|`host.transform`
+|`partial`
+
+|`transforms.ruby-proc`
+|`model.value-transformer`
+|callback
+|`host.transform`
+|`partial`
+
+|`consolidation`
+|`model.consolidation`
+|callback
+|`host.consolidation`
+|`partial`
+
+|`organization`
+|`model.organization`
+|callback
+|`host.organization`
+|`partial`
+
+|`imperative-element-order`
+|`model.imperative-element-order`
+|callback
+|`host.imperative-element-order`
+|`partial`
+
+|`executable-default`
+|`model.executable-default`
+|callback
+|`host.executable-default`
+|`partial`
+
+|`custom-method`
+|`model.custom-method`
+|callback
+|`host.custom-method`
+|`supported`
+
+|`delegate`
+|`model.delegate`
+|callback
+|`host.delegate`
+|`partial`
+
+|`derived-attribute`
+|`model.derived-attribute`
+|callback
+|`host.derived-attribute`
+|`partial`
+
+|`evolution-executable`
+|`model.evolution-executable`
+|callback
+|`host.evolution-hook`
+|`partial`
+
+|`register.runtime`
+|`model.runtime-register`
+|callback
+|`host.runtime-register`
+|`partial`
+
+|`namespace.ruby-binding`
+|`model.namespace-binding`
+|callback
+|`host.namespace-binding`
+|`partial`
+
+|`library.native-bridge`
+|`library.native-bridge`
+|boundary
+|`host.native-bridge`
+|`ruby-host-only`
+|===
+
+The protocol entry `host.protocol` is `supported`. It carries the versioned
+ABI itself and has no refusal clause; a protocol or wire mismatch refuses with
+the named `host.protocol` clause.
+
+`callback` rows have a typed `HostCall` kind and a dispatch helper; `boundary`
+rows are explicit host boundaries with no callback and always refuse with
+their clause. Every clause above is registered in
+`crate::capability::REFUSAL_CLAUSES` and resolves through
+`capability::lookup`/`clause_by_id`; the structured detail line is
+`refused clause <clause-id>: <detail>`.
+
+The capability matrix keeps `model.custom-collection` at `ruby-host-only` with
+its clause and adds `model.type-reference` to the model matrix. The two
+boundary rows are owned by the host matrix (`host.class-allocation-guard`,
+`host.native-bridge`), whose aliases include the inventory row ids
+`type.uninitialized-class-guard` and `library.native-bridge`. The existing
+model entries for the callback families keep their
+`ruby-host-only`/`refused` declarations; their scopes now record the host
+bridge route.
+
+== Versioned callback protocol
+
+`crate::host` defines protocol version 1:
+
+* `HOST_PROTOCOL_VERSION = 1`.
+* `HostFeature` — one atom per reviewed inventory row, spelled as the
+  inventory row id on the wire (`type.reference`, `custom-method`,
+  `transforms.ruby-proc`, ...). `HostFeature::clause()` returns the stable
+  refusal clause; `disposition()` is `HostDisposition::Callback` or
+  `HostDisposition::Boundary`; `capability_atom()` names the `host.*` matrix
+  entry.
+* `HostCall` — `protocol_version`, `kind` (`HostCallKind`), `model`, optional
+  `plan_id`, `attribute`, `wire`, `hook`, `direction` (`read` = wire → model,
+  `write` = model → wire), neutral `value`, optional `model_fields`,
+  `document` and `context` payloads.
+* `HostCallKind` — `custom_method`, `transform`, `executable_default`,
+  `evolution_hook`, `delegate`, `derived_attribute`, `collection_operation`,
+  `reference_resolve`, `runtime_register`, `namespace_binding`,
+  `imperative_element_order`, `consolidation`, `organization`.
+* `HostReply` — `value { value }`, `model { fields }` (attribute updates from
+  a custom read hook), `document { document }` (updated wire document from a
+  custom write hook), `refused { clause, detail }` and `error { detail }`.
+* `HostResponse` — `{ protocol_version, reply }`, the response envelope for a
+  wire bridge.
+* `HostCall::to_json`/`from_json` and
+  `HostResponse::to_json`/`from_json` — the JSON wire. Decoding any payload
+  whose protocol version is not 1 fails with
+  `HostProtocolError::UnsupportedVersion`; the error carries the
+  `host.protocol` clause line.
+
+`HostBridge` is the trait a host implements:
+
+[source,rust]
+----
+pub trait HostBridge: Send + Sync {
+    fn protocol_version(&self) -> u32 { HOST_PROTOCOL_VERSION }
+    fn handles(&self, call: &HostCall) -> bool { true }
+    fn invoke(&self, call: &HostCall) -> HostReply;
+}
+----
+
+`handles` is introspected before execution; `HostBindings` is the
+closure-backed implementation keyed by
+
+* `(model, hook, direction)` for custom methods,
+* `(model, attribute, direction)` for transforms and delegates,
+* `(model, attribute)` for executable defaults, derived attributes and
+  reference resolution,
+* `(model, step)` for evolution hooks,
+* `(model, attribute, operation)` for collection operations,
+* feature atom for the keyless families (runtime register, namespace binding,
+  imperative element order, consolidation, organization).
+
+An unregistered key is not handled; invoking it refuses with the call's
+feature clause. `invoke_bridge` enforces the bridge's and the call's protocol
+versions, then normalises the reply: a refusal naming an unknown clause is
+replaced by the feature clause with the original clause id preserved in the
+detail, and a host error becomes a structured refusal with the feature clause
+and `host callback failed: <detail>`.
+
+== Executor integration
+
+The compiled plan executor consults the installed bridge for the hook families
+the plan wire can carry today:
+
+* *Custom `with:` hooks.* A key-value row carrying `custom: { from, to }`
+  dispatches its read (`from`) slot during hydration and its write (`to`) slot
+  during emission. The read call carries the wire value, the current model
+  fields snapshot and the hook name; `HostReply::Model { fields }` updates
+  attributes (scalar attributes cast through their plan row; other fields are
+  stored as neutral values) and `HostReply::Value` is shorthand for the mapped
+  attribute. The write call carries the model fields snapshot and the current
+  output document; `HostReply::Document` replaces the document and
+  `HostReply::Value` inserts the row's wire key. The plan gate is
+  direction-aware: hydration checks only read hooks and emission only write
+  hooks, so read-only or write-only bridges fail at the phase that needs the
+  unhandled hook. Hook-only rules (`custom` without a mapped attribute) carry
+  `Plan::hook_only_rows` and never hydrate or emit a phantom attribute.
+* *Transforms.* Import (`Read`) and export (`Write`) callbacks registered by
+  `(model, attribute, direction)` run on scalar plan rows before casting
+  (import) and before render policies (export), with the whole row value
+  (collection or scalar) as the payload. Ruby's LML v2 exporter still refuses
+  transform declarations (`model.value-transformer`), so a plan row does not
+  declare a transform; the host that selects the native lane registers the
+  transform for the attribute it knows about. Without a registered handler the
+  row value passes through unchanged.
+* *Executable defaults.* An absent `Set` row with no static default consults a
+  registered `(model, attribute)` executable-default callback during
+  hydration. The returned neutral value casts through the row's scalar type
+  (or is stored as a neutral value for model rows).
+
+XML custom-method rows are not bridged: `Refusal::CustomMethod` for XML rows
+carries no direction and stays refused (`xml.custom_method_row`) even when a
+bridge handles KV hooks. Every other plan refusal (`kv.unbound_custom_type`,
+runtime value-map overrides, unsupported XML rows) is unchanged under a host
+bridge.
+
+== Refusals
+
+* No bridge installed, or a bridge that does not handle the call: the
+  `HostRefusal` carries the feature's clause, model/attribute/hook context and
+  the `refused clause <id>:` detail line; converting it with
+  `to_contract_error()` yields an `ErrorReason` (`CustomSerialization` for
+  custom methods, `LambdaDefault` for executable defaults,
+  `ImperativeElementOrder` for element order, `UnsupportedMapping` otherwise)
+  that `ContractError::refusal_clause()` recovers.
+* A handler returning `HostReply::Refused` keeps its clause (when known);
+  `HostReply::Error` maps to the feature clause with the host failure detail.
+* A reply of the wrong shape (a document for a read hook, bare value for a
+  hook-only rule, non-object fields/document) refuses with the feature clause
+  instead of dropping the hook.
+* Protocol mismatch refuses with `host.protocol` in both directions (bridge
+  version, call version, response envelope version).
+* Boundary features (`type.uninitialized-class-guard`,
+  `library.native-bridge`) refuse with `boundary_refusal` regardless of the
+  installed bridge.
+
+== Fixtures and Ruby oracle
+
+`tests/fixtures/host_bridge_parity/generate.rb` runs against a Ruby lutaml
+checkout and writes `cases.json` with Ruby's exact JSON wire outputs and
+parsed attribute values:
+
+* `HostBridgeParity::CustomJson` mirrors
+  `spec/lutaml/model/custom_serialization_spec.rb`: four JSON rules with
+  `with: { to:, from: }` hooks (name/color/size/description), covering
+  serialization, deserialization, a partial document, unicode/quotes and
+  negative integers.
+* `HostBridgeParity::TransformedEvent` mirrors the
+  `transform: { export:, import: }` string-attribute scenario from
+  `spec/lutaml/model/value_transformation_comprehensive_spec.rb` (typed
+  built-in attributes take precedence over transform procs in Ruby, hence a
+  string attribute).
+
+`tests/host_bridge.rs` replays the fixture on the native KV plan lane with
+mock `HostBindings` implementing the recorded Ruby method bodies, and also
+covers: feature/clause/capability atom mapping against the inventory and
+matrix, protocol wire round trips and version rejection, unbridged refusals
+for every callback family, mock dispatch for every family, handler refusals,
+unknown clauses, host errors, malformed replies, direction-aware gates,
+executable defaults, XML hook refusal and non-hook refusal preservation.
+
+The fixture's `source_revision` records the Ruby checkout commit it was
+generated from (`a7795804...`, the current Ruby `origin/main`).
+
+== Ruby companion bridge
+
+The Ruby-side implementation of this ABI lives in the bundled Magnus
+extension `ext/lutaml_rs_native` in `lutaml/lutaml` and is tracked by
+lutaml/lutaml#2140. The extension pins the published `lutaml-rs` crate
+(`=0.1.11`), so the Magnus `HostBridge` implementation is sequenced after a
+crate release containing `crate::host`; until then, Ruby models with custom
+hooks, transforms, Proc defaults, delegates, derived attributes and custom
+collections continue to take the Ruby lane (the Ruby plan builder refuses
+these shapes by name). This crate PR does not pin unreleased API from the
+Ruby repository.
+
+== Verification
+
+[source,sh]
+----
+cargo test --test host_bridge
+cargo test --test capability_parity --test model_semantics_parity
+cargo test --test portable --test plan_executor
+----
+
+The Ruby oracle is regenerated from a lutaml checkout with:
+
+[source,sh]
+----
+bundle exec ruby tests/fixtures/host_bridge_parity/generate.rb /path/to/lutaml
+----

@@ -1,8 +1,10 @@
 //! Explicit heap-frame-stack emission for the key-value lane.
 
 use super::{
-    ExecutionError, Executor, FieldValue, HydratedDocument, HydratedValue, NodeId, ScalarValue,
+    hydrated_value_neutral, ExecutionError, Executor, FieldValue, HydratedDocument, HydratedValue,
+    NodeId, ScalarValue,
 };
+use crate::host::{HostCall, HostDirection, HostRefusal, HostReply};
 use crate::plan::{
     kv_partition_groups, ChildMapPath, ChildMapPlan, KvPartitionGroup, KvRow, KvValueMap, Plan,
     PlanGraph, Refusal, RenderNil, ValueMapAction,
@@ -242,7 +244,6 @@ fn advance_emit_frame(
     _graph: &PlanGraph,
     frame: &mut EmitFrame<'_, '_>,
 ) -> Result<EmitStep, ExecutionError> {
-    let _ = executor;
     loop {
         let completed_partition = if let Some(partition) = frame.partition_pending.as_mut() {
             let rows = frame.rows;
@@ -321,7 +322,7 @@ fn advance_emit_frame(
             frame.partition_done.insert(gid);
             let plan_id = frame.document.node(frame.node_id).plan_id.clone();
             let group = frame.partition_groups[gid].clone();
-            let (present, steps) = partition_steps(frame, &group, &plan_id)?;
+            let (present, steps) = partition_steps(executor, frame, &group, &plan_id)?;
             frame.partition_pending = Some(PartitionPending {
                 wire: group.wire,
                 steps,
@@ -334,6 +335,70 @@ fn advance_emit_frame(
         }
         frame.row_index += 1;
         let plan_id = frame.document.node(frame.node_id).plan_id.clone();
+        let hook_only = frame.plan.is_hook_only_row(index);
+        if let Some(hook) = row.custom().and_then(|custom| custom.to.as_deref()) {
+            let wire = row.wire().unwrap_or_default().to_owned();
+            let attribute = if hook_only {
+                None
+            } else {
+                row.attribute().map(str::to_owned)
+            };
+            let node = frame.document.node(frame.node_id);
+            let model_fields = frame.document.snapshot(frame.node_id);
+            let document = Value::Object(frame.output.clone());
+            let value = attribute
+                .as_deref()
+                .and_then(|attribute| node.field(attribute))
+                .and_then(FieldValue::value)
+                .map(|value| hydrated_value_neutral(value, &frame.document.nodes))
+                .unwrap_or(Value::Null);
+            let mut call = HostCall::custom_method(
+                frame.plan.model.clone(),
+                hook.to_owned(),
+                HostDirection::Write,
+            )
+            .with_wire(wire.clone())
+            .with_value(value)
+            .with_model_fields(model_fields)
+            .with_document(document);
+            if let Some(attribute) = &attribute {
+                call = call.with_attribute(attribute.clone());
+            }
+            let reply = executor.invoke_host(&call)?;
+            match reply {
+                HostReply::Document { document } => {
+                    let Some(object) = document.as_object() else {
+                        return Err(HostRefusal::unexpected_reply(
+                            &call,
+                            format!(
+                                "custom write hook must return an object document, got {}",
+                                document.to_json_string()
+                            ),
+                        )
+                        .into());
+                    };
+                    frame.output = object.clone();
+                }
+                HostReply::Value { value } => {
+                    frame.output.insert(wire, value);
+                }
+                HostReply::Model { .. } => {
+                    return Err(HostRefusal::unexpected_reply(
+                        &call,
+                        "custom write hook returned model fields; return a value or document",
+                    )
+                    .into());
+                }
+                HostReply::Refused { .. } | HostReply::Error { .. } => {
+                    unreachable!("dispatch maps refusal and error replies into HostRefusal")
+                }
+            }
+            continue;
+        }
+        if hook_only {
+            // A hook-only rule with no write hook emits no wire key.
+            continue;
+        }
         let value_map = row.parsed_value_map().map_err(|clause| {
             ExecutionError::Refusal(Refusal::UnsupportedShape {
                 plan: plan_id.clone(),
@@ -353,7 +418,10 @@ fn advance_emit_frame(
                 ..
             } => {
                 let field = frame.document.node(frame.node_id).field(attribute);
-                if let Some(value) = scalar_row_value(
+                if let Some(value) = scalar_row_value_with_host(
+                    executor,
+                    &frame.plan.model,
+                    attribute,
                     field,
                     *collection,
                     *render_nil,
@@ -730,8 +798,14 @@ fn insert_nested_path(root: &mut ObjectMap, parts: &[String], value: Value) {
 }
 
 /// The emitted wire value of one scalar row (or None when its render/value
-/// policy omits it). Shared by ordinary row emission and partition groups.
-fn scalar_row_value(
+/// policy omits it). Shared by ordinary row emission, partition groups and
+/// host export transforms: an installed `HostDirection::Write` transform runs
+/// on the converted model value before render policies apply.
+#[allow(clippy::too_many_arguments)]
+fn scalar_row_value_with_host(
+    executor: &Executor,
+    model: &str,
+    attribute: &str,
     field: Option<&FieldValue>,
     collection: bool,
     render_nil: RenderNil,
@@ -757,6 +831,20 @@ fn scalar_row_value(
         }
         Some(FieldValue::Value(value)) => {
             let emitted = convert_field_value(value, plan_id)?;
+            let emitted = if executor.host_bridge().is_some() {
+                let call = HostCall::transform(
+                    model.to_owned(),
+                    attribute.to_owned(),
+                    HostDirection::Write,
+                );
+                if executor.host_handles(&call) {
+                    executor.invoke_host_value(&call, emitted)?
+                } else {
+                    emitted
+                }
+            } else {
+                emitted
+            };
             let is_empty = value_is_empty(&emitted);
             if is_empty {
                 if let Some(action) = to_action("empty") {
@@ -776,6 +864,7 @@ fn scalar_row_value(
 /// contribute nothing, while an empty collection it keeps marks the group
 /// present (Ruby emits the shared key as an empty array).
 fn partition_steps(
+    executor: &Executor,
     frame: &EmitFrame<'_, '_>,
     group: &KvPartitionGroup,
     plan_id: &str,
@@ -804,7 +893,10 @@ fn partition_steps(
                 render_empty,
                 ..
             } => {
-                if let Some(value) = scalar_row_value(
+                if let Some(value) = scalar_row_value_with_host(
+                    executor,
+                    &frame.plan.model,
+                    attribute,
                     field,
                     *collection,
                     *render_nil,

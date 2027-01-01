@@ -1,9 +1,10 @@
 //! Explicit heap-frame-stack hydration for the key-value lane.
 
 use super::{
-    ExecutionError, Executor, FieldValue, HydratedDocument, HydratedModel, HydratedValue,
-    ScalarValue,
+    snapshot_fields, ExecutionError, Executor, FieldValue, HydratedDocument, HydratedModel,
+    HydratedValue, ScalarValue,
 };
+use crate::host::{HostCall, HostDirection, HostRefusal, HostReply};
 use crate::plan::{
     kv_partition_groups, AbsentAction, ChildMapPath, ChildMapPlan, KvPartitionGroup, KvRow,
     KvValueMap, Plan, PlanGraph, PlanId, PolymorphicMap, Refusal, RefusalClause, ScalarType,
@@ -188,7 +189,12 @@ pub(crate) fn hydrate_document(
     let mut stack: Vec<Frame<'_, '_>> = vec![root];
     let mut arena: Vec<HydratedModel> = Vec::new();
     loop {
-        let step = advance_frame(executor, graph, stack.last_mut().expect("root frame"))?;
+        let step = advance_frame(
+            executor,
+            graph,
+            &arena,
+            stack.last_mut().expect("root frame"),
+        )?;
         match step {
             Step::NeedChild {
                 plan_id: child_id,
@@ -230,6 +236,7 @@ pub(crate) fn hydrate_document(
 fn advance_frame<'p, 'a>(
     executor: &Executor,
     graph: &PlanGraph,
+    arena: &[HydratedModel],
     frame: &mut Frame<'p, 'a>,
 ) -> Result<Step<'p, 'a>, ExecutionError> {
     loop {
@@ -353,10 +360,104 @@ fn advance_frame<'p, 'a>(
             };
             document
         };
+        let hook_only = frame.plan.is_hook_only_row(index);
+        if let Some(custom) = row.custom() {
+            if let Some(hook) = &custom.from {
+                let call_attribute = if hook_only {
+                    None
+                } else {
+                    row.attribute().map(str::to_owned)
+                };
+                let model_fields = snapshot_fields(&frame.fields, arena);
+                let mut call = HostCall::custom_method(
+                    frame.plan.model.clone(),
+                    hook.clone(),
+                    HostDirection::Read,
+                )
+                .with_wire(wire.clone())
+                .with_value(document.value().clone())
+                .with_model_fields(model_fields);
+                if let Some(attribute) = &call_attribute {
+                    call = call.with_attribute(attribute.clone());
+                }
+                let reply = executor.invoke_host(&call)?;
+                match reply {
+                    HostReply::Model { fields } => {
+                        apply_host_fields(
+                            executor,
+                            &frame.plan_id,
+                            frame.plan,
+                            &call,
+                            &fields,
+                            &mut frame.fields,
+                            &mut frame.present_attributes,
+                        )?;
+                    }
+                    HostReply::Value { value } => match &call_attribute {
+                        Some(attribute) => {
+                            let fields =
+                                Value::Object(ObjectMap::from_pairs([(attribute.clone(), value)]));
+                            apply_host_fields(
+                                executor,
+                                &frame.plan_id,
+                                frame.plan,
+                                &call,
+                                &fields,
+                                &mut frame.fields,
+                                &mut frame.present_attributes,
+                            )?;
+                        }
+                        None => {
+                            return Err(HostRefusal::unexpected_reply(
+                                &call,
+                                "custom read hook for a hook-only rule returned a bare value; return an object of model fields",
+                            )
+                            .into());
+                        }
+                    },
+                    HostReply::Document { .. } => {
+                        return Err(HostRefusal::unexpected_reply(
+                            &call,
+                            "custom read hook returned a document; return model fields",
+                        )
+                        .into());
+                    }
+                    HostReply::Refused { .. } | HostReply::Error { .. } => {
+                        unreachable!("dispatch maps refusal and error replies into HostRefusal")
+                    }
+                }
+                continue;
+            }
+        }
+        if hook_only {
+            // A hook-only rule carries no model attribute; with no read hook
+            // there is nothing to hydrate from the wire key.
+            continue;
+        }
+        let transformed_value =
+            if executor.host_bridge().is_some() && matches!(row, KvRow::Scalar { .. }) {
+                let attribute = row.attribute().unwrap_or("");
+                let call = HostCall::transform(
+                    frame.plan.model.clone(),
+                    attribute.to_owned(),
+                    HostDirection::Read,
+                )
+                .with_wire(wire.clone());
+                if executor.host_handles(&call) {
+                    Some(executor.invoke_host_value(&call, document.value().clone())?)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+        let scalar_input = transformed_value
+            .as_ref()
+            .unwrap_or_else(|| document.value());
         match row {
             KvRow::Scalar { collection, .. } => {
                 if let Some(field) =
-                    hydrate_scalar_row(executor, &frame.plan_id, row, document.value())?
+                    hydrate_scalar_row(executor, &frame.plan_id, row, scalar_input)?
                 {
                     frame.set_field(attribute.clone(), field);
                     frame.present_attributes.insert(attribute);
@@ -735,6 +836,58 @@ fn hydrate_scalar_row(
     hydrate_scalar_field(executor, plan_id, scalar_type, collection, value).map(Some)
 }
 
+/// Apply the attribute updates returned by a custom read hook to the current
+/// hydration frame. Scalar attributes cast through their plan row; any other
+/// value (model-typed or undeclared fields) is stored as a neutral raw value.
+fn apply_host_fields(
+    executor: &Executor,
+    plan_id: &str,
+    plan: &Plan,
+    call: &HostCall,
+    fields: &Value,
+    frame_fields: &mut Vec<(String, FieldValue)>,
+    present_attributes: &mut BTreeSet<String>,
+) -> Result<(), ExecutionError> {
+    let Some(object) = fields.as_object() else {
+        return Err(HostRefusal::unexpected_reply(
+            call,
+            format!(
+                "custom read hook must return an object of model fields, got {}",
+                fields.to_json_string()
+            ),
+        )
+        .into());
+    };
+    for (attribute, value) in object.entries() {
+        let scalar_row = plan.kv_rows().and_then(|rows| {
+            rows.iter()
+                .enumerate()
+                .rev()
+                .find(|(index, row)| {
+                    !plan.is_hook_only_row(*index)
+                        && row.attribute() == Some(attribute.as_str())
+                        && matches!(row, KvRow::Scalar { .. })
+                })
+                .map(|(_, row)| row)
+        });
+        let field = match scalar_row {
+            Some(KvRow::Scalar {
+                scalar_type,
+                collection,
+                ..
+            }) => hydrate_scalar_field(executor, plan_id, scalar_type, *collection, value)?,
+            _ => FieldValue::Value(HydratedValue::Raw(value.clone())),
+        };
+        if let Some((_, slot)) = frame_fields.iter_mut().find(|(name, _)| name == attribute) {
+            *slot = field;
+        } else {
+            frame_fields.push((attribute.clone(), field));
+        }
+        present_attributes.insert(attribute.clone());
+    }
+    Ok(())
+}
+
 fn finalize_frame(
     executor: &Executor,
     frame: &mut Frame<'_, '_>,
@@ -742,6 +895,10 @@ fn finalize_frame(
     // Apply absent rows in declaration order.
     let absent_rows = std::mem::take(&mut frame.absent_rows);
     for index in absent_rows {
+        if frame.plan.is_hook_only_row(index) {
+            // Hook-only rules carry no model attribute to default.
+            continue;
+        }
         let row = &frame.rows[index];
         let attribute = row
             .attribute()
@@ -755,7 +912,7 @@ fn finalize_frame(
                     // spelling must not clobber real data.
                     continue;
                 }
-                let field = absent_set_value(executor, &frame.plan_id, row)?;
+                let field = absent_set_value(executor, &frame.plan_id, &frame.plan.model, row)?;
                 match field {
                     Some(field) => frame.set_field(attribute, field),
                     None => {
@@ -819,6 +976,7 @@ fn finalize_frame(
 fn absent_set_value(
     executor: &Executor,
     plan_id: &str,
+    model: &str,
     row: &KvRow,
 ) -> Result<Option<FieldValue>, ExecutionError> {
     let collection = row.collection();
@@ -854,6 +1012,33 @@ fn absent_set_value(
             }
             KvRow::Unmapped { .. } => Ok(Some(FieldValue::Absent)),
         };
+    }
+    // A host executable default runs for an absent Set row with no static
+    // default. The bridge is consulted only when it handles the call; the
+    // returned neutral value casts through the row's scalar type.
+    if executor.host_bridge().is_some() {
+        if let Some(attribute) = row.attribute() {
+            let call = HostCall::executable_default(model.to_owned(), attribute.to_owned());
+            if executor.host_handles(&call) {
+                let value = executor.invoke_host_value(&call, Value::Null)?;
+                return match row {
+                    KvRow::Scalar {
+                        scalar_type,
+                        collection,
+                        ..
+                    } => hydrate_scalar_field(executor, plan_id, scalar_type, *collection, &value)
+                        .map(Some),
+                    KvRow::Model { .. } | KvRow::ChildMap { .. } => {
+                        if value.is_null() {
+                            Ok(Some(FieldValue::Null))
+                        } else {
+                            Ok(Some(FieldValue::Value(HydratedValue::Raw(value))))
+                        }
+                    }
+                    KvRow::Unmapped { .. } => Ok(Some(FieldValue::Absent)),
+                };
+            }
+        }
     }
     if let KvRow::Scalar {
         scalar_type,

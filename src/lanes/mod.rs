@@ -450,7 +450,7 @@ pub fn hydrate_stream_lane_with(
     ensure_available(format)?;
     match format {
         PlanFormat::Jsonl => {
-            gate_lane(executor, graph, plan_id)?;
+            gate_lane(executor, graph, plan_id, crate::host::HostDirection::Read)?;
             let text =
                 std::str::from_utf8(input).map_err(|error| ExecutionError::InvalidInput {
                     detail: error.to_string(),
@@ -474,7 +474,7 @@ pub fn hydrate_stream_lane_with(
         PlanFormat::Yamls => {
             #[cfg(feature = "yaml")]
             {
-                gate_lane(executor, graph, plan_id)?;
+                gate_lane(executor, graph, plan_id, crate::host::HostDirection::Read)?;
                 let (documents, warnings) = yaml_runtime::yaml11_parse_stream(input)
                     .map_err(|detail| ExecutionError::InvalidInput { detail })?;
                 for warning in warnings {
@@ -514,7 +514,7 @@ pub fn emit_stream_lane(
     ensure_available(format)?;
     match format {
         PlanFormat::Jsonl => {
-            gate_lane(executor, graph, plan_id)?;
+            gate_lane(executor, graph, plan_id, crate::host::HostDirection::Write)?;
             let mut lines = Vec::with_capacity(documents.len());
             for document in documents {
                 let value = executor.emit(graph, plan_id, document)?;
@@ -526,7 +526,7 @@ pub fn emit_stream_lane(
         PlanFormat::Yamls => {
             #[cfg(feature = "yaml")]
             {
-                gate_lane(executor, graph, plan_id)?;
+                gate_lane(executor, graph, plan_id, crate::host::HostDirection::Write)?;
                 let mut out = String::new();
                 for (index, document) in documents.iter().enumerate() {
                     let value = executor.emit(graph, plan_id, document)?;
@@ -641,7 +641,23 @@ pub(crate) fn ruby_stream_value(graph: &PlanGraph, plan_id: &str, value: Value) 
 
 /// Gate helper used by lane adapters before executing a plan.
 pub fn gate_plan(plan: &Plan, bindings: &TypeBindings) -> Result<(), PlanError> {
-    if let Some(refusal) = plan.refusals(bindings).into_iter().next() {
+    gate_plan_with_host(plan, bindings, None, crate::host::HostDirection::Read)
+}
+
+/// Gate helper for one execution phase with an optional host bridge: a
+/// key-value custom hook slot handled by the bridge passes, while unhandled
+/// hooks and every other refusal stay.
+pub fn gate_plan_with_host(
+    plan: &Plan,
+    bindings: &TypeBindings,
+    host: Option<&dyn crate::host::HostBridge>,
+    phase: crate::host::HostDirection,
+) -> Result<(), PlanError> {
+    if let Some(refusal) = plan
+        .refusals_with_host(bindings, host, phase)
+        .into_iter()
+        .next()
+    {
         return Err(PlanError::Refused(refusal));
     }
     if let Some(refusal) = lane_refusals(plan, bindings).into_iter().next() {
@@ -656,6 +672,7 @@ pub(crate) fn gate_lane(
     executor: &Executor,
     graph: &PlanGraph,
     plan_id: &str,
+    phase: crate::host::HostDirection,
 ) -> Result<(), ExecutionError> {
     graph.validate().map_err(ExecutionError::Plan)?;
     let mut seen = BTreeSet::new();
@@ -667,7 +684,12 @@ pub(crate) fn gate_lane(
         let plan = graph.plan(&id).ok_or_else(|| ExecutionError::UnknownPlan {
             plan_id: id.clone(),
         })?;
-        match gate_plan(plan, executor.type_bindings()) {
+        match gate_plan_with_host(
+            plan,
+            executor.type_bindings(),
+            executor.host_bridge(),
+            phase,
+        ) {
             Ok(()) => {}
             Err(PlanError::Refused(refusal)) => {
                 return Err(ExecutionError::Refusal(refusal));

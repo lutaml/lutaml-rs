@@ -16,10 +16,12 @@ pub use cast::cast_builtin;
 pub use xml::{XmlAttribute, XmlDocument, XmlElement, XmlName, XmlNamespaceDecl, XmlNode};
 
 use crate::contracts::{BuiltinType, ContentToken, TypeBindings};
+use crate::host::{self, HostBridge, HostCall, HostDirection, HostRefusal, HostReply};
 use crate::plan::{PlanError, PlanFormat, PlanGraph, PlanId, Refusal, ScalarType};
-use crate::value::Value;
+use crate::value::{ObjectMap, Value};
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::Arc;
 
 pub type NodeId = usize;
 
@@ -240,7 +242,103 @@ pub struct HydratedDocument {
     pub namespace_prefixes: BTreeMap<String, String>,
 }
 
+/// Convert one hydrated attribute value into its neutral document shape.
+///
+/// Nested model nodes are expanded through [`model_snapshot`]; arrays map
+/// their items; raw values are carried verbatim; scalar lexical text keeps its
+/// exact spelling.
+pub(crate) fn hydrated_value_neutral(value: &HydratedValue, nodes: &[HydratedModel]) -> Value {
+    match value {
+        HydratedValue::Null => Value::Null,
+        HydratedValue::Scalar(scalar) => match scalar {
+            ScalarValue::Boolean(flag) => Value::Bool(*flag),
+            ScalarValue::Text { value, .. } => Value::String(value.clone()),
+        },
+        HydratedValue::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| hydrated_value_neutral(item, nodes))
+                .collect(),
+        ),
+        HydratedValue::Raw(value) => value.clone(),
+        HydratedValue::Model(node) => model_snapshot(nodes, *node),
+    }
+}
+
+/// Expand a hydrated model node into a neutral object (attribute name →
+/// neutral value), omitting absent fields.
+pub(crate) fn model_snapshot(nodes: &[HydratedModel], node: NodeId) -> Value {
+    snapshot_fields(&nodes[node].fields, nodes)
+}
+
+/// Expand a field list into a neutral object using the same rules as
+/// [`model_snapshot`]. Used by hydration hooks, where the current frame's
+/// fields are not yet a document node.
+pub(crate) fn snapshot_fields<'a>(
+    fields: &'a [(String, FieldValue)],
+    nodes: &'a [HydratedModel],
+) -> Value {
+    struct SnapshotFrame<'a> {
+        fields: &'a [(String, FieldValue)],
+        index: usize,
+        object: ObjectMap,
+        pending_field: Option<String>,
+    }
+
+    let mut stack = vec![SnapshotFrame {
+        fields,
+        index: 0,
+        object: ObjectMap::new(),
+        pending_field: None,
+    }];
+    let mut child_value: Option<Value> = None;
+    loop {
+        let frame = stack.last_mut().expect("snapshot stack is never empty");
+        if let (Some(field), Some(value)) = (frame.pending_field.take(), child_value.take()) {
+            frame.object.insert(field, value);
+        }
+        if frame.index >= frame.fields.len() {
+            let value = Value::Object(std::mem::take(&mut frame.object));
+            stack.pop();
+            match stack.last_mut() {
+                Some(_) => {
+                    child_value = Some(value);
+                    continue;
+                }
+                None => return value,
+            }
+        }
+        let (name, field) = &frame.fields[frame.index];
+        frame.index += 1;
+        match field {
+            FieldValue::Absent => {}
+            FieldValue::Null => {
+                frame.object.insert(name.clone(), Value::Null);
+            }
+            FieldValue::Value(HydratedValue::Model(child)) => {
+                frame.pending_field = Some(name.clone());
+                stack.push(SnapshotFrame {
+                    fields: &nodes[*child].fields,
+                    index: 0,
+                    object: ObjectMap::new(),
+                    pending_field: None,
+                });
+            }
+            FieldValue::Value(value) => {
+                let converted = hydrated_value_neutral(value, nodes);
+                frame.object.insert(name.clone(), converted);
+            }
+        }
+    }
+}
+
 impl HydratedDocument {
+    /// Neutral object snapshot of one model node (attribute name → neutral
+    /// value), used for host callback context.
+    pub fn snapshot(&self, node: NodeId) -> Value {
+        model_snapshot(&self.nodes, node)
+    }
+
     pub fn new(plan_id: impl Into<PlanId>, model: impl Into<String>) -> Self {
         Self {
             root: 0,
@@ -318,6 +416,9 @@ pub struct Executor {
     /// and authored precision) when casting; the portable declaration runtime
     /// uses this for byte-identical round trips of Ruby's BigDecimal wire.
     preserve_decimal_lexical: bool,
+    /// Optional host callback bridge for executable hook slots, value
+    /// transforms and executable defaults (lutaml-rs#228).
+    host_bridge: Option<Arc<dyn HostBridge>>,
 }
 
 impl Executor {
@@ -342,6 +443,17 @@ impl Executor {
     pub fn with_portable_decimal_lexical(mut self, preserve: bool) -> Self {
         self.preserve_decimal_lexical = preserve;
         self
+    }
+
+    /// Install a host callback bridge for executable hook slots, value
+    /// transforms and executable defaults.
+    pub fn with_host_bridge(mut self, bridge: Arc<dyn HostBridge>) -> Self {
+        self.host_bridge = Some(bridge);
+        self
+    }
+
+    pub fn host_bridge(&self) -> Option<&dyn HostBridge> {
+        self.host_bridge.as_deref()
     }
 
     pub fn register_custom_cast(&mut self, type_id: impl Into<String>, caster: CustomCastFn) {
@@ -372,7 +484,7 @@ impl Executor {
                 clause: crate::plan::RefusalClause::KvRuntimeValueMapOverride,
             }));
         }
-        self.gate_reachable(graph, plan_id)?;
+        self.gate_reachable(graph, plan_id, HostDirection::Read)?;
         let plan = graph
             .plan(plan_id)
             .ok_or_else(|| ExecutionError::UnknownPlan {
@@ -422,7 +534,7 @@ impl Executor {
         plan_id: &str,
         document: &HydratedDocument,
     ) -> Result<Value, ExecutionError> {
-        self.gate_reachable(graph, plan_id)?;
+        self.gate_reachable(graph, plan_id, HostDirection::Write)?;
         let plan = graph
             .plan(plan_id)
             .ok_or_else(|| ExecutionError::UnknownPlan {
@@ -502,6 +614,7 @@ impl Executor {
         &self,
         graph: &PlanGraph,
         plan_id: &str,
+        phase: HostDirection,
     ) -> Result<(), ExecutionError> {
         graph.validate().map_err(ExecutionError::Plan)?;
         let mut seen = std::collections::BTreeSet::new();
@@ -513,7 +626,11 @@ impl Executor {
             let plan = graph.plan(&id).ok_or_else(|| ExecutionError::UnknownPlan {
                 plan_id: id.clone(),
             })?;
-            if let Some(refusal) = plan.refusals(&self.type_bindings).into_iter().next() {
+            if let Some(refusal) = plan
+                .refusals_with_host(&self.type_bindings, self.host_bridge.as_deref(), phase)
+                .into_iter()
+                .next()
+            {
                 return Err(ExecutionError::Refusal(refusal));
             }
             for referenced in plan.referenced_plans() {
@@ -521,6 +638,34 @@ impl Executor {
             }
         }
         Ok(())
+    }
+
+    /// Whether an installed host bridge with a matching protocol version has
+    /// a handler for `call`.
+    pub(crate) fn host_handles(&self, call: &HostCall) -> bool {
+        match self.host_bridge.as_deref() {
+            Some(bridge) => {
+                bridge.protocol_version() == crate::host::HOST_PROTOCOL_VERSION
+                    && bridge.handles(call)
+            }
+            None => false,
+        }
+    }
+
+    /// Dispatch a host callback through the installed bridge.
+    pub(crate) fn invoke_host(&self, call: &HostCall) -> Result<HostReply, ExecutionError> {
+        host::dispatch(self.host_bridge.as_deref(), call).map_err(ExecutionError::HostRefusal)
+    }
+
+    /// Dispatch a host callback whose reply must be a neutral value.
+    pub(crate) fn invoke_host_value(
+        &self,
+        call: &HostCall,
+        value: Value,
+    ) -> Result<Value, ExecutionError> {
+        let call = call.clone().with_value(value);
+        host::dispatch_value(self.host_bridge.as_deref(), &call)
+            .map_err(ExecutionError::HostRefusal)
     }
 }
 
@@ -607,6 +752,7 @@ impl fmt::Debug for Executor {
                 "custom_casts",
                 &self.custom_casts.keys().collect::<Vec<_>>(),
             )
+            .field("host_bridge", &self.host_bridge.is_some())
             .finish()
     }
 }
@@ -618,6 +764,9 @@ impl fmt::Debug for Executor {
 pub enum ExecutionError {
     Plan(PlanError),
     Refusal(Refusal),
+    /// A host callback was required but no installed bridge handled it, the
+    /// host refused it, or the host failed.
+    HostRefusal(HostRefusal),
     UnknownPlan {
         plan_id: String,
     },
@@ -674,7 +823,7 @@ impl ExecutionError {
     }
 
     pub fn is_refusal(&self) -> bool {
-        matches!(self, Self::Refusal(_))
+        matches!(self, Self::Refusal(_) | Self::HostRefusal(_))
     }
 }
 
@@ -683,6 +832,7 @@ impl fmt::Display for ExecutionError {
         match self {
             Self::Plan(error) => write!(f, "{error}"),
             Self::Refusal(refusal) => write!(f, "refused: {refusal}"),
+            Self::HostRefusal(refusal) => write!(f, "refused: {refusal}"),
             Self::UnknownPlan { plan_id } => write!(f, "unknown plan: {plan_id}"),
             Self::UnsupportedFormat { plan_id, format } => {
                 write!(f, "plan {plan_id}: format {format} is not executable here")
@@ -733,5 +883,11 @@ impl From<PlanError> for ExecutionError {
 impl From<Refusal> for ExecutionError {
     fn from(refusal: Refusal) -> Self {
         Self::Refusal(refusal)
+    }
+}
+
+impl From<HostRefusal> for ExecutionError {
+    fn from(refusal: HostRefusal) -> Self {
+        Self::HostRefusal(refusal)
     }
 }

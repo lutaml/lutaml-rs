@@ -10,8 +10,9 @@
 //!
 //! `docs/parity/model-formats.adoc` renders the model/format/execution
 //! matrices and `docs/parity/libraries.adoc` renders the library matrix for
-//! reviewers; `docs/parity/inventory.yaml` remains the separate reviewed
-//! inventory.
+//! reviewers; `docs/parity/host-bridge.adoc` renders the host-only feature
+//! bridge matrix (`HOST_CAPABILITIES`, issue #228), and
+//! `docs/parity/inventory.yaml` remains the separate reviewed inventory.
 
 use crate::contracts::{ContractError, ErrorReason};
 use crate::plan::PlanFormat;
@@ -64,6 +65,9 @@ pub enum CapabilityArea {
     /// Non-format library surfaces (path, store, vformat/vcard/vobject DSL
     /// boundaries and Liquid drops).
     Library,
+    /// Host-only feature bridge rows and the versioned callback protocol
+    /// (lutaml-rs#228).
+    Host,
 }
 
 impl CapabilityArea {
@@ -73,6 +77,7 @@ impl CapabilityArea {
             Self::Format => "format",
             Self::Execution => "execution",
             Self::Library => "library",
+            Self::Host => "host",
         }
     }
 }
@@ -290,6 +295,22 @@ pub static MODEL_IMPERATIVE_ELEMENT_ORDER: RefusalClause = RefusalClause::new(
     "model.imperative-element-order",
     "imperative element_order and ordered callbacks have no declarative equivalent",
 );
+pub static MODEL_TYPE_REFERENCE: RefusalClause = RefusalClause::new(
+    "model.type-reference",
+    "Type::Reference resolves model instances through the Ruby host Store; install a host reference callback or carry plain string keys",
+);
+pub static TYPE_UNINITIALIZED_CLASS_GUARD: RefusalClause = RefusalClause::new(
+    "type.uninitialized-class-guard",
+    "the Ruby class allocation guard is host allocation behavior, not a portable value type",
+);
+pub static LIBRARY_NATIVE_BRIDGE: RefusalClause = RefusalClause::new(
+    "library.native-bridge",
+    "the Ruby-side native seam converts models and mappings to the plan wire and hydrates/emits through the bundled extension; the portable contract is the plan wire and the host callback bridge",
+);
+pub static HOST_PROTOCOL: RefusalClause = RefusalClause::new(
+    "host.protocol",
+    "the host callback protocol version does not match or the reply is not part of the versioned contract",
+);
 
 pub static FORMAT_CUSTOM_ADAPTER: RefusalClause = RefusalClause::new(
     "format.custom-adapter",
@@ -409,6 +430,10 @@ pub static REFUSAL_CLAUSES: &[&RefusalClause] = &[
     &MODEL_TYPE_RESOLVER,
     &MODEL_CUSTOM_COLLECTION,
     &MODEL_IMPERATIVE_ELEMENT_ORDER,
+    &MODEL_TYPE_REFERENCE,
+    &TYPE_UNINITIALIZED_CLASS_GUARD,
+    &LIBRARY_NATIVE_BRIDGE,
+    &HOST_PROTOCOL,
     &FORMAT_CUSTOM_ADAPTER,
     &FORMAT_UNSUPPORTED,
     &FORMAT_RDF_HOST_BINDING,
@@ -794,15 +819,17 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         id: "model.custom-collection",
         area: CapabilityArea::Model,
         title: "Custom collection classes",
-        status: CapabilityStatus::Partial,
-        clause: None,
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&MODEL_CUSTOM_COLLECTION),
         evidence: &[
             "src/portable/mod.rs",
             "src/portable/plan.rs",
+            "src/host.rs",
             "tests/parity.rs",
             "tests/collections_lazy.rs",
+            "tests/host_bridge.rs",
         ],
-        scope: "A named collection class travels as collection.class and requires a trusted binding; the bound class is metadata only because Ruby collection methods have no portable executable form, so unbound and bound custom classes refuse with MissingTypeBinding.",
+        scope: "Ruby-host-only: a named collection class travels as collection.class and requires a trusted binding; the bound class is metadata only because Ruby collection methods have no portable executable form, so unbound and bound custom classes refuse with MissingTypeBinding. Host bridge (#228): the host.collection callback contract dispatches collection operations through an installed HostBridge and refuses unhandled calls with model.custom-collection.",
         aliases: &["custom-collections", "custom-collection", "custom-collection-class"],
     },
     CapabilityEntry {
@@ -811,8 +838,8 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         title: "Proc/lambda/delegated defaults",
         status: CapabilityStatus::RubyHostOnly,
         clause: Some(&MODEL_EXECUTABLE_DEFAULT),
-        evidence: &["src/lml/validate/defaults.rs", "src/lml/validate/mod.rs", "src/portable/bindings.rs", "tests/capability_parity.rs"],
-        scope: "Ruby-host-only: Proc, lambda and delegated defaults execute Ruby code and have no declarative form (Ruby's v2 exporter refuses them as `lambda_default`). Supply constants through DefaultBindings (`model.bindings`).",
+        evidence: &["src/lml/validate/defaults.rs", "src/lml/validate/mod.rs", "src/portable/bindings.rs", "src/host.rs", "src/executor/hydrate.rs", "tests/capability_parity.rs", "tests/host_bridge.rs"],
+        scope: "Ruby-host-only: Proc, lambda and delegated defaults execute Ruby code and have no declarative form (Ruby's v2 exporter refuses them as `lambda_default`). Supply constants through DefaultBindings (`model.bindings`). Host bridge (#228): an absent Set plan row with no static default consults a registered executable-default callback; unhandled calls refuse with model.executable-default.",
         aliases: &["proc-default", "lambda-default", "executable-default", "lambda_default"],
     },
     CapabilityEntry {
@@ -821,8 +848,8 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         title: "Executable custom methods and callbacks",
         status: CapabilityStatus::RubyHostOnly,
         clause: Some(&MODEL_CUSTOM_METHOD),
-        evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "tests/capability_parity.rs"],
-        scope: "Ruby-host-only: executable `with:`/method/callback bodies are Ruby host code and refuse by name; only declared `custom` hook names travel in the portable contract (see model.serialization-hooks).",
+        evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "src/host.rs", "src/plan/mod.rs", "src/executor/hydrate.rs", "src/executor/emit.rs", "tests/capability_parity.rs", "tests/host_bridge.rs"],
+        scope: "Ruby-host-only: executable `with:`/method/callback bodies are Ruby host code and refuse by name; only declared `custom` hook names travel in the portable contract (see model.serialization-hooks). Host bridge (#228): the KV plan executor dispatches read and write hook slots through an installed HostBridge (direction-aware gate); without a handler the hook refuses with model.custom-method, and XML custom-method rows stay host-refused.",
         aliases: &["custom-methods", "custom_methods", "with", "callback", "method-backed"],
     },
     CapabilityEntry {
@@ -831,8 +858,8 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         title: "ValueTransformer and executable transforms",
         status: CapabilityStatus::RubyHostOnly,
         clause: Some(&MODEL_VALUE_TRANSFORMER),
-        evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "tests/parity.rs"],
-        scope: "Ruby-host-only: ValueTransformer classes, proc/hash transforms and executable transform rules are Ruby code (Ruby's v2 exporter refuses them by name); declaration and rule transform keys refuse with the named clause. Value maps travel as the resolved `render` policy (see model.value-map).",
+        evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "src/host.rs", "src/executor/hydrate.rs", "src/executor/emit.rs", "tests/parity.rs", "tests/host_bridge.rs"],
+        scope: "Ruby-host-only: ValueTransformer classes, proc/hash transforms and executable transform rules are Ruby code (Ruby's v2 exporter refuses them by name); declaration and rule transform keys refuse with the named clause. Value maps travel as the resolved `render` policy (see model.value-map). Host bridge (#228): import/export transform callbacks keyed by model, attribute and direction execute on KV plan rows; unhandled calls refuse with model.value-transformer.",
         aliases: &["value-transformer", "value_transformer", "transforms", "transform"],
     },
     CapabilityEntry {
@@ -856,8 +883,8 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         title: "Consolidation maps",
         status: CapabilityStatus::Refused,
         clause: Some(&MODEL_CONSOLIDATION),
-        evidence: &["src/lml/validate/mod.rs", "tests/model_semantics_parity.rs"],
-        scope: "Ruby-host-only (#139): consolidation maps and pattern chunking attach to Ruby Collection classes, group models and dispatch blocks; no portable LML declaration exists, so declarations refuse by name.",
+        evidence: &["src/lml/validate/mod.rs", "src/host.rs", "tests/model_semantics_parity.rs", "tests/host_bridge.rs"],
+        scope: "Ruby-host-only (#139): consolidation maps and pattern chunking attach to Ruby Collection classes, group models and dispatch blocks; no portable LML declaration exists, so declarations refuse by name. Host bridge (#228): the host.consolidation callback contract dispatches group/dispatch operations and refuses unhandled calls with model.consolidation.",
         aliases: &["consolidation", "consolidations", "consolidation-map", "consolidate-map"],
     },
     CapabilityEntry {
@@ -866,8 +893,8 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         title: "Collection organization",
         status: CapabilityStatus::Refused,
         clause: Some(&MODEL_ORGANIZATION),
-        evidence: &["src/lml/validate/mod.rs", "tests/model_semantics_parity.rs"],
-        scope: "Ruby-host-only (#139): collection organization metadata names Ruby Collection classes and group classes; declarations refuse by name.",
+        evidence: &["src/lml/validate/mod.rs", "src/host.rs", "tests/model_semantics_parity.rs", "tests/host_bridge.rs"],
+        scope: "Ruby-host-only (#139): collection organization metadata names Ruby Collection classes and group classes; declarations refuse by name. Host bridge (#228): the host.organization callback contract dispatches organization operations and refuses unhandled calls with model.organization.",
         aliases: &["organization", "organizes", "organization-map"],
     },
     CapabilityEntry {
@@ -901,8 +928,8 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         title: "Delegated mappings",
         status: CapabilityStatus::RubyHostOnly,
         clause: Some(&MODEL_DELEGATE),
-        evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "tests/capability_parity.rs"],
-        scope: "Ruby-host-only: delegated attribute mappings read and write live Ruby host objects and refuse by name; Ruby's v2 exporter refuses the `delegate` attribute option as `unsupported_mapping`.",
+        evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "src/host.rs", "tests/capability_parity.rs", "tests/host_bridge.rs"],
+        scope: "Ruby-host-only: delegated attribute mappings read and write live Ruby host objects and refuse by name; Ruby's v2 exporter refuses the `delegate` attribute option as `unsupported_mapping`. Host bridge (#228): the host.delegate callback contract dispatches read/write operations through an installed HostBridge and refuses unhandled calls with model.delegate.",
         aliases: &["delegate", "delegates", "delegated-default"],
     },
     CapabilityEntry {
@@ -911,8 +938,8 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         title: "Derived attributes",
         status: CapabilityStatus::RubyHostOnly,
         clause: Some(&MODEL_DERIVED_ATTRIBUTE),
-        evidence: &["src/lml/validate/mod.rs", "tests/capability_parity.rs"],
-        scope: "Ruby-host-only: derived method-backed attributes require Ruby host readers and refuse by name.",
+        evidence: &["src/lml/validate/mod.rs", "src/host.rs", "tests/capability_parity.rs", "tests/host_bridge.rs"],
+        scope: "Ruby-host-only: derived method-backed attributes require Ruby host readers and refuse by name. Host bridge (#228): the host.derived-attribute callback contract dispatches readers through an installed HostBridge and refuses unhandled calls with model.derived-attribute.",
         aliases: &["derived", "derived-attribute", "derived-attributes", "derived_attribute"],
     },
     CapabilityEntry {
@@ -999,8 +1026,8 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         title: "Executable evolution hooks",
         status: CapabilityStatus::RubyHostOnly,
         clause: Some(&MODEL_EVOLUTION_EXECUTABLE),
-        evidence: &["src/lml/validate/mod.rs", "tests/capability_parity.rs"],
-        scope: "Ruby-host-only: `wire_merge with:` blocks and `detect_version` blocks execute Ruby code; declare static wire steps instead.",
+        evidence: &["src/lml/validate/mod.rs", "src/host.rs", "tests/capability_parity.rs", "tests/host_bridge.rs"],
+        scope: "Ruby-host-only: `wire_merge with:` blocks and `detect_version` blocks execute Ruby code; declare static wire steps instead. Host bridge (#228): the host.evolution-hook callback contract dispatches executable steps and refuses unhandled calls with model.evolution-executable.",
         aliases: &["evolution-executable", "wire-merge-with", "detect-version"],
     },
     CapabilityEntry {
@@ -1025,10 +1052,12 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         clause: Some(&MODEL_RUNTIME_REGISTER),
         evidence: &[
             "src/lml/validate/graph.rs",
+            "src/host.rs",
             "tests/register_resolution.rs",
             "tests/model_semantics_parity.rs",
+            "tests/host_bridge.rs",
         ],
-        scope: "Ruby-host-only (#140): dynamic registration mutates Ruby's live type registry; bundle-level runtime_register declarations refuse by name and registers travel as Model@register declarations.",
+        scope: "Ruby-host-only (#140): dynamic registration mutates Ruby's live type registry; bundle-level runtime_register declarations refuse by name and registers travel as Model@register declarations. Host bridge (#228): the host.runtime-register callback contract dispatches live register operations and refuses unhandled calls with model.runtime-register.",
         aliases: &["register.runtime", "runtime-register", "runtime_register"],
     },
     CapabilityEntry {
@@ -1039,10 +1068,12 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         clause: Some(&MODEL_NAMESPACE_BINDING),
         evidence: &[
             "src/lml/validate/graph.rs",
+            "src/host.rs",
             "tests/register_resolution.rs",
             "tests/model_semantics_parity.rs",
+            "tests/host_bridge.rs",
         ],
-        scope: "Ruby-host-only (#140): live namespace binding objects require Ruby namespace classes and the global registry; namespaces travel as URIs and prefixes, and namespace_binding declarations refuse by name.",
+        scope: "Ruby-host-only (#140): live namespace binding objects require Ruby namespace classes and the global registry; namespaces travel as URIs and prefixes, and namespace_binding declarations refuse by name. Host bridge (#228): the host.namespace-binding callback contract dispatches live binding lookups and refuses unhandled calls with model.namespace-binding.",
         aliases: &["namespace.ruby-binding", "namespace-binding", "namespace_binding"],
     },
     CapabilityEntry {
@@ -1070,11 +1101,32 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
             "src/lml/validate/mod.rs",
             "src/lml/validate/mapping.rs",
             "src/lml/mod.rs",
+            "src/host.rs",
             "tests/model_semantics_parity.rs",
             "tests/xml_runtime.rs",
+            "tests/host_bridge.rs",
         ],
-        scope: "Ruby-host-only (#142): imperative element_order and ordered callbacks have no declarative equivalent and refuse by name; declarative ordered_content (model.ordered-content) carries per-instance order as tokens instead.",
+        scope: "Ruby-host-only (#142): imperative element_order and ordered callbacks have no declarative equivalent and refuse by name; declarative ordered_content (model.ordered-content) carries per-instance order as tokens instead. Host bridge (#228): the host.imperative-element-order callback contract dispatches ordered callbacks and refuses unhandled calls with model.imperative-element-order.",
         aliases: &["element-order", "element_order", "imperative-element-order", "ordered-callback"],
+    },
+    CapabilityEntry {
+        id: "model.type-reference",
+        area: CapabilityArea::Model,
+        title: "Type::Reference model references",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&MODEL_TYPE_REFERENCE),
+        evidence: &[
+            "src/host.rs",
+            "src/contracts.rs",
+            "src/executor/cast.rs",
+            "src/values/lexical.rs",
+            "src/portable/mod.rs",
+            "tests/plan_executor.rs",
+            "tests/values.rs",
+            "tests/host_bridge.rs",
+        ],
+        scope: "Ruby-host-only: Type::Reference resolves model instances through Lutaml::Model::Store and carries `ref: [model, key]` attribute metadata. LML v2 has no declarative reference attribute (the portable materializer refuses attribute-level reference) and the Rust contract exposes reference targets only as string key passthrough. Host bridge (#228): the host.reference callback contract resolves a reference key through an installed HostBridge and refuses unhandled calls with model.type-reference.",
+        aliases: &["type.reference", "reference-type"],
     },
 ];
 
@@ -1900,6 +1952,215 @@ pub static LIBRARY_CAPABILITIES: &[CapabilityEntry] = &[
     },
 ];
 
+/// Host-only feature bridge entries (lutaml/lutaml-rs#228). Each of the
+/// sixteen reviewed `ruby-host-only` inventory rows has one entry here; the
+/// bridgeable rows document the callback contract that lets the engine run
+/// them through a host bridge, and the two boundary rows stay refused by
+/// name.
+pub static HOST_CAPABILITIES: &[CapabilityEntry] = &[
+    CapabilityEntry {
+        id: "host.protocol",
+        area: CapabilityArea::Host,
+        title: "Versioned host callback protocol",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/host.rs",
+            "tests/host_bridge.rs",
+            "docs/parity/host-bridge.adoc",
+        ],
+        scope: "Version 1 host callback ABI: HostFeature atoms for the sixteen ruby-host-only inventory rows, typed HostCall requests and HostReply responses, the HostBridge trait, closure-backed HostBindings, JSON wire encode/decode with protocol-version checks and the host.protocol refusal clause.",
+        aliases: &["host-protocol", "host-callbacks", "host-bridge"],
+    },
+    CapabilityEntry {
+        id: "host.custom-method",
+        area: CapabilityArea::Host,
+        title: "Custom serialization hook callbacks",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/host.rs",
+            "src/plan/mod.rs",
+            "src/executor/hydrate.rs",
+            "src/executor/emit.rs",
+            "tests/host_bridge.rs",
+            "tests/fixtures/host_bridge_parity/cases.json",
+            "tests/fixtures/host_bridge_parity/generate.rb",
+        ],
+        scope: "Declared key-value `custom` hook slots execute through an installed HostBridge: read hooks receive the wire value and current model fields and return attribute updates; write hooks receive the model fields and current output document and return the wire value or updated document. The plan gate is direction-aware, so a model runs only when every hook needed by that phase is handled. Ruby-generated custom-serialization JSON fixtures replay on the native plan lane with mock host callbacks. Without a bridge the existing model.custom-method refusal applies; XML custom-method rows and the Ruby Magnus binding remain host-side (lutaml/lutaml#2140).",
+        aliases: &["host-custom-method", "host-custom-methods", "host-hooks"],
+    },
+    CapabilityEntry {
+        id: "host.transform",
+        area: CapabilityArea::Host,
+        title: "Host value transform callbacks",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &[
+            "src/host.rs",
+            "src/executor/hydrate.rs",
+            "src/executor/emit.rs",
+            "tests/host_bridge.rs",
+            "tests/fixtures/host_bridge_parity/cases.json",
+            "tests/fixtures/host_bridge_parity/generate.rb",
+        ],
+        scope: "Host import (wire to model) and export (model to wire) transforms registered by `(model, attribute, direction)` execute on key-value plan rows during hydration and emission, with Ruby-generated transform fixtures replayed through a mock host bridge. Ruby's v2 exporter still refuses transform declarations by name (model.value-transformer), so no plan wire carries a transform yet; the Ruby Magnus binding and declaration spelling remain follow-up work (lutaml/lutaml#2140).",
+        aliases: &["host-transforms", "host-transforms-ruby-proc", "host-value-transformer"],
+    },
+    CapabilityEntry {
+        id: "host.executable-default",
+        area: CapabilityArea::Host,
+        title: "Executable default callbacks",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &[
+            "src/host.rs",
+            "src/executor/hydrate.rs",
+            "tests/host_bridge.rs",
+        ],
+        scope: "An absent Set row with no static default consults a registered `(model, attribute)` executable-default handler during hydration and casts or stores the returned neutral value. Proc/lambda declarations still refuse by name (model.executable-default); DefaultBindings constants remain the declaration-level route.",
+        aliases: &["host-defaults", "host-executable-default"],
+    },
+    CapabilityEntry {
+        id: "host.evolution-hook",
+        area: CapabilityArea::Host,
+        title: "Executable evolution hook callbacks",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &["src/host.rs", "tests/host_bridge.rs"],
+        scope: "Versioned evolution-hook call kind and dispatch for `wire_merge with:` and `detect_version` blocks; an unhandled call refuses with model.evolution-executable. LML declarations carrying executable evolution still refuse by name, so the ABI is exercised at the contract layer only.",
+        aliases: &["host-evolution", "host-evolution-executable"],
+    },
+    CapabilityEntry {
+        id: "host.delegate",
+        area: CapabilityArea::Host,
+        title: "Delegated attribute callbacks",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &["src/host.rs", "tests/host_bridge.rs"],
+        scope: "Versioned delegate read/write call kind and dispatch keyed by `(model, attribute, direction)`; unhandled calls refuse with model.delegate. LML `delegate` declarations still refuse by name.",
+        aliases: &["host-delegates", "host-delegate"],
+    },
+    CapabilityEntry {
+        id: "host.derived-attribute",
+        area: CapabilityArea::Host,
+        title: "Derived attribute callbacks",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &["src/host.rs", "tests/host_bridge.rs"],
+        scope: "Versioned derived-attribute read call kind and dispatch keyed by `(model, attribute)`; unhandled calls refuse with model.derived-attribute. LML `derived_attributes` declarations still refuse by name.",
+        aliases: &["host-derived", "host-derived-attribute"],
+    },
+    CapabilityEntry {
+        id: "host.collection",
+        area: CapabilityArea::Host,
+        title: "Custom collection class callbacks",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &["src/host.rs", "tests/host_bridge.rs"],
+        scope: "Versioned collection-operation call kind and dispatch keyed by `(model, attribute, operation)`; unhandled calls refuse with model.custom-collection. Custom collection bindings remain metadata-only on the declaration path.",
+        aliases: &["host-collections", "host-custom-collections"],
+    },
+    CapabilityEntry {
+        id: "host.reference",
+        area: CapabilityArea::Host,
+        title: "Type::Reference resolution callbacks",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &[
+            "src/host.rs",
+            "src/executor/cast.rs",
+            "tests/host_bridge.rs",
+        ],
+        scope: "Versioned reference-resolution call kind (declaring model, attribute, target model id and key) for Store-backed Type::Reference; unhandled calls refuse with model.type-reference. LML attribute-level `reference` metadata still refuses in the portable materializer.",
+        aliases: &["host-references", "host-type-reference"],
+    },
+    CapabilityEntry {
+        id: "host.runtime-register",
+        area: CapabilityArea::Host,
+        title: "Runtime register callbacks",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &["src/host.rs", "tests/host_bridge.rs"],
+        scope: "Versioned runtime-register operation call kind and dispatch; unhandled calls refuse with model.runtime-register. Bundle-level runtime_register declarations still refuse by name.",
+        aliases: &["host-register-runtime"],
+    },
+    CapabilityEntry {
+        id: "host.namespace-binding",
+        area: CapabilityArea::Host,
+        title: "Live namespace binding callbacks",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &["src/host.rs", "tests/host_bridge.rs"],
+        scope: "Versioned namespace-binding operation call kind and dispatch; unhandled calls refuse with model.namespace-binding. Bundle-level namespace_binding declarations still refuse by name.",
+        aliases: &["host-namespace-ruby-binding"],
+    },
+    CapabilityEntry {
+        id: "host.consolidation",
+        area: CapabilityArea::Host,
+        title: "Consolidation map callbacks",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &["src/host.rs", "tests/host_bridge.rs"],
+        scope: "Versioned consolidation operation call kind and dispatch; unhandled calls refuse with model.consolidation. LML consolidation declarations still refuse by name.",
+        aliases: &["host-consolidations"],
+    },
+    CapabilityEntry {
+        id: "host.organization",
+        area: CapabilityArea::Host,
+        title: "Collection organization callbacks",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &["src/host.rs", "tests/host_bridge.rs"],
+        scope: "Versioned organization operation call kind and dispatch; unhandled calls refuse with model.organization. LML organization declarations still refuse by name.",
+        aliases: &["host-organizations"],
+    },
+    CapabilityEntry {
+        id: "host.imperative-element-order",
+        area: CapabilityArea::Host,
+        title: "Imperative element order callbacks",
+        status: CapabilityStatus::Partial,
+        clause: None,
+        evidence: &["src/host.rs", "tests/host_bridge.rs"],
+        scope: "Versioned imperative element-order call kind and dispatch keyed by `(model, attribute, operation)`; unhandled calls refuse with model.imperative-element-order. Declarative ordered_content remains the portable route.",
+        aliases: &["host-element-order"],
+    },
+    CapabilityEntry {
+        id: "host.class-allocation-guard",
+        area: CapabilityArea::Host,
+        title: "Ruby class allocation guard boundary",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&TYPE_UNINITIALIZED_CLASS_GUARD),
+        evidence: &["src/host.rs", "tests/host_bridge.rs"],
+        scope: "Explicit host boundary: the Ruby class allocation guard is host object-allocation behavior, not a portable value type, so no callback is dispatched and the row refuses by clause type.uninitialized-class-guard.",
+        aliases: &[
+            "type.uninitialized-class-guard",
+            "uninitialized-class-guard",
+            "host-uninitialized-class-guard",
+        ],
+    },
+    CapabilityEntry {
+        id: "host.native-bridge",
+        area: CapabilityArea::Host,
+        title: "Ruby native seam boundary",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&LIBRARY_NATIVE_BRIDGE),
+        evidence: &[
+            "src/host.rs",
+            "src/lanes/mod.rs",
+            "tests/host_bridge.rs",
+            "docs/parity/host-bridge.adoc",
+        ],
+        scope: "Explicit host boundary: the Ruby-side native seam converts models and mappings to the plan wire and hydrates/emits through the bundled extension in lutaml/lutaml; the portable contract is the plan wire plus this host callback bridge, and the seam itself refuses by clause library.native-bridge when addressed as a portable feature.",
+        aliases: &[
+            "library.native-bridge",
+            "native-bridge",
+            "native-bridge-seam",
+            "host-library-native-bridge",
+        ],
+    },
+];
+
 /// The supported plan formats in stable display order.
 pub static SUPPORTED_PLAN_FORMATS: &[&str] =
     &["xml", "json", "yaml", "yamls", "jsonl", "toml", "hash"];
@@ -1982,6 +2243,11 @@ pub fn lookup(query: &str) -> Option<&'static CapabilityEntry> {
     LIBRARY_CAPABILITIES
         .iter()
         .find(|entry| entry_matches(entry, query))
+        .or_else(|| {
+            HOST_CAPABILITIES
+                .iter()
+                .find(|entry| entry_matches(entry, query))
+        })
 }
 
 /// Projection of the model matrix.
@@ -2005,13 +2271,19 @@ pub fn library_capabilities() -> &'static [CapabilityEntry] {
     LIBRARY_CAPABILITIES
 }
 
-/// All matrix entries in model, format, execution, library order.
+/// Projection of the host-only feature bridge matrix (lutaml-rs#228).
+pub fn host_capabilities() -> &'static [CapabilityEntry] {
+    HOST_CAPABILITIES
+}
+
+/// All matrix entries in model, format, execution, library and host order.
 pub fn all_capabilities() -> Vec<&'static CapabilityEntry> {
     MODEL_CAPABILITIES
         .iter()
         .chain(FORMAT_CAPABILITIES.iter())
         .chain(EXECUTION_CAPABILITIES.iter())
         .chain(LIBRARY_CAPABILITIES.iter())
+        .chain(HOST_CAPABILITIES.iter())
         .collect()
 }
 

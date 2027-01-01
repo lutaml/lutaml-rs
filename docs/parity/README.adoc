@@ -84,6 +84,8 @@ Engine parity capability records:
   (#226).
 * `model-formats.adoc` — model/validation and format capability matrices with
   stable named refusal clauses (#72, #73).
+* `host-bridge.adoc` — the versioned host callback contract, host-only feature
+  matrix and executor dispatch for the sixteen `ruby-host-only` rows (#228).
 * `rdf.adoc` — the portable RDF/linked-data mapping contract, LML v2
   `mappings.rdf` wire, trusted host-binding contract, Context/TermDefinition
   transforms, deterministic writer boundaries and the Ruby-generated RDF
