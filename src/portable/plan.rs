@@ -364,7 +364,6 @@ fn xml_namespace_form(
                 uri,
                 prefix,
                 attribute_form_default,
-                element_form_default,
                 ..
             } if attribute => {
                 if *attribute_form_default == Some(crate::contracts::XmlFormDefault::Qualified) {
