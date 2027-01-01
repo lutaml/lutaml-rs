@@ -888,6 +888,7 @@ yeptris = "=0.6.120"
         .arg(dir.join("Cargo.toml"))
         .args(["--", "--nocapture", "--test-threads=1"])
         .env("CARGO_BUILD_JOBS", "1")
+        .env("CARGO_PROFILE_DEV_DEBUG", "0")
         .env(
             "CARGO_TARGET_DIR",
             root.join("target/when-attribute-consumer-build"),

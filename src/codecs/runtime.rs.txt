@@ -254,7 +254,7 @@ fn when_filter(value:Value,pairs:&[(&str,&str)],discriminators:&[&[(&str,&str)]]
         }
         other=>{
             let keep=if pairs.is_empty(){!discriminators.iter().any(|d|when_item_matches(&other,d))}else{when_item_matches(&other,pairs)};
-            if keep{other}else if collection{Value::Array(Vec::new())}else{Value::Null}
+            if keep{if collection{Value::Array(vec![other])}else{other}}else if collection{Value::Array(Vec::new())}else{Value::Null}
         }
     }
 }
