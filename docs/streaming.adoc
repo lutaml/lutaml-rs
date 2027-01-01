@@ -56,14 +56,17 @@ document count; the input slice is the one whole-stream allocation.
 one record at a time. Records emit as standalone XML documents
 (`XmlEmitFraming::Records`), with optional declaration, encoding, indentation
 and empty-element form (`XmlEmitOptions`).
-|leptris engine bundled with `moxml` (native builds with the default
-`generator` or `runtime` feature; the separate `leptris` feature is not
-required for streaming). The reader drives the engine's chunk-feed SAX parser
-(`leptris_sax_parser_create` / `_feed` / `_free`): tokens that straddle a
-chunk boundary are carried inside the engine, so retained memory is bounded
-by the 16 KiB chunk plus the parser carry and the current record subtree,
-never by the document length. The writer builds one record tree and lets the
-engine serializer emit its bytes.
+|leptris-rs 1.10.41+ (engine v1.10.38 vendored; native builds with the
+default `generator` or `runtime` feature; the separate `leptris` feature is
+not required for streaming). The reader drives the safe
+`leptris::sax::SaxParser` chunk-feed API: tokens and split UTF-8 sequences
+that straddle a chunk boundary are carried inside the parser, callback panics
+are contained and resumed at the caller, and retained memory is bounded by
+the 16 KiB chunk plus the parser carry and the current record subtree, never
+by the document length. The writer emits standalone record documents through
+the safe `leptris::XmlWriter` streaming sink, which performs escaping,
+namespace declarations, declaration and indentation rules without an
+intermediate DOM or string.
 |===
 
 === Plan-free XML event stream
@@ -116,8 +119,9 @@ such as `<items><record/></items>`
 root content and nested record paths require whole-tree resolution)
 
 |Wrapper-framed XML emission (`XmlEmitFraming::Wrapper`)
-|`stream.xml.wrapper-emit` (the engine serializer emits one complete tree at
-a time and has no incremental push writer yet; moxml-rs#129, leptris-rs#215)
+|`stream.xml.wrapper-emit` (wrapper composition is not implemented by the
+streaming record writer; records emit as standalone documents or through the
+batch lane)
 
 |XML streaming on a build without the XML engine (WebAssembly target)
 |`stream.lane-unavailable`
@@ -201,12 +205,14 @@ Backpressure:
   KiB of input), so backpressure and the record bound both hold when several
   records arrive in one chunk.
 
-Engine limit, stated honestly: the engine serializer emits one complete
-document tree at a time and there is no incremental push writer yet
-(moxml-rs#129, leptris-rs#215), so wrapper-framed XML emission stays refused
-with `stream.xml.wrapper-emit`. YAMLS remains slice-based (the yeptris stream
-iterator borrows the whole stream); JSONL and XML stop reading/pulling
-immediately at the next record boundary or chunk.
+Engine envelope, stated honestly: XML reading uses `leptris::sax::SaxParser`
+and XML writing uses `leptris::XmlWriter`, so no direct libleptris FFI
+declarations remain in this crate. Wrapper-framed XML emission is still
+refused with `stream.xml.wrapper-emit` because wrapper composition is not
+implemented by the streaming record writer (the engine writer can back it in
+a follow-up); records emit as standalone XML documents. YAMLS remains
+slice-based (the yeptris stream iterator borrows the whole stream); JSONL and
+XML stop reading/pulling immediately at the next record boundary or chunk.
 
 == Complement preservation
 
@@ -342,7 +348,7 @@ allocation counters and digests are the meaningful figures):
 |`stream.yamls.batch` |4080 |8,393,769 |- |-
 |`stream.yamls.streaming` |4080 |4,343 |yes |yes
 |`stream.xml.batch` |4080 |22,373,810 |- |-
-|`stream.xml.streaming` |4080 |118,268 |yes |yes
+|`stream.xml.streaming` |4080 |118,580 |yes |yes
 |===
 
 The configured memory cap of 4,194,304 bytes (4 MiB) passed for every
@@ -353,13 +359,13 @@ figure only because the input was allocated outside the counted region.
 
 `stream-report --streaming-only --formats xml --target-mb 16` (debug build,
 65,280 records x 256 bytes, 15,275,539 input bytes): streaming peak live
-allocation 118,268 bytes, peak record 234 bytes, process peak RSS 8,830,976
+allocation 118,580 bytes, peak record 234 bytes, process peak RSS 7,880,704
 bytes against the 64 MiB RSS cap, parity true — a document more than 1,000
 times the retained live heap.
 
 `tests/streaming_memory_xml.rs` (debug test build, 8192 records x 256 bytes,
-about 2.6 MiB input, 512 KiB cap): streaming peak live allocation 164,632
-bytes versus materialized peak 13,750,680 bytes, output digest equal to the
+about 2.6 MiB input, 512 KiB cap): streaming peak live allocation 164,944
+bytes versus materialized peak 13,751,002 bytes, output digest equal to the
 standalone record bytes.
 
 `stream-report --xml-file` over the ISO 10303-41 SRL outputs in this
@@ -371,17 +377,17 @@ environment (debug build, so wall times are not production figures):
 
 |`document.xml` (semantic, 5,279,397 bytes)
 |73,544 events, 27,684 start/end elements, 18,174 text events, max depth 10,
-peak event payload 116,616 bytes, 93 ms, peak live allocation 389,880 bytes,
-peak RSS 10,485,760 bytes (64 MiB cap)
+peak event payload 116,616 bytes, 92 ms, peak live allocation 390,171 bytes,
+peak RSS 10,108,928 bytes (64 MiB cap)
 
 |`document.presentation.xml` (presentation, 13,137,894 bytes)
 |200,992 events, 75,030 start/end elements, 50,930 text events, max depth 12,
-peak event payload 116,616 bytes, 635 ms, peak live allocation 389,880 bytes,
-peak RSS 18,956,288 bytes (64 MiB cap)
+peak event payload 116,616 bytes, 218 ms, peak live allocation 390,171 bytes,
+peak RSS 17,383,424 bytes (64 MiB cap)
 |===
 
 Both documents are streamed with no DOM and no whole-file buffer: retained
-live memory stays at 389,880 bytes at 13 MiB input on the debug build.
+live memory stays at 390,171 bytes at 13 MiB input on the debug build.
 
 == Tests
 
@@ -389,8 +395,9 @@ live memory stays at 389,880 bytes at 13 MiB input on the debug build.
   fixtures, complement preservation, record/byte/time/cancellation bounds,
   sink errors and backpressure, chunked-reader line handling, YAMLS parity
   against `hydrate_stream_lane`/`emit_stream_lane`, XML record parity against
-  the batch lane, incremental XML pulls across tiny chunk boundaries, spec
-  derivation from the record plan, XML bounds/cancellation/IO errors,
+  the batch lane, incremental XML pulls across tiny chunk boundaries, split
+  UTF-8 reassembly and callback-panic containment, spec derivation from the
+  record plan, XML bounds/cancellation/IO errors,
   namespace/text/CDATA/comment/PI preservation, emit options
   (declaration/encoding/indent/indent unit/empty form), event stream ordering
   and counters, bounds/stop/IO errors on the event lane, reader/writer metrics
@@ -403,8 +410,8 @@ live memory stays at 389,880 bytes at 13 MiB input on the debug build.
 * `tests/streaming_memory_xml.rs` — 8192 x 256-byte generated XML stream read
   incrementally and emitted under a 512 KiB peak live-allocation cap with
   output equal to the standalone record bytes. Measured in the debug test
-  build: streaming peak live allocation 164,632 bytes versus materialized peak
-  13,750,680 bytes.
+  build: streaming peak live allocation 164,944 bytes versus materialized peak
+  13,751,002 bytes.
 * `tests/capability_parity.rs` — the capability matrix invariants include the
   `execution.streaming` and stream refusal entries.
 
@@ -415,18 +422,14 @@ live memory stays at 389,880 bytes at 13 MiB input on the debug build.
   caller-owned input slice is the one whole-stream allocation. The yeptris
   recorder feed exists in the C engine and can be bound later without changing
   the stream API.
-* The XML reader calls the libleptris chunk-feed SAX entry points directly
-  as a temporary shim because `leptris-rs` 1.10.22 does not wrap
-  `leptris_sax_parser_*` yet (the same pattern as the yeptris stream iterator
-  in `stream::yamls`). The safe incremental SAX API is requested in
-  leptris/leptris-rs#218; once it lands and is released, the shim in
-  `src/xml/engine.rs` should be replaced by the safe binding calls.
+* The XML reader and writer use the safe leptris-rs 1.10.41 APIs
+  (`leptris::sax::SaxParser` and `leptris::XmlWriter`); the earlier direct
+  chunk-feed SAX FFI shim was removed once leptris-rs 1.10.41 shipped
+  (leptris/leptris-rs#218 and #215).
 * Wrapper-framed XML emission is refused (`stream.xml.wrapper-emit`) because
-  the engine serializer emits one complete tree at a time and has no
-  incremental push writer yet; the engine capabilities are tracked in
-  moxml-rs#129 and leptris-rs#215. When those land, wrapper framing can lift
-  the clause and emit the wrapper around streamed record bytes without a
-  whole-document tree.
+  wrapper composition is not implemented by the streaming record writer;
+  records emit as standalone XML documents through `XmlWriter`. The engine
+  now exposes the streaming writer needed to lift the clause in a follow-up.
 * WebAssembly builds do not link the XML engine, so the WASM stream surface
   advertises XML as `stream.lane-unavailable`; the native portable stream
   surface derives the record shape from the model plan.

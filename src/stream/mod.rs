@@ -18,16 +18,17 @@
 //!   document in place; only the current document's tree is materialized and
 //!   dropped. Retained heap memory is bounded by the largest document, not by
 //!   the number of documents.
-//! - **XML** streams repeated record elements through the libleptris
-//!   chunk-feed SAX parser (linked through `moxml` on native builds; no
-//!   separate `leptris` feature is required for streaming). The incremental
-//!   reader pulls from any [`std::io::Read`] in bounded chunks, and each
-//!   record subtree is built into the neutral XML tree one record at a time and
-//!   dropped after hydration. Retained memory is bounded by the chunk plus the
-//!   current record, never by the document length. Wrapper-framed XML emission
-//!   is refused with `stream.xml.wrapper-emit` because the engine serializer
-//!   emits one complete document tree at a time (moxml-rs#129,
-//!   leptris-rs#215).
+//! - **XML** streams repeated record elements through the safe leptris-rs
+//!   chunk-feed SAX parser (`leptris::sax::SaxParser`, linked on native builds
+//!   with `leptris` 1.10.41+; no separate `leptris` feature is required for
+//!   streaming). The incremental reader pulls from any [`std::io::Read`] in
+//!   bounded chunks, and each record subtree is built into the neutral XML
+//!   tree one record at a time and dropped after hydration. Retained memory is
+//!   bounded by the chunk plus the current record, never by the document
+//!   length. Records emit as standalone XML documents through the safe
+//!   `leptris::XmlWriter` streaming sink; wrapper-framed XML emission is
+//!   refused with `stream.xml.wrapper-emit` (wrapper composition is not wired
+//!   into the record writer).
 //! - **Single-document JSON, YAML, TOML and Hash** plans have no record
 //!   boundary and refuse with `stream.full-tree-required`.
 //!

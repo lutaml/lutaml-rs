@@ -39,10 +39,11 @@ record/byte/time bounds, cooperative cancellation, pull backpressure and
 per-record complement preservation: JSONL streams incrementally from any
 `BufRead`; YAMLS streams document-at-a-time over the yeptris stream iterator
 (feature `yaml`); XML streams repeated record elements incrementally through
-the libleptris chunk-feed SAX parser from any `Read` (native builds link the
-engine through `moxml`, so no `leptris` feature is required for streaming).
-Single-document formats, wrapper-framed XML emission (no incremental push
-writer in the engine yet; moxml-rs#129, leptris-rs#215) and uncompiled lanes
+the safe leptris-rs `SaxParser` chunk-feed API from any `Read` and emits
+standalone record documents through the safe `XmlWriter` streaming sink
+(native builds use `leptris` 1.10.41+; no separate `leptris` feature is
+required for streaming). Single-document formats, wrapper-framed XML emission
+(not implemented by the streaming record writer) and uncompiled lanes
 refuse with named clauses (`stream.full-tree-required`,
 `stream.lane-unavailable`, `stream.xml.unsupported-root-content`,
 `stream.xml.wrapper-emit`). A plan-free XML event stream (`XmlEventReader`,
@@ -79,7 +80,10 @@ versions.
 
 The `xml` feature, the `generator` build and the shared runtime XML tree
 parser use the published `moxml` crate (locked at 0.1.19): `xml::tree::parse`
-converts the moxml document arena into the flat execution tree. The LML XML
+converts the moxml document arena into the flat execution tree. Native builds
+also link `leptris` 1.10.41+ (target-gated to non-wasm targets) for the safe
+chunk-feed `SaxParser` and `XmlWriter` streaming sink; earlier direct
+libleptris SAX FFI declarations were removed once 1.10.41 shipped. The LML XML
 transfer serializer keeps its direct writer — the moxml `Document::build` +
 `to_xml_with` path allocates 4.5x the transfer bytes, over the perf-ledger
 `lml.transfer_xml` budget — and the transfer reader keeps byte-offset source

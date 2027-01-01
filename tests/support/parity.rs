@@ -488,7 +488,7 @@ num-bigint = "=0.4.6"
 num-rational = "=0.4.2"
 num-traits = "=0.2.19"
 moxml = "=0.1.19"
-leptris = "=1.10.29"
+leptris = "=1.10.41"
 teptris = "=0.4.12"
 yeptris = "=0.6.131"
 "#,

@@ -2541,6 +2541,85 @@ mod xml {
         assert_eq!(json["records"], 1);
         writer.finish().unwrap();
     }
+
+    #[test]
+    fn xml_reader_reassembles_split_utf8_and_contains_callback_panics() {
+        let graph = xml_graph(None);
+        let executor = Executor::new();
+        let spec = spec();
+        let title = "café — 日本語 😀";
+        let wrapper =
+            format!("<records><record id=\"1\"><title>{title}</title></record></records>");
+        // One byte per read splits every multi-byte UTF-8 sequence across chunks.
+        let mut reader = xml_record_reader(
+            &executor,
+            &graph,
+            &spec,
+            ChunkedRead::new(wrapper.as_bytes().to_vec(), 1),
+            StreamOptions::default(),
+        )
+        .unwrap();
+        let document = reader.next_record().unwrap().unwrap();
+        assert!(reader.next_record().is_none());
+        assert_eq!(
+            document
+                .root_node()
+                .value("title")
+                .and_then(|value| value.as_text()),
+            Some(title)
+        );
+        let emitted = emit_records(
+            &executor,
+            &graph,
+            &spec,
+            std::slice::from_ref(&document),
+            XmlEmitOptions::default(),
+        )
+        .unwrap();
+        assert!(String::from_utf8(emitted).unwrap().contains(title));
+
+        // The event lane reassembles the same split UTF-8 text.
+        let mut events = Vec::new();
+        let mut reader = xml_event_reader(
+            ChunkedRead::new(wrapper.as_bytes().to_vec(), 1),
+            StreamOptions::default(),
+        )
+        .unwrap();
+        while let Some(event) = reader.next_event() {
+            events.push(event.unwrap());
+        }
+        let streamed: String = events
+            .iter()
+            .filter_map(|event| match event {
+                XmlEvent::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(streamed, title);
+        assert_eq!(reader.stats().input_bytes, wrapper.len());
+
+        // A panic in a push sink is caught by the parser wrapper and resumed
+        // in the caller rather than crossing the engine boundary.
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            hydrate_xml_records(
+                &executor,
+                &graph,
+                &spec,
+                wrapper.as_bytes(),
+                StreamOptions::default(),
+                |_| -> Result<Flow, StreamError> { panic!("record sink panic") },
+            )
+        }));
+        assert!(panicked.is_err());
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            visit_xml_events(
+                std::io::Cursor::new(wrapper.as_bytes()),
+                StreamOptions::default(),
+                |_| -> Result<Flow, StreamError> { panic!("event sink panic") },
+            )
+        }));
+        assert!(panicked.is_err());
+    }
 }
 
 #[cfg(feature = "yaml")]

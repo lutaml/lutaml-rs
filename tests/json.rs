@@ -741,7 +741,7 @@ fn run_consumer(
     std::fs::write(
         dir.join("Cargo.toml"),
         format!(
-            "[package]\nname=\"{name}\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nlutaml-rs={{path={}}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\"]}}\nregex=\"=1.13.2\"\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\n# Pin the native engine crates to the root Cargo.lock versions so offline\n# consumer builds resolve deterministically from the fetched crate cache.\nmoxml=\"=0.1.19\"\nleptris=\"=1.10.29\"\nteptris=\"=0.4.12\"\nyeptris=\"=0.6.131\"\n",
+            "[package]\nname=\"{name}\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nlutaml-rs={{path={}}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\"]}}\nregex=\"=1.13.2\"\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\n# Pin the native engine crates to the root Cargo.lock versions so offline\n# consumer builds resolve deterministically from the fetched crate cache.\nmoxml=\"=0.1.19\"\nleptris=\"=1.10.41\"\nteptris=\"=0.4.12\"\nyeptris=\"=0.6.131\"\n",
             serde_json::to_string(root.to_str().unwrap()).unwrap()
         ),
     )

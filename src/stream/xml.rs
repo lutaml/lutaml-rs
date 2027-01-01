@@ -1,4 +1,4 @@
-//! Bounded-memory XML record streaming over the libleptris chunk-feed SAX parser.
+//! Bounded-memory XML record streaming over the leptris-rs chunk-feed SAX parser.
 //!
 //! # Supported shape
 //!
@@ -35,21 +35,24 @@
 //! length up front and feeds the slice in chunks, stopping between chunks when
 //! the sink asks to stop.
 //!
-//! # Engine limit, stated honestly
+//! # Engine envelope
 //!
-//! The engine serializer emits one complete document tree at a time; there is
-//! no incremental push writer in the engine yet (moxml-rs#129, leptris-rs#215).
-//! The stream therefore emits one standalone record document per record and
-//! refuses wrapper-framed emission with `stream.xml.wrapper-emit`.
+//! Reading uses the safe `leptris::sax::SaxParser` chunk-feed API (token carry
+//! across chunks, UTF-8 reassembly and panic-safe callbacks); writing uses the
+//! safe `leptris::XmlWriter` streaming sink through `crate::xml::engine`, which
+//! performs escaping, namespace declarations, declaration and indentation
+//! rules for standalone record documents. Wrapper-framed emission is not wired
+//! into the record writer yet, so records emit as standalone XML documents and
+//! wrapper framing refuses with `stream.xml.wrapper-emit`.
 //!
 //! # Refused shapes (named clauses)
 //!
 //! - `stream.xml.unsupported-root-content`: root attributes, mixed root text
 //!   and non-record root sibling elements (including container paths such as
 //!   `<items><record/></items>`) have no per-record representation.
-//! - `stream.xml.wrapper-emit`: wrapper-framed emission requires assembling
-//!   one whole document tree, which the engine serializer does not stream
-//!   incrementally. Records emit as standalone XML documents.
+//! - `stream.xml.wrapper-emit`: wrapper-framed emission is not implemented by
+//!   the streaming record writer; records emit as standalone XML documents or
+//!   through the batch lane.
 
 use super::{check_plan, Flow, RecordStream, RunState, StreamError, StreamOptions, StreamStats};
 use crate::capability;
@@ -58,14 +61,12 @@ use crate::executor::xml::{
 };
 use crate::executor::{ExecutionError, Executor, HydratedDocument};
 use crate::plan::{PlanFormat, PlanGraph};
-use crate::xml::engine::{self, EngineSerializeOptions, LeptrisSaxHandler, RawSaxParser};
+use crate::xml::engine::{self, EngineSerializeOptions};
+use leptris::sax::{Handler, SaxParser};
 use serde::{Deserialize, Serialize};
-use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
-use std::ffi::CStr;
 use std::io::{Read, Write};
-use std::os::raw::{c_char, c_void};
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -136,9 +137,9 @@ pub enum XmlEmitFraming {
     /// separated by a single `\n`.
     Records,
     /// A wrapper root element surrounding all records (one XML document).
-    /// Refused with `stream.xml.wrapper-emit`: the engine serializer emits one
-    /// complete tree at a time and there is no incremental push writer yet
-    /// (moxml-rs#129, leptris-rs#215).
+    /// Refused with `stream.xml.wrapper-emit`: wrapper composition is not
+    /// implemented by the streaming record writer; records emit as standalone
+    /// XML documents or through the batch lane.
     Wrapper(XmlWrapperSpec),
 }
 
@@ -426,8 +427,9 @@ impl RecordDelivery for QueueDelivery {
 // ---- SAX event handler contract ------------------------------------------
 
 /// Common event surface implemented by the record state machine and the
-/// generic event stream state. The engine callbacks dispatch through these
-/// methods under a panic guard.
+/// generic event stream state. The safe `leptris::sax::SaxParser` callbacks
+/// dispatch into these methods; panics are contained by the parser wrapper
+/// and surfaced by [`SaxDriver::feed`].
 trait SaxEventHandler {
     fn start_document(&mut self) {}
     fn end_document(&mut self) {}
@@ -438,11 +440,7 @@ trait SaxEventHandler {
     fn comment(&mut self, text: &str);
     fn processing_instruction(&mut self, target: &str, data: &str);
     fn start_prefix_mapping(&mut self, prefix: &str, uri: &str);
-    fn sax_error(&mut self, message: String);
     fn take_error(&mut self) -> Option<StreamError>;
-    fn take_sax_error(&mut self) -> Option<String>;
-    fn take_panic(&mut self) -> Option<Box<dyn Any + Send>>;
-    fn set_panic(&mut self, payload: Box<dyn Any + Send>);
     fn has_root(&self) -> bool;
 }
 
@@ -463,8 +461,6 @@ struct RecordState<'a, D: RecordDelivery> {
     stop: bool,
     stopped_by_sink: bool,
     error: Option<StreamError>,
-    sax_error: Option<String>,
-    panic: Option<Box<dyn Any + Send>>,
     events: usize,
     elements: usize,
     hydrated_records: usize,
@@ -494,8 +490,6 @@ impl<'a, D: RecordDelivery> RecordState<'a, D> {
             stop: false,
             stopped_by_sink: false,
             error: None,
-            sax_error: None,
-            panic: None,
             events: 0,
             elements: 0,
             hydrated_records: 0,
@@ -743,26 +737,8 @@ impl<D: RecordDelivery> SaxEventHandler for RecordState<'_, D> {
         self.on_start_prefix(prefix, uri);
     }
 
-    fn sax_error(&mut self, message: String) {
-        self.sax_error = Some(message);
-    }
-
     fn take_error(&mut self) -> Option<StreamError> {
         self.error.take()
-    }
-
-    fn take_sax_error(&mut self) -> Option<String> {
-        self.sax_error.take()
-    }
-
-    fn take_panic(&mut self) -> Option<Box<dyn Any + Send>> {
-        self.panic.take()
-    }
-
-    fn set_panic(&mut self, payload: Box<dyn Any + Send>) {
-        self.panic = Some(payload);
-        self.stop = true;
-        self.building.clear();
     }
 
     fn has_root(&self) -> bool {
@@ -770,223 +746,90 @@ impl<D: RecordDelivery> SaxEventHandler for RecordState<'_, D> {
     }
 }
 
-// ---- Engine SAX trampolines ----------------------------------------------
-
-unsafe fn cstr_to_string(ptr: *const c_char) -> String {
-    if ptr.is_null() {
-        return String::new();
-    }
-    // SAFETY: the engine passes a NUL-terminated string for the duration of
-    // the callback and the copy happens before the callback returns.
-    unsafe { CStr::from_ptr(ptr) }
-        .to_string_lossy()
-        .into_owned()
-}
-
-unsafe fn sax_attributes(attrs: *const *const c_char) -> Vec<(String, String)> {
-    let mut pairs = Vec::new();
-    if attrs.is_null() {
-        return pairs;
-    }
-    let mut cursor = attrs;
-    // SAFETY: the engine passes a NULL-terminated array of alternating
-    // name/value NUL-terminated strings for the duration of the callback.
-    unsafe {
-        while !(*cursor).is_null() {
-            let name = cstr_to_string(*cursor);
-            let value_ptr = *cursor.add(1);
-            let value = if value_ptr.is_null() {
-                String::new()
-            } else {
-                cstr_to_string(value_ptr)
-            };
-            pairs.push((name, value));
-            cursor = cursor.add(2);
-        }
-    }
-    pairs
-}
-
-/// Run a state callback under `catch_unwind`; a panic is stored in the state
-/// and resumed by `SaxDriver::feed` after the engine returns, so no panic
-/// unwinds across the C boundary.
-fn run_callback<H: SaxEventHandler>(state: &RefCell<H>, callback: impl FnOnce(&mut H)) {
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        callback(&mut state.borrow_mut());
-    }));
-    if let Err(payload) = result {
-        if let Ok(mut guard) = state.try_borrow_mut() {
-            guard.set_panic(payload);
-        }
-    }
-}
-
-unsafe extern "C" fn tr_start_document<H: SaxEventHandler>(data: *mut c_void) {
-    let state = unsafe { &*(data as *const RefCell<H>) };
-    run_callback(state, SaxEventHandler::start_document);
-}
-
-unsafe extern "C" fn tr_end_document<H: SaxEventHandler>(data: *mut c_void) {
-    let state = unsafe { &*(data as *const RefCell<H>) };
-    run_callback(state, SaxEventHandler::end_document);
-}
-
-unsafe extern "C" fn tr_start_element<H: SaxEventHandler>(
-    data: *mut c_void,
-    name: *const c_char,
-    attrs: *const *const c_char,
-) {
-    // SAFETY: `data` is the Rc-backed RefCell pointer registered with the
-    // parser, which outlives the parse call.
-    let state = unsafe { &*(data as *const RefCell<H>) };
-    let name = unsafe { cstr_to_string(name) };
-    let attrs = unsafe { sax_attributes(attrs) };
-    run_callback(state, |handler| handler.start_element(&name, &attrs));
-}
-
-unsafe extern "C" fn tr_end_element<H: SaxEventHandler>(data: *mut c_void, name: *const c_char) {
-    let state = unsafe { &*(data as *const RefCell<H>) };
-    let name = unsafe { cstr_to_string(name) };
-    run_callback(state, |handler| handler.end_element(&name));
-}
-
-unsafe extern "C" fn tr_characters<H: SaxEventHandler>(
-    data: *mut c_void,
-    text: *const c_char,
-    len: usize,
-) {
-    if text.is_null() || len == 0 {
-        return;
-    }
-    let state = unsafe { &*(data as *const RefCell<H>) };
-    // SAFETY: the engine provides `len` readable bytes for this callback.
-    let bytes = unsafe { std::slice::from_raw_parts(text as *const u8, len) };
-    let text = String::from_utf8_lossy(bytes).into_owned();
-    run_callback(state, |handler| handler.characters(&text));
-}
-
-unsafe extern "C" fn tr_cdata<H: SaxEventHandler>(data: *mut c_void, text: *const c_char) {
-    let state = unsafe { &*(data as *const RefCell<H>) };
-    let text = unsafe { cstr_to_string(text) };
-    run_callback(state, |handler| handler.cdata(&text));
-}
-
-unsafe extern "C" fn tr_comment<H: SaxEventHandler>(data: *mut c_void, text: *const c_char) {
-    let state = unsafe { &*(data as *const RefCell<H>) };
-    let text = unsafe { cstr_to_string(text) };
-    run_callback(state, |handler| handler.comment(&text));
-}
-
-unsafe extern "C" fn tr_pi<H: SaxEventHandler>(
-    data: *mut c_void,
-    target: *const c_char,
-    data_text: *const c_char,
-) {
-    let state = unsafe { &*(data as *const RefCell<H>) };
-    let target = unsafe { cstr_to_string(target) };
-    let data_text = unsafe { cstr_to_string(data_text) };
-    run_callback(state, |handler| {
-        handler.processing_instruction(&target, &data_text)
-    });
-}
-
-unsafe extern "C" fn tr_start_prefix_mapping<H: SaxEventHandler>(
-    data: *mut c_void,
-    prefix: *const c_char,
-    uri: *const c_char,
-) {
-    let state = unsafe { &*(data as *const RefCell<H>) };
-    let prefix = unsafe { cstr_to_string(prefix) };
-    let uri = unsafe { cstr_to_string(uri) };
-    run_callback(state, |handler| handler.start_prefix_mapping(&prefix, &uri));
-}
-
-unsafe extern "C" fn tr_error<H: SaxEventHandler>(
-    data: *mut c_void,
-    message: *const c_char,
-    line: std::os::raw::c_int,
-    column: std::os::raw::c_int,
-) {
-    let state = unsafe { &*(data as *const RefCell<H>) };
-    let message = unsafe { cstr_to_string(message) };
-    let message = format!("{message} (line {line}, column {column})");
-    run_callback(state, |handler| handler.sax_error(message));
-}
-
 // ---- SAX driver -----------------------------------------------------------
 
-/// Owns the engine chunk-feed parser and its callback table for the lifetime
-/// of the parse. Drop frees the parser before the handler table drops.
-struct SaxDriver<H: SaxEventHandler> {
+/// Owns the safe leptris-rs chunk-feed SAX parser and the shared state its
+/// handler closures feed. `leptris::sax::SaxParser` carries split tokens and
+/// UTF-8 sequences across chunk boundaries and contains callback panics.
+struct SaxDriver<'a, H: SaxEventHandler> {
     state: Rc<RefCell<H>>,
-    _handler: Box<LeptrisSaxHandler>,
-    parser: *mut RawSaxParser,
+    parser: SaxParser<'a>,
 }
 
-impl<H: SaxEventHandler> SaxDriver<H> {
+impl<'a, H: SaxEventHandler + 'a> SaxDriver<'a, H> {
     fn new(state: Rc<RefCell<H>>) -> Result<Self, StreamError> {
-        let mut handler = Box::new(LeptrisSaxHandler::empty());
-        handler.start_document = Some(tr_start_document::<H>);
-        handler.end_document = Some(tr_end_document::<H>);
-        handler.start_element = Some(tr_start_element::<H>);
-        handler.end_element = Some(tr_end_element::<H>);
-        handler.characters = Some(tr_characters::<H>);
-        handler.cdata = Some(tr_cdata::<H>);
-        handler.comment = Some(tr_comment::<H>);
-        handler.processing_instruction = Some(tr_pi::<H>);
-        handler.start_prefix_mapping = Some(tr_start_prefix_mapping::<H>);
-        handler.error = Some(tr_error::<H>);
-        let user_data = Rc::as_ptr(&state) as *mut c_void;
-        let parser = unsafe { engine::leptris_sax_parser_create(&mut *handler, user_data) };
-        if parser.is_null() {
-            return Err(StreamError::InvalidInput {
-                detail: "leptris could not create an xml sax parser".into(),
-            });
-        }
-        Ok(Self {
-            state,
-            _handler: handler,
-            parser,
-        })
+        let doc_start = Rc::clone(&state);
+        let doc_end = Rc::clone(&state);
+        let start = Rc::clone(&state);
+        let end = Rc::clone(&state);
+        let chars = Rc::clone(&state);
+        let cdata = Rc::clone(&state);
+        let comment = Rc::clone(&state);
+        let pi = Rc::clone(&state);
+        let ns = Rc::clone(&state);
+        let handler = Handler {
+            start_document: Some(Box::new(move || doc_start.borrow_mut().start_document())),
+            end_document: Some(Box::new(move || doc_end.borrow_mut().end_document())),
+            start_element: Some(Box::new(move |name, attrs| {
+                start.borrow_mut().start_element(name, attrs);
+            })),
+            end_element: Some(Box::new(move |name| end.borrow_mut().end_element(name))),
+            characters: Some(Box::new(move |text| chars.borrow_mut().characters(text))),
+            comment: Some(Box::new(move |text| comment.borrow_mut().comment(text))),
+            cdata: Some(Box::new(move |text| cdata.borrow_mut().cdata(text))),
+            processing_instruction: Some(Box::new(move |target, data| {
+                pi.borrow_mut().processing_instruction(target, data);
+            })),
+            start_prefix_mapping: Some(Box::new(move |prefix, uri| {
+                ns.borrow_mut().start_prefix_mapping(prefix, uri);
+            })),
+            end_prefix_mapping: None,
+            error: None,
+        };
+        let parser = SaxParser::new(handler).map_err(|error| StreamError::InvalidInput {
+            detail: format!("leptris could not create xml sax parser: {error}"),
+        })?;
+        Ok(Self { state, parser })
     }
 
     /// Feed one chunk to the engine. Returns a bound/sink/parse error when one
     /// fired during this chunk; a consumer-requested stop (`Flow::Stop`) is
     /// not an error and is observed through the state.
     fn feed(&mut self, chunk: &[u8], is_final: bool) -> Result<(), StreamError> {
-        let pointer = if chunk.is_empty() {
-            b"".as_ptr() as *const c_char
-        } else {
-            chunk.as_ptr() as *const c_char
-        };
-        // SAFETY: the parser was created from the boxed handler table kept in
-        // `self`, `pointer` is valid for `chunk.len()` bytes, and the engine
-        // copies/consumes chunk bytes before returning.
-        let status = unsafe {
-            engine::leptris_sax_parser_feed(self.parser, pointer, chunk.len(), i32::from(is_final))
-        };
-        let mut state = self.state.borrow_mut();
-        if let Some(payload) = state.take_panic() {
-            drop(state);
-            std::panic::resume_unwind(payload);
+        let result = self.parser.feed_chunk(chunk, is_final);
+        {
+            let mut state = self.state.borrow_mut();
+            if let Some(error) = state.take_error() {
+                return Err(error);
+            }
         }
-        if let Some(error) = state.take_error() {
-            return Err(error);
+        match result {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                if let Some(parse_error) = leptris::sax::last_error() {
+                    if let Some(payload) = parse_error
+                        .message
+                        .strip_prefix("handler callback panicked: ")
+                    {
+                        std::panic::resume_unwind(Box::new(payload.to_owned()));
+                    }
+                    let detail = if parse_error.line > 0 {
+                        format!(
+                            "{} (line {}, column {})",
+                            parse_error.message, parse_error.line, parse_error.column
+                        )
+                    } else {
+                        parse_error.message
+                    };
+                    return Err(StreamError::InvalidInput {
+                        detail: format!("xml parse failed: {detail}"),
+                    });
+                }
+                Err(StreamError::InvalidInput {
+                    detail: format!("xml parse failed: {error}"),
+                })
+            }
         }
-        if status != 0 {
-            let detail = state
-                .take_sax_error()
-                .unwrap_or_else(|| format!("leptris sax parser status {status}"));
-            return Err(StreamError::InvalidInput {
-                detail: format!("xml parse failed: {detail}"),
-            });
-        }
-        if let Some(detail) = state.take_sax_error() {
-            return Err(StreamError::InvalidInput {
-                detail: format!("xml parse failed: {detail}"),
-            });
-        }
-        Ok(())
     }
 
     /// Confirm the document had a root element once the final chunk is fed.
@@ -998,16 +841,6 @@ impl<H: SaxEventHandler> SaxDriver<H> {
             Err(StreamError::InvalidInput {
                 detail: "xml document has no root element".into(),
             })
-        }
-    }
-}
-
-impl<H: SaxEventHandler> Drop for SaxDriver<H> {
-    fn drop(&mut self) {
-        if !self.parser.is_null() {
-            // SAFETY: the parser was returned by `leptris_sax_parser_create`
-            // and is freed exactly once here.
-            unsafe { engine::leptris_sax_parser_free(self.parser) };
         }
     }
 }
@@ -1078,7 +911,7 @@ where
 /// the same contract as the JSONL and YAMLS readers.
 pub struct XmlRecordReader<'a, R: Read> {
     state: Rc<RefCell<RecordState<'a, QueueDelivery>>>,
-    driver: SaxDriver<RecordState<'a, QueueDelivery>>,
+    driver: SaxDriver<'a, RecordState<'a, QueueDelivery>>,
     reader: R,
     buffer: Vec<u8>,
     pending_error: Option<StreamError>,
@@ -1306,7 +1139,7 @@ fn build_writer<'a, W: Write>(
     if let XmlEmitFraming::Wrapper(_) = framing {
         return Err(StreamError::Refused {
             clause: &capability::STREAM_XML_WRAPPER_EMIT,
-            detail: "wrapper-framed xml emission requires whole-document assembly; the engine serializer emits one complete tree at a time (moxml-rs#129, leptris-rs#215); emit records standalone or use the batch lane".into(),
+            detail: "wrapper-framed xml emission is not implemented by the streaming record writer; emit records standalone or use the batch lane".into(),
         });
     }
     let emit_options = engine_emit_options(&emit_options)?;
@@ -1619,8 +1452,6 @@ struct EventState<D: EventDelivery> {
     stop: bool,
     stopped_by_sink: bool,
     error: Option<StreamError>,
-    sax_error: Option<String>,
-    panic: Option<Box<dyn Any + Send>>,
 }
 
 impl<D: EventDelivery> EventState<D> {
@@ -1637,8 +1468,6 @@ impl<D: EventDelivery> EventState<D> {
             stop: false,
             stopped_by_sink: false,
             error: None,
-            sax_error: None,
-            panic: None,
         }
     }
 
@@ -1859,25 +1688,8 @@ impl<D: EventDelivery> SaxEventHandler for EventState<D> {
         self.on_start_prefix_mapping(prefix, uri);
     }
 
-    fn sax_error(&mut self, message: String) {
-        self.sax_error = Some(message);
-    }
-
     fn take_error(&mut self) -> Option<StreamError> {
         self.error.take()
-    }
-
-    fn take_sax_error(&mut self) -> Option<String> {
-        self.sax_error.take()
-    }
-
-    fn take_panic(&mut self) -> Option<Box<dyn Any + Send>> {
-        self.panic.take()
-    }
-
-    fn set_panic(&mut self, payload: Box<dyn Any + Send>) {
-        self.panic = Some(payload);
-        self.stop = true;
     }
 
     fn has_root(&self) -> bool {
@@ -1950,7 +1762,7 @@ where
 /// far.
 pub struct XmlEventReader<R: Read> {
     state: Rc<RefCell<EventState<EventQueue>>>,
-    driver: SaxDriver<EventState<EventQueue>>,
+    driver: SaxDriver<'static, EventState<EventQueue>>,
     reader: R,
     buffer: Vec<u8>,
     pending_error: Option<StreamError>,

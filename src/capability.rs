@@ -398,7 +398,7 @@ pub static STREAM_XML_UNSUPPORTED_ROOT_CONTENT: RefusalClause = RefusalClause::n
 );
 pub static STREAM_XML_WRAPPER_EMIT: RefusalClause = RefusalClause::new(
     "stream.xml.wrapper-emit",
-    "wrapper-framed xml emission requires whole-document assembly; the engine serializer emits one complete tree at a time and has no incremental push writer yet (moxml-rs#129, leptris-rs#215)",
+    "wrapper-framed xml emission is not implemented by the streaming record writer; records emit as standalone XML documents through the engine XmlWriter streaming sink, or through the batch lane",
 );
 
 // ---- Library host-only boundaries (#226) ------------------------------------
@@ -1930,7 +1930,7 @@ pub static EXECUTION_CAPABILITIES: &[CapabilityEntry] = &[
             "tests/streaming_memory_xml.rs",
             "docs/streaming.adoc",
         ],
-        scope: "Record-at-a-time plan execution with explicit record/byte/time bounds, cooperative cancellation, pull backpressure and per-record complement preservation: JSONL streams incrementally from any BufRead; YAMLS streams document-at-a-time over the yeptris stream iterator (slice-based); XML streams repeated record elements incrementally through the libleptris chunk-feed SAX parser from any Read, with pull (RecordStream) and push readers, inherited namespace resolution, text/CDATA/comment/PI preservation, bounded chunk-plus-record memory, a plan-free XML event stream (XmlEventReader/visit_xml_events/XmlEventStats) and per-run XmlStreamMetrics/XmlWriteMetrics hooks for host profilers. Single-document formats and wrapper-framed XML emission refuse with named clauses.",
+        scope: "Record-at-a-time plan execution with explicit record/byte/time bounds, cooperative cancellation, pull backpressure and per-record complement preservation: JSONL streams incrementally from any BufRead; YAMLS streams document-at-a-time over the yeptris stream iterator (slice-based); XML streams repeated record elements incrementally through the safe leptris-rs SaxParser chunk-feed API from any Read and emits standalone record documents through the safe XmlWriter streaming sink (leptris 1.10.41+), with pull (RecordStream) and push readers, inherited namespace resolution, text/CDATA/comment/PI preservation, UTF-8 reassembly, bounded chunk-plus-record memory, a plan-free XML event stream (XmlEventReader/visit_xml_events/XmlEventStats) and per-run XmlStreamMetrics/XmlWriteMetrics hooks for host profilers. Single-document formats and wrapper-framed XML emission refuse with named clauses.",
         aliases: &["streaming", "bounded-streaming", "stream", "record-stream"],
     },
     CapabilityEntry {
@@ -1970,7 +1970,7 @@ pub static EXECUTION_CAPABILITIES: &[CapabilityEntry] = &[
         status: CapabilityStatus::Refused,
         clause: Some(&STREAM_XML_WRAPPER_EMIT),
         evidence: &["src/stream/xml.rs", "src/xml/engine.rs", "tests/streaming.rs", "docs/streaming.adoc"],
-        scope: "Refused by name: the engine serializer emits one complete document tree at a time and has no incremental push writer yet (moxml-rs#129, leptris-rs#215), so a wrapper root spanning all records requires whole-document assembly. Records emit as standalone XML documents (with declaration/indent/empty-form options) or through the batch lane.",
+        scope: "Refused by name: wrapper composition is not implemented by the streaming record writer. Records emit as standalone XML documents through the engine XmlWriter streaming sink (with declaration/indent/empty-form options) or through the batch lane.",
         aliases: &["wrapper-emit"],
     },
 ];

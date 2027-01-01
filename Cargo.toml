@@ -48,11 +48,11 @@ default = ["generator"]
 # Host-only loading, canonical identity, and artifact production. The shared
 # XML tree parser uses the moxml-rs document face, so moxml is part of this
 # build.
-generator = ["dep:serde_yaml", "dep:sha2", "dep:unsafe-libyaml", "dep:moxml"]
+generator = ["dep:serde_yaml", "dep:sha2", "dep:unsafe-libyaml", "dep:moxml", "dep:leptris"]
 # Generated consumers need the shared data and exact-number contracts; the
 # shared XML tree parser uses the moxml-rs document face, so moxml is part of
 # every build.
-runtime = ["dep:moxml"]
+runtime = ["dep:moxml", "dep:leptris"]
 wasm = ["runtime", "generator", "dep:wasm-bindgen", "dep:serde-wasm-bindgen"]
 # Native XML codecs over the moxml-rs document faces.
 xml = ["runtime"]
@@ -67,7 +67,8 @@ json = ["yaml"]
 yeptris = ["yaml"]
 
 # Native XML plan lane through leptris-rs (links libleptris; set
-# LEPTRIS_LIB_PATH if needed).
+# LEPTRIS_LIB_PATH if needed). The crate is compiled for XML streaming on
+# native builds; this feature enables the batch XML plan lane.
 leptris = ["runtime", "dep:leptris"]
 
 # All native serialization lanes (leptris-rs XML, yeptris YAML/JSON,
@@ -104,6 +105,11 @@ unsafe-libyaml = { version = "=0.2.11", optional = true }
 moxml = { version = "0.1.19", optional = true }
 teptris = { version = "0.4.7", optional = true, default-features = false }
 yeptris = { version = "0.6.131", optional = true }
-leptris = { version = "1.10.21", optional = true }
 parsanol = { version = "1.8.30", optional = true, default-features = false }
 canon-rs = { version = "=0.1.13", optional = true }
+
+# Native XML engine bindings: SaxParser chunk-feed and XmlWriter streaming
+# sink landed in leptris 1.10.41. Target-gated so wasm32 builds (which link no
+# libleptris) do not pull the crate.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+leptris = { version = "1.10.41", optional = true }
