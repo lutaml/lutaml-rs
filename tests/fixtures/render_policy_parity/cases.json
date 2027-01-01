@@ -1,5 +1,5 @@
 {
-  "source": "Ruby baseline parityRender render-policy probe (JSON/YAML/TOML)",
+  "source": "Ruby baseline parityRender render-policy probe (JSON/YAML/TOML; adapters standard/toml_rb)",
   "ruby_commit": "e8da9859c01dfe0634dd925493380293795aa9e3",
   "cases": [
     {
@@ -26,8 +26,8 @@
       "json": "{\"a\":\"\",\"c\":null}",
       "yaml": "---\na: ''\nc:\n",
       "yaml_input": "---\na: ''\n",
-      "toml": "a = ''\n",
-      "toml_input": "a = ''\n"
+      "toml": "a = \"\"\n",
+      "toml_input": "a = \"\"\n"
     },
     {
       "id": "values",
@@ -35,8 +35,8 @@
       "json": "{\"a\":\"x\",\"b\":\"y\",\"c\":\"z\"}",
       "yaml": "---\na: x\nb: \"y\"\nc: z\n",
       "yaml_input": "---\na: x\nb: \"y\"\nc: z\n",
-      "toml": "a = 'x'\nb = 'y'\nc = 'z'\n",
-      "toml_input": "a = 'x'\nb = 'y'\nc = 'z'\n"
+      "toml": "a = \"x\"\nb = \"y\"\nc = \"z\"\n",
+      "toml_input": "a = \"x\"\nb = \"y\"\nc = \"z\"\n"
     },
     {
       "id": "c-empty",

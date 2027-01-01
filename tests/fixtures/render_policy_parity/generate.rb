@@ -59,28 +59,32 @@ inputs = {
   "c-empty" => '{"c":""}',
 }
 
-cases = inputs.map do |id, input|
-  model = ParityRender.from_json(input)
-  json = model.to_json
-  yaml = model.to_yaml
-  yaml_input = ParityRender.from_yaml(yaml).to_yaml
-  toml = model.to_toml
-  toml_input = ParityRender.from_toml(toml).to_toml
-  {
-    "id" => id,
-    "input" => input,
-    "json" => json,
-    "yaml" => yaml,
-    "yaml_input" => yaml_input,
-    "toml" => toml,
-    "toml_input" => toml_input,
-  }
+cases = Lutaml::Model::Config.with_adapter(
+  json: :standard, yaml: :standard, toml: :toml_rb,
+) do
+  inputs.map do |id, input|
+    model = ParityRender.from_json(input)
+    json = model.to_json
+    yaml = model.to_yaml
+    yaml_input = ParityRender.from_yaml(yaml).to_yaml
+    toml = model.to_toml
+    toml_input = ParityRender.from_toml(toml).to_toml
+    {
+      "id" => id,
+      "input" => input,
+      "json" => json,
+      "yaml" => yaml,
+      "yaml_input" => yaml_input,
+      "toml" => toml,
+      "toml_input" => toml_input,
+    }
+  end
 end
 
 out = File.join(__dir__, "cases.json")
 File.write(out, JSON.pretty_generate(
   {
-    "source" => "Ruby baseline parityRender render-policy probe (JSON/YAML/TOML)",
+    "source" => "Ruby baseline parityRender render-policy probe (JSON/YAML/TOML; adapters standard/toml_rb)",
     "ruby_commit" => RUBY_COMMIT,
     "cases" => cases,
   },
