@@ -994,7 +994,7 @@ fn keyed_row(spec: KeyedRowSpec<'_>) -> ContractResult<KvRow> {
                 ));
             }
             absent_action = crate::plan::AbsentAction::Set;
-            default = Some(value);
+            default = Some(Box::new(value));
         }
     }
     Ok(KvRow::ChildMap {
@@ -1362,7 +1362,7 @@ fn compile_model(
                     ));
                 }
                 absent_action = crate::plan::AbsentAction::Set;
-                default = Some(value);
+                default = Some(Box::new(value));
             }
         }
         let scalar_members = {

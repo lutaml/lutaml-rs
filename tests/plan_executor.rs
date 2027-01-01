@@ -669,7 +669,7 @@ fn absent_vs_nil_and_absent_actions_are_distinct() {
         {
             let mut row = scalar_row("d", "with_default", BuiltinType::Integer, false);
             if let KvRow::Scalar { default, .. } = &mut row {
-                *default = Some(Value::String("7".into()));
+                *default = Some(Box::new(Value::String("7".into())));
             }
             row
         },
@@ -1040,10 +1040,10 @@ fn refusal_gates_signal_unsupported_shapes() {
     let map_rows = vec![{
         let mut row = scalar_row("x", "x", BuiltinType::String, false);
         if let KvRow::Scalar { value_map, .. } = &mut row {
-            *value_map = Some(BTreeMap::from([(
+            *value_map = Some(Box::new(BTreeMap::from([(
                 "nil".into(),
                 Value::String("nil".into()),
-            )]));
+            )])));
         }
         row
     }];
@@ -2442,10 +2442,10 @@ fn delta_put_refuses_unsupported_plan_shapes_with_named_clauses() {
     let map_row = {
         let mut row = scalar_row("x", "x", BuiltinType::String, false);
         if let KvRow::Scalar { value_map, .. } = &mut row {
-            *value_map = Some(BTreeMap::from([(
+            *value_map = Some(Box::new(BTreeMap::from([(
                 "nil".into(),
                 Value::String("nil".into()),
-            )]));
+            )])));
         }
         row
     };
@@ -2564,7 +2564,7 @@ fn polymorphic_scalar_graph() -> PlanGraph {
             } = &mut row
             {
                 *absent_action = AbsentAction::Set;
-                *default = Some(Value::string("TextElement"));
+                *default = Some(Box::new(Value::string("TextElement")));
             }
             row
         },
@@ -2827,7 +2827,7 @@ fn polymorphic_scalar_members_delta_put_matches_full_emission() {
                     } = &mut row
                     {
                         *absent_action = AbsentAction::Set;
-                        *default = Some(Value::string("TextElement"));
+                        *default = Some(Box::new(Value::string("TextElement")));
                     }
                     row
                 },

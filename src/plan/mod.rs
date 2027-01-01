@@ -368,7 +368,7 @@ pub enum KvRow {
         #[serde(default = "default_set", alias = "absent")]
         absent_action: AbsentAction,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        default: Option<Value>,
+        default: Option<Box<Value>>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         empty_collection_default: bool,
         #[serde(default, skip_serializing_if = "RenderNil::is_omit")]
@@ -391,7 +391,7 @@ pub enum KvRow {
         )]
         custom: Option<CustomSerialization>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        value_map: Option<BTreeMap<String, Value>>,
+        value_map: Option<Box<BTreeMap<String, Value>>>,
         /// Discriminator pairs of a `when_attribute` partition row: wire
         /// object key => expected value. Absent on ordinary rows.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -439,7 +439,7 @@ pub enum KvRow {
         #[serde(default = "default_set", alias = "absent")]
         absent_action: AbsentAction,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        default: Option<Value>,
+        default: Option<Box<Value>>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         empty_collection_default: bool,
         #[serde(default, skip_serializing_if = "RenderNil::is_omit")]
@@ -461,7 +461,7 @@ pub enum KvRow {
         )]
         custom: Option<CustomSerialization>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        value_map: Option<BTreeMap<String, Value>>,
+        value_map: Option<Box<BTreeMap<String, Value>>>,
         /// Discriminator pairs of a `when_attribute` partition row: wire
         /// object key => expected value. Absent on ordinary rows.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -504,7 +504,7 @@ pub enum KvRow {
         #[serde(default = "default_skip", alias = "absent")]
         absent_action: AbsentAction,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        default: Option<Value>,
+        default: Option<Box<Value>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         render_nil: Option<RenderNil>,
         #[serde(
@@ -521,7 +521,7 @@ pub enum KvRow {
         )]
         custom: Option<CustomSerialization>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        value_map: Option<BTreeMap<String, Value>>,
+        value_map: Option<Box<BTreeMap<String, Value>>>,
         /// Discriminator pairs of a `when_attribute` partition row for a
         /// keyed/child mapping: each occurrence is an entry value of the
         /// keyed map. Absent on ordinary rows.
@@ -801,7 +801,7 @@ impl KvRow {
         match self {
             Self::Scalar { value_map, .. }
             | Self::Model { value_map, .. }
-            | Self::ChildMap { value_map, .. } => value_map.as_ref(),
+            | Self::ChildMap { value_map, .. } => value_map.as_deref(),
             Self::Unmapped { .. } => None,
         }
     }
@@ -882,7 +882,7 @@ impl KvRow {
         match self {
             Self::Scalar { default, .. }
             | Self::Model { default, .. }
-            | Self::ChildMap { default, .. } => default.as_ref(),
+            | Self::ChildMap { default, .. } => default.as_deref(),
             Self::Unmapped { .. } => None,
         }
     }
