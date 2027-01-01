@@ -18,12 +18,16 @@
 //!   document in place; only the current document's tree is materialized and
 //!   dropped. Retained heap memory is bounded by the largest document, not by
 //!   the number of documents.
-//! - **XML** streams repeated record elements through the leptris SAX parser.
-//!   The SAX parser is slice-based (whole input bytes are caller-owned); the
-//!   neutral XML tree is built one record element at a time and dropped after
-//!   hydration. Wrapper-framed XML emission is refused with
-//!   `stream.xml.wrapper-emit` because the leptris serializer emits one
-//!   complete document tree at a time.
+//! - **XML** streams repeated record elements through the libleptris
+//!   chunk-feed SAX parser (linked through `moxml` on native builds; no
+//!   separate `leptris` feature is required for streaming). The incremental
+//!   reader pulls from any [`std::io::Read`] in bounded chunks, and each
+//!   record subtree is built into the neutral XML tree one record at a time and
+//!   dropped after hydration. Retained memory is bounded by the chunk plus the
+//!   current record, never by the document length. Wrapper-framed XML emission
+//!   is refused with `stream.xml.wrapper-emit` because the engine serializer
+//!   emits one complete document tree at a time (moxml-rs#129,
+//!   leptris-rs#215).
 //! - **Single-document JSON, YAML, TOML and Hash** plans have no record
 //!   boundary and refuse with `stream.full-tree-required`.
 //!
@@ -38,10 +42,24 @@
 //! errors and stop requests back to the producer.
 
 pub mod jsonl;
-#[cfg(feature = "leptris")]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(feature = "generator", feature = "runtime")
+))]
 pub mod xml;
 #[cfg(feature = "yaml")]
 pub mod yamls;
+
+/// Whether the XML stream lane is compiled into this build.
+///
+/// The lane drives the libleptris chunk-feed SAX parser and engine serializer,
+/// which native builds link through the `moxml` dependency (`generator` and
+/// `runtime` features). WebAssembly builds do not link the engine and report
+/// `stream.lane-unavailable` for XML streams.
+pub const XML_STREAM_LANE_AVAILABLE: bool = cfg!(all(
+    not(target_arch = "wasm32"),
+    any(feature = "generator", feature = "runtime")
+));
 
 use crate::capability::{self, RefusalClause};
 use crate::contracts::{ContractError, ErrorReason};
@@ -525,9 +543,9 @@ pub fn capability(format: PlanFormat) -> StreamCapability {
         PlanFormat::Xml => StreamCapability {
             format,
             lane: Some("leptris"),
-            available: cfg!(feature = "leptris"),
+            available: XML_STREAM_LANE_AVAILABLE,
             shape: "xml-record-element-stream",
-            refused_clause: (!cfg!(feature = "leptris"))
+            refused_clause: (!XML_STREAM_LANE_AVAILABLE)
                 .then_some(capability::STREAM_LANE_UNAVAILABLE.id),
         },
         PlanFormat::Json | PlanFormat::Yaml | PlanFormat::Toml | PlanFormat::Hash => {
@@ -574,7 +592,7 @@ pub fn require_stream_format(format: PlanFormat) -> Result<StreamFormat, StreamE
             }
         }
         PlanFormat::Xml => {
-            if cfg!(feature = "leptris") {
+            if XML_STREAM_LANE_AVAILABLE {
                 Ok(StreamFormat::Xml)
             } else {
                 Err(lane_unavailable(format, "leptris"))
@@ -721,8 +739,9 @@ impl RunState {
         Ok(())
     }
 
-    /// Record a whole-buffer input (YAMLS, XML) and enforce `max_total_bytes`.
-    #[cfg(any(feature = "yaml", feature = "leptris"))]
+    /// Record a whole-buffer input (YAMLS, whole-slice XML push streams) and
+    /// enforce `max_total_bytes`.
+    #[allow(dead_code)]
     pub(crate) fn set_input_bytes(&mut self, bytes: usize) -> Result<(), StreamError> {
         if let Some(limit) = self.options.max_total_bytes {
             if bytes > limit {

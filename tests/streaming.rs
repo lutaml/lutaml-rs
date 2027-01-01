@@ -655,7 +655,7 @@ fn stream_capability_probes_and_refusal_clauses_are_stable() {
     assert_eq!(yamls.available, cfg!(feature = "yaml"));
     assert_eq!(yamls.lane, Some("yeptris"));
     let xml = stream_capability(PlanFormat::Xml);
-    assert_eq!(xml.available, cfg!(feature = "leptris"));
+    assert_eq!(xml.available, lutaml_rs::stream::XML_STREAM_LANE_AVAILABLE);
     assert_eq!(xml.lane, Some("leptris"));
     if !cfg!(feature = "yaml") {
         assert_eq!(yamls.refused_clause, Some("stream.lane-unavailable"));
@@ -671,10 +671,20 @@ fn stream_capability_probes_and_refusal_clauses_are_stable() {
         let contract = error.to_contract_error();
         assert_eq!(contract.refusal_clause(), Some("stream.lane-unavailable"));
     }
-    if !cfg!(feature = "leptris") {
+    if lutaml_rs::stream::XML_STREAM_LANE_AVAILABLE {
+        assert_eq!(xml.refused_clause, None);
+        assert_eq!(require_stream_format(PlanFormat::Xml), Ok(StreamFormat::Xml));
+    } else {
         assert_eq!(xml.refused_clause, Some("stream.lane-unavailable"));
         let error = require_stream_format(PlanFormat::Xml).unwrap_err();
         assert_eq!(error.refusal_clause_id(), Some("stream.lane-unavailable"));
+        assert!(matches!(
+            error,
+            StreamError::LaneUnavailable {
+                format: PlanFormat::Xml,
+                lane: "leptris"
+            }
+        ));
     }
 
     // Every streaming clause is in the shared capability catalogue and
@@ -1073,9 +1083,13 @@ mod yamls {
 
 // ---- XML -------------------------------------------------------------------
 
-#[cfg(feature = "leptris")]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(feature = "generator", feature = "runtime")
+))]
 mod xml {
     use super::*;
+    use lutaml_rs::executor::xml::{XmlAttribute, XmlDocument, XmlElement, XmlName, XmlNode};
     use lutaml_rs::plan::{XmlNamespaceForm, XmlRow, XmlRowKind};
     use lutaml_rs::stream::xml::{
         hydrate_xml_records, write_xml_records, xml_record_writer, XmlEmitFraming, XmlStreamSpec,
@@ -1133,6 +1147,27 @@ mod xml {
         XmlStreamSpec::new("record@default", "record")
     }
 
+    fn record_neutral(id: &str, title: &str, namespace: Option<&str>) -> Value {
+        let name = |local: &str| {
+            XmlName::qualified(local, namespace.map(str::to_owned), None)
+        };
+        let root = XmlElement {
+            name: name("record"),
+            namespaces: Vec::new(),
+            attributes: vec![XmlAttribute {
+                name: XmlName::plain("id"),
+                value: id.to_owned(),
+            }],
+            content: vec![XmlNode::Element(XmlElement {
+                name: name("title"),
+                namespaces: Vec::new(),
+                attributes: Vec::new(),
+                content: vec![XmlNode::Text(title.to_owned())],
+            })],
+        };
+        XmlDocument::new(root).to_value()
+    }
+
     #[test]
     fn xml_record_streaming_matches_batch_lane_records() {
         let graph = xml_graph(None);
@@ -1144,11 +1179,7 @@ mod xml {
             "  <record id=\"3\"><title>three</title></record>\n",
             "</records>\n"
         );
-        let standalone = [
-            "<record id=\"1\"><title>one</title></record>",
-            "<record id=\"2\"><title>two</title></record>",
-            "<record id=\"3\"><title>three</title></record>",
-        ];
+        let expected_records = [("1", "one"), ("2", "two"), ("3", "three")];
         let mut records = Vec::new();
         let stats = hydrate_xml_records(
             &executor,
@@ -1166,25 +1197,30 @@ mod xml {
         assert_eq!(stats.input_bytes, wrapper.len());
         assert_eq!(records.len(), 3);
         for (index, document) in records.iter().enumerate() {
+            let (id, title) = expected_records[index];
+            let expected_input = record_neutral(id, title, None);
             let batch = executor
-                .hydrate_lane(&graph, "record@default", standalone[index].as_bytes())
+                .hydrate(&graph, "record@default", &expected_input)
                 .unwrap();
             let stream_emitted = executor.emit(&graph, "record@default", document).unwrap();
             let batch_emitted = executor.emit(&graph, "record@default", &batch).unwrap();
             assert_eq!(stream_emitted, batch_emitted, "record {index}");
             assert_eq!(
                 document.root_node().value("id").and_then(|v| v.as_text()),
-                Some((index + 1).to_string().as_str()),
+                Some(id),
                 "record {index}"
             );
         }
 
         // Batch lane over the whole wrapper agrees on the record set size.
-        let whole = executor
-            .hydrate_lane(&graph, "root@default", wrapper.as_bytes())
-            .unwrap();
-        let records_field = whole.root_node().value("records").unwrap();
-        assert_eq!(records_field.as_array().map(|items| items.len()), Some(3));
+        #[cfg(feature = "leptris")]
+        {
+            let whole = executor
+                .hydrate_lane(&graph, "root@default", wrapper.as_bytes())
+                .unwrap();
+            let records_field = whole.root_node().value("records").unwrap();
+            assert_eq!(records_field.as_array().map(|items| items.len()), Some(3));
+        }
     }
 
     #[test]
@@ -1219,11 +1255,19 @@ mod xml {
         let emitted = String::from_utf8(out).unwrap();
         let lines: Vec<&str> = emitted.split('\n').collect();
         assert_eq!(lines.len(), 2);
+        let expected = [
+            "<record id=\"1\"><title>one</title></record>",
+            "<record id=\"2\"><title>two</title></record>",
+        ];
         for (index, line) in lines.iter().enumerate() {
-            let batch = executor
-                .emit_lane(&graph, "record@default", &records[index])
-                .unwrap();
-            assert_eq!(line.as_bytes(), batch.as_slice(), "record {index}");
+            assert_eq!(*line, expected[index], "record {index}");
+            #[cfg(feature = "leptris")]
+            {
+                let batch = executor
+                    .emit_lane(&graph, "record@default", &records[index])
+                    .unwrap();
+                assert_eq!(line.as_bytes(), batch.as_slice(), "record {index}");
+            }
         }
 
         // Wrapper-framed emission is refused with its named clause.
@@ -1271,12 +1315,11 @@ mod xml {
         assert_eq!(stats.records, 2);
         assert_eq!(records.len(), 2);
         for (index, document) in records.iter().enumerate() {
-            let id = index + 1;
+            let id = (index + 1).to_string();
             let title = ["one", "two"][index];
-            let expected =
-                format!("<record xmlns=\"urn:test\" id=\"{id}\"><title>{title}</title></record>");
+            let expected = record_neutral(&id, title, Some("urn:test"));
             let batch = executor
-                .hydrate_lane(&graph, "record@default", expected.as_bytes())
+                .hydrate(&graph, "record@default", &expected)
                 .unwrap();
             assert_eq!(
                 executor.emit(&graph, "record@default", document).unwrap(),
