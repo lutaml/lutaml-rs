@@ -65,6 +65,57 @@ impl LutamlNmTokens {
         self.0.split_ascii_whitespace().collect()
     }
 }
+impl LutamlBase64Binary {
+    /// Ruby `Base64Binary.encode`: strict RFC 4648 base64.
+    pub fn encode(data: &[u8]) -> String {
+        lutaml_rs::values::binary::base64_encode(data)
+    }
+    /// Ruby `Base64Binary.decode`: strict decode; rejects invalid base64.
+    pub fn decode(encoded: &str) -> Result<Vec<u8>, &'static str> {
+        lutaml_rs::values::binary::base64_decode(encoded).map_err(|_| "invalid base64")
+    }
+}
+impl LutamlHexBinary {
+    /// Ruby `HexBinary.encode`: lowercase hexadecimal (`unpack1("H*")`).
+    pub fn encode(data: &[u8]) -> String {
+        lutaml_rs::values::binary::hex_encode(data)
+    }
+    /// Ruby `HexBinary.decode`: `Array#pack("H*")` passthrough, never raising.
+    pub fn decode(encoded: &str) -> Vec<u8> {
+        lutaml_rs::values::binary::hex_decode(encoded)
+    }
+}
+impl LutamlQname {
+    /// Ruby `QName#prefix`: the part before the first colon, or `None` when
+    /// the wire text has no colon or is empty.
+    pub fn prefix(&self) -> Option<&str> {
+        if self.0.is_empty() {
+            return None;
+        }
+        self.0.split_once(':').map(|(prefix, _)| prefix)
+    }
+    /// Ruby `QName#local_name`: the part after the first colon, or the whole
+    /// text when unprefixed.
+    pub fn local_name(&self) -> Option<&str> {
+        if self.0.is_empty() {
+            return None;
+        }
+        Some(match self.0.split_once(':') {
+            Some((_, local)) => local,
+            None => self.0.as_str(),
+        })
+    }
+    /// Ruby `QName.from_parts(local_name:, prefix: nil)`: build the wire text
+    /// and parse it through the object accessors. Ruby's full QName object
+    /// with `namespace_uri` lives in `lutaml_rs::values::qname::QName`.
+    pub fn from_parts(local_name: &str, prefix: Option<&str>) -> Self {
+        let text = match prefix {
+            Some(prefix) => format!("{prefix}:{local_name}"),
+            None => local_name.to_owned(),
+        };
+        Self(text)
+    }
+}
 
 impl LutamlDateWithTimezone {
     /// Ruby `DateWithTimezone.valid?` suffix pattern (Z or +/-HH:MM).
@@ -442,8 +493,8 @@ fn __lml_lexical(kind: &str, text: &str) -> Result<String, &'static str> {
         "duration" | "day_time_duration" | "year_month_duration" | "uri"
         | "uri_reference" | "email_address" | "ip_v4_address" | "ip_v6_address"
         | "uuid" | "base64_binary" | "hex_binary" | "qname" | "g_year"
-        | "g_year_month" | "g_month" | "g_month_day" | "g_day" => owned(),
-        "token" => __lml_valid_token(text).then(owned).unwrap_or(Err("invalid token")),
+        | "g_year_month" | "g_month" | "g_month_day" | "g_day" | "token"
+        | "idrefs" | "nmtokens" => owned(),
         "email" => __lml_valid_email(text)
             .then(owned)
             .unwrap_or(Err("invalid email address")),
@@ -452,12 +503,6 @@ fn __lml_lexical(kind: &str, text: &str) -> Result<String, &'static str> {
             .is_ok()
             .then(owned)
             .unwrap_or(Err("invalid IP address")),
-        "idrefs" => __lml_valid_idrefs(text)
-            .then(owned)
-            .unwrap_or(Err("invalid IDREFS")),
-        "nmtokens" => __lml_valid_nmtokens(text)
-            .then(owned)
-            .unwrap_or(Err("invalid NMTOKENS")),
         _ => Err("unknown lexical builtin"),
     }
 }

@@ -1,0 +1,5106 @@
+{
+  "schema_version": 1,
+  "generation": "type-helpers-parity-v1",
+  "source_revision": "e8da9859c01dfe0634dd925493380293795aa9e3",
+  "ruby_release": "v0.12.73",
+  "ruby_engine": "ruby 4.0.10 (uri 1.1.4)",
+  "inventory_revision": "80d2be65160c79274f6f166a4c799389e4e3ba1c",
+  "producer": {
+    "lib/lutaml/model/type/base64_binary.rb": "sha256:57fe4a0d371b5b1c856839ba1ba173f832236cccfcfbbf53062330f2bd1e3af6",
+    "lib/lutaml/model/type/hex_binary.rb": "sha256:1a5f626634b085823c6d30368d5d1af1cc546474911203fb7b44bb88798702ad",
+    "lib/lutaml/model/type/uri.rb": "sha256:bd7bfcc1fecfcceded3b8d490904c7f9b9f216eb2bbca56796433f83c4840894",
+    "lib/lutaml/model/type/uri_reference.rb": "sha256:d218bfe53c37baf8a058abb913a1779cb1cc0120fb39758198f9af5c3b8a2087",
+    "lib/lutaml/model/type/qname.rb": "sha256:e74c2f9e75a0e680a1d2f59669406c65f727f8e8fd98106f3d294cadc02c27aa",
+    "lib/lutaml/model/type/uuid.rb": "sha256:f5235b68e0ae391f31f451f6877cd41011d036520a12d54aba00bc01cc43ecc7",
+    "lib/lutaml/model/type/id_refs.rb": "sha256:627f3dc8e04faa05273fd4779045a784981cc98c7f542533a3a130f20d189318",
+    "lib/lutaml/model/type/nm_tokens.rb": "sha256:25e20abb95f30eb681de72e156c06032a706d0a43845983081540b322cfbbd47",
+    "lib/lutaml/model/type/token.rb": "sha256:c76837cafdfcd094efd82eb8591ca7667650171c6022cd83827b492df826e545",
+    "lib/lutaml/model/type/email_address.rb": "sha256:ddaafdab1f745ac03143328773e4b20877ded39b68b3c3369342343a886712fa",
+    "lib/lutaml/model/type/hostname.rb": "sha256:6659934a6dfb8357fb0ff3ab7adbd2e28cbce40a30caaa573c21a26d6821ec40",
+    "lib/lutaml/model/type/ip_v4_address.rb": "sha256:cf9b8f805ad5089464c8b77e45e5e72e4752e662558872aad726a98e8ba9e872",
+    "lib/lutaml/model/type/ip_v6_address.rb": "sha256:f8f5b7b992baec41cde482d98621569641c764aa723753b6e4243854709877bf",
+    "lib/lutaml/model/type/metaschema_pattern.rb": "sha256:9ebef7735dbe8ea4501f794e1da5ef9243805f98ad4d1477f01a27c0184a1e71"
+  },
+  "binary": {
+    "base64": {
+      "encode": [
+        {
+          "input_hex": "",
+          "encoded": ""
+        },
+        {
+          "input_hex": "48656c6c6f",
+          "encoded": "SGVsbG8="
+        },
+        {
+          "input_hex": "48656c6c6f20576f726c64",
+          "encoded": "SGVsbG8gV29ybGQ="
+        },
+        {
+          "input_hex": "48656c6c6f20e4b896e7958c",
+          "encoded": "SGVsbG8g5LiW55WM"
+        },
+        {
+          "input_hex": "41",
+          "encoded": "QQ=="
+        },
+        {
+          "input_hex": "4142",
+          "encoded": "QUI="
+        },
+        {
+          "input_hex": "414243",
+          "encoded": "QUJD"
+        },
+        {
+          "input_hex": "41424344",
+          "encoded": "QUJDRA=="
+        },
+        {
+          "input_hex": "4c696e6520310a4c696e652032",
+          "encoded": "TGluZSAxCkxpbmUgMg=="
+        },
+        {
+          "input_hex": "436f6c3109436f6c32",
+          "encoded": "Q29sMQlDb2wy"
+        },
+        {
+          "input_hex": "2020537061636520200a20204e65776c696e6520200920205461622020",
+          "encoded": "ICBTcGFjZSAgCiAgTmV3bGluZSAgCSAgVGFiICA="
+        },
+        {
+          "input_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+          "encoded": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn+AgYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq+wsbKztLW2t7i5uru8vb6/wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t/g4eLj5OXm5+jp6uvs7e7v8PHy8/T19vf4+fr7/P3+/w=="
+        }
+      ],
+      "decode": [
+        {
+          "encoded": "",
+          "decoded_hex": ""
+        },
+        {
+          "encoded": "SGVsbG8=",
+          "decoded_hex": "48656c6c6f"
+        },
+        {
+          "encoded": "SGVsbG8gV29ybGQ=",
+          "decoded_hex": "48656c6c6f20576f726c64"
+        },
+        {
+          "encoded": "SGVsbG8g5LiW55WM",
+          "decoded_hex": "48656c6c6f20e4b896e7958c"
+        },
+        {
+          "encoded": "QQ==",
+          "decoded_hex": "41"
+        },
+        {
+          "encoded": "QUI=",
+          "decoded_hex": "4142"
+        },
+        {
+          "encoded": "QUJD",
+          "decoded_hex": "414243"
+        },
+        {
+          "encoded": "QUJDRA==",
+          "decoded_hex": "41424344"
+        },
+        {
+          "encoded": "TGluZSAxCkxpbmUgMg==",
+          "decoded_hex": "4c696e6520310a4c696e652032"
+        },
+        {
+          "encoded": "Q29sMQlDb2wy",
+          "decoded_hex": "436f6c3109436f6c32"
+        },
+        {
+          "encoded": "ICBTcGFjZSAgCiAgTmV3bGluZSAgCSAgVGFiICA=",
+          "decoded_hex": "2020537061636520200a20204e65776c696e6520200920205461622020"
+        },
+        {
+          "encoded": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn+AgYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq+wsbKztLW2t7i5uru8vb6/wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t/g4eLj5OXm5+jp6uvs7e7v8PHy8/T19vf4+fr7/P3+/w==",
+          "decoded_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+        },
+        {
+          "encoded": "abc",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "SGVsbG8",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "A===",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "!!!!",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "AB==",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "AC==",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "AA=A",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "SGVsbG8=\n",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "SGVsbG8===",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "SG Vs",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "AA",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "AA=",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "AAAA=",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "AAAA====",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "====",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "A",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "-_8=",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "____",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "AA==AAAA",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "SGVsbG8=AAAA",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "Q===",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "QB==",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "QUJDRA",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "QUJDRB==",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "AA==  ",
+          "error": "ArgumentError"
+        },
+        {
+          "encoded": "é",
+          "error": "ArgumentError"
+        }
+      ]
+    },
+    "hex": {
+      "encode": [
+        {
+          "input_hex": "",
+          "encoded": ""
+        },
+        {
+          "input_hex": "48656c6c6f",
+          "encoded": "48656c6c6f"
+        },
+        {
+          "input_hex": "48656c6c6f20576f726c64",
+          "encoded": "48656c6c6f20576f726c64"
+        },
+        {
+          "input_hex": "48656c6c6f20e4b896e7958c",
+          "encoded": "48656c6c6f20e4b896e7958c"
+        },
+        {
+          "input_hex": "41",
+          "encoded": "41"
+        },
+        {
+          "input_hex": "4142",
+          "encoded": "4142"
+        },
+        {
+          "input_hex": "414243",
+          "encoded": "414243"
+        },
+        {
+          "input_hex": "41424344",
+          "encoded": "41424344"
+        },
+        {
+          "input_hex": "4c696e6520310a4c696e652032",
+          "encoded": "4c696e6520310a4c696e652032"
+        },
+        {
+          "input_hex": "436f6c3109436f6c32",
+          "encoded": "436f6c3109436f6c32"
+        },
+        {
+          "input_hex": "2020537061636520200a20204e65776c696e6520200920205461622020",
+          "encoded": "2020537061636520200a20204e65776c696e6520200920205461622020"
+        },
+        {
+          "input_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+          "encoded": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+        }
+      ],
+      "decode": [
+        {
+          "encoded": "",
+          "decoded_hex": ""
+        },
+        {
+          "encoded": "4",
+          "decoded_hex": "40"
+        },
+        {
+          "encoded": "abc",
+          "decoded_hex": "abc0"
+        },
+        {
+          "encoded": "zz",
+          "decoded_hex": "33"
+        },
+        {
+          "encoded": "Z",
+          "decoded_hex": "30"
+        },
+        {
+          "encoded": "0x41",
+          "decoded_hex": "0141"
+        },
+        {
+          "encoded": "4g",
+          "decoded_hex": "40"
+        },
+        {
+          "encoded": "a b",
+          "decoded_hex": "a0b0"
+        },
+        {
+          "encoded": "AB CD",
+          "decoded_hex": "ab0cd0"
+        },
+        {
+          "encoded": "0aFF",
+          "decoded_hex": "0aff"
+        },
+        {
+          "encoded": "48656c6c6f",
+          "decoded_hex": "48656c6c6f"
+        },
+        {
+          "encoded": "48656C6C6F",
+          "decoded_hex": "48656c6c6f"
+        },
+        {
+          "encoded": "000102ff",
+          "decoded_hex": "000102ff"
+        },
+        {
+          "encoded": "a",
+          "decoded_hex": "a0"
+        },
+        {
+          "encoded": "g",
+          "decoded_hex": "00"
+        },
+        {
+          "encoded": "!",
+          "decoded_hex": "10"
+        },
+        {
+          "encoded": "/",
+          "decoded_hex": "f0"
+        },
+        {
+          "encoded": ":",
+          "decoded_hex": "a0"
+        },
+        {
+          "encoded": "_",
+          "decoded_hex": "f0"
+        },
+        {
+          "encoded": "~",
+          "decoded_hex": "e0"
+        },
+        {
+          "encoded": "é",
+          "decoded_hex": "39"
+        },
+        {
+          "encoded": "0a\nff",
+          "decoded_hex": "0aaff0"
+        },
+        {
+          "encoded": "00",
+          "decoded_hex": "00"
+        },
+        {
+          "encoded": "ff",
+          "decoded_hex": "ff"
+        },
+        {
+          "encoded": "0",
+          "decoded_hex": "00"
+        },
+        {
+          "encoded": "12345",
+          "decoded_hex": "123450"
+        }
+      ]
+    }
+  },
+  "uri": [
+    {
+      "input": "https://example.com/path",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://example.com",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "ftp://ftp.example.com/file.txt",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "file:///path/to/file.xml",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "mailto:user@example.com",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "https://example.com/path?param=value&other=123",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "https://example.com/path#section",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "https://example.com/path%20with%20spaces",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "/relative/path",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "urn:isbn:0451450523",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://[invalid",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://example.com/path with spaces",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://exa\tmple.com",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "a b",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": " no ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "a\nb",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://example.com/<x>",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://example.com/x|y",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://example.com/%zz",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://example.com/%2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://example.com/%20",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://example.com?q=a b",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://example.com#a b",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://example.com#a?b/c",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "://x",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "1http://x",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "a:b",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "a/b:c",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "a:/b",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "a://b",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "a://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "a:///",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "relative/path",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "//host/path",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "///path",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "//",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://[::1]:80/",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://[::1",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://[v1.x]:80/",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://[v1.x]/",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://[v.x]/",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://[V1.x]/",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://[]/",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://[1.2.3.4]/",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://[::ffff:1.2.3.4]/",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://[1:2:3:4:5:6:7::]/",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://[1:2:3:4:5:6:7:8]/",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://[1:2:3:4:5:6:7::1.2.3.4]/",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://[1:2:3:4:5::1.2.3.4]/",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://example.com:abc",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://example.com:65536/",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://example.com:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http:///path",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://user:pass@example.com:8080/path?query=value#fragment",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://@host/p",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://user@/x",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "//user@host:80/p",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "//u@h@i/",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "//:80/x",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://ex%20ample.com",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://ex%2Gample.com",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://exämple.com",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "mailto:",
+      "outcome": "component_error",
+      "component_error": true
+    },
+    {
+      "input": "mailto:x",
+      "outcome": "component_error",
+      "component_error": true
+    },
+    {
+      "input": "mailto:?subject=x",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "mailto:user@example.com?subject=x",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "mailto://x",
+      "outcome": "component_error",
+      "component_error": true
+    },
+    {
+      "input": "mailto://host?x",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "MAILTO:user@example.com",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "Mailto:",
+      "outcome": "component_error",
+      "component_error": true
+    },
+    {
+      "input": "mailto:a@b;c@d",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "mailto:a@b,",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "mailto:a@b@c",
+      "outcome": "component_error",
+      "component_error": true
+    },
+    {
+      "input": "mailto:%40",
+      "outcome": "component_error",
+      "component_error": true
+    },
+    {
+      "input": "http://x/?a b",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://x/?a\"b",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://x/?a\nb",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://x/?a\\b",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://x/#a b",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://x/#a?b",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "?q",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "#f",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "//x/",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "///",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "////",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ":b",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "1a:b",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "foo:bar/baz",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "foo:/bar",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "foo://bar/baz",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "ldap://host/dc=example",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "ws://example.com/socket",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "wss://example.com/socket",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "ftp:x",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "ftp:/x",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "ftp://host/x",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "ftp:?q",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "FTP:x",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "ftp://host/x#f",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "ldap:x",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "ldap:/x",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "ldap://host/x#f",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "ldap://host/x#",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "ldaps:x",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "ldaps://host/x#f",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "ldaps:/x",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "ldap:?q",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "urn:x?%!!",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "foo:bar?%!!",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://h?%!!",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://h/p?%!!",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "a?%2g",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "a?%gg",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "a?%\tgg",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "a?%%!",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "a?x%!!",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "mailto:a@b?%!!",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "foo:?%!!",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "foo:/p?%!!",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "?)$`;{",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "Z+^#.#;:}:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":|)>$> é}2<<\\:9",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ",0)",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "\\^.{&",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "$é\\(\t0\")=#\n0&|",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "{",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "?g#2;*a 2é",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[&<@!!a/@",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "*",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "].",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "Z$|=]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%gé;,2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "}^? @-&\\2?",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[,\\;\t&+_|=é>+\n-,",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "] !:|-2\"",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "@#*.\"` `",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "a",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "'= g?:=",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "-^[\"\t>\t",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "!g#| é\"<a&a}/~",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "|é|\"&\t^/@",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "!{a($.\t))$+\t^",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "{9=0_ )0@*$[",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "a!\n)~g\n$2>%g:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#\n]g0",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "_[)\"!}] \n{)/\n~$",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[!]2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ")&\\@Z,]/[0!",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ".g+",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "a>`>!&00 9'",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/.+^;=~]\"_;",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "a,+;",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "\"`=",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ";]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ",_9>'-/%9<0+|",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%^'2>",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ".(\n&\"",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "_:#*;#g_/",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "!@./>.9a;Z>",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "g}*&=>#\t<}",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "Z'[\\*<`]`&,`\\",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ".\"20}*)",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "`0",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": " (|9 ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "Z+)&-9 ]g\\,&&[",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "}9\t&^|>|",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "$.2(2;",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "[^^<+;'}0!)+>\t?",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "é;|",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "$%+)#}",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\" @\n-*-'\\*<|a2\" ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "_9_é.",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\t\n<![^&(=?^}?",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "*'g@",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "^a]*9/_%{",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ", \n+>",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "+*))/,&:`",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/{=2&g^{\\Z=",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "&<]'`~:2*(,:%\t/-",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\\ -`:a(+Z0`*9",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "éZ+| ]Z{\"@#",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#+~*\"",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[+\n\n`^+/)a]^ '_",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "_[(${$",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "]_g",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ".9.Z)\t& _}}_=",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "'g\".~<@</",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "égZ?'^ ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\t\t!*0",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "`][;\\)%:<",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "ég<[",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "'+%",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ";\n[<\\,?\t#$+~",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "0@(('é()'!",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[\"Z\\_)2-2;0*:!<",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "|#<!_,0",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/=&\\é;",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "*0_>&[=*[",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "a?a\n\\\\*\\!;",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "]#]+|/ ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%~-\\$2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "+> .(#[,' *(,é#Z",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "é{,|9;~ a\\*?",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "~=0#",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": " -%]\n?9>|",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\n,`${@!|>",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "!)}*2@#|{_;<0\\.`",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "0Z<Zé%_2+",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "0$Z)",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ";",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "[\n-;}(\\;]\\",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ")'0?>%!<\".\t",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "=}.9\\>0$!Z",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[&'\\@?%\t![",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "*\"\\~/=",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[2*Z_\" /|;#&0\t`",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":`9;0{?$9\"{+\n)<{",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "+?`\n>|",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "é$2<%</?|",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "9+g|éa]g",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "0>,00\t)=#",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "~é_",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "g' '/+}0",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "'",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "0) )a-):##\"",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "@+2Z{',@",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ",2<[|~",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "< &",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\t&!",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "0+, ]9$",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "9[Z_|a? ~%]@,g",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "^![?`\\==-^\t(a=9+",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ";%@é#\\(|?:+2\".]=",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "2&@{_\né/\n /=;Z",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "0\")!-&,Z-!@é\"=>a",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ";9==a",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "2?\\>:=a%}0*#:}0a",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "Z\\\"`|(#|9.'",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "`é=~~$>g.!{;*]:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "?`%",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "+,0éa<!\n{]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "]{ ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "$",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "2&(|>\\!!a",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "?",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "a@{,%",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "+g#$[>`_+ ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":`(&?+*0,[!%2^\n`",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/%>'}a0_",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#`]::\t(&@/\\",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":,\\{[%{<?\n.09",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "?]~*0é~0%*@(?(",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "-\n}_@%&[a,\"%@",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "-",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "'_",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "#\n#{2)*/0",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "`~~",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "0$Z{.**\t.,&Z(}",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":\\0{Z'# /#{?0`;>",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "0.(|`9\t@\\0{,,?",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "~\n[%]'`",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "$*)02$,Zg=-2[;",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "*<}9-",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "0&]}0Z'[^a:/",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "(&|~ &Z;^( `",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "]@.*\"0\" /é[[\"00.",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\\-)é,Z,[.",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "~-",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": " 220",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "Z{",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "g :\"0\"]_>Z`0$;é+",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "9&.\t*02& >\"]^a_",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "?~(]@&\\$9\té\\,^",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\n`=|'é{/`-@ ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "<=a+(99]/.'\"",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/a/%!Z\ta~?-Z;\n*",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "^",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\n&\\0'2@9)!",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "$a}&[=:^)\\,[",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "@=> ^'$9[\t0\n` ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "0+0%a{.?",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "2)g",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "(}+Z@->&-a\t",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "9:0<>~&aé}+\n;/",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "<=%;}|",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "~ , ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%..99)!?~",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "&'-Z\n ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ">g]!,/%\"\\2\t%0'#",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[\t\n_Z\t,?$.'<$`>(",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%>>}\t}]'#:~?Z)",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\"{&\t0é'|",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":\".Z){g]'> %",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "*`?-%|Z'",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\\`:~é']@%$&^2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\"]|-,9?0\"%\"a/2 ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "?^",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "a`=2,gZ(<~}9",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "Z)(Z]++;Zg<a>-(",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "}~!]$",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "?~= 0",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "}",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/ {**`0=`@\\;a{2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\"=&/",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "^/~>. \"",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "]~+? ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/\n{0<\\]\n9*|_~0",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "~^}\\<{).é\n\t?2?':",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ",*0{}@",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "?]]9(\t9>$](>=",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "%<%a\t=?~Z!é<",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "2Z-?+<",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "#-#^ $Z+*;",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ">!\n#$(_:\n,0",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "*=#",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "~\t>\\=+].,\t",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ";#]`_^`?*\"-%$0:!",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "&g_a.%0é\\Z{{{}}9",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "`:||=^&#~^>{!$+)",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "+-,,,\t}_\"|]\"ZZ?0",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "a@?g\\|\"g=)@",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "{])(}~&{\t/(;é0",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "]a~%(g`.<?é\";",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ".$@{(0 \\g0[(é$",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/<@*0=\\:-.|);,{",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "=g<0!\t/<;,&~",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ";\n[*|#Z/\"0",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\n.2.|:<g_9\"^",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\"",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ")_^g$\\,|~|.)^.*^",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "!2\n!`&>!#+;@0.< ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "{-+>",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ">(9}\n<`!=\\@",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "~%\ng-2`~)",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "))=*;+*=`,=\\%&?",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "~g\\>0,.*!].!\t",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[,<",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#-a^{ )",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "&{@\tZ;",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[Z)\\=# ,~\"%[g0`",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\")",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "?%0)+| ",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "$#]_",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "?g%>.[@/?},0|\n",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "_&g+$^$|",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "<",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "]~~,*+& é(;",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "0'?",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "2\t ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "}<g`9\\>'Z",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "!gZ/?",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "?,~00",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ">|\t0gZ?!9",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "|$'^\n}?<",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": " `\\",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "}=  <%<$_",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "2+]g&,<]:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ">\"/[\t'^:a\té\\)|",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": " /^2[",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "+",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "0?\t_\\`//0\"",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "('`[~\\](+#[é\t",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "+2,,>{%\n-:`(",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "'g\t\\.9;&@%9-^>",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "- ;9[0g0:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\n]|'(<\\!,0`&[*g",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "} {\n-]\"\\ '{=:^ )",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "_(' #|!\t0>@",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "{!#~*`)`",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "&).%2%\n&\t#;&~_{",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ">:.}/:,|\"<!9)",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ",2~@|[ ,:-?",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ".}g",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "2&}<<`>|>2_%>'@\t",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "* Z~}(+",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ",;/$}g{%\t'Z[]#",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "^\\Z!}#9]|;",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "^`,Z/\t.",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/g@$)!0$\t[#",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":<$>(\" (.'/\n/+é ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "$Z %+",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "~g$0=,[*&,\n<!",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "*0+:\"#é<_< ];+",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "(",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "0-",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ">-=<<'{`",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\\g-\n(",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "é=^",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "`;=:=+'\"*",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#<2~",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "?a)9",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "Z}\t,:2$a %(",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "|(",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "2/?<:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "0Z))%\"",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ")-/9#``\"%!",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "&.9\")",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "Z(g\"?\"Z';2^#9",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "?*$a?>)(\"9;`\";?.",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "}é#>).#-2,=",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "'0a\t(Z^",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "(>[#0\\+`$'{\t\")",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "0*#%.%+\" -*#[\\0",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "-)[[!é)`",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#Z+>0;' )#:%}[0g",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/[`<[Z')|]]9",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "{\t0&/\\",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "@,'\t",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\ng(/Zg`[>;^-",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "<>&0",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ">?(`;%",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "&)Z`\n/%}0!",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\t<{\t`\\\t\"~~0)",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "{[",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#é:9Z-'\n\n[|",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "*2?9ag+=",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "]<{:[/\nZ@[é<2\t%Z",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "a}}(+",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ",-/\n#<",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": " +>*%",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "_?.-\tg&\t|_{\n",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ";?!}Z*\"-*",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "';%$_",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "`' ,%~;>é~!=\"",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[(",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/+@,'",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "{/",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": " `);\né:-:2\"a#:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "*{",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ")0}\n2\t90_=$$",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "# \n0\"@`>)&~{",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "&(,;&\"",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "{=<!20(2 >*!",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\n+*",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%\\#,",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "{<]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "`a?*=;?\"02é",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "^% ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "=*0%?|}-=)Z=(",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ">]0'\\\t$[éZ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "(~$\ta:(~(:<>",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "a\t",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ".''<.0%;#>\"%^)",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ";|:= >+%@/.",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "0][g",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ")|!}[\"\\$|-$;",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ")\n#",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "g9{a",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "|+\\0_g,+!`\\",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "}^^~)@-\"0-[|'^#(",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "é['`*'_é`%\nZ?\\",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "Z<# 9'",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "<[@?=",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\n/\n",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ";0-(\\a&\";! [_",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#>\\Za^*&*-?Z ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "|é'- ?}$:\\`",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "9",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": " é",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "é+g*'\t",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "2a&` ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":g.2\\[\n00",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ";éZ?%/,,2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "~,=\\?.~2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\\a9`2é[!/]`9`+",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\\999",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "~|0g^$\n>",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\n /0",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "2,^@Z0Z0}0,+&2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "\\=\n@\t/,~\t@#",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": " [\t*,",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "é~",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "(\\^}-)*\té#|*~,!",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "+a=*>",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ",2=\t%+0",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "& (+\t^!`'é\"#$",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "? [",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "\t~)[\t\ta0=@{=|",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%{+0\"&&>)0#+9",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "|_0!&;0 ",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "])\\} /=!>*$<",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "@[([)-]\t\\=_:~g",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "user:pass@[%2mailto::",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%2:80::1",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "example.com",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "host%20%zz",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%20a-user:pass@",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":mailto:host",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "b",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ":vurn:#f[v1.x]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[example.com%2/aurn:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "::1",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":80",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "ab::1b[%20",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%20[?q=",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "urn:host%2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%20",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "[::1]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[v1.x]host.::1",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "]example.comhttp://..",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#fhttps://v",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "-/",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ".%20http://urn:urn:urn:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "//ftp://urn:file://vmailto:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "[::1]::1hostb]https://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "::1bb",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ".]]v%2%20",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[v1.x][v1.x]mailto:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[::1]a:%20[ftp://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "file://%20[::1]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "hosthosturn:https://]http://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#fb",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "%20vhost",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "mailto:https://urn:user:pass@%zz",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%20[v1.x]user:pass@%20%20",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%2ftp://:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "]#f]mailto:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "::1host",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "urn::example.com",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "%zzhttp://urn:example.com::1",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "bhttps://[::1]%20?q=",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[::1][v1.x]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://a//b#fmailto:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "vuser:pass@",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "https://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "hostb.user:pass@[::1]?q=",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "hosthttp://]]example.com",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "ftp://][::1]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://[::1]ftp://urn:?q=?q=",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "ftp://example.comurn:[::1]b[v1.x]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[amailto::80:80?q=",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/::1",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "[::1]%zz",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "b#fexample.com%20[",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "https://%20user:pass@",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://%20]file://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%20va-",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "#f-/?q=file://%2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "afile://v:80mailto:[v1.x]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "mailto:ftp://file://:vhost",
+      "outcome": "component_error",
+      "component_error": true
+    },
+    {
+      "input": ":80vuser:pass@[",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[v1.x]-ftp://[v1.x]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ".mailto:%zz?q=[::1]v",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "mailto:auser:pass@/",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "example.comba[::1]%20::1",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":80mailto:.?q=ftp://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[v1.x]:[::1]host",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "https://%2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "mailto::80",
+      "outcome": "component_error",
+      "component_error": true
+    },
+    {
+      "input": "file://-]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "file://http://::1",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "::1-",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "mailto:host%20::1-https://",
+      "outcome": "component_error",
+      "component_error": true
+    },
+    {
+      "input": "#f.aexample.comurn:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "%20v%2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "example.com#f",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "burn:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "?q=",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ".[::1]example.comhttp://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#f#fhttp://#f",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":80-//[::1]v.",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "mailto:[//#f",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "hostftp://:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "auser:pass@[v1.x]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "./",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "::1%2%zzhost",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://file://file://%2/",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "urn://b",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "a?q=mailto:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "::1#fb",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[v1.x]host]:80",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "file://[::1]#f/]/",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "::1[v1.x]%zz",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "file://file://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "host:80ftp://host",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "?q=ftp://.ftp://:%20",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "https://%zz]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#f/",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ":80%zzhttps://:https://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "?q=%20urn:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "example.comhttp://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "[v1.x]%20",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "-vhttps://host",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%20file://user:pass@::1",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "ftp://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "example.com[v1.x]user:pass@va%2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://host?q=https://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ".user:pass@",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "-#fexample.com:mailto:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "[::1]vhttps://]a#f",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#f/mailto:%2[::1]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%zzhttps://file://%20",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "?q=?q=host?q=example.com",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "b---[::1][",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "https://[ftp://example.com",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "mailto:[v1.x]?q=",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "//mailto:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "?q=%2.[::1]http://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "]mailto:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "v.user:pass@%20",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "b#f",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://http://:80",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "[%zz.",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "host",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "%zz#f::1http://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "example.com%2:ftp://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[%zzhttps://user:pass@%2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%2mailto::v%zz[v1.x]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "?q=%2",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "file://[v1.x][",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "file://]b]mailto:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%zz%20%20?q=//",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "vuser:pass@#f",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "vamailto:#f",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "a-.bmailto:%zz",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ".",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "[v1.x]example.comhttp://#f-",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "::1v:#fhttps://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "host[::1]%zz].",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "user:pass@::1%2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "::1.%20",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[v1.x]b:80https://::1//",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[::1]example.comhost-%2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "user:pass@user:pass@].%zz",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "urn:mailto:vurn:https://b",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "https://amailto:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "%2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "vv/]%2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "aftp://]user:pass@[v1.x]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "::1https://[v1.x]%20",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://v::1https://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[::1]file://vauser:pass@//",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "//a[ftp://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "]https://bfile://host",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[::1]burn:user:pass@[?q=",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "ftp://:80%zzuser:pass@[::1]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":user:pass@%zz::1",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "hosthttps://host[::1]b",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#fexample.commailto:mailto:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "%2urn:-%20",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/?q=",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "::1]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "example.comurn:a%20",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "a/",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "user:pass@/https://:80",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "][::1]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[//]v[",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "vhttp://urn:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "mailto::#fa",
+      "outcome": "component_error",
+      "component_error": true
+    },
+    {
+      "input": "::1:%2ahttp://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "a:%20:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "//ftp://-https://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ":file://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "mailto:ftp://:80/[v1.x]v",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#f///[::1]http://%2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "b//b-",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "urn:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ":80file://mailto:#fftp://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "vftp://:http://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "user:pass@%zz[v1.x]%2[",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#f[::1]%20user:pass@",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "//[v1.x]",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "::1mailto:.",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "https://https://%2:%2[v1.x]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://mailto:[:80mailto:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "vhost/",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "aexample.com]%20host",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":80http://[https://::1",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "user:pass@user:pass@//%20http://example.com",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "[v1.x]http://:80:80",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "aurn:example.com%2:80",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "urn:%zzftp://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "-//vv.",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "ftp://http://http://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ":[::1]b?q=//urn:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "ftp://user:pass@/host[/",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "::b-[::1]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":80ahttp://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "urn:]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[::1].[::1]?q=/",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":80urn:%20",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "]example.com%2mailto:https://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%zzurn:example.com%2[v1.x]:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "ftp:////hostuser:pass@//",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "a?q=",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "#ffile://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "[/urn:%zz.",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#f]#fhttps://v",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "v",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "ftp://::1",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "-v",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ".#f",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "ftp://-https://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "[::1]/file://v]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":80?q=.%zz[v",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%20[",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "mailto:/%2:80",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ".[::1]host:80[v1.x]]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[/urn:ftp://:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%zz].",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "-?q=ftp://mailto::",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "v/",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ".user:pass@v",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://[::1][::1]%zz::1",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "mailto:/",
+      "outcome": "component_error",
+      "component_error": true
+    },
+    {
+      "input": "example.com[v1.x]]:80",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[::1]%20ftp://[https://%20",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "https://%20ftp://http://#f",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "http://http://#f-:80/",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "file:////https://example.com%20:80",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "%20user:pass@",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "::1file://example.com",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "file://.",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "?q=[v1.x][--urn:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "//%2b#f[v1.x]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%20[v1.x]v#f",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/].v",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[::1]%2https://b",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "file://mailto:[//",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%zz[v1.x]mailto:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[v1.x]ftp://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#fb//[",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "user:pass@]file://https://:mailto:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ".%2mailto:?q=b",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "::1///.https://ftp://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "file://.:.",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%zz#f",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "https://http://example.com",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "-[v1.x]file://https://.%zz",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#f::1",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "]//",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/%20:-example.com",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "//[v1.x]ftp://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "host:80.",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "user:pass@%zz[::1]example.com",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "file://afile://#f",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "mailto:%2ftp://user:pass@",
+      "outcome": "component_error",
+      "component_error": true
+    },
+    {
+      "input": "https://urn:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "-urn:::1%zz",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#f[/example.com%zz",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ".:80http://%2a%20",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "ahostftp://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "::1.:example.commailto:%zz",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%2b?q=]/]",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ":80?q=vhttps://.",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "?q=ftp://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "https://host#f.",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ":80urn:mailto:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://-]a%zz",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[::1][::1]?q=//",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "user:pass@",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "https://]%zzv%zz",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[https://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "a-",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "/ftp://example.com",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ".::1file://file://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[v1.x]:]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/file://[v1.x][v1.x]host",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "ftp://ftp://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "file://[av",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "?q=-/hosthttp://file://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "?q=http://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "ftp://b:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "vhttp://]a",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "-bburn:]%2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "#f-//mailto:%2file://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "mailto:host%20",
+      "outcome": "component_error",
+      "component_error": true
+    },
+    {
+      "input": "example.com]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":?q=v::1a",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "file://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "%zz%2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "]bhttp://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "https://mailto:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "/:80?q=",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "//#f?q=/b",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "%zzurn:[::1]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "mailto:/.%2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%zz",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ".a",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "ftp:///https://file://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "ftp://[::1]",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "host:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "host%zz-%zzftp://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "example.comftp://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "mailto::[v1.x][v1.x]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ".::1file://mailto://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":80mailto:.amailto:b",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "][v1.x]%2vfile://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/:.%20--",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "b////",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "[[::1]user:pass@%2http://http://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "a[::1]:80file://file://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":]host:80",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "host::1",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "vv-#f#f",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":80v#fmailto:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ".?q=https://",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "//?q=::1",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "[//%20-//",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":80:80",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%2a]#f:80",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":/host.ftp://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "-#f//https://::1",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "]%20http:///example.com",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "http://bhosturn:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "[::1]file://hostftp:///",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "%20urn:%2b[v1.x]http://",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "b///",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "ab/ftp://.",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "%20.",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "host?q=mailto:",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": ".ftp://urn:https://v[",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "/[::1]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "host-%2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": ":80urn:",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "bhttps://-/",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "[::1]%2",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "[v1.x]mailto:vuser:pass@:80",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "example.comfile://a:80%20",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "user:pass@example.coma",
+      "outcome": "valid",
+      "valid": true
+    },
+    {
+      "input": "[v1.x]::1",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "::1][v1.x]",
+      "outcome": "invalid",
+      "valid": false
+    },
+    {
+      "input": "amailto:",
+      "outcome": "valid",
+      "valid": true
+    }
+  ],
+  "qname": {
+    "parse": [
+      {
+        "input": "xs:string",
+        "prefix": "xs",
+        "local_name": "string",
+        "namespace_uri": null,
+        "to_s": "xs:string"
+      },
+      {
+        "input": "local",
+        "prefix": null,
+        "local_name": "local",
+        "namespace_uri": null,
+        "to_s": "local"
+      },
+      {
+        "input": "p:local",
+        "prefix": "p",
+        "local_name": "local",
+        "namespace_uri": null,
+        "to_s": "p:local"
+      },
+      {
+        "input": "my-prefix:localName",
+        "prefix": "my-prefix",
+        "local_name": "localName",
+        "namespace_uri": null,
+        "to_s": "my-prefix:localName"
+      },
+      {
+        "input": "ns1:element123",
+        "prefix": "ns1",
+        "local_name": "element123",
+        "namespace_uri": null,
+        "to_s": "ns1:element123"
+      },
+      {
+        "input": "a:b:c",
+        "prefix": "a",
+        "local_name": "b:c",
+        "namespace_uri": null,
+        "to_s": "a:b:c"
+      },
+      {
+        "input": "1bad",
+        "prefix": null,
+        "local_name": "1bad",
+        "namespace_uri": null,
+        "to_s": "1bad"
+      },
+      {
+        "input": "",
+        "prefix": null,
+        "local_name": null,
+        "namespace_uri": null,
+        "to_s": ""
+      },
+      {
+        "input": ":",
+        "prefix": "",
+        "local_name": "",
+        "namespace_uri": null,
+        "to_s": ":"
+      },
+      {
+        "input": "a:",
+        "prefix": "a",
+        "local_name": "",
+        "namespace_uri": null,
+        "to_s": "a:"
+      },
+      {
+        "input": ":a",
+        "prefix": "",
+        "local_name": "a",
+        "namespace_uri": null,
+        "to_s": ":a"
+      },
+      {
+        "input": "::",
+        "prefix": "",
+        "local_name": ":",
+        "namespace_uri": null,
+        "to_s": "::"
+      },
+      {
+        "input": "::a",
+        "prefix": "",
+        "local_name": ":a",
+        "namespace_uri": null,
+        "to_s": "::a"
+      },
+      {
+        "input": "a::b",
+        "prefix": "a",
+        "local_name": ":b",
+        "namespace_uri": null,
+        "to_s": "a::b"
+      },
+      {
+        "input": " : ",
+        "prefix": " ",
+        "local_name": " ",
+        "namespace_uri": null,
+        "to_s": " : "
+      },
+      {
+        "input": "a: b",
+        "prefix": "a",
+        "local_name": " b",
+        "namespace_uri": null,
+        "to_s": "a: b"
+      },
+      {
+        "input": "p:local:name",
+        "prefix": "p",
+        "local_name": "local:name",
+        "namespace_uri": null,
+        "to_s": "p:local:name"
+      }
+    ],
+    "from_parts": [
+      {
+        "local_name": "string",
+        "prefix": "xs",
+        "namespace_uri": null,
+        "parsed_prefix": "xs",
+        "parsed_local_name": "string",
+        "parsed_namespace_uri": null,
+        "to_s": "xs:string"
+      },
+      {
+        "local_name": "element",
+        "prefix": null,
+        "namespace_uri": null,
+        "parsed_prefix": null,
+        "parsed_local_name": "element",
+        "parsed_namespace_uri": null,
+        "to_s": "element"
+      },
+      {
+        "local_name": "element",
+        "prefix": "ex",
+        "namespace_uri": "https://example.com",
+        "parsed_prefix": "ex",
+        "parsed_local_name": "element",
+        "parsed_namespace_uri": "https://example.com",
+        "to_s": "ex:element"
+      },
+      {
+        "local_name": "",
+        "prefix": "p",
+        "namespace_uri": null,
+        "parsed_prefix": "p",
+        "parsed_local_name": "",
+        "parsed_namespace_uri": null,
+        "to_s": "p:"
+      },
+      {
+        "local_name": "",
+        "prefix": null,
+        "namespace_uri": null,
+        "parsed_prefix": null,
+        "parsed_local_name": null,
+        "parsed_namespace_uri": null,
+        "to_s": ""
+      },
+      {
+        "local_name": null,
+        "prefix": null,
+        "namespace_uri": null,
+        "parsed_prefix": null,
+        "parsed_local_name": null,
+        "parsed_namespace_uri": null,
+        "to_s": null
+      },
+      {
+        "local_name": null,
+        "prefix": "p",
+        "namespace_uri": null,
+        "parsed_prefix": "p",
+        "parsed_local_name": "",
+        "parsed_namespace_uri": null,
+        "to_s": "p:"
+      },
+      {
+        "local_name": "x",
+        "prefix": "",
+        "namespace_uri": "u",
+        "parsed_prefix": "",
+        "parsed_local_name": "x",
+        "parsed_namespace_uri": "u",
+        "to_s": ":x"
+      }
+    ],
+    "cast": [
+      {
+        "input": "xs:string",
+        "cast": "xs:string",
+        "serialize": "xs:string"
+      },
+      {
+        "input": "p:local",
+        "cast": "p:local",
+        "serialize": "p:local"
+      },
+      {
+        "input": 123,
+        "cast": "123",
+        "serialize": "123"
+      }
+    ],
+    "copy": {
+      "prefix": "ex",
+      "local_name": "element",
+      "namespace_uri": "u",
+      "to_s": "ex:element"
+    }
+  },
+  "identifier_tokens": [
+    {
+      "type": "token",
+      "input": "token_1",
+      "cast": "token_1",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "token",
+      "input": "é1",
+      "cast": "é1",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "token",
+      "input": "_x",
+      "cast": "_x",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "token",
+      "input": "3rd",
+      "cast": "3rd",
+      "valid": false,
+      "validate_errors": [
+        "Lutaml::Model::PatternNotMatchedError"
+      ]
+    },
+    {
+      "type": "token",
+      "input": "é",
+      "cast": "é",
+      "valid": false,
+      "validate_errors": [
+        "Lutaml::Model::PatternNotMatchedError"
+      ]
+    },
+    {
+      "type": "token",
+      "input": "a b",
+      "cast": "a b",
+      "valid": false,
+      "validate_errors": [
+        "Lutaml::Model::PatternNotMatchedError"
+      ]
+    },
+    {
+      "type": "token",
+      "input": "",
+      "cast": "",
+      "valid": false,
+      "validate_errors": [
+        "Lutaml::Model::PatternNotMatchedError"
+      ]
+    },
+    {
+      "type": "token",
+      "input": "a-b.c",
+      "cast": "a-b.c",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "token",
+      "input": "１",
+      "cast": "１",
+      "valid": false,
+      "validate_errors": [
+        "Lutaml::Model::PatternNotMatchedError"
+      ]
+    },
+    {
+      "type": "token",
+      "input": "_private.v2-final",
+      "cast": "_private.v2-final",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "token",
+      "input": "a b",
+      "cast": "a b",
+      "valid": false,
+      "validate_errors": [
+        "Lutaml::Model::PatternNotMatchedError"
+      ]
+    },
+    {
+      "type": "idrefs",
+      "input": "a1 b2",
+      "cast": "a1 b2",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "idrefs",
+      "input": "a1  b2",
+      "cast": "a1  b2",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "idrefs",
+      "input": "a1\tb2",
+      "cast": "a1\tb2",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "idrefs",
+      "input": "a1\nb2",
+      "cast": "a1\nb2",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "idrefs",
+      "input": " a1",
+      "cast": " a1",
+      "valid": false,
+      "validate_errors": []
+    },
+    {
+      "type": "idrefs",
+      "input": "a1 ",
+      "cast": "a1 ",
+      "valid": false,
+      "validate_errors": []
+    },
+    {
+      "type": "idrefs",
+      "input": "1a",
+      "cast": "1a",
+      "valid": false,
+      "validate_errors": []
+    },
+    {
+      "type": "idrefs",
+      "input": "a1,b2",
+      "cast": "a1,b2",
+      "valid": false,
+      "validate_errors": []
+    },
+    {
+      "type": "idrefs",
+      "input": "",
+      "cast": "",
+      "valid": false,
+      "validate_errors": []
+    },
+    {
+      "type": "idrefs",
+      "input": "a.b-c_d",
+      "cast": "a.b-c_d",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "idrefs",
+      "input": "é",
+      "cast": "é",
+      "valid": false,
+      "validate_errors": []
+    },
+    {
+      "type": "idrefs",
+      "input": "a1 b2",
+      "cast": "a1 b2",
+      "valid": false,
+      "validate_errors": []
+    },
+    {
+      "type": "nmtokens",
+      "input": "en-US de-DE",
+      "cast": "en-US de-DE",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "nmtokens",
+      "input": "a.b:c-d",
+      "cast": "a.b:c-d",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "nmtokens",
+      "input": "a\tb",
+      "cast": "a\tb",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "nmtokens",
+      "input": " a",
+      "cast": " a",
+      "valid": false,
+      "validate_errors": []
+    },
+    {
+      "type": "nmtokens",
+      "input": "a ",
+      "cast": "a ",
+      "valid": false,
+      "validate_errors": []
+    },
+    {
+      "type": "nmtokens",
+      "input": "a,b",
+      "cast": "a,b",
+      "valid": false,
+      "validate_errors": []
+    },
+    {
+      "type": "nmtokens",
+      "input": "",
+      "cast": "",
+      "valid": false,
+      "validate_errors": []
+    },
+    {
+      "type": "nmtokens",
+      "input": "é",
+      "cast": "é",
+      "valid": false,
+      "validate_errors": []
+    },
+    {
+      "type": "nmtokens",
+      "input": "a b",
+      "cast": "a b",
+      "valid": false,
+      "validate_errors": []
+    },
+    {
+      "type": "nmtokens",
+      "input": "123",
+      "cast": "123",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "nmtokens",
+      "input": "-x",
+      "cast": "-x",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "hostname",
+      "input": "example.com",
+      "cast": "example.com",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "hostname",
+      "input": "two words",
+      "cast": "two words",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "hostname",
+      "input": "例.example",
+      "cast": "例.example",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "hostname",
+      "input": " x ",
+      "cast": " x ",
+      "valid": false,
+      "validate_errors": [
+        "Lutaml::Model::PatternNotMatchedError"
+      ]
+    },
+    {
+      "type": "hostname",
+      "input": "x ",
+      "cast": "x ",
+      "valid": false,
+      "validate_errors": [
+        "Lutaml::Model::PatternNotMatchedError"
+      ]
+    },
+    {
+      "type": "hostname",
+      "input": " x",
+      "cast": " x",
+      "valid": false,
+      "validate_errors": [
+        "Lutaml::Model::PatternNotMatchedError"
+      ]
+    },
+    {
+      "type": "hostname",
+      "input": "a\nb",
+      "cast": "a\nb",
+      "valid": false,
+      "validate_errors": [
+        "Lutaml::Model::PatternNotMatchedError"
+      ]
+    },
+    {
+      "type": "hostname",
+      "input": "",
+      "cast": "",
+      "valid": false,
+      "validate_errors": [
+        "Lutaml::Model::PatternNotMatchedError"
+      ]
+    },
+    {
+      "type": "hostname",
+      "input": "a\rb",
+      "cast": "a\rb",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "hostname",
+      "input": " ",
+      "cast": " ",
+      "valid": true,
+      "validate_errors": []
+    },
+    {
+      "type": "hostname",
+      "input": "a b",
+      "cast": "a b",
+      "valid": true,
+      "validate_errors": []
+    }
+  ]
+}

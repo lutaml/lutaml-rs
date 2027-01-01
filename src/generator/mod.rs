@@ -445,6 +445,7 @@ fn lexical_scalar_type(t: &BuiltinType) -> Option<&'static str> {
 fn lexical_validate_kind(t: &BuiltinType) -> Option<&'static str> {
     match t {
         // Ruby's NIST pattern-facet types validate through model `validate`.
+        BuiltinType::Token => Some("token"),
         BuiltinType::UriReference => Some("uri_reference"),
         BuiltinType::EmailAddress => Some("email_address"),
         BuiltinType::IpV6Address => Some("ip_v6_address"),
@@ -2513,11 +2514,7 @@ fn scalar_codecs() {
     assert_eq!(back["time"], "2024-01-01T12:00:00Z");
     assert_eq!(back["time_without_date"], "12:34:56");
     assert_eq!(back["token"], "token_1");
-    for (field, bad) in [
-        ("token", "a b"),
-        ("date", "2023-02-29"),
-        ("idrefs", "1a"),
-    ] {
+    for (field, bad) in [("date", "2023-02-29")] {
         let mut bad_wire = wire.clone();
         bad_wire[field] = serde_json::json!(bad);
         assert!(
@@ -2528,6 +2525,7 @@ fn scalar_codecs() {
     // Ruby's string-backed builtins cast verbatim; pattern-facet types report
     // invalid forms from validate/validate_shape.
     for (field, bad) in [
+        ("token", "a b"),
         ("email_address", "missing-at"),
         ("uri_reference", " bad "),
         ("ip_v6_address", "xyz"),
@@ -2540,7 +2538,15 @@ fn scalar_codecs() {
         assert_eq!(serde_json::to_value(&model).unwrap()[field], bad);
         assert!(model.validate_shape().is_err(), "{field} {bad}");
     }
-    for (field, bad) in [("g_month", "--13"), ("base64_binary", "abc")] {
+    // Ruby's IdRefs/NmTokens have no pattern facet: invalid members cast
+    // verbatim and model validate reports nothing; valid_* predicates carry
+    // the lexical verdict.
+    for (field, bad) in [
+        ("g_month", "--13"),
+        ("base64_binary", "abc"),
+        ("idrefs", "1a"),
+        ("nmtokens", "a,b"),
+    ] {
         let mut bad_wire = wire.clone();
         bad_wire[field] = serde_json::json!(bad);
         let model: scalars::Scalars = serde_json::from_value(bad_wire).unwrap();
