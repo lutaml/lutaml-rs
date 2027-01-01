@@ -248,11 +248,17 @@ fn apply_profile_mapping(
     };
     match (format, mapping) {
         (PlanFormat::Json, ProfileMapping::Key(key)) => model.mappings.json = Some(key.clone()),
-        (PlanFormat::Jsonl, ProfileMapping::Key(key)) => model.mappings.jsonl = Some(key.clone()),
+        (PlanFormat::Jsonl, ProfileMapping::Key(key)) => {
+            model.mappings.jsonl = Some(Box::new(key.clone()))
+        }
         (PlanFormat::Yaml, ProfileMapping::Key(key)) => model.mappings.yaml = Some(key.clone()),
-        (PlanFormat::Yamls, ProfileMapping::Key(key)) => model.mappings.yamls = Some(key.clone()),
+        (PlanFormat::Yamls, ProfileMapping::Key(key)) => {
+            model.mappings.yamls = Some(Box::new(key.clone()))
+        }
         (PlanFormat::Toml, ProfileMapping::Key(key)) => model.mappings.toml = Some(key.clone()),
-        (PlanFormat::Hash, ProfileMapping::Key(key)) => model.mappings.hash = Some(key.clone()),
+        (PlanFormat::Hash, ProfileMapping::Key(key)) => {
+            model.mappings.hash = Some(Box::new(key.clone()))
+        }
         (PlanFormat::Xml, ProfileMapping::Xml(xml)) => model.mappings.xml = Some(xml.clone()),
         (format, _) => {
             return Err(ProfileError::InvalidMapping {

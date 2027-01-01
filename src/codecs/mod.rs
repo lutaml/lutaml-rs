@@ -1075,9 +1075,9 @@ fn project_mapping_override(bundle: &Bundle, ids: &BTreeSet<String>, format: &st
     for (id, model) in &mut projected.models {
         let replacement = if ids.contains(id) {
             match format {
-                "jsonl" => model.mappings.jsonl.clone(),
-                "hash" => model.mappings.hash.clone(),
-                "yamls" => model.mappings.yamls.clone(),
+                "jsonl" => model.mappings.jsonl.as_deref().cloned(),
+                "hash" => model.mappings.hash.as_deref().cloned(),
+                "yamls" => model.mappings.yamls.as_deref().cloned(),
                 _ => None,
             }
         } else {

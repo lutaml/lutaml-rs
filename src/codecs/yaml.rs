@@ -39,7 +39,7 @@ pub fn generate(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Sour
     let mut override_bundle = bundle.clone();
     for (id, model) in &mut override_bundle.models {
         if yamls_ids.contains(id) {
-            if let Some(mapping) = model.mappings.yamls.clone() {
+            if let Some(mapping) = model.mappings.yamls.as_deref().cloned() {
                 model.mappings.yaml = Some(mapping);
             }
         }

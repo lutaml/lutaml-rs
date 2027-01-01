@@ -323,18 +323,18 @@ fn mapping_for_format(model: &ModelDocument, format: PlanFormat) -> Option<&KeyM
         PlanFormat::Jsonl => model
             .mappings
             .jsonl
-            .as_ref()
+            .as_deref()
             .or(model.mappings.json.as_ref()),
         PlanFormat::Hash => model
             .mappings
             .hash
-            .as_ref()
+            .as_deref()
             .or(model.mappings.json.as_ref()),
         PlanFormat::Yaml => model.mappings.yaml.as_ref(),
         PlanFormat::Yamls => model
             .mappings
             .yamls
-            .as_ref()
+            .as_deref()
             .or(model.mappings.yaml.as_ref()),
         PlanFormat::Toml => model.mappings.toml.as_ref(),
         _ => None,

@@ -267,9 +267,9 @@ pub fn effective_discriminators(bundle: &Bundle) -> ContractResult<Bundle> {
             child.mappings.json.as_ref(),
             child.mappings.yaml.as_ref(),
             child.mappings.toml.as_ref(),
-            child.mappings.hash.as_ref(),
-            child.mappings.jsonl.as_ref(),
-            child.mappings.yamls.as_ref(),
+            child.mappings.hash.as_deref(),
+            child.mappings.jsonl.as_deref(),
+            child.mappings.yamls.as_deref(),
         ]
         .into_iter()
         .flatten()
@@ -325,11 +325,11 @@ pub fn effective_discriminators(bundle: &Bundle) -> ContractResult<Bundle> {
                 }
             }
             for (mapping, from) in [
-                (&m.mappings.json, "json rule"),
-                (&m.mappings.yaml, "yaml rule"),
-                (&m.mappings.hash, "hash rule"),
-                (&m.mappings.jsonl, "jsonl rule"),
-                (&m.mappings.yamls, "yamls rule"),
+                (m.mappings.json.as_ref(), "json rule"),
+                (m.mappings.yaml.as_ref(), "yaml rule"),
+                (m.mappings.hash.as_deref(), "hash rule"),
+                (m.mappings.jsonl.as_deref(), "jsonl rule"),
+                (m.mappings.yamls.as_deref(), "yamls rule"),
             ] {
                 if let Some(mapping) = mapping {
                     rule_discriminators(&mapping.rules, &attribute.name, from, &mut found);
@@ -400,12 +400,12 @@ pub fn effective_discriminators(bundle: &Bundle) -> ContractResult<Bundle> {
     // class-level dispatch metadata moved to the referencing attributes.
     for m in out.models.values_mut() {
         for mapping in [
-            &mut m.mappings.json,
-            &mut m.mappings.yaml,
-            &mut m.mappings.toml,
-            &mut m.mappings.hash,
-            &mut m.mappings.jsonl,
-            &mut m.mappings.yamls,
+            m.mappings.json.as_mut(),
+            m.mappings.yaml.as_mut(),
+            m.mappings.toml.as_mut(),
+            m.mappings.hash.as_deref_mut(),
+            m.mappings.jsonl.as_deref_mut(),
+            m.mappings.yamls.as_deref_mut(),
         ]
         .into_iter()
         .flatten()
@@ -1034,9 +1034,9 @@ fn validate_ordered_content(id: &str, m: &ModelDocument) -> ContractResult<()> {
         .json
         .iter()
         .chain(m.mappings.yaml.iter())
-        .chain(m.mappings.hash.iter())
-        .chain(m.mappings.jsonl.iter())
-        .chain(m.mappings.yamls.iter())
+        .chain(m.mappings.hash.as_deref())
+        .chain(m.mappings.jsonl.as_deref())
+        .chain(m.mappings.yamls.as_deref())
         .any(|v| v.ordered == Some(true) || v.mixed_content == Some(true));
     if ordered && m.ordered_content.is_none() {
         return Err(error(
@@ -1051,9 +1051,9 @@ fn validate_ordered_content(id: &str, m: &ModelDocument) -> ContractResult<()> {
         .json
         .iter()
         .chain(m.mappings.yaml.iter())
-        .chain(m.mappings.hash.iter())
-        .chain(m.mappings.jsonl.iter())
-        .chain(m.mappings.yamls.iter())
+        .chain(m.mappings.hash.as_deref())
+        .chain(m.mappings.jsonl.as_deref())
+        .chain(m.mappings.yamls.as_deref())
         .flat_map(|mapping| &mapping.rules)
     {
         if let Some(d) = &rule.discriminator {

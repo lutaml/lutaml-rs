@@ -650,15 +650,19 @@ impl<'a> JsonParser<'a> {
                         return self.error("expected object key string");
                     }
                     let key = self.parse_string()?;
-                    let duplicate =
-                        if let Some(ParseFrame::Object { map, key: slot }) = stack.last_mut() {
-                            let duplicate = map.contains_key(&key);
-                            *slot = Some(key.clone());
-                            duplicate
-                        } else {
-                            false
-                        };
-                    if duplicate && !self.allow_duplicate_key {
+                    let allow_duplicate_key = self.allow_duplicate_key;
+                    let duplicate = match stack.last_mut() {
+                        Some(ParseFrame::Object { map, key: slot }) => {
+                            if !allow_duplicate_key && map.contains_key(&key) {
+                                Some(key)
+                            } else {
+                                *slot = Some(key);
+                                None
+                            }
+                        }
+                        _ => None,
+                    };
+                    if let Some(key) = duplicate {
                         return self.error(format!("duplicate key {key:?}"));
                     }
                     expect = Expect::Colon;
