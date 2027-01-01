@@ -86,6 +86,9 @@ fn scalar_row(wire: &str, attribute: &str, builtin: BuiltinType, collection: boo
         custom: None,
         render_default: false,
         value_map: None,
+
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     }
 }
 
@@ -105,6 +108,9 @@ fn model_row(wire: &str, attribute: &str, plan: &str) -> KvRow {
         custom: None,
         render_default: false,
         value_map: None,
+
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     }
 }
 

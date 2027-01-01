@@ -411,6 +411,9 @@ fn kv_scalar(wire: &str, attribute: &str, scalar_type: ScalarType) -> KvRow {
         custom: None,
         render_default: false,
         value_map: None,
+
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     }
 }
 
@@ -623,6 +626,9 @@ fn kv_refusal_clauses_are_named_and_exact() {
             "nil".to_string(),
             Value::string("omitted"),
         )])),
+
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     };
     if let KvRow::Model { value_map, .. } = &mut model_row {
         *value_map = Some(std::collections::BTreeMap::from([(

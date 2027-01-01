@@ -42,6 +42,9 @@ fn scalar_row(wire: &str, attribute: &str) -> KvRow {
         custom: None,
         render_default: false,
         value_map: None,
+
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     }
 }
 

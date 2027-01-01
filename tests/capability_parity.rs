@@ -626,7 +626,6 @@ fn unsupported_model_features_refuse_with_stable_named_clauses() {
         ("with", json!({"from": "x"}), "model.custom-method"),
         ("custom_methods", json!({"to": "x"}), "model.custom-method"),
         ("delegate", json!("nested"), "model.delegate"),
-        ("when_attribute", json!("type"), "model.when-attribute"),
         ("callback", json!("cb"), "model.custom-method"),
     ];
     for (key, value, clause) in rule_cases {
@@ -641,6 +640,52 @@ fn unsupported_model_features_refuse_with_stable_named_clauses() {
         );
         assert_eq!(error.refusal_clause(), Some(clause), "{key}: {error:?}");
     }
+
+    // `when_attribute` accepts the expanded per-rule object form and refuses
+    // malformed shapes and non-portable placements by name.
+    let mut bundle = base_bundle();
+    bundle["models"]["Example::Node@default"]["mappings"]["json"]["rules"][0]["when_attribute"] =
+        json!({"type": "guidance"});
+    assert!(PortableDeclaration::load_json(&bundle.to_string()).is_ok());
+    bundle["models"]["Example::Node@default"]["mappings"]["json"]["rules"][0]["when_attribute"] =
+        json!("type");
+    let error = load_error(&bundle);
+    assert_eq!(error.reason, ErrorReason::InvalidDocument);
+    assert_eq!(
+        error.location,
+        "/models/Example::Node@default/mappings/json/rules/0/when_attribute"
+    );
+    bundle["models"]["Example::Node@default"]["mappings"]["json"]["rules"][0]["when_attribute"] =
+        json!({});
+    let error = load_error(&bundle);
+    assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+    bundle["models"]["Example::Node@default"]["mappings"]["json"]["rules"][0]["when_attribute"] =
+        json!({"type": "guidance"});
+    bundle["models"]["Example::Node@default"]["mappings"]["json"]["rules"][0]["unmatched"] =
+        json!("explode");
+    let error = load_error(&bundle);
+    assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+    assert_eq!(
+        error.location,
+        "/models/Example::Node@default/mappings/json/rules/0/unmatched"
+    );
+    bundle["models"]["Example::Node@default"]["mappings"]["json"]["rules"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("when_attribute");
+    bundle["models"]["Example::Node@default"]["mappings"]["json"]["rules"][0]["unmatched"] =
+        json!("raise");
+    let error = load_error(&bundle);
+    assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+    // The non-portable combinations carry the detached named clause.
+    let mut bundle = base_bundle();
+    bundle["models"]["Example::Node@default"]["mappings"]["json"]["rules"][0]["when_attribute"] =
+        json!({"type": "guidance"});
+    bundle["models"]["Example::Node@default"]["mappings"]["json"]["rules"][0]["custom"] =
+        json!({"to": "write_value"});
+    let error = load_error(&bundle);
+    assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+    assert_eq!(error.refusal_clause(), Some("model.when-attribute"));
 
     // Bundle-level Ruby runtime declarations.
     for (key, clause) in [
@@ -925,6 +970,7 @@ fn model_semantics_host_only_and_partial_classifications_are_explicit() {
 
     // Implemented declarative subsets: partial without a refusal clause.
     for (query, id) in [
+        ("when_attribute", "model.when-attribute"),
         ("value-map", "model.value-map"),
         ("validation-framework", "model.validation-framework"),
         ("inheritance", "model.inheritance-merge"),

@@ -5,7 +5,7 @@
 //! later XML executor consume one vocabulary.
 
 use super::{PlanId, ScalarType};
-use crate::contracts::CustomSerialization;
+use crate::contracts::{CustomSerialization, UnmatchedPolicy};
 use serde::{Deserialize, Deserializer, Serialize};
 /// The compiled row kind emitted by the XML plan compiler.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -439,6 +439,15 @@ pub struct XmlRow {
         alias = "is_attribute"
     )]
     pub attribute_row: bool,
+    /// Discriminator pairs of a `when_attribute` partition row (wire sibling
+    /// attribute name => expected value). Absent on ordinary rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[allow(clippy::box_collection)] // null-pointer storage keeps ordinary rows small
+    pub when_attribute: Option<Box<std::collections::BTreeMap<String, String>>>,
+    /// Policy for occurrences of the shared element name that no partition
+    /// row claims; absent is Ruby's `:drop`.
+    #[serde(default, skip_serializing_if = "UnmatchedPolicy::is_drop")]
+    pub unmatched: UnmatchedPolicy,
 }
 
 impl Default for XmlRow {
@@ -456,6 +465,8 @@ impl Default for XmlRow {
             ns: None,
             collection: false,
             attribute_row: false,
+            when_attribute: None,
+            unmatched: UnmatchedPolicy::Drop,
         }
     }
 }
@@ -463,6 +474,28 @@ impl Default for XmlRow {
 impl XmlRow {
     pub fn kind(&self) -> XmlRowKind {
         self.kind
+    }
+
+    /// The row's `when_attribute` discriminator pairs (empty for an ordinary
+    /// rule).
+    pub fn when_attribute(&self) -> &std::collections::BTreeMap<String, String> {
+        self.when_attribute
+            .as_deref()
+            .unwrap_or(&super::EMPTY_WHEN_ATTRIBUTE)
+    }
+
+    /// The row belongs to a `when_attribute` partition (it declares at least
+    /// one discriminator pair).
+    pub fn is_partition(&self) -> bool {
+        !self.when_attribute().is_empty()
+    }
+
+    /// Whether a child element carrying `attributes` satisfies every declared
+    /// discriminator pair. A missing attribute never matches.
+    pub fn matches_when_attribute(&self, attribute: impl Fn(&str) -> Option<String>) -> bool {
+        self.when_attribute()
+            .iter()
+            .all(|(name, expected)| attribute(name).is_some_and(|value| value == *expected))
     }
 
     pub fn has_custom_hook(&self) -> bool {

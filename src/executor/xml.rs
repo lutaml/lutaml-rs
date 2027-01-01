@@ -609,6 +609,72 @@ fn name_matches(name: &XmlName, spellings: &[String], ns: Option<&XmlNamespaceFo
     }
 }
 
+/// The value of the first attribute whose wire spelling is exactly `name`
+/// (Ruby `element.find_attribute_value(name).to_s` keyed by namespaced_name).
+fn xml_attribute_text<'a>(element: &'a XmlElement, name: &str) -> Option<&'a str> {
+    element
+        .attributes
+        .iter()
+        .find(|attribute| attribute.name.wire_name() == name)
+        .map(|attribute| attribute.value.as_str())
+}
+
+/// Whether a parsed child satisfies every discriminator pair of a
+/// `when_attribute` partition row.
+fn row_matches_partition(row: &XmlRow, child: &XmlElement) -> bool {
+    row.when_attribute()
+        .iter()
+        .all(|(name, expected)| xml_attribute_text(child, name) == Some(expected.as_str()))
+}
+
+/// Rows that take part in the `when_attribute` partition of an element name
+/// (Ruby `when_attribute_partition` skips attribute, content, raw and CDATA
+/// rows).
+fn partition_participant(row: &XmlRow) -> bool {
+    !row.is_attribute()
+        && !row.kind.is_content()
+        && row.kind != XmlRowKind::Spelling
+        && row.cdata != Some(true)
+}
+
+/// Discriminator siblings of a row: partition rows that share one of the
+/// row's wire names.
+fn partition_siblings<'a>(rows: &[&'a XmlRow], names: &[String]) -> Vec<&'a XmlRow> {
+    rows.iter()
+        .copied()
+        .filter(|candidate| {
+            partition_participant(candidate)
+                && candidate.is_partition()
+                && candidate
+                    .names()
+                    .iter()
+                    .any(|name| names.iter().any(|own| own == name))
+        })
+        .collect()
+}
+
+/// Ruby's `inspect` spelling of an XML attribute value in the unclaimed
+/// element diagnostic.
+fn ruby_inspect_text(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// The `unmatched: :raise` diagnostic Ruby raises as
+/// `Lutaml::Model::UnknownDiscriminatorError` for XML elements.
+fn xml_unmatched_detail(row_label: &str, child: &XmlElement, tested: &[String]) -> String {
+    let values: Vec<String> = tested
+        .iter()
+        .filter_map(|name| {
+            let value = xml_attribute_text(child, name)?;
+            Some(format!("{name}={}", ruby_inspect_text(value)))
+        })
+        .collect();
+    format!(
+        "Element <{row_label}> ({}) is claimed by no rule: it matches no when_attribute discriminator and no plain rule shares the name. Cover the value, add a plain rule, or opt out with unmatched: :drop",
+        values.join(", ")
+    )
+}
+
 fn row_scalar_type(row: &XmlRow) -> ScalarType {
     row.value_type
         .clone()
@@ -801,15 +867,68 @@ fn hydrate_element(
         }
     }
 
+    let partition_rows: Vec<&XmlRow> = rows
+        .iter()
+        .filter(|row| partition_participant(row))
+        .collect();
     for row in rows.iter().filter(|row| {
         !row.is_attribute() && !row.kind.is_content() && row.kind != XmlRowKind::Spelling
     }) {
         let attribute = row.attribute.clone().unwrap_or_default();
         let names = row.names();
-        let matches: Vec<&XmlElement> = element
+        let all_matches: Vec<&XmlElement> = element
             .child_elements()
             .filter(|child| name_matches(&child.name, &names, row.ns.as_ref()))
             .collect();
+        let siblings = partition_siblings(&partition_rows, &names);
+        let matches: Vec<&XmlElement> = if row.is_partition() {
+            if row.unmatched.is_raise() {
+                let has_plain = partition_rows.iter().any(|candidate| {
+                    !candidate.is_partition()
+                        && candidate
+                            .names()
+                            .iter()
+                            .any(|name| names.iter().any(|own| own == name))
+                });
+                if !has_plain {
+                    let mut tested: Vec<String> = Vec::new();
+                    for sibling in &siblings {
+                        for name in sibling.when_attribute().keys() {
+                            if !tested.contains(name) {
+                                tested.push(name.clone());
+                            }
+                        }
+                    }
+                    let label = names.first().cloned().unwrap_or_else(|| attribute.clone());
+                    for child in &all_matches {
+                        if !siblings
+                            .iter()
+                            .any(|sibling| row_matches_partition(sibling, child))
+                        {
+                            return Err(ExecutionError::UnknownDiscriminator {
+                                plan_id: plan_id.to_owned(),
+                                detail: xml_unmatched_detail(&label, child, &tested),
+                            });
+                        }
+                    }
+                }
+            }
+            all_matches
+                .into_iter()
+                .filter(|child| row_matches_partition(row, child))
+                .collect()
+        } else if siblings.is_empty() {
+            all_matches
+        } else {
+            all_matches
+                .into_iter()
+                .filter(|child| {
+                    !siblings
+                        .iter()
+                        .any(|sibling| row_matches_partition(sibling, child))
+                })
+                .collect()
+        };
         match row.kind {
             XmlRowKind::Scalar => {
                 if matches.is_empty() {
@@ -1072,6 +1191,25 @@ fn row_element_name(row: &XmlRow) -> XmlName {
     }
 }
 
+/// Re-emit a partition rule's discriminator attributes on the element created
+/// for its value, keeping any attribute the value's own mapping already wrote
+/// (Ruby `apply_when_attribute`).
+fn apply_when_attribute_row(row: &XmlRow, element: &mut XmlElement) {
+    for (name, expected) in row.when_attribute() {
+        if element
+            .attributes
+            .iter()
+            .any(|attribute| attribute.name.wire_name() == *name)
+        {
+            continue;
+        }
+        element.attributes.push(XmlAttribute {
+            name: XmlName::parse(name),
+            value: expected.clone(),
+        });
+    }
+}
+
 fn namespace_decl_for(name: &XmlName) -> Option<XmlNamespaceDecl> {
     let namespace = name.namespace.as_ref()?;
     Some(XmlNamespaceDecl {
@@ -1197,6 +1335,7 @@ fn emit_element(
             .unwrap_or_else(|| attribute.clone());
         for text in value_texts(value) {
             let mut child = XmlElement::new(row_element_name(row));
+            apply_when_attribute_row(row, &mut child);
             if let Some(decl) = namespace_decl_for(&child.name) {
                 if !element.namespaces.iter().any(|existing| existing == &decl) {
                     element.namespaces.push(decl);
@@ -1236,6 +1375,7 @@ fn emit_element(
                 let texts = value_texts(value);
                 for text in texts {
                     let mut child = XmlElement::new(row_element_name(row));
+                    apply_when_attribute_row(row, &mut child);
                     if let Some(decl) = namespace_decl_for(&child.name) {
                         if !element.namespaces.iter().any(|existing| existing == &decl) {
                             element.namespaces.push(decl);
@@ -1284,13 +1424,14 @@ fn emit_element(
                         });
                     }
                     active.insert(child_id);
-                    let child = emit_element(
+                    let mut child = emit_element(
                         graph,
                         child_id,
                         Some(row_element_name(row)),
                         document,
                         active,
                     )?;
+                    apply_when_attribute_row(row, &mut child);
                     active.remove(&child_id);
                     push_emitted_node(
                         &mut items,
@@ -1303,7 +1444,8 @@ fn emit_element(
             }
             XmlRowKind::Raw => match value {
                 HydratedValue::Raw(raw) => {
-                    let doc = XmlDocument::from_value(raw)?;
+                    let mut doc = XmlDocument::from_value(raw)?;
+                    apply_when_attribute_row(row, &mut doc.root);
                     push_emitted_node(
                         &mut items,
                         &mut items_by_attribute,
@@ -1315,7 +1457,8 @@ fn emit_element(
                 HydratedValue::Array(items_raw) => {
                     for raw in items_raw {
                         if let HydratedValue::Raw(raw) = raw {
-                            let doc = XmlDocument::from_value(raw)?;
+                            let mut doc = XmlDocument::from_value(raw)?;
+                            apply_when_attribute_row(row, &mut doc.root);
                             push_emitted_node(
                                 &mut items,
                                 &mut items_by_attribute,

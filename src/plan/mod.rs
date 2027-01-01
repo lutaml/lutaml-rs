@@ -14,7 +14,9 @@ pub use xml::{
     ORDERED_ROW_KINDS, PER_NODE_ROW_KINDS, PLACEHOLDER_KINDS, SERIALIZABLE_KINDS, TEXT_ROW_KINDS,
 };
 
-use crate::contracts::{BuiltinType, ContractResult, CustomSerialization, TypeBindings};
+use crate::contracts::{
+    BuiltinType, ContractResult, CustomSerialization, TypeBindings, UnmatchedPolicy,
+};
 use crate::value::Value;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeMap, BTreeSet};
@@ -331,6 +333,18 @@ fn default_true() -> bool {
     true
 }
 
+pub(crate) static EMPTY_WHEN_ATTRIBUTE: BTreeMap<String, String> = BTreeMap::new();
+
+/// Store a row's discriminator pairs only when the rule declares a partition,
+/// keeping ordinary rows free of the empty-map payload (and the plan struct
+/// compact on allocation-gated workloads).
+#[allow(clippy::box_collection)] // null-pointer storage keeps ordinary rows small
+pub(crate) fn boxed_when_attribute(
+    pairs: &BTreeMap<String, String>,
+) -> Option<Box<BTreeMap<String, String>>> {
+    (!pairs.is_empty()).then(|| Box::new(pairs.clone()))
+}
+
 /// One compiled key-value row.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -371,6 +385,15 @@ pub enum KvRow {
         custom: Option<CustomSerialization>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         value_map: Option<BTreeMap<String, Value>>,
+        /// Discriminator pairs of a `when_attribute` partition row: wire
+        /// object key => expected value. Absent on ordinary rows.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[allow(clippy::box_collection)] // null-pointer storage keeps ordinary rows small
+        when_attribute: Option<Box<BTreeMap<String, String>>>,
+        /// Policy for occurrences of the shared wire key that no partition
+        /// row claims; absent is Ruby's `:drop`.
+        #[serde(default, skip_serializing_if = "UnmatchedPolicy::is_drop")]
+        unmatched: UnmatchedPolicy,
     },
     Model {
         #[serde(alias = "name", alias = "key", alias = "wire_name")]
@@ -417,6 +440,15 @@ pub enum KvRow {
         custom: Option<CustomSerialization>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         value_map: Option<BTreeMap<String, Value>>,
+        /// Discriminator pairs of a `when_attribute` partition row: wire
+        /// object key => expected value. Absent on ordinary rows.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[allow(clippy::box_collection)] // null-pointer storage keeps ordinary rows small
+        when_attribute: Option<Box<BTreeMap<String, String>>>,
+        /// Policy for occurrences of the shared wire key that no partition
+        /// row claims; absent is Ruby's `:drop`.
+        #[serde(default, skip_serializing_if = "UnmatchedPolicy::is_drop")]
+        unmatched: UnmatchedPolicy,
     },
     ChildMap {
         #[serde(alias = "name", alias = "key", alias = "wire_name")]
@@ -673,6 +705,30 @@ impl KvRow {
         }
     }
 
+    /// The row's `when_attribute` discriminator pairs (empty for an ordinary
+    /// rule or row kinds that do not carry partitions).
+    pub fn when_attribute(&self) -> &BTreeMap<String, String> {
+        match self {
+            Self::Scalar { when_attribute, .. } | Self::Model { when_attribute, .. } => {
+                when_attribute.as_deref().unwrap_or(&EMPTY_WHEN_ATTRIBUTE)
+            }
+            Self::ChildMap { .. } | Self::Unmapped { .. } => &EMPTY_WHEN_ATTRIBUTE,
+        }
+    }
+
+    /// Whether the row declares a `when_attribute` partition.
+    pub fn is_partition(&self) -> bool {
+        !self.when_attribute().is_empty()
+    }
+
+    /// The row's `unmatched` policy (Ruby default `:drop`).
+    pub fn unmatched(&self) -> UnmatchedPolicy {
+        match self {
+            Self::Scalar { unmatched, .. } | Self::Model { unmatched, .. } => *unmatched,
+            Self::ChildMap { .. } | Self::Unmapped { .. } => UnmatchedPolicy::Drop,
+        }
+    }
+
     /// Parse this row's static `value_map`. Only scalar rows support one; an
     /// empty map is treated as absent. Errors are clause-shaped:
     /// `kv.value_map_non_scalar` for non-scalar rows and
@@ -749,6 +805,64 @@ impl KvRow {
             _ => None,
         }
     }
+}
+
+/// One `when_attribute` partition group of a key-value plan: every scalar or
+/// model row sharing one wire key when at least one row declares discriminator
+/// pairs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct KvPartitionGroup {
+    pub wire: String,
+    pub rows: Vec<usize>,
+    pub has_plain: bool,
+    pub raise: bool,
+}
+
+/// Group the scalar/model rows of a key-value plan by their shared wire key.
+/// Returns `(row index -> group index, groups)` in first-row order. Empty when
+/// no row declares `when_attribute`.
+pub(crate) fn kv_partition_groups(rows: &[KvRow]) -> (Vec<Option<usize>>, Vec<KvPartitionGroup>) {
+    if !rows.iter().any(KvRow::is_partition) {
+        return (Vec::new(), Vec::new());
+    }
+    let mut groups: Vec<KvPartitionGroup> = Vec::new();
+    let mut group_of: Vec<Option<usize>> = vec![None; rows.len()];
+    for row in rows {
+        if !row.is_partition() || !matches!(row, KvRow::Scalar { .. } | KvRow::Model { .. }) {
+            continue;
+        }
+        let Some(wire) = row.wire() else { continue };
+        if !groups.iter().any(|group| group.wire == wire) {
+            groups.push(KvPartitionGroup {
+                wire: wire.to_owned(),
+                rows: Vec::new(),
+                has_plain: false,
+                raise: false,
+            });
+        }
+    }
+    if groups.is_empty() {
+        return (group_of, groups);
+    }
+    for (index, row) in rows.iter().enumerate() {
+        if !matches!(row, KvRow::Scalar { .. } | KvRow::Model { .. }) {
+            continue;
+        }
+        let Some(wire) = row.wire() else { continue };
+        let Some(gid) = groups.iter().position(|group| group.wire == wire) else {
+            continue;
+        };
+        groups[gid].rows.push(index);
+        group_of[index] = Some(gid);
+        if row.is_partition() {
+            if row.unmatched().is_raise() {
+                groups[gid].raise = true;
+            }
+        } else {
+            groups[gid].has_plain = true;
+        }
+    }
+    (group_of, groups)
 }
 
 impl From<UnmappedRow> for KvRow {

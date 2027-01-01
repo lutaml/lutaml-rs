@@ -681,6 +681,9 @@ fn delta_yaml_and_toml_rendering_adapters_match_full_lane_emission() {
         render_default: false,
         custom: None,
         value_map: None,
+
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     };
     let model = |wire: &str, attribute: &str, plan: &str| KvRow::Model {
         wire: wire.into(),
@@ -697,6 +700,9 @@ fn delta_yaml_and_toml_rendering_adapters_match_full_lane_emission() {
         render_default: false,
         custom: None,
         value_map: None,
+
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     };
     let executor = Executor::new();
     for format in [PlanFormat::Yaml, PlanFormat::Toml] {

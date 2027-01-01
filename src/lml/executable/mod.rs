@@ -2571,6 +2571,9 @@ fn compile_kv_graph(
                     render_default: false,
                     custom: None,
                     value_map: None,
+
+                    when_attribute: Default::default(),
+                    unmatched: Default::default(),
                 }),
                 AttrType::Scalar(builtin) => rows.push(KvRow::Scalar {
                     wire,
@@ -2585,6 +2588,9 @@ fn compile_kv_graph(
                     render_default: false,
                     custom: None,
                     value_map: None,
+
+                    when_attribute: Default::default(),
+                    unmatched: Default::default(),
                 }),
             }
         }

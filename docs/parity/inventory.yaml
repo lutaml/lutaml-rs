@@ -604,12 +604,12 @@ features:
 
   - id: "when-attribute"
     area: "mapping"
-    ruby_sources: ["lib/lutaml/xml/mapping.rb", "spec/lutaml/xml/when_attribute_spec.rb"]
-    status: "missing"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/131"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/131"
-    scope: "Ruby partitions XML elements and key-value occurrences by sibling attribute values from live mapping rules (the grouped DSL form expands at definition time; unmatched policy :drop/:raise). The Ruby v2 LML exporter drops when_attribute and its validator has no rule key, so the portable declaration has no spelling yet and LML refuses the key with model.when-attribute."
-    rust_evidence: ["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "src/capability.rs"]
+    ruby_sources: ["lib/lutaml/xml/mapping.rb", "spec/lutaml/xml/when_attribute_spec.rb", "lib/lutaml/model/lml/exporter/v2_projector.rb", "lib/lutaml/model/lml/document_validator.rb", "lib/lutaml/model/lml/mapping_compiler.rb", "spec/lutaml/model/lml_when_attribute_spec.rb"]
+    status: "partial"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/217"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/217"
+    scope: "Ruby partitions XML elements and key-value occurrences by sibling attribute values (the grouped DSL form expands at definition time; unmatched policy :drop/:raise). The portable LML v2 spelling is the exported per-rule form: `when_attribute` maps wire names to expected string values on XML element and key-value rules, and `unmatched` is `drop` (default) or `raise`; the Ruby exporter, validator and mapping compiler plus the Rust validator, plan lowering, native plan executor and generated JSON/YAML/TOML/Hash/XML codecs carry it and match checked-in Ruby fixtures for XML and key-value formats including unknown-discriminator diagnostics. Remaining gaps: ordered XML when_attribute interleaving and keyed/child-mapping combinations refuse by name with model.when-attribute; the Ruby `when_attribute_ordered_spec` interleaving and polymorphic-axis composition cases are not yet recorded as differential corpus cases."
+    rust_evidence: ["src/contracts.rs", "src/lml/validate/mapping.rs", "src/plan/mod.rs", "src/plan/xml.rs", "src/portable/plan.rs", "src/executor/hydrate.rs", "src/executor/emit.rs", "src/executor/xml.rs", "src/codecs/mod.rs", "src/codecs/runtime.rs.txt", "src/xml/projection.rs", "src/xml/moxml_binding.rs", "src/capability.rs", "tests/when_attribute_parity.rs", "tests/fixtures/when_attribute_parity/cases.json"]
 
   - id: "executable-default"
     area: "values"

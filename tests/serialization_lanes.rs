@@ -316,6 +316,9 @@ fn kv_rows() -> Vec<KvRow> {
             custom: None,
             render_default: false,
             value_map: None,
+
+            when_attribute: Default::default(),
+            unmatched: Default::default(),
         },
         KvRow::Scalar {
             wire: "count".into(),
@@ -330,6 +333,9 @@ fn kv_rows() -> Vec<KvRow> {
             custom: None,
             render_default: false,
             value_map: None,
+
+            when_attribute: Default::default(),
+            unmatched: Default::default(),
         },
         KvRow::Scalar {
             wire: "tags".into(),
@@ -344,6 +350,9 @@ fn kv_rows() -> Vec<KvRow> {
             custom: None,
             render_default: false,
             value_map: None,
+
+            when_attribute: Default::default(),
+            unmatched: Default::default(),
         },
     ]
 }

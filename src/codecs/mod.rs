@@ -236,11 +236,112 @@ fn hook_methods(rules: &[KeyRule]) -> Vec<(String, bool, String)> {
     }
     out
 }
+/// Group rule indices by the shared primary wire key of `when_attribute`
+/// partitions (plain rules on the key join the group). Empty when no rule
+/// declares `when_attribute`.
+fn partition_groups(rules: &[KeyRule]) -> BTreeMap<String, Vec<usize>> {
+    let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for rule in rules
+        .iter()
+        .filter(|rule| !rule.when_attribute().is_empty())
+    {
+        let wire = rule.key.first().cloned().unwrap_or_else(|| rule.to.clone());
+        groups.entry(wire).or_default();
+    }
+    if groups.is_empty() {
+        return groups;
+    }
+    for (index, rule) in rules.iter().enumerate() {
+        let wire = rule.key.first().cloned().unwrap_or_else(|| rule.to.clone());
+        if let Some(members) = groups.get_mut(&wire) {
+            members.push(index);
+        }
+    }
+    groups
+}
+
+/// The generated `&[(name, value)]` literal for a rule's discriminator pairs.
+fn when_pairs_literal(rule: &KeyRule) -> String {
+    format!(
+        "&[{}]",
+        rule.when_attribute()
+            .iter()
+            .map(|(name, value)| format!("({}, {})", q(name), q(value)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
+/// Discriminator keys to strip from partition items before a nested model's
+/// generated decoder runs: keys the child model does not map are ignored by
+/// Ruby (complement residue) but would trip the strict unknown-key check.
+fn partition_strip_keys(
+    model: &ModelDocument,
+    bundle: &Bundle,
+    model_rules: &[KeyRule],
+) -> BTreeMap<String, Vec<String>> {
+    let groups = partition_groups(model_rules);
+    let mut strip = BTreeMap::new();
+    for members in groups.values() {
+        let mut names: Vec<String> = Vec::new();
+        for &index in members {
+            for name in model_rules[index].when_attribute().keys() {
+                if !names.contains(name) {
+                    names.push(name.clone());
+                }
+            }
+        }
+        for &index in members {
+            let rule = &model_rules[index];
+            let Some(attribute) = model
+                .attributes
+                .iter()
+                .find(|attribute| attribute.name == rule.to)
+            else {
+                continue;
+            };
+            let TypeRef::Model { id: target } = &attribute.value_type else {
+                continue;
+            };
+            let Some(child) = bundle.models.get(target) else {
+                continue;
+            };
+            let mapped: BTreeSet<String> = rules(child)
+                .iter()
+                .flat_map(|child_rule| child_rule.key.iter().cloned())
+                .collect();
+            let missing: Vec<String> = names
+                .iter()
+                .filter(|name| !mapped.contains(*name))
+                .cloned()
+                .collect();
+            strip.insert(rule.to.clone(), missing);
+        }
+    }
+    strip
+}
+
 fn aliases(model: &ModelDocument, id: &str) -> ContractResult<Vec<KeyRule>> {
     let rules = rules(model);
-    let mut keys = BTreeSet::new();
+    let groups = partition_groups(&rules);
+    if let Some((wire, members)) = groups.iter().find(|(_, members)| {
+        members
+            .iter()
+            .any(|&index| rules[index].custom.is_some() || hook_only(&rules[index]))
+    }) {
+        let target = members
+            .first()
+            .map(|&index| rules[index].to.as_str())
+            .unwrap_or(wire.as_str());
+        return Err(fail(
+            id,
+            target,
+            "when_attribute partitions cannot be combined with custom hooks",
+        ));
+    }
+    let mut keys: BTreeMap<String, usize> = BTreeMap::new();
     let mut members = BTreeSet::new();
-    for rule in &rules {
+    for (index, rule) in rules.iter().enumerate() {
         if (rule.key.is_empty()
             && rule.root_mappings.is_none()
             && model
@@ -255,9 +356,22 @@ fn aliases(model: &ModelDocument, id: &str) -> ContractResult<Vec<KeyRule>> {
         {
             return Err(fail(id, &rule.to, "invalid or duplicate mapped member"));
         }
-        for key in &rule.key {
-            if key.is_empty() || !keys.insert(key) {
+        for (position, key) in rule.key.iter().enumerate() {
+            if key.is_empty() {
                 return Err(fail(id, &rule.to, "ambiguous wire alias"));
+            }
+            if let Some(&owner) = keys.get(key) {
+                let wire = rule.key.first().cloned().unwrap_or_else(|| rule.to.clone());
+                let grouped = position == 0
+                    && owner != index
+                    && groups
+                        .get(&wire)
+                        .is_some_and(|group| group.contains(&index) && group.contains(&owner));
+                if !grouped {
+                    return Err(fail(id, &rule.to, "ambiguous wire alias"));
+                }
+            } else {
+                keys.insert(key.clone(), index);
             }
         }
     }
@@ -786,6 +900,7 @@ impl RustJsonEmitter {
             for rule in &rules {
                 check_rule(rule, id, toml)?;
             }
+            let strip = partition_strip_keys(model, bundle, &rules);
 
             let keyed = keyed(model, bundle, id)?;
             if keyed.as_ref().is_some_and(|k| {
@@ -865,6 +980,7 @@ impl RustJsonEmitter {
                 name,
                 model,
                 &rules,
+                &strip,
                 keyed.as_ref(),
                 nested.contains(id),
                 toml,
@@ -1097,6 +1213,7 @@ fn emit_decode(
     name: &str,
     model: &ModelDocument,
     rules: &[KeyRule],
+    strip: &BTreeMap<String, Vec<String>>,
     keyed: Option<&Keyed<'_>>,
     nested: bool,
     toml: bool,
@@ -1115,14 +1232,14 @@ fn emit_decode(
         )?;
         writeln!(out, "#[allow(non_snake_case, unused_variables)]\nfn decode_{name}_with<S,H:JsonHooks<S>>(input:Value,cx:&mut JsonCx<'_,S,H>,ruby:bool)->ContractResult<Value>{{").unwrap();
         emit_decode_body(
-            out, id, name, model, rules, keyed, nested, toml, has_hash, true,
+            out, id, name, model, rules, strip, keyed, nested, toml, has_hash, true,
         );
         writeln!(out, "#[allow(non_snake_case)]\nfn decode_{name}(input:Value,ruby:bool)->ContractResult<Value>{{let mut cx=JsonCx{{hooks:&NoJsonHooks,state:&mut ()}}; decode_{name}_with(input,&mut cx,ruby)}}").unwrap();
         emit_decode_json_with_hooks(out, id, name, rules, strict, methods);
     } else {
         writeln!(out, "#[allow(non_snake_case)]\nfn decode_{name}(input:Value,ruby:bool)->ContractResult<Value>{{").unwrap();
         emit_decode_body(
-            out, id, name, model, rules, keyed, nested, toml, has_hash, false,
+            out, id, name, model, rules, strip, keyed, nested, toml, has_hash, false,
         );
         emit_hydrate_body(
             out, id, name, model, keyed, toml, yaml, bundle, bindings, names, false,
@@ -1138,6 +1255,7 @@ fn emit_decode_body(
     name: &str,
     model: &ModelDocument,
     rules: &[KeyRule],
+    strip: &BTreeMap<String, Vec<String>>,
     keyed: Option<&Keyed<'_>>,
     nested: bool,
     toml: bool,
@@ -1163,7 +1281,21 @@ fn emit_decode_body(
         let k = keyed.unwrap();
         writeln!(out,"data.insert({}.into(), unkey_{name}(Value::Object(std::mem::take(&mut wire)){cx_args},ruby)?);",q(&k.attribute.name)).unwrap();
     } else {
-        for rule in rules.iter().filter(|r| !read_by_hook(r)) {
+        let groups = partition_groups(rules);
+        let mut handled: BTreeSet<String> = BTreeSet::new();
+        for (index, rule) in rules.iter().enumerate() {
+            if read_by_hook(rule) {
+                continue;
+            }
+            let wire_key = rule.key.first().cloned().unwrap_or_else(|| rule.to.clone());
+            if let Some(members) = groups.get(&wire_key) {
+                if members.contains(&index) {
+                    if handled.insert(wire_key.clone()) {
+                        emit_partition_decode(out, model, rules, strip, &wire_key, members, &qid);
+                    }
+                    continue;
+                }
+            }
             out.push_str("{ let mut selected=None;\n");
             for key in &rule.key {
                 writeln!(out,"if let Some(v)=wire.remove({}) {{ if selected.is_some() {{ return Err(failure(ErrorReason::InvalidDocument,{qid}, {}, \"/input\", \"multiple aliases for member\")); }} selected=Some(v); }}",q(key),q(&rule.to)).unwrap();
@@ -1199,6 +1331,90 @@ fn emit_decode_body(
         String::new()
     };
     writeln!(out,"if !wire.is_empty(){{{reject_unknown}{loose}return Err(failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/input\", \"unknown wire key\"));}} {hydrate_call} }}").unwrap();
+}
+
+/// Generated decode of one `when_attribute` partition group: the shared wire
+/// key is read once and each rule receives its filtered occurrence value.
+fn emit_partition_decode(
+    out: &mut String,
+    model: &ModelDocument,
+    rules: &[KeyRule],
+    strip: &BTreeMap<String, Vec<String>>,
+    wire_key: &str,
+    members: &[usize],
+    qid: &str,
+) {
+    let mut keys: Vec<&str> = Vec::new();
+    for &index in members {
+        for key in &rules[index].key {
+            if !keys.contains(&key.as_str()) {
+                keys.push(key.as_str());
+            }
+        }
+    }
+    out.push_str("{ let mut selected=None;\n");
+    for key in &keys {
+        writeln!(out,"if let Some(v)=wire.remove({}) {{ if selected.is_some() {{ return Err(failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/input\", \"multiple aliases for member\")); }} selected=Some(v); }}",q(key)).unwrap();
+    }
+    out.push_str("if let Some(v)=selected {\n");
+    let has_plain = members
+        .iter()
+        .any(|&index| rules[index].when_attribute().is_empty());
+    let raise = members
+        .iter()
+        .any(|&index| rules[index].unmatched.is_raise());
+    let discriminators: Vec<String> = members
+        .iter()
+        .filter(|&&index| !rules[index].when_attribute().is_empty())
+        .map(|&index| when_pairs_literal(&rules[index]))
+        .collect();
+    if raise && !has_plain {
+        let mut tested: Vec<String> = Vec::new();
+        for &index in members {
+            for name in rules[index].when_attribute().keys() {
+                if !tested.iter().any(|existing| existing == name) {
+                    tested.push(name.clone());
+                }
+            }
+        }
+        writeln!(
+            out,
+            "when_check_unclaimed({qid}, {}, &v, &[{}], &[{}])?;",
+            q(wire_key),
+            discriminators.join(", "),
+            tested
+                .iter()
+                .map(|name| q(name))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+        .unwrap();
+    }
+    for &index in members {
+        let rule = &rules[index];
+        if read_by_hook(rule) {
+            continue;
+        }
+        let collection = model
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == rule.to)
+            .is_some_and(|attribute| matches!(attribute.collection, Collection::Bounded { .. }));
+        let filtered = format!(
+            "when_filter(v.clone(), {}, &[{}], {collection})",
+            when_pairs_literal(rule),
+            discriminators.join(", ")
+        );
+        let expr = match strip.get(&rule.to) {
+            Some(keys) if !keys.is_empty() => format!(
+                "when_strip({filtered}, &[{}])",
+                keys.iter().map(|key| q(key)).collect::<Vec<_>>().join(", ")
+            ),
+            _ => filtered,
+        };
+        writeln!(out, "data.insert({}.into(), {expr});", q(&rule.to)).unwrap();
+    }
+    out.push_str("} }\n");
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1372,7 +1588,21 @@ fn emit_encode_body(
         let k = keyed.unwrap();
         writeln!(out,"if let Some(v)=data.remove({}){{return key_{name}(v{cx_args},ruby);}}Ok(Value::Object(wire))}}",q(&k.attribute.name)).unwrap();
     } else {
-        for rule in rules.iter().filter(|r| !write_by_hook(r)) {
+        let groups = partition_groups(rules);
+        let mut handled: BTreeSet<String> = BTreeSet::new();
+        for (index, rule) in rules.iter().enumerate().filter(|(_, r)| !write_by_hook(r)) {
+            let wire_key = rule.key.first().cloned().unwrap_or_else(|| rule.to.clone());
+            if let Some(members) = groups.get(&wire_key) {
+                if members.contains(&index) {
+                    if handled.insert(wire_key.clone()) {
+                        emit_partition_encode(
+                            out, id, model, rules, &wire_key, members, toml, yaml, bundle,
+                            bindings, names, hooked,
+                        )?;
+                    }
+                    continue;
+                }
+            }
             let a = model.attributes.iter().find(|a| a.name == rule.to).unwrap();
             let absent_as_nil = rule.render.as_ref().is_some_and(|p| {
                 !matches!(resolved(&p.nil, RenderAction::Nil), RenderAction::Omit)
@@ -1408,6 +1638,74 @@ fn emit_encode_body(
         }
         out.push_str("Ok(Value::Object(wire))}\n");
     }
+    Ok(())
+}
+
+/// Generated encode of one `when_attribute` partition group: every rule's
+/// items merge under the shared wire key in declaration order, each stamped
+/// with its rule's discriminator pairs unless the item already carries them.
+#[allow(clippy::too_many_arguments)]
+fn emit_partition_encode(
+    out: &mut String,
+    id: &str,
+    model: &ModelDocument,
+    rules: &[KeyRule],
+    wire_key: &str,
+    members: &[usize],
+    toml: bool,
+    yaml: bool,
+    bundle: &Bundle,
+    bindings: &TypeBindings,
+    names: &BTreeMap<String, String>,
+    hooked: bool,
+) -> ContractResult<()> {
+    let _ = yaml;
+    out.push_str("{ let mut items: Vec<Value> = Vec::new(); let mut present = false;\n");
+    for &index in members {
+        let rule = &rules[index];
+        let a = model
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == rule.to)
+            .ok_or_else(|| fail(id, &rule.to, "partition rule targets an unknown attribute"))?;
+        let absent_as_nil = rule
+            .render
+            .as_ref()
+            .is_some_and(|p| !matches!(resolved(&p.nil, RenderAction::Nil), RenderAction::Omit));
+        let fallback = if absent_as_nil {
+            ".or_else(|| ruby.then_some(Value::Null))"
+        } else {
+            ""
+        };
+        writeln!(
+            out,
+            "for mut v in data.remove({}){fallback}.into_iter(){{",
+            q(&rule.to)
+        )
+        .unwrap();
+        policy(out, rule, a);
+        member(out, a, id, names, true, hooked, bundle, bindings)?;
+        #[cfg(feature = "yaml")]
+        if yaml {
+            yaml::numeric_member(out, a, id, true);
+        }
+        if toml {
+            toml_member(out, a, id, true);
+        }
+        writeln!(
+            out,
+            "if !v.is_null() {{ present = true; when_merge(&mut items, v, {}); }}",
+            when_pairs_literal(rule)
+        )
+        .unwrap();
+        out.push_str("}\n");
+    }
+    writeln!(
+        out,
+        "if present {{ wire.insert({}.into(), Value::Array(items)); }} }}",
+        q(wire_key)
+    )
+    .unwrap();
     Ok(())
 }
 

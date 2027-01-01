@@ -357,13 +357,19 @@ refuse by name.
 Evidence: `src/lml/validate/mod.rs`, `tests/capability_parity.rs`.
 
 |`model.when-attribute`
-|`refused`
-|`model.when-attribute`
-|Refused by name: Ruby partitions XML elements and key-value occurrences from
-live mapping rules, and the Ruby v2 LML exporter drops the declaration (its
-validator has no rule key), so the portable contract has no spelling yet; use
-a declared discriminator (polymorphism).
-Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`.
+|`partial`
+|—
+|Expanded per-rule `when_attribute`/`unmatched` declarations on XML element and
+key-value rules: validation, plan lowering, the native plan executor and
+generated JSON/YAML/TOML/Hash/XML codecs partition occurrences, claim the
+unclaimed complement for a plain rule sharing the wire name, re-emit the
+discriminator pairs unless the value's own mapping writes them, and refuse
+unclaimed occurrences under `unmatched: raise` with UnknownDiscriminator.
+Ordered when_attribute interleaving and keyed/child-mapping combinations
+refuse by name (`model.when-attribute`).
+Evidence: `src/lml/validate/mapping.rs`, `src/portable/plan.rs`,
+`src/executor/xml.rs`, `src/codecs/mod.rs`, `src/xml/projection.rs`,
+`tests/when_attribute_parity.rs`.
 
 |`model.value-map`
 |`partial`
@@ -803,8 +809,13 @@ wrapper-framed XML emission refuse with named clauses
   misplaced catch-all rejection, generated typed model code).
 * Refusal-clause coverage for Liquid declarations, consolidations,
   organizations, executable constructs, delegates, derived attributes,
-  `when_attribute`, `value_map`, runtime registers/namespace bindings and
+  `when_attribute` placements (attribute/content rules, keyed mappings and
+  custom hooks), `value_map`, runtime registers/namespace bindings and
   unsupported rule keys.
+* `when_attribute` portable declarations (per-rule, grouped expansion,
+  unmatched drop/raise, plain complement) replay through
+  `tests/when_attribute_parity.rs` and the checked-in Ruby fixture
+  `tests/fixtures/when_attribute_parity/cases.json`.
 * Round trips for XML/JSON/YAML/YAMLS/JSONL/TOML/Hash and the narrowed
   `format.custom-adapter` clause for unbound custom declarations;
   implemented-boundary statuses for JSON-LD, YAML-LD, RDF, Turtle, VFormat,

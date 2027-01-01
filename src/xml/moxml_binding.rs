@@ -311,6 +311,12 @@ pub struct ElemRule {
     pub scalar: bool,
     /// The rule is `cdata: true`.
     pub cdata: bool,
+    /// `when_attribute` discriminator pairs: the rule claims only occurrences
+    /// whose sibling attribute carries every expected value.
+    pub when: &'static [(&'static str, &'static str)],
+    /// `unmatched: :raise`: an occurrence of the shared name that no rule
+    /// claims is an `UnknownDiscriminator` error.
+    pub raise: bool,
 }
 
 pub struct ContentRule {
@@ -414,6 +420,45 @@ fn attribute_order(doc: &Doc, ord: usize, spec: &ModelSpec) -> Vec<usize> {
         }
     }
     order
+}
+
+/// The value of a child's source attribute matched by Ruby's
+/// `find_attribute_value` index key (`prefix:local` when prefixed, else local).
+fn when_attribute_value<'a>(doc: &'a Doc, ord: usize, name: &str) -> Option<&'a str> {
+    doc.rows[ord]
+        .attributes
+        .iter()
+        .find(|attribute| match attribute.name.prefix.as_deref() {
+            Some(prefix) if !prefix.is_empty() => {
+                format!("{prefix}:{}", attribute.name.local) == name
+            }
+            _ => attribute.name.local == name,
+        })
+        .map(|attribute| attribute.value.as_str())
+}
+
+/// Whether an element occurrence satisfies every `when_attribute` pair.
+fn when_attribute_matches(doc: &Doc, ord: usize, when: &[(&str, &str)]) -> bool {
+    when.iter()
+        .all(|(name, expected)| when_attribute_value(doc, ord, name) == Some(*expected))
+}
+
+/// The unclaimed-element diagnostic Ruby raises as `UnknownDiscriminatorError`.
+fn when_unmatched_detail(doc: &Doc, ord: usize, label: &str, tested: &[&str]) -> String {
+    let values: Vec<String> = tested
+        .iter()
+        .filter_map(|name| {
+            let value = when_attribute_value(doc, ord, name)?;
+            Some(format!(
+                "{name}=\"{}\"",
+                value.replace('\\', "\\\\").replace('"', "\\\"")
+            ))
+        })
+        .collect();
+    format!(
+        "Element <{label}> ({}) is claimed by no rule: it matches no when_attribute discriminator and no plain rule shares the name. Cover the value, add a plain rule, or opt out with unmatched: :drop",
+        values.join(", ")
+    )
 }
 
 /// One pass over an element row: attributes, accepted children, text and the
@@ -520,40 +565,102 @@ pub fn scan(doc: &Doc, ord: usize, spec: &ModelSpec, loc: &str) -> ContractResul
                 let n = seen.entry(crow.name.local.as_str()).or_insert(0);
                 let child_loc = format!("{loc}/{}[{n}]", crow.name.local);
                 *n += 1;
-                let Some(rule) = spec.elems.iter().position(|r| {
-                    r.names.contains(&crow.name.local.as_str()) && accepts(r.ns, ns_of(crow))
-                }) else {
+                let candidates: Vec<usize> = spec
+                    .elems
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, r)| {
+                        r.names.contains(&crow.name.local.as_str()) && accepts(r.ns, ns_of(crow))
+                    })
+                    .map(|(index, _)| index)
+                    .collect();
+                if candidates.is_empty() {
                     continue;
-                };
-                let r = &spec.elems[rule];
-                let taken = counts[rule];
-                if !r.collection && taken > 0 {
-                    // Only the same element name repeats into a list; an alias after the first name is ignored.
-                    let same_name = out
-                        .elems
+                }
+                let partitioned = candidates
+                    .iter()
+                    .any(|&rule| !spec.elems[rule].when.is_empty());
+                let claimed: Vec<usize> = if !partitioned {
+                    vec![candidates[0]]
+                } else {
+                    let matched: Vec<usize> = candidates
                         .iter()
-                        .find(|h| h.rule == rule)
-                        .is_some_and(|h| doc.rows[h.ord].name.local == crow.name.local);
-                    if r.scalar && same_name {
-                        repeats[rule].push((*child, child_loc));
+                        .copied()
+                        .filter(|&rule| {
+                            let r = &spec.elems[rule];
+                            !r.when.is_empty() && when_attribute_matches(doc, *child, r.when)
+                        })
+                        .collect();
+                    let plain = candidates
+                        .iter()
+                        .copied()
+                        .any(|rule| spec.elems[rule].when.is_empty());
+                    let raise_rule = candidates
+                        .iter()
+                        .copied()
+                        .find(|&rule| spec.elems[rule].raise);
+                    if let Some(raise_rule) = raise_rule {
+                        if !plain && matched.is_empty() {
+                            let mut tested: Vec<&str> = Vec::new();
+                            for &rule in &candidates {
+                                for (name, _) in spec.elems[rule].when {
+                                    if !tested.contains(name) {
+                                        tested.push(name);
+                                    }
+                                }
+                            }
+                            let label = spec.elems[raise_rule].names.first().copied().unwrap_or("");
+                            return Err(fail(
+                                ErrorReason::UnknownDiscriminator,
+                                spec.id,
+                                None,
+                                Some(label),
+                                "/input",
+                                when_unmatched_detail(doc, *child, label, &tested),
+                            ));
+                        }
                     }
-                    continue;
-                }
-                if r.collection && r.nullable && doc.text_of(*child).trim().is_empty() {
-                    continue;
-                }
-                counts[rule] += 1;
-                out.elems.push(ElemHit {
-                    rule,
-                    ord: *child,
-                    index: taken,
-                    loc: child_loc,
-                });
-                if spec.tokens {
-                    out.tokens.push(ContentToken::Element {
-                        attribute: r.to.into(),
-                        index: taken as u64,
+                    if matched.is_empty() {
+                        candidates
+                            .iter()
+                            .copied()
+                            .filter(|&rule| spec.elems[rule].when.is_empty())
+                            .collect()
+                    } else {
+                        matched
+                    }
+                };
+                for rule in claimed {
+                    let r = &spec.elems[rule];
+                    let taken = counts[rule];
+                    if !r.collection && taken > 0 {
+                        // Only the same element name repeats into a list; an alias after the first name is ignored.
+                        let same_name = out
+                            .elems
+                            .iter()
+                            .find(|h| h.rule == rule)
+                            .is_some_and(|h| doc.rows[h.ord].name.local == crow.name.local);
+                        if r.scalar && same_name {
+                            repeats[rule].push((*child, child_loc.clone()));
+                        }
+                        continue;
+                    }
+                    if r.collection && r.nullable && doc.text_of(*child).trim().is_empty() {
+                        continue;
+                    }
+                    counts[rule] += 1;
+                    out.elems.push(ElemHit {
+                        rule,
+                        ord: *child,
+                        index: taken,
+                        loc: child_loc.clone(),
                     });
+                    if spec.tokens {
+                        out.tokens.push(ContentToken::Element {
+                            attribute: r.to.into(),
+                            index: taken as u64,
+                        });
+                    }
                 }
             }
             ContentRow::Text(t) => {
@@ -800,6 +907,9 @@ pub struct WElem {
     pub cdata: bool,
     pub nil: Policy,
     pub empty: Policy,
+    /// `when_attribute` discriminator pairs re-emitted on each element this
+    /// rule writes unless the element already carries the attribute.
+    pub when: &'static [(&'static str, &'static str)],
 }
 
 pub struct WContent {
@@ -882,6 +992,7 @@ fn leaf(rule: &WElem, text: &str) -> ElementSpec {
 /// caller when the rule's empty policy is omit).
 pub fn hash_element(rule: &WElem, pairs: &[(String, String)]) -> ElementSpec {
     let mut el = ElementSpec::new(named(rule.name, rule.ns.as_ref()));
+    apply_when_attribute(&mut el, rule);
     for (key, text) in pairs {
         let mut child = ElementSpec::new(QName::local(key.as_str()));
         if !text.is_empty() {
@@ -892,9 +1003,34 @@ pub fn hash_element(rule: &WElem, pairs: &[(String, String)]) -> ElementSpec {
     el
 }
 
+/// Re-emit a rule's `when_attribute` pairs on an element unless the element's
+/// own mapping already wrote the attribute (Ruby `apply_when_attribute`).
+fn apply_when_attribute(element: &mut ElementSpec, rule: &WElem) {
+    for (name, expected) in rule.when {
+        if element
+            .attributes
+            .iter()
+            .any(|attribute| match attribute.name.prefix.as_deref() {
+                Some(prefix) if !prefix.is_empty() => {
+                    format!("{prefix}:{}", attribute.name.local) == *name
+                }
+                _ => attribute.name.local == *name,
+            })
+        {
+            continue;
+        }
+        element
+            .attributes
+            .push(Attribute::new(QName::local(name), expected));
+    }
+}
+
 fn write_elem(el: &mut ElementSpec, rule: &WElem, item: Item) {
     match item {
-        Item::Child(child) => el.content.push(ContentSpec::Element(child)),
+        Item::Child(mut child) => {
+            apply_when_attribute(&mut child, rule);
+            el.content.push(ContentSpec::Element(child));
+        }
         Item::Text(text) => {
             if text.is_empty() && rule.empty == Policy::Omit {
                 return;
@@ -903,6 +1039,7 @@ fn write_elem(el: &mut ElementSpec, rule: &WElem, item: Item) {
             if text.is_empty() && rule.empty == Policy::AsNil {
                 nil_mark(&mut leaf);
             }
+            apply_when_attribute(&mut leaf, rule);
             el.content.push(ContentSpec::Element(leaf));
         }
     }
@@ -916,6 +1053,7 @@ fn write_nil(el: &mut ElementSpec, rule: &WElem, policy: Policy) {
     if policy == Policy::AsNil {
         nil_mark(&mut leaf);
     }
+    apply_when_attribute(&mut leaf, rule);
     el.content.push(ContentSpec::Element(leaf));
 }
 

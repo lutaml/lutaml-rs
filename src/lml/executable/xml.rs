@@ -259,6 +259,8 @@ fn element_row(attribute: &AttrSchema, wire: &str) -> XmlRow {
                 ns: None,
                 collection: attribute.collection,
                 attribute_row: false,
+                when_attribute: Default::default(),
+                unmatched: Default::default(),
             }
         }
         AttrType::Scalar(builtin) => {
@@ -280,6 +282,8 @@ fn element_row(attribute: &AttrSchema, wire: &str) -> XmlRow {
                 ns: None,
                 collection: attribute.collection,
                 attribute_row: false,
+                when_attribute: Default::default(),
+                unmatched: Default::default(),
             }
         }
     }
@@ -303,5 +307,7 @@ fn content_row(attribute: &AttrSchema) -> XmlRow {
         ns: None,
         collection: attribute.collection,
         attribute_row: false,
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     }
 }
