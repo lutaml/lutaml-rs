@@ -763,17 +763,59 @@ pub(super) fn cases() -> Vec<Value> {
         ),
         json!({"data": rdf::model_to_data(&basic_attrs, &basic).unwrap(), "output": state_output}),
     );
-    let indent_error = lutaml_rs::yamlld::to_yamlld_with_options(
+    let indentation4 = lutaml_rs::yamlld::to_yamlld_with_options(
         &basic_attrs,
         &basic,
         &lutaml_rs::yamlld::YamlLdOptions {
             indentation: 4,
             ..Default::default()
         },
+    );
+    #[cfg(feature = "yaml")]
+    {
+        let rdf_data = rdf::model_to_data(&basic_attrs, &basic).unwrap();
+        record(
+            case(
+                "yamlld-indentation4-bytes",
+                "RdfFixture@default",
+                "yamlld",
+                "bytes",
+                &["format.yamlld", "format.rdf"],
+                rdf_data.clone(),
+                fixture["host_option_cases"]["yamlld"]["indentation4"].clone(),
+            ),
+            json!({"data": rdf_data, "output": indentation4.unwrap()}),
+        );
+    }
+    #[cfg(not(feature = "yaml"))]
+    {
+        let indent_error = indentation4.unwrap_err();
+        let mut error_case = case(
+            "yamlld-indentation4-refusal",
+            "RdfFixture@default",
+            "yamlld",
+            "data",
+            &["format.yamlld", "format.rdf"],
+            Value::Null,
+            Value::Null,
+        );
+        error_case["expected_error"] = json!({"reason": "unsupported_mapping"});
+        record(
+            error_case,
+            json!({"error": {"reason": "unsupported_mapping", "detail": indent_error.to_string()}}),
+        );
+    }
+    let canonical_error = lutaml_rs::yamlld::to_yamlld_with_options(
+        &basic_attrs,
+        &basic,
+        &lutaml_rs::yamlld::YamlLdOptions {
+            canonical: true,
+            ..Default::default()
+        },
     )
     .unwrap_err();
-    let mut error_case = case(
-        "yamlld-indentation-refusal",
+    let mut canonical_case = case(
+        "yamlld-canonical-refusal",
         "RdfFixture@default",
         "yamlld",
         "data",
@@ -781,10 +823,10 @@ pub(super) fn cases() -> Vec<Value> {
         Value::Null,
         Value::Null,
     );
-    error_case["expected_error"] = json!({"reason": "unsupported_mapping"});
+    canonical_case["expected_error"] = json!({"reason": "unsupported_mapping"});
     record(
-        error_case,
-        json!({"error": {"reason": "unsupported_mapping", "detail": indent_error.to_string()}}),
+        canonical_case,
+        json!({"error": {"reason": "unsupported_mapping", "detail": canonical_error.to_string()}}),
     );
 
     // Turtle adapter leniency and ignored options.

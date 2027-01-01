@@ -214,3 +214,105 @@ teptris = "=0.4.7"
         String::from_utf8_lossy(&log)
     );
 }
+
+#[test]
+fn generated_yaml_options_wire_yeptris_emit_options_and_refuse_unsupported() {
+    let schema = json!({
+        "lml_bundle": 1,
+        "roots": ["Book@default"],
+        "models": {
+            "Book@default": {
+                "lml": 2, "model": "Book", "register": "default",
+                "attributes": [
+                    {
+                        "name": "title", "type": {"kind": "builtin", "name": "string"},
+                        "required": false, "collection": false,
+                        "default": {"present": false}, "initialize_empty": false
+                    },
+                    {
+                        "name": "meta", "type": {"kind": "builtin", "name": "hash"},
+                        "required": false, "collection": false,
+                        "default": {"present": false}, "initialize_empty": false
+                    }
+                ],
+                "mappings": {
+                    "json": {"rules": [
+                        {"key": ["title"], "to": "title"},
+                        {"key": ["meta"], "to": "meta"}
+                    ]},
+                    "yaml": {"rules": [
+                        {"key": ["title"], "to": "title"},
+                        {"key": ["meta"], "to": "meta"}
+                    ]}
+                }
+            }
+        },
+        "value_types": {}, "capabilities": ["json", "yaml"]
+    });
+    let snapshot = load(&serde_json::to_vec(&schema).unwrap(), InputFormat::Json).unwrap();
+    let artifacts = Artifacts::generate(&snapshot).unwrap();
+    parity::yaml_consumer(
+        "generated-yaml-options-test",
+        &artifacts,
+        &[],
+        r##"
+#[test]
+fn yaml_with_options() {
+    use yaml_codecs::*;
+    use lutaml_rs::yaml_options::YamlSerializeOptions;
+    let book = json_codecs::read_Book_json(
+        r#"{"title":"alpha beta gamma","meta":{"nested":{"k":"v"}}}"#,
+    ).unwrap();
+    let default_output = write_Book_yaml(&book).unwrap();
+    assert_eq!(default_output, "---\ntitle: alpha beta gamma\nmeta:\n  nested:\n    k: v\n");
+    assert_eq!(
+        write_Book_yaml_with_options(&book, &YamlSerializeOptions::default()).unwrap(),
+        default_output
+    );
+    let indent4 = YamlSerializeOptions { indentation: 4, ..Default::default() };
+    assert_eq!(
+        write_Book_yaml_with_options(&book, &indent4).unwrap(),
+        "---\ntitle: alpha beta gamma\nmeta:\n    nested:\n        k: v\n"
+    );
+    let header = YamlSerializeOptions { header: true, ..Default::default() };
+    assert_eq!(
+        write_Book_yaml_with_options(&book, &header).unwrap(),
+        "%YAML 1.1\n---\ntitle: alpha beta gamma\nmeta:\n  nested:\n    k: v\n"
+    );
+    let combined = YamlSerializeOptions { indentation: 4, header: true, ..Default::default() };
+    assert_eq!(
+        write_Book_yaml_with_options(&book, &combined).unwrap(),
+        "%YAML 1.1\n---\ntitle: alpha beta gamma\nmeta:\n    nested:\n        k: v\n"
+    );
+    let unbounded = YamlSerializeOptions { line_width: Some(-1), ..Default::default() };
+    assert_eq!(
+        write_Book_yaml_with_options(&book, &unbounded).unwrap(),
+        default_output
+    );
+    let long = json_codecs::read_Book_json(
+        r#"{"title":"a very long title a very long title a very long title a very long title a very long title ","meta":{"nested":{"k":"v"}}}"#,
+    ).unwrap();
+    assert_eq!(write_Book_yaml(&long).unwrap(),
+        "---\ntitle: 'a very long title a very long title a very long title a very long title a\n  very long title '\nmeta:\n  nested:\n    k: v\n");
+    // Psych selects its folded-block style for a string over the width;
+    // yeptris cannot emit it, so the named clause refuses.
+    let folded = YamlSerializeOptions { line_width: Some(40), ..Default::default() };
+    let error = write_Book_yaml_with_options(&long, &folded).unwrap_err();
+    assert_eq!(error.reason, contracts::ErrorReason::UnsupportedMapping);
+    assert_eq!(error.refusal_clause(), Some("format.yaml.representation-options"));
+    assert!(error.detail.unwrap().contains("folded-block"));
+    // canonical is not a yeptris emitter capability.
+    let canonical = YamlSerializeOptions { canonical: true, ..Default::default() };
+    let error = write_Book_yaml_with_options(&book, &canonical).unwrap_err();
+    assert_eq!(error.reason, contracts::ErrorReason::UnsupportedMapping);
+    assert!(error.detail.unwrap().contains("refused clause format.yaml.representation-options:"));
+    // Ruby's ArgumentError line_width range check is preserved.
+    let invalid = YamlSerializeOptions { line_width: Some(-2), ..Default::default() };
+    let error = write_Book_yaml_with_options(&book, &invalid).unwrap_err();
+    assert!(error.detail.unwrap().contains("Invalid line_width -2"));
+}
+"##,
+        "\"yaml\"",
+    )
+    .unwrap();
+}

@@ -261,20 +261,39 @@ mod derived_mapping_tests {
             write_DerivedFixtures_YamlsRecord_yaml(&docs[0]).unwrap(),
             fixture["yamls"]["ruby_yaml_documents"][0].as_str().unwrap()
         );
-        // The YAML options entry point accepts the Psych defaults and refuses
-        // any representation change with the named clause.
+        // The YAML options entry point accepts the Psych defaults, wires
+        // indentation/header through yeptris, and refuses canonical with the
+        // named clause.
         let default_options = lutaml_rs::yaml_options::YamlSerializeOptions::default();
+        let default_output = write_DerivedFixtures_YamlsRecord_yaml(&docs[0]).unwrap();
         assert_eq!(
             write_DerivedFixtures_YamlsRecord_yaml_with_options(&docs[0], &default_options)
                 .unwrap(),
-            write_DerivedFixtures_YamlsRecord_yaml(&docs[0]).unwrap()
+            default_output
         );
         let custom = lutaml_rs::yaml_options::YamlSerializeOptions {
             indentation: 4,
             ..lutaml_rs::yaml_options::YamlSerializeOptions::default()
         };
+        assert_eq!(
+            write_DerivedFixtures_YamlsRecord_yaml_with_options(&docs[0], &custom).unwrap(),
+            default_output,
+            "flat mapping is unchanged by indentation"
+        );
+        let header = lutaml_rs::yaml_options::YamlSerializeOptions {
+            header: true,
+            ..lutaml_rs::yaml_options::YamlSerializeOptions::default()
+        };
+        assert_eq!(
+            write_DerivedFixtures_YamlsRecord_yaml_with_options(&docs[0], &header).unwrap(),
+            format!("%YAML 1.1\n{default_output}")
+        );
+        let canonical = lutaml_rs::yaml_options::YamlSerializeOptions {
+            canonical: true,
+            ..lutaml_rs::yaml_options::YamlSerializeOptions::default()
+        };
         let error =
-            write_DerivedFixtures_YamlsRecord_yaml_with_options(&docs[0], &custom).unwrap_err();
+            write_DerivedFixtures_YamlsRecord_yaml_with_options(&docs[0], &canonical).unwrap_err();
         assert_eq!(
             error.reason,
             super::contracts::ErrorReason::UnsupportedMapping
@@ -284,6 +303,7 @@ mod derived_mapping_tests {
             .as_deref()
             .unwrap()
             .contains("refused clause format.yaml.representation-options:"));
+        assert!(error.detail.as_deref().unwrap().contains("canonical"));
     }
 }
 "####,

@@ -163,11 +163,16 @@ host-only (`format.engine-selection`).
 |With the `yaml` feature the Psych-compatible block emitter reproduces Ruby
 `YAML.dump` bytes byte-for-byte for the fixture (`tests/rdf_parity.rs` with
 `--features yaml`). Generator-only builds use the serde_yaml fallback with the
-same data model (documented boundary). Ruby Psych representation options
-(`indentation`, `line_width`, `canonical`, `header`) are host-only and refuse
-with the named `format.yamlld.representation-options` clause via
-`yamlld::generate_with_options` / `to_yamlld_with_options` /
-`YamlLdOptions`.
+same data model (documented boundary). `YamlLdOptions` aliases
+`yaml_options::YamlSerializeOptions`: `indentation`, `line_width` and `header`
+re-emit through yeptris `EmitOptions` with Ruby-byte parity (`indentation4` in
+`tests/rdf_parity.rs` and the option matrix in
+`tests/fixtures/yaml_emit_options`); `canonical`, folded-block `line_width`
+strings and chomped explicit literal indentation indicators refuse with the named
+`format.yamlld.representation-options` clause via
+`yamlld::generate_with_options` / `to_yamlld_with_options`, and non-default
+options in generator-only builds also refuse with that clause because they
+need the `yaml` feature.
 
 |Turtle
 |Writer bytes reproduce Ruby `RDF::Turtle::Writer` output byte-for-byte:
@@ -293,9 +298,11 @@ Fixtures/tests: as above plus `src/jsonld/mod.rs`, `src/codecs/rdf.rs`.
 |Corpus cases: `parity/rdf-concept-yamlld`, `parity/rdf-typed-yamlld`.
 Supplemental cases: every `transforms[].yamlld_output` (Psych byte parity
 with the `yaml` feature), `host_option_cases.yamlld` (`default`,
-`indentation4` refusal), `host_option_cases.yamlld_parse_cases`.
+`indentation4` bytes), `host_option_cases.yamlld_parse_cases`,
+`yamlld-indentation4-bytes`, `yamlld-canonical-refusal`, plus the `yamlld`
+option matrix in `tests/fixtures/yaml_emit_options`.
 Fixtures/tests: as above plus `src/yamlld/mod.rs`, `src/capability.rs`
-(`format.yamlld.representation-options`).
+(`format.yamlld.representation-options`), `tests/yaml_emit_options.rs`.
 
 |`format.turtle`
 |Corpus cases: `parity/rdf-concept-turtle`, `parity/rdf-typed-turtle`,

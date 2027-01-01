@@ -1164,3 +1164,55 @@ pub fn yaml_psych_dump(value: &serde_json::Value) -> Result<String, String> {
     }
     Ok(out)
 }
+
+/// Psych representation options over the yeptris emitter.
+///
+/// `default_layout` returns the byte-stable Psych default bytes directly.
+/// Otherwise the Psych-styled document is parsed by yeptris and re-emitted
+/// with `EmitOptions` (`explicit_document_start(true)` because Psych always
+/// writes the `---` marker, plus the effective `indent` and `line_width`).
+/// `header` prefixes the `%YAML 1.1` directive Psych emits; yeptris has no
+/// version-directive option, so the directive is a fixed document prefix.
+pub fn yaml_psych_dump_with_options(
+    value: &serde_json::Value,
+    indent: u8,
+    line_width: i64,
+    header: bool,
+    default_layout: bool,
+) -> Result<String, String> {
+    let leaf_root = value.is_null()
+        || matches!(value, serde_json::Value::Array(items) if items.is_empty())
+        || matches!(value, serde_json::Value::Object(map) if map.is_empty());
+    let body = if default_layout || leaf_root {
+        // Psych renders a null or empty-collection root inline (`---`,
+        // `--- []`, `--- {}`) regardless of indentation or line width;
+        // yeptris would put the empty collection on the next line.
+        yaml_psych_dump(value)?
+    } else {
+        let base = yaml_psych_dump(value)?;
+        let document =
+            yeptris::Document::parse(base.as_bytes()).map_err(|error| error.to_string())?;
+        let mut options = yeptris::EmitOptions::new()
+            .explicit_document_start(true)
+            .indent(indent);
+        if line_width < 0 {
+            options = options.line_width(yeptris::LineWidth::Unbounded);
+        } else if line_width != 80 {
+            let width = u32::try_from(line_width)
+                .map_err(|_| format!("line_width {line_width} is not representable"))?;
+            options = options.line_width(yeptris::LineWidth::Columns(width));
+        }
+        let mut emitted = document
+            .serialize_string_with(&options)
+            .map_err(|error| error.to_string())?;
+        if !emitted.ends_with('\n') {
+            emitted.push('\n');
+        }
+        emitted
+    };
+    if header {
+        Ok(format!("%YAML 1.1\n{body}"))
+    } else {
+        Ok(body)
+    }
+}

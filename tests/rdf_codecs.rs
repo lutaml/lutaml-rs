@@ -207,14 +207,35 @@ fn generated_jsonld_graph_and_yamlld_match_ruby() {
     );
     let reread_yaml = read_Container_yamlld(&yaml).unwrap();
     assert_eq!(reread_yaml.name, presence("grp1"));
-    assert!(write_Container_yamlld_with_options(
+    let indented = write_Container_yamlld_with_options(
         &container,
         &lutaml_rs::yamlld::YamlLdOptions {
             indentation: 4,
             ..Default::default()
-        }
+        },
     )
-    .is_err());
+    .unwrap();
+    assert_eq!(
+        lutaml_rs::yamlld::parse(&indented).unwrap(),
+        parsed,
+        "indentation keeps the YAML-LD data model"
+    );
+    assert!(
+        indented.contains("\n    skos: http://www.w3.org/2004/02/skos/core#"),
+        "indentation4 bytes: {indented}"
+    );
+    let canonical = write_Container_yamlld_with_options(
+        &container,
+        &lutaml_rs::yamlld::YamlLdOptions {
+            canonical: true,
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(
+        canonical.refusal_clause(),
+        Some("format.yamlld.representation-options")
+    );
 }
 
 #[test]
@@ -303,12 +324,14 @@ fn generated_rdf_codecs_match_ruby_semantics() {
             "manifest capability {capability}"
         );
     }
+    // The generated consumer pins its own lutaml-rs feature set; enable
+    // `yaml` so the generated YAML-LD options entry point exercises yeptris.
     let run = support::run_consumer(
         "rdf-codecs-consumer",
         &bytes,
         &[],
         TAIL,
-        "",
+        "\"yaml\"",
         &TypeBindings::new(),
     );
     assert!(
