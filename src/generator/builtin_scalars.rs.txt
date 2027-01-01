@@ -66,837 +66,91 @@ impl LutamlNmTokens {
     }
 }
 
-fn __lml_digits_two(text: &str) -> Result<u32, &'static str> {
-    if text.len() != 2 || !text.bytes().all(|b| b.is_ascii_digit()) {
-        return Err("expected two digits");
-    }
-    Ok(text.parse::<u32>().unwrap())
+impl LutamlDateWithTimezone {
+    /// Ruby `DateWithTimezone.valid?` suffix pattern (Z or +/-HH:MM).
+    pub fn valid(text: &str) -> bool { __lml_temporal::valid_date_with_timezone(text) }
+    pub fn is_valid(&self) -> bool { Self::valid(&self.0) }
+}
+impl LutamlDateTimeWithTimezone {
+    /// Ruby `DateTimeWithTimezone.valid?` suffix pattern (Z or +/-HH:MM).
+    pub fn valid(text: &str) -> bool { __lml_temporal::valid_date_time_with_timezone(text) }
+    pub fn is_valid(&self) -> bool { Self::valid(&self.0) }
+}
+impl LutamlDuration {
+    /// Ruby `Duration#years` reader: `None` when the component grammar does not match.
+    pub fn years(&self) -> Option<u64> { __lml_temporal::duration_components(&self.0).map(|c| c.years) }
+    pub fn months(&self) -> Option<u64> { __lml_temporal::duration_components(&self.0).map(|c| c.months) }
+    pub fn days(&self) -> Option<u64> { __lml_temporal::duration_components(&self.0).map(|c| c.days) }
+    pub fn hours(&self) -> Option<u64> { __lml_temporal::duration_components(&self.0).map(|c| c.hours) }
+    pub fn minutes(&self) -> Option<u64> { __lml_temporal::duration_components(&self.0).map(|c| c.minutes) }
+    pub fn seconds(&self) -> Option<f64> { __lml_temporal::duration_components(&self.0).map(|c| c.seconds) }
+}
+impl LutamlDayTimeDuration {
+    /// Ruby `DayTimeDuration.valid?` pattern.
+    pub fn valid(text: &str) -> bool { __lml_temporal::valid_day_time_duration(text) }
+    pub fn is_valid(&self) -> bool { Self::valid(&self.0) }
+    pub fn years(&self) -> Option<u64> { __lml_temporal::duration_components(&self.0).map(|c| c.years) }
+    pub fn months(&self) -> Option<u64> { __lml_temporal::duration_components(&self.0).map(|c| c.months) }
+    pub fn days(&self) -> Option<u64> { __lml_temporal::duration_components(&self.0).map(|c| c.days) }
+    pub fn hours(&self) -> Option<u64> { __lml_temporal::duration_components(&self.0).map(|c| c.hours) }
+    pub fn minutes(&self) -> Option<u64> { __lml_temporal::duration_components(&self.0).map(|c| c.minutes) }
+    pub fn seconds(&self) -> Option<f64> { __lml_temporal::duration_components(&self.0).map(|c| c.seconds) }
+}
+impl LutamlYearMonthDuration {
+    /// Ruby `YearMonthDuration.valid?` pattern.
+    pub fn valid(text: &str) -> bool { __lml_temporal::valid_year_month_duration(text) }
+    pub fn is_valid(&self) -> bool { Self::valid(&self.0) }
+    pub fn years(&self) -> Option<u64> { __lml_temporal::duration_components(&self.0).map(|c| c.years) }
+    pub fn months(&self) -> Option<u64> { __lml_temporal::duration_components(&self.0).map(|c| c.months) }
+    pub fn days(&self) -> Option<u64> { __lml_temporal::duration_components(&self.0).map(|c| c.days) }
+    pub fn hours(&self) -> Option<u64> { __lml_temporal::duration_components(&self.0).map(|c| c.hours) }
+    pub fn minutes(&self) -> Option<u64> { __lml_temporal::duration_components(&self.0).map(|c| c.minutes) }
+    pub fn seconds(&self) -> Option<f64> { __lml_temporal::duration_components(&self.0).map(|c| c.seconds) }
+}
+impl LutamlGYear {
+    /// Ruby `GYear.valid?` pattern (verbatim cast; PATTERN predicate).
+    pub fn valid(text: &str) -> bool { __lml_temporal::valid_g_year(text) }
+    pub fn is_valid(&self) -> bool { Self::valid(&self.0) }
+    pub fn year(&self) -> Option<i64> { __lml_temporal::partial_values("g_year", &self.0).and_then(|(v, _)| v.year) }
+    pub fn timezone(&self) -> Option<&str> { __lml_temporal::partial_values("g_year", &self.0).and_then(|(_, z)| z) }
+    pub fn timezone_offset_minutes(&self) -> Option<i64> { self.timezone().and_then(__lml_temporal::partial_zone_offset_minutes) }
+}
+impl LutamlGYearMonth {
+    pub fn valid(text: &str) -> bool { __lml_temporal::valid_g_year_month(text) }
+    pub fn is_valid(&self) -> bool { Self::valid(&self.0) }
+    pub fn year(&self) -> Option<i64> { __lml_temporal::partial_values("g_year_month", &self.0).and_then(|(v, _)| v.year) }
+    pub fn month(&self) -> Option<i64> { __lml_temporal::partial_values("g_year_month", &self.0).and_then(|(v, _)| v.month) }
+    pub fn timezone(&self) -> Option<&str> { __lml_temporal::partial_values("g_year_month", &self.0).and_then(|(_, z)| z) }
+    pub fn timezone_offset_minutes(&self) -> Option<i64> { self.timezone().and_then(__lml_temporal::partial_zone_offset_minutes) }
+}
+impl LutamlGMonth {
+    pub fn valid(text: &str) -> bool { __lml_temporal::valid_g_month(text) }
+    pub fn is_valid(&self) -> bool { Self::valid(&self.0) }
+    pub fn month(&self) -> Option<i64> { __lml_temporal::partial_values("g_month", &self.0).and_then(|(v, _)| v.month) }
+    pub fn timezone(&self) -> Option<&str> { __lml_temporal::partial_values("g_month", &self.0).and_then(|(_, z)| z) }
+    pub fn timezone_offset_minutes(&self) -> Option<i64> { self.timezone().and_then(__lml_temporal::partial_zone_offset_minutes) }
+}
+impl LutamlGMonthDay {
+    pub fn valid(text: &str) -> bool { __lml_temporal::valid_g_month_day(text) }
+    pub fn is_valid(&self) -> bool { Self::valid(&self.0) }
+    pub fn month(&self) -> Option<i64> { __lml_temporal::partial_values("g_month_day", &self.0).and_then(|(v, _)| v.month) }
+    pub fn day(&self) -> Option<i64> { __lml_temporal::partial_values("g_month_day", &self.0).and_then(|(v, _)| v.day) }
+    pub fn timezone(&self) -> Option<&str> { __lml_temporal::partial_values("g_month_day", &self.0).and_then(|(_, z)| z) }
+    pub fn timezone_offset_minutes(&self) -> Option<i64> { self.timezone().and_then(__lml_temporal::partial_zone_offset_minutes) }
+}
+impl LutamlGDay {
+    pub fn valid(text: &str) -> bool { __lml_temporal::valid_g_day(text) }
+    pub fn is_valid(&self) -> bool { Self::valid(&self.0) }
+    pub fn day(&self) -> Option<i64> { __lml_temporal::partial_values("g_day", &self.0).and_then(|(v, _)| v.day) }
+    pub fn timezone(&self) -> Option<&str> { __lml_temporal::partial_values("g_day", &self.0).and_then(|(_, z)| z) }
+    pub fn timezone_offset_minutes(&self) -> Option<i64> { self.timezone().and_then(__lml_temporal::partial_zone_offset_minutes) }
 }
 fn __lml_ascii_digit(byte: u8) -> bool {
     byte.is_ascii_digit()
 }
-
-fn __lml_is_ruby_space(ch: char) -> bool {
-    matches!(ch, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c')
+fn __lml_valid_uri_reference(text: &str) -> bool {
+    __lml_valid_trimmed_text(text)
 }
-
-fn __lml_trim_ruby_space(text: &str) -> &str {
-    text.trim_matches(__lml_is_ruby_space)
-}
-
-fn __lml_digits_only(text: &str) -> bool {
-    !text.is_empty() && text.bytes().all(__lml_ascii_digit)
-}
-
-fn __lml_parse_small_u32(text: &str, min_len: usize, max_len: usize) -> Result<u32, &'static str> {
-    if text.len() < min_len || text.len() > max_len || !__lml_digits_only(text) {
-        return Err("expected digits");
-    }
-    text.parse::<u32>()
-        .map_err(|_| "numeric component is out of range")
-}
-
-fn __lml_parse_year_digits(text: &str) -> Result<i32, &'static str> {
-    if text.len() < 4 || !__lml_digits_only(text) {
-        return Err("expected a four-digit year");
-    }
-    text.parse::<i32>()
-        .map_err(|_| "year is out of range")
-}
-
-fn __lml_days_in_month(year: i32, month: u32) -> u32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-            if leap {
-                29
-            } else {
-                28
-            }
-        }
-        _ => 0,
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-struct __LmlDateParts {
-    year: i32,
-    month: u32,
-    day: u32,
-}
-
-impl __LmlDateParts {
-    fn render(&self) -> String {
-        if self.year < 0 {
-            format!("-{:04}-{:02}-{:02}", -self.year, self.month, self.day)
-        } else {
-            format!("{:04}-{:02}-{:02}", self.year, self.month, self.day)
-        }
-    }
-
-    fn from_parts(year: i32, month: u32, day: u32, lenient_day: bool) -> Result<Self, &'static str> {
-        if !(1..=12).contains(&month) {
-            return Err("month is out of range");
-        }
-        if day == 0 || day > 31 {
-            return Err("day is out of range");
-        }
-        if day <= __lml_days_in_month(year, month) {
-            return Ok(__LmlDateParts { year, month, day });
-        }
-        if !lenient_day {
-            return Err("day is out of range");
-        }
-        let value = __LmlDateParts { year, month, day: 1 };
-        value.add_days(i64::from(day) - 1)
-    }
-
-    fn add_days(self, days: i64) -> Result<Self, &'static str> {
-        let mut year = self.year;
-        let mut month = self.month;
-        let mut day = i64::from(self.day) + days;
-        let mut guard = 0;
-        while day < 1 {
-            guard += 1;
-            if guard > 1_000_000 {
-                return Err("date arithmetic limit exceeded");
-            }
-            if month == 1 {
-                month = 12;
-                year -= 1;
-            } else {
-                month -= 1;
-            }
-            day += i64::from(__lml_days_in_month(year, month));
-        }
-        while day > i64::from(__lml_days_in_month(year, month)) {
-            guard += 1;
-            if guard > 1_000_000 {
-                return Err("date arithmetic limit exceeded");
-            }
-            day -= i64::from(__lml_days_in_month(year, month));
-            month += 1;
-            if month > 12 {
-                month = 1;
-                year += 1;
-            }
-        }
-        Ok(__LmlDateParts {
-            year,
-            month,
-            day: day as u32,
-        })
-    }
-}
-
-fn __lml_month_from_name(token: &str) -> Option<u32> {
-    let letters: String = token
-        .chars()
-        .filter(|ch| ch.is_ascii_alphabetic())
-        .collect::<String>()
-        .to_ascii_lowercase();
-    if letters.len() < 3 {
-        return None;
-    }
-    match &letters[..3] {
-        "jan" => Some(1),
-        "feb" => Some(2),
-        "mar" => Some(3),
-        "apr" => Some(4),
-        "may" => Some(5),
-        "jun" => Some(6),
-        "jul" => Some(7),
-        "aug" => Some(8),
-        "sep" => Some(9),
-        "oct" => Some(10),
-        "nov" => Some(11),
-        "dec" => Some(12),
-        _ => None,
-    }
-}
-
-/// Ruby `Date.parse` subset: ISO extended/basic forms, slash dates and
-/// English month names. Day validity is strict unless the caller asks for
-/// Time's lenient normalization.
-fn __lml_parse_date_parts(text: &str, lenient_day: bool) -> Result<__LmlDateParts, &'static str> {
-    let text = __lml_trim_ruby_space(text);
-    if text.is_empty() {
-        return Err("expected a date");
-    }
-    if text.bytes().all(__lml_ascii_digit) {
-        if text.len() == 8 {
-            let year = __lml_parse_year_digits(&text[..4])?;
-            let month = __lml_parse_small_u32(&text[4..6], 2, 2)?;
-            let day = __lml_parse_small_u32(&text[6..], 2, 2)?;
-            return __LmlDateParts::from_parts(year, month, day, lenient_day);
-        }
-        return Err("expected a date");
-    }
-    if let Some(parts) = text.split_once('/') {
-        let mut fields = text.split('/');
-        let first = fields.next().unwrap_or("");
-        let second = fields.next().unwrap_or("");
-        let third = fields.next().unwrap_or("");
-        if fields.next().is_some() || parts.1.is_empty() {
-            return Err("expected a date");
-        }
-        let (year_text, month_text, day_text) = if first.len() >= 4 {
-            (first, second, third)
-        } else {
-            (third, first, second)
-        };
-        let year = __lml_parse_year_digits(year_text)?;
-        let month = __lml_parse_small_u32(month_text, 1, 2)?;
-        let day = __lml_parse_small_u32(day_text, 1, 2)?;
-        return __LmlDateParts::from_parts(year, month, day, lenient_day);
-    }
-    let dash_fields: Vec<&str> = text.split('-').collect();
-    if dash_fields.len() == 3 {
-        let year = __lml_parse_year_digits(dash_fields[0])?;
-        let month = __lml_parse_small_u32(dash_fields[1], 1, 2)?;
-        let day = __lml_parse_small_u32(dash_fields[2], 1, 2)?;
-        return __LmlDateParts::from_parts(year, month, day, lenient_day);
-    }
-    let normalized = text.replace(',', " ");
-    let tokens: Vec<&str> = normalized.split_whitespace().collect();
-    if tokens.len() == 3 {
-        if let Some(month) = __lml_month_from_name(tokens[0]) {
-            let day = __lml_parse_small_u32(tokens[1], 1, 2)?;
-            let year = __lml_parse_year_digits(tokens[2])?;
-            return __LmlDateParts::from_parts(year, month, day, lenient_day);
-        }
-    }
-    Err("expected a date")
-}
-
-#[derive(Clone, Debug)]
-struct __LmlTimeParts {
-    hour: u32,
-    minute: u32,
-    second: u32,
-    fraction: String,
-}
-
-fn __lml_parse_time_core(text: &str) -> Result<__LmlTimeParts, &'static str> {
-    let (clock, fraction) = match text.find(|ch| ch == '.' || ch == ',') {
-        Some(index) => {
-            let fraction = &text[index + 1..];
-            if !__lml_digits_only(fraction) {
-                return Err("fraction has no digits");
-            }
-            (&text[..index], fraction.to_owned())
-        }
-        None => (text, String::new()),
-    };
-    let fields: Vec<&str> = clock.split(':').collect();
-    if fields.len() != 2 && fields.len() != 3 {
-        return Err("expected an ISO time HH:MM:SS");
-    }
-    if !__lml_digits_only(fields[0]) || !__lml_digits_only(fields[1]) || fields[0].len() > 3 {
-        return Err("expected an ISO time HH:MM:SS");
-    }
-    let hour = __lml_parse_small_u32(fields[0], 1, 3)?;
-    let minute = __lml_parse_small_u32(fields[1], 1, 2)?;
-    let second = if fields.len() == 3 {
-        __lml_parse_small_u32(fields[2], 1, 2)?
-    } else {
-        0
-    };
-    Ok(__LmlTimeParts {
-        hour,
-        minute,
-        second,
-        fraction,
-    })
-}
-
-/// Splits a trailing signed offset: `+HH:MM`, `-HH:MM`, `+H:MM` or `-H:MM`.
-fn __lml_split_signed_offset(text: &str) -> Option<(&str, bool, u32, u32)> {
-    let bytes = text.as_bytes();
-    let len = bytes.len();
-    for total in [6usize, 5] {
-        if len <= total {
-            continue;
-        }
-        let start = len - total;
-        let sign = bytes[start];
-        if sign != b'+' && sign != b'-' {
-            continue;
-        }
-        let hour_len = total - 4;
-        let colon = start + 1 + hour_len;
-        if bytes[colon] != b':' {
-            continue;
-        }
-        let hours = &text[start + 1..colon];
-        let minutes = &text[colon + 1..];
-        if !__lml_digits_only(hours) || hours.len() > 2 || minutes.len() != 2 || !__lml_digits_only(minutes)
-        {
-            continue;
-        }
-        let Ok(hh) = hours.parse::<u32>() else {
-            continue;
-        };
-        let Ok(mm) = minutes.parse::<u32>() else {
-            continue;
-        };
-        return Some((&text[..start], sign == b'-', hh, mm));
-    }
-    None
-}
-
-/// Ruby `Date::TIMEZONE_RE` suffix: uppercase `Z` or exactly `[+-]\d{2}:\d{2}`.
-fn __lml_split_date_timezone(text: &str) -> Option<(&str, i32)> {
-    if let Some(body) = text.strip_suffix('Z') {
-        return Some((body, 0));
-    }
-    let (body, negative, hours, minutes) = __lml_split_signed_offset(text)?;
-    if text.len() - body.len() != 6 || hours > 99 || minutes > 99 {
-        return None;
-    }
-    let total = (hours * 60 + minutes) as i32;
-    Some((body, if negative { -total } else { total }))
-}
-
-fn __lml_format_offset_minutes(offset: i32) -> String {
-    let sign = if offset < 0 { '-' } else { '+' };
-    let abs = offset.unsigned_abs();
-    format!("{sign}{:02}:{:02}", abs / 60, abs % 60)
-}
-
-fn __lml_format_datetime_fraction(fraction: &str) -> String {
-    if fraction.is_empty() || fraction.bytes().all(|b| b == b'0') {
-        return String::new();
-    }
-    let mut digits: String = fraction.chars().take(6).collect();
-    while digits.len() < 6 {
-        digits.push('0');
-    }
-    if digits.ends_with("000") {
-        digits.truncate(3);
-    }
-    format!(".{digits}")
-}
-
-fn __lml_format_time_fraction(fraction: &str, utc: bool) -> String {
-    if fraction.is_empty() || fraction.bytes().all(|b| b == b'0') {
-        return String::new();
-    }
-    let mut digits: String = fraction.chars().take(6).collect();
-    while digits.len() < 6 {
-        digits.push('0');
-    }
-    if !utc && digits.ends_with("000") {
-        digits.truncate(3);
-    }
-    format!(".{digits}")
-}
-
-#[derive(Clone, Copy, Debug)]
-enum __LmlZone {
-    Utc,
-    Fixed(i32),
-    Local,
-}
-
-#[derive(Clone, Debug)]
-struct __LmlCalendarTime {
-    date: __LmlDateParts,
-    time: __LmlTimeParts,
-    zone: __LmlZone,
-}
-
-fn __lml_midnight() -> __LmlTimeParts {
-    __LmlTimeParts {
-        hour: 0,
-        minute: 0,
-        second: 0,
-        fraction: String::new(),
-    }
-}
-
-fn __lml_render_datetime_value(date: &__LmlDateParts, time: &__LmlTimeParts, offset_minutes: i32) -> String {
-    let fraction = __lml_format_datetime_fraction(&time.fraction);
-    let zone = __lml_format_offset_minutes(offset_minutes);
-    format!(
-        "{}T{:02}:{:02}:{:02}{fraction}{zone}",
-        date.render(),
-        time.hour,
-        time.minute,
-        time.second
-    )
-}
-
-/// Ruby `DateTime.parse` semantics for the supported ISO/slash forms.
-fn __lml_parse_datetime_value(text: &str) -> Result<(__LmlDateParts, __LmlTimeParts, i32), &'static str> {
-    let text = __lml_trim_ruby_space(text);
-    if text.is_empty() {
-        return Err("expected a date and time");
-    }
-    let separator = text.char_indices().find(|(_, ch)| matches!(ch, 'T' | 't' | ' '));
-    if let Some((index, _)) = separator {
-        let date = __lml_parse_date_parts(&text[..index], false)?;
-        let time_text = &text[index + 1..];
-        let mut offset = 0i32;
-        let mut body = time_text;
-        if let Some(stripped) = time_text
-            .strip_suffix('Z')
-            .or_else(|| time_text.strip_suffix('z'))
-        {
-            body = stripped;
-        } else if let Some((prefix, negative, hours, minutes)) = __lml_split_signed_offset(time_text) {
-            body = prefix;
-            if hours <= 23 && minutes <= 59 {
-                let total = (hours * 60 + minutes) as i32;
-                offset = if negative { -total } else { total };
-            }
-        }
-        let mut time = __lml_parse_time_core(body)?;
-        if time.minute > 59 || time.second > 59 {
-            return Err("time is out of range");
-        }
-        let carry_days = i64::from(time.hour / 24);
-        time.hour %= 24;
-        let date = date.add_days(carry_days)?;
-        return Ok((date, time, offset));
-    }
-    if let Some(body) = text.strip_suffix('Z').or_else(|| text.strip_suffix('z')) {
-        let date = __lml_parse_date_parts(body, false)?;
-        return Ok((date, __lml_midnight(), 0));
-    }
-    if let Some((body, _negative, hours, minutes)) = __lml_split_signed_offset(text) {
-        if let Ok(date) = __lml_parse_date_parts(body, false) {
-            let mut time = __LmlTimeParts {
-                hour: hours,
-                minute: minutes,
-                second: 0,
-                fraction: String::new(),
-            };
-            let mut carry = i64::from(time.hour / 24);
-            time.hour %= 24;
-            carry += i64::from(time.minute / 60);
-            time.minute %= 60;
-            let date = date.add_days(carry)?;
-            return Ok((date, time, 0));
-        }
-    }
-    let date = __lml_parse_date_parts(text, false)?;
-    Ok((date, __lml_midnight(), 0))
-}
-
-/// Ruby `Time.parse` semantics: lenient day normalization, local-time
-/// fallback (recorded under UTC), and the Z / fixed-offset distinction.
-fn __lml_parse_time_value(text: &str) -> Result<__LmlCalendarTime, &'static str> {
-    let text = __lml_trim_ruby_space(text);
-    if text.is_empty() {
-        return Err("expected a time");
-    }
-    let separator = text.char_indices().find(|(_, ch)| matches!(ch, 'T' | 't' | ' '));
-    if let Some((index, _)) = separator {
-        let date = __lml_parse_date_parts(&text[..index], true)?;
-        let time_text = &text[index + 1..];
-        let mut body = time_text;
-        let mut zone = __LmlZone::Local;
-        if let Some(stripped) = time_text
-            .strip_suffix('Z')
-            .or_else(|| time_text.strip_suffix('z'))
-        {
-            body = stripped;
-            zone = __LmlZone::Utc;
-        } else if let Some((prefix, negative, hours, minutes)) = __lml_split_signed_offset(time_text) {
-            body = prefix;
-            let total = (hours * 60 + minutes) as i32;
-            if total >= 1440 {
-                return Err("timezone offset is out of range");
-            }
-            if total == 0 && negative {
-                zone = __LmlZone::Utc;
-            } else if total == 0 {
-                zone = __LmlZone::Fixed(0);
-            } else {
-                zone = __LmlZone::Fixed(if negative { -total } else { total });
-            }
-        }
-        let mut time = __lml_parse_time_core(body)?;
-        if time.hour > 24 || time.minute > 59 || time.second > 60 {
-            return Err("time is out of range");
-        }
-        if time.hour == 24 && (time.minute != 0 || time.second != 0) {
-            return Err("time is out of range");
-        }
-        let mut carry_days = i64::from(time.hour / 24);
-        time.hour %= 24;
-        if time.second == 60 {
-            time.second = 0;
-            time.minute += 1;
-            if time.minute == 60 {
-                time.minute = 0;
-                time.hour += 1;
-            }
-        }
-        if time.hour >= 24 {
-            carry_days += i64::from(time.hour / 24);
-            time.hour %= 24;
-        }
-        let date = date.add_days(carry_days)?;
-        return Ok(__LmlCalendarTime { date, time, zone });
-    }
-    if let Some(body) = text.strip_suffix('Z').or_else(|| text.strip_suffix('z')) {
-        let date = __lml_parse_date_parts(body, true)?;
-        return Ok(__LmlCalendarTime {
-            date,
-            time: __lml_midnight(),
-            zone: __LmlZone::Local,
-        });
-    }
-    if let Some((body, _negative, hours, minutes)) = __lml_split_signed_offset(text) {
-        if let Ok(date) = __lml_parse_date_parts(body, true) {
-            let mut time = __LmlTimeParts {
-                hour: hours,
-                minute: minutes,
-                second: 0,
-                fraction: String::new(),
-            };
-            if time.minute > 59 {
-                return Err("time is out of range");
-            }
-            let carry = i64::from(time.hour / 24);
-            time.hour %= 24;
-            let date = date.add_days(carry)?;
-            return Ok(__LmlCalendarTime {
-                date,
-                time,
-                zone: __LmlZone::Local,
-            });
-        }
-    }
-    let date = __lml_parse_date_parts(text, true)?;
-    Ok(__LmlCalendarTime {
-        date,
-        time: __lml_midnight(),
-        zone: __LmlZone::Local,
-    })
-}
-
-fn __lml_render_time_value(value: &__LmlCalendarTime) -> String {
-    let utc = matches!(value.zone, __LmlZone::Utc);
-    let fraction = __lml_format_time_fraction(&value.time.fraction, utc);
-    let zone = match value.zone {
-        __LmlZone::Utc => "Z".to_owned(),
-        __LmlZone::Fixed(minutes) => __lml_format_offset_minutes(minutes),
-        __LmlZone::Local => __lml_format_offset_minutes(0),
-    };
-    format!(
-        "{}T{:02}:{:02}:{:02}{fraction}{zone}",
-        value.date.render(),
-        value.time.hour,
-        value.time.minute,
-        value.time.second
-    )
-}
-
-fn __lml_parse_date_only_for_date_type(text: &str) -> Result<__LmlDateParts, &'static str> {
-    if let Ok(date) = __lml_parse_date_parts(text, false) {
-        return Ok(date);
-    }
-    if let Some((index, _)) = text.char_indices().find(|(_, ch)| matches!(ch, 'T' | 't')) {
-        if let Ok(date) = __lml_parse_date_parts(&text[..index], false) {
-            return Ok(date);
-        }
-    }
-    if let Some((date_text, _)) = text.split_once(' ') {
-        if let Ok(date) = __lml_parse_date_parts(date_text, false) {
-            return Ok(date);
-        }
-    }
-    Err("expected a date")
-}
-
-fn __lml_canonical_date(text: &str) -> Result<String, &'static str> {
-    let text = __lml_trim_ruby_space(text);
-    if let Some((body, offset)) = __lml_split_date_timezone(text) {
-        if body.contains(':') {
-            let (date, time, offset) = __lml_parse_datetime_value(text)?;
-            return Ok(__lml_render_datetime_value(&date, &time, offset));
-        }
-        let date = __lml_parse_date_parts(body, false)?;
-        return Ok(__lml_render_datetime_value(&date, &__lml_midnight(), offset));
-    }
-    let date = __lml_parse_date_only_for_date_type(text)?;
-    Ok(date.render())
-}
-
-fn __lml_canonical_date_with_timezone(text: &str) -> Result<String, &'static str> {
-    __lml_canonical_date(text)
-}
-
-fn __lml_canonical_datetime(text: &str, _require_zone: bool) -> Result<String, &'static str> {
-    let (date, time, offset) = __lml_parse_datetime_value(text)?;
-    Ok(__lml_render_datetime_value(&date, &time, offset))
-}
-
-fn __lml_looks_like_time_only(text: &str) -> bool {
-    let Some(colon) = text.find(':') else {
-        return false;
-    };
-    let prefix = &text[..colon];
-    !prefix.is_empty() && prefix.len() <= 2 && __lml_digits_only(prefix)
-}
-
-fn __lml_canonical_time(text: &str) -> Result<String, &'static str> {
-    let text = __lml_trim_ruby_space(text);
-    if __lml_looks_like_time_only(text) {
-        return Ok(text.to_owned());
-    }
-    Ok(__lml_render_time_value(&__lml_parse_time_value(text)?))
-}
-
-fn __lml_canonical_time_without_date(text: &str) -> Result<String, &'static str> {
-    let text = __lml_trim_ruby_space(text);
-    let value = if __lml_looks_like_time_only(text) {
-        let Some(colon) = text.find(':') else {
-            return Err("expected a time");
-        };
-        let hour_text = &text[..colon];
-        let hour: u32 = hour_text
-            .parse()
-            .map_err(|_| "time is out of range")?;
-        if hour >= 24 {
-            return Err("time is out of range");
-        }
-        let mut body = text;
-        let mut zone_valid = true;
-        if let Some(stripped) = text
-            .strip_suffix('Z')
-            .or_else(|| text.strip_suffix('z'))
-        {
-            body = stripped;
-        } else if let Some((prefix, negative, hours, minutes)) = __lml_split_signed_offset(text) {
-            body = prefix;
-            let total = (hours * 60 + minutes) as i32;
-            zone_valid = total < 1440;
-            let _ = negative;
-        }
-        if !zone_valid {
-            return Err("timezone offset is out of range");
-        }
-        let time = __lml_parse_time_core(body)?;
-        if time.minute > 59 || time.second > 60 || time.hour >= 24 {
-            return Err("time is out of range");
-        }
-        __LmlCalendarTime {
-            date: __LmlDateParts {
-                year: 1,
-                month: 1,
-                day: 1,
-            },
-            time,
-            zone: __LmlZone::Local,
-        }
-    } else {
-        __lml_parse_time_value(text)?
-    };
-    let mut hour = value.time.hour;
-    let mut minute = value.time.minute;
-    let mut second = value.time.second;
-    if second == 60 {
-        second = 0;
-        minute += 1;
-        if minute == 60 {
-            minute = 0;
-            hour += 1;
-        }
-    }
-    if hour >= 24 {
-        hour %= 24;
-    }
-    if hour > 23 || minute > 59 || second > 59 {
-        return Err("time is out of range");
-    }
-    Ok(format!("{hour:02}:{minute:02}:{second:02}"))
-}
-fn __lml_take_digits(text: &str) -> (&str, &str) {
-    let index = text
-        .bytes()
-        .position(|byte| !__lml_ascii_digit(byte))
-        .unwrap_or(text.len());
-    (&text[..index], &text[index..])
-}
-
-fn __lml_strip_component<'a>(text: &'a str, marker: char) -> Option<&'a str> {
-    let (digits, after) = __lml_take_digits(text);
-    if digits.is_empty() {
-        return None;
-    }
-    after.strip_prefix(marker)
-}
-
-fn __lml_valid_opt_seconds(rest: &str) -> bool {
-    if rest.is_empty() {
-        return true;
-    }
-    let (digits, after) = __lml_take_digits(rest);
-    if digits.is_empty() {
-        return false;
-    }
-    let after = if let Some(fraction) = after.strip_prefix('.') {
-        let (digits, after) = __lml_take_digits(fraction);
-        if digits.is_empty() {
-            return false;
-        }
-        after
-    } else {
-        after
-    };
-    after
-        .strip_prefix('S')
-        .is_some_and(|tail| tail.is_empty())
-}
-
-fn __lml_valid_opt_minutes_then_seconds(rest: &str) -> bool {
-    let (digits, after) = __lml_take_digits(rest);
-    if !digits.is_empty() {
-        if let Some(after_marker) = after.strip_prefix('M') {
-            return __lml_valid_opt_seconds(after_marker);
-        }
-    }
-    __lml_valid_opt_seconds(rest)
-}
-
-fn __lml_valid_elapsed_time(text: &str) -> bool {
-    let (digits, after) = __lml_take_digits(text);
-    if digits.is_empty() {
-        return false;
-    }
-    if let Some(rest) = after.strip_prefix('H') {
-        return __lml_valid_opt_minutes_then_seconds(rest);
-    }
-    if let Some(rest) = after.strip_prefix('M') {
-        return __lml_valid_opt_seconds(rest);
-    }
-    if let Some(fraction) = after.strip_prefix('.') {
-        let (digits, after) = __lml_take_digits(fraction);
-        if digits.is_empty() {
-            return false;
-        }
-        return after
-            .strip_prefix('S')
-            .is_some_and(|tail| tail.is_empty());
-    }
-    after
-        .strip_prefix('S')
-        .is_some_and(|tail| tail.is_empty())
-}
-
-/// Ruby `Duration.__lml_valid_duration?`: `P[nY][nM][nD][T[nH][nM][nS]]`.
-fn __lml_valid_duration(text: &str) -> bool {
-    let Some(rest) = text.strip_prefix('P') else {
-        return false;
-    };
-    let (date_part, time_part) = match rest.split_once('T') {
-        Some((date, time)) => (date, Some(time)),
-        None => (rest, None),
-    };
-    let mut remaining = date_part;
-    if let Some(rest) = __lml_strip_component(remaining, 'Y') {
-        remaining = rest;
-    }
-    if let Some(rest) = __lml_strip_component(remaining, 'M') {
-        remaining = rest;
-    }
-    if let Some(rest) = __lml_strip_component(remaining, 'D') {
-        remaining = rest;
-    }
-    if !remaining.is_empty() {
-        return false;
-    }
-    if let Some(time) = time_part {
-        let mut remaining = time;
-        if let Some(rest) = __lml_strip_component(remaining, 'H') {
-            remaining = rest;
-        }
-        if let Some(rest) = __lml_strip_component(remaining, 'M') {
-            remaining = rest;
-        }
-        if !remaining.is_empty() {
-            let (digits, after) = __lml_take_digits(remaining);
-            if digits.is_empty() {
-                return false;
-            }
-            let after = if let Some(fraction) = after.strip_prefix('.') {
-                let (digits, after) = __lml_take_digits(fraction);
-                if digits.is_empty() {
-                    return false;
-                }
-                after
-            } else {
-                after
-            };
-            let Some(tail) = after.strip_prefix('S') else {
-                return false;
-            };
-            if !tail.is_empty() {
-                return false;
-            }
-        }
-    }
-    true
-}
-
-/// Ruby `DayTimeDuration::PATTERN`.
-fn __lml_valid_day_time_duration(text: &str) -> bool {
-    let rest = text.strip_prefix('-').unwrap_or(text);
-    let Some(rest) = rest.strip_prefix('P') else {
-        return false;
-    };
-    if let Some((date, time)) = rest.split_once('T') {
-        if date.is_empty() {
-            return __lml_valid_elapsed_time(time);
-        }
-        let Some(days) = date.strip_suffix('D') else {
-            return false;
-        };
-        if !__lml_digits_only(days) {
-            return false;
-        }
-        __lml_valid_elapsed_time(time)
-    } else {
-        let Some(days) = rest.strip_suffix('D') else {
-            return false;
-        };
-        __lml_digits_only(days)
-    }
-}
-
-/// Ruby `YearMonthDuration::PATTERN`.
-fn __lml_valid_year_month_duration(text: &str) -> bool {
-    let rest = text.strip_prefix('-').unwrap_or(text);
-    let Some(rest) = rest.strip_prefix('P') else {
-        return false;
-    };
-    let (digits, after) = __lml_take_digits(rest);
-    if digits.is_empty() {
-        return false;
-    }
-    if let Some(rest) = after.strip_prefix('Y') {
-        if rest.is_empty() {
-            return true;
-        }
-        let (digits, after) = __lml_take_digits(rest);
-        if digits.is_empty() {
-            return false;
-        }
-        return after
-            .strip_prefix('M')
-            .is_some_and(|tail| tail.is_empty());
-    }
-    after
-        .strip_prefix('M')
-        .is_some_and(|tail| tail.is_empty())
-}
-
 fn __lml_valid_uuid(text: &str) -> bool {
     let bytes = text.as_bytes();
     if bytes.len() != 36 {
@@ -1108,83 +362,6 @@ fn __lml_valid_ipv6(text: &str) -> bool {
     let groups: Vec<&str> = text.split(':').collect();
     groups.len() == 8 && groups.iter().all(|g| __lml_is_hex4(g))
 }
-fn __lml_has_date_timezone_suffix(text: &str) -> bool {
-    if text.ends_with('Z') {
-        return true;
-    }
-    let bytes = text.as_bytes();
-    if bytes.len() < 6 {
-        return false;
-    }
-    let tail = &bytes[bytes.len() - 6..];
-    (tail[0] == b'+' || tail[0] == b'-')
-        && tail[3] == b':'
-        && tail[1..3].iter().all(|b| __lml_ascii_digit(*b))
-        && tail[4..6].iter().all(|b| __lml_ascii_digit(*b))
-}
-fn __lml_valid_date_with_timezone(text: &str) -> bool {
-    __lml_has_date_timezone_suffix(text)
-}
-fn __lml_valid_date_time_with_timezone(text: &str) -> bool {
-    __lml_has_date_timezone_suffix(text)
-}
-fn __lml_valid_uri_reference(text: &str) -> bool {
-    __lml_valid_trimmed_text(text)
-}
-fn __lml_split_partial_zone(text: &str) -> &str {
-    if let Some(body) = text.strip_suffix('Z') {
-        return body;
-    }
-    if text.len() >= 6 {
-        let tail = &text[text.len() - 6..];
-        let bytes = tail.as_bytes();
-        if (bytes[0] == b'+' || bytes[0] == b'-')
-            && bytes[3] == b':'
-            && bytes[1..3].iter().all(|b| b.is_ascii_digit())
-            && bytes[4..6].iter().all(|b| b.is_ascii_digit())
-        {
-            return &text[..text.len() - 6];
-        }
-    }
-    text
-}
-fn __lml_valid_g_year(text: &str) -> bool {
-    let body = __lml_split_partial_zone(text);
-    let body = body.strip_prefix('-').unwrap_or(body);
-    body.len() >= 4 && body.bytes().all(|b| b.is_ascii_digit())
-}
-fn __lml_valid_g_year_month(text: &str) -> bool {
-    let body = __lml_split_partial_zone(text);
-    let body = body.strip_prefix('-').unwrap_or(body);
-    if body.len() < 7 || body.as_bytes()[body.len() - 3] != b'-' {
-        return false;
-    }
-    let split = body.len() - 3;
-    let (year, month) = (&body[..split], &body[split + 1..]);
-    year.len() >= 4
-        && year.bytes().all(|b| b.is_ascii_digit())
-        && __lml_digits_two(month).is_ok_and(|value| (1..=12).contains(&value))
-}
-fn __lml_valid_g_month(text: &str) -> bool {
-    let body = __lml_split_partial_zone(text);
-    body.strip_prefix("--")
-        .is_some_and(|month| __lml_digits_two(month).is_ok_and(|value| (1..=12).contains(&value)))
-}
-fn __lml_valid_g_month_day(text: &str) -> bool {
-    let body = __lml_split_partial_zone(text);
-    let Some(rest) = body.strip_prefix("--") else {
-        return false;
-    };
-    rest.len() == 5
-        && rest.as_bytes()[2] == b'-'
-        && __lml_digits_two(&rest[..2]).is_ok_and(|month| (1..=12).contains(&month))
-        && __lml_digits_two(&rest[3..]).is_ok_and(|day| (1..=31).contains(&day))
-}
-fn __lml_valid_g_day(text: &str) -> bool {
-    let body = __lml_split_partial_zone(text);
-    body.strip_prefix("---")
-        .is_some_and(|day| __lml_digits_two(day).is_ok_and(|value| (1..=31).contains(&value)))
-}
 fn __lml_space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
 }
@@ -1229,9 +406,16 @@ fn __lml_valid_nmtokens(text: &str) -> bool {
 }
 fn __lml_valid_lexical(kind: &str, text: &str) -> bool {
     match kind {
-        "duration" => __lml_valid_duration(text),
-        "day_time_duration" => __lml_valid_day_time_duration(text),
-        "year_month_duration" => __lml_valid_year_month_duration(text),
+        "duration" => __lml_temporal::valid_duration(text),
+        "day_time_duration" => __lml_temporal::valid_day_time_duration(text),
+        "year_month_duration" => __lml_temporal::valid_year_month_duration(text),
+        "date_with_timezone" => __lml_temporal::valid_date_with_timezone(text),
+        "date_time_with_timezone" => __lml_temporal::valid_date_time_with_timezone(text),
+        "g_year" => __lml_temporal::valid_g_year(text),
+        "g_year_month" => __lml_temporal::valid_g_year_month(text),
+        "g_month" => __lml_temporal::valid_g_month(text),
+        "g_month_day" => __lml_temporal::valid_g_month_day(text),
+        "g_day" => __lml_temporal::valid_g_day(text),
         "token" => __lml_valid_token(text),
         "uri_reference" => __lml_valid_uri_reference(text),
         "email" => __lml_valid_email(text),
@@ -1241,13 +425,6 @@ fn __lml_valid_lexical(kind: &str, text: &str) -> bool {
         "uuid" => __lml_valid_uuid(text),
         "base64_binary" => __lml_valid_base64(text),
         "hex_binary" => __lml_valid_hex(text),
-        "date_with_timezone" => __lml_valid_date_with_timezone(text),
-        "date_time_with_timezone" => __lml_valid_date_time_with_timezone(text),
-        "g_year" => __lml_valid_g_year(text),
-        "g_year_month" => __lml_valid_g_year_month(text),
-        "g_month" => __lml_valid_g_month(text),
-        "g_month_day" => __lml_valid_g_month_day(text),
-        "g_day" => __lml_valid_g_day(text),
         "idrefs" => __lml_valid_idrefs(text),
         "nmtokens" => __lml_valid_nmtokens(text),
         _ => true,
@@ -1256,12 +433,12 @@ fn __lml_valid_lexical(kind: &str, text: &str) -> bool {
 fn __lml_lexical(kind: &str, text: &str) -> Result<String, &'static str> {
     let owned = || Ok(text.to_owned());
     match kind {
-        "date" => __lml_canonical_date(text),
-        "date_with_timezone" => __lml_canonical_date_with_timezone(text),
-        "date_time" => __lml_canonical_datetime(text, false),
-        "date_time_with_timezone" => __lml_canonical_datetime(text, true),
-        "time" => __lml_canonical_time(text),
-        "time_without_date" => __lml_canonical_time_without_date(text),
+        "date" => __lml_temporal::builtin_cast("date", text).map_err(|e| e.detail()),
+        "date_with_timezone" => __lml_temporal::builtin_cast("date_with_timezone", text).map_err(|e| e.detail()),
+        "date_time" => __lml_temporal::builtin_cast("date_time", text).map_err(|e| e.detail()),
+        "date_time_with_timezone" => __lml_temporal::builtin_cast("date_time_with_timezone", text).map_err(|e| e.detail()),
+        "time" => __lml_temporal::builtin_cast("time", text).map_err(|e| e.detail()),
+        "time_without_date" => __lml_temporal::builtin_cast("time_without_date", text).map_err(|e| e.detail()),
         "duration" | "day_time_duration" | "year_month_duration" | "uri"
         | "uri_reference" | "email_address" | "ip_v4_address" | "ip_v6_address"
         | "uuid" | "base64_binary" | "hex_binary" | "qname" | "g_year"

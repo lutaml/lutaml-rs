@@ -760,3 +760,381 @@ fn temporal_facet_helpers_compare_instants() {
         Some(std::cmp::Ordering::Less)
     );
 }
+
+/// #218: Ruby Date.parse/DateTime.parse/Time.parse grammar shared by the
+/// executor and generated newtypes, recorded from the Ruby baseline.
+#[test]
+fn temporal_grammar_matches_the_recorded_ruby_forms() {
+    use contracts::BuiltinType as B;
+    let cases: &[(B, &str, &str)] = &[
+        // Month names, ordinals, VMS and JIS era dates.
+        (B::Date, "Jan 1, 2024", "2024-01-01"),
+        (B::Date, "January 1, 2024", "2024-01-01"),
+        (B::Date, "1 Jan 2024", "2024-01-01"),
+        (B::Date, "1st Jan 2024", "2024-01-01"),
+        (B::Date, "24th Jan 2024", "2024-01-24"),
+        (B::Date, "02-Jan-2024", "2024-01-02"),
+        (B::Date, "2024-Jan-02", "2024-01-02"),
+        (B::Date, "Jan 2024", "2024-01-01"),
+        (B::Date, "Sept 1, 2024", "2024-09-01"),
+        (B::Date, "Mon, 01 Jan 2024 12:00:00 +0000", "2024-01-01"),
+        (B::Date, "H30.1.2", "2018-01-02"),
+        (B::Date, "30.1.2", "2030-01-02"),
+        // Ordinal and ISO week dates, plus the 1582 Italy reform cutover.
+        (B::Date, "2024-001", "2024-01-01"),
+        (B::Date, "2024-366", "2024-12-31"),
+        (B::Date, "2024-W01-1", "2024-01-01"),
+        (B::Date, "2020-W53-7", "2021-01-03"),
+        (B::Date, "1500-02-29", "1500-02-29"),
+        (B::Date, "1582-10-04", "1582-10-04"),
+        (B::Date, "1582-10-15", "1582-10-15"),
+        (B::Date, "-0001-01-01", "-0001-01-01"),
+        (B::Date, "0000-01-01", "0000-01-01"),
+        (B::Date, "10000-01-01", "10000-01-01"),
+        (
+            B::Date,
+            "99999999999999999999-01-01",
+            "99999999999999999999-01-01",
+        ),
+        // Slash/dot forms and component heuristics.
+        (B::Date, "01/02/2024", "2024-02-01"),
+        (B::Date, "01.02.2024", "2024-02-01"),
+        (B::Date, "2024/01/02", "2024-01-02"),
+        (B::Date, "2024.01.02", "2024-01-02"),
+        (B::Date, "01-02-2024", "2024-02-01"),
+        // Date.cast timezone paths (raw offset preservation for bare dates).
+        (B::Date, "2019-09-28Z", "2019-09-28T00:00:00+00:00"),
+        (B::Date, "2019-12-02+08:00", "2019-12-02T00:00:00+08:00"),
+        (B::Date, "2019-12-02-05:00", "2019-12-02T00:00:00-05:00"),
+        (B::Date, "2024-01-01+24:00", "2024-01-01T00:00:00+24:00"),
+        (B::Date, "2024-01-01+24:60", "2024-01-01T00:00:00+25:00"),
+        (B::Date, "2024-01-01+99:99", "2024-01-01T00:00:00+100:39"),
+        (B::Date, "2024-01-01-00:60", "2024-01-01T00:00:00-01:00"),
+        (B::Date, "2024-01-01T12:00:00Z", "2024-01-01T12:00:00+00:00"),
+        (B::Date, "2024-01-01T12:00:00z", "2024-01-01"),
+        (B::Date, "2019-09-28+24:60", "2019-09-28T00:00:00+25:00"),
+        // DateTime.parse zones, offsets, fractions and time quirks.
+        (
+            B::DateTime,
+            "2024-01-01 12:00:00 UTC",
+            "2024-01-01T12:00:00+00:00",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01 12:00:00 EST",
+            "2024-01-01T12:00:00-05:00",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01 12:00:00 CET",
+            "2024-01-01T12:00:00+01:00",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01 12:00:00 CEST dst",
+            "2024-01-01T12:00:00+03:00",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01 12:00:00 Eastern Standard Time",
+            "2024-01-01T12:00:00-05:00",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01 12:00:00 NZST",
+            "2024-01-01T12:00:00+12:00",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01 12:00:00 +0800",
+            "2024-01-01T12:00:00+08:00",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01 12:00:00 +08",
+            "2024-01-01T12:00:00+08:00",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01 12:00:00 +08:30:15",
+            "2024-01-01T12:00:00+08:30",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01 12:00:00 gmt+08:00",
+            "2024-01-01T12:00:00+08:00",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01T12:00:00+05.5",
+            "2024-01-01T12:00:00+05:30",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01T12:00:00+05.33333333",
+            "2024-01-01T12:00:00+05:19",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01T12:00:00+24:00",
+            "2024-01-01T12:00:00+00:00",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01T12:00:00+23:59",
+            "2024-01-01T12:00:00+23:59",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01T12:00:00+2359",
+            "2024-01-01T12:00:00+23:59",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01T24:00:00Z",
+            "2024-01-02T00:00:00+00:00",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01T12:00:60Z",
+            "2024-01-01T12:00:59+00:00",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01 12:00 pm",
+            "2024-01-01T12:00:00+00:00",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01 12:00 AM",
+            "2024-01-01T00:00:00+00:00",
+        ),
+        (
+            B::DateTime,
+            "2024-01-01T12:00:00.5+08:00",
+            "2024-01-01T12:00:00.500+08:00",
+        ),
+        (B::DateTime, "20240101T120000Z", "2024-01-01T12:00:00+00:00"),
+        (B::DateTime, "202401011200", "2024-01-01T12:00:00+00:00"),
+        (B::DateTime, "2024-01-01+08:00", "2024-01-01T08:00:00+00:00"),
+        // Time.parse offsets, UTC-vs-fixed rendering and lenient days.
+        (B::Time, "2024-01-01 12:00:00 UTC", "2024-01-01T12:00:00Z"),
+        (
+            B::Time,
+            "2024-01-01 12:00:00 GMT",
+            "2024-01-01T12:00:00+00:00",
+        ),
+        (
+            B::Time,
+            "2024-01-01 12:00:00 CET",
+            "2024-01-01T12:00:00+00:00",
+        ),
+        (
+            B::Time,
+            "2024-01-01 12:00:00 EST",
+            "2024-01-01T12:00:00-05:00",
+        ),
+        (B::Time, "2024-01-01T12:00:00-00:00", "2024-01-01T12:00:00Z"),
+        (
+            B::Time,
+            "2024-01-01T12:00:00+00:00",
+            "2024-01-01T12:00:00+00:00",
+        ),
+        (B::Time, "2024-02-30", "2024-03-01T00:00:00+00:00"),
+        (
+            B::Time,
+            "2024-01-01T25:00:00+08:00",
+            "2024-01-02T01:00:00+08:00",
+        ),
+        (B::Time, "2024-01-01T24:00:00Z", "2024-01-02T00:00:00Z"),
+        (B::Time, "2024-01-01T12:00:60Z", "2024-01-01T12:01:00Z"),
+        (
+            B::Time,
+            "2024-01-01T12:00:00.500Z",
+            "2024-01-01T12:00:00.500000Z",
+        ),
+        (
+            B::Time,
+            "2024-01-01T12:00:00.500+08:00",
+            "2024-01-01T12:00:00.500+08:00",
+        ),
+        (
+            B::Time,
+            "2024-01-01 12:00:00 +08:30:15",
+            "2024-01-01T12:00:00+08:30",
+        ),
+        // TimeWithoutDate keeps only the time-of-day.
+        (B::TimeWithoutDate, "12:00:60", "12:01:00"),
+        (B::TimeWithoutDate, "2024-01-01T24:00:00", "00:00:00"),
+        (B::TimeWithoutDate, "2024-01-01T12:00:00+05:30", "12:00:00"),
+        (B::TimeWithoutDate, "2024-01-32T00:00:00+08:00", "00:00:00"),
+    ];
+    for (builtin, input, expected) in cases {
+        assert_eq!(
+            values::lexical::canonical_builtin_text(builtin, input).unwrap(),
+            *expected,
+            "{builtin:?} {input}"
+        );
+    }
+}
+
+/// #218: invalid lexemes and Ruby cast-nil inputs are rejected by the Rust
+/// contract, and host-date-dependent lexemes carry the named boundary.
+#[test]
+fn temporal_invalid_lexemes_and_host_boundaries_are_named() {
+    use contracts::BuiltinType as B;
+    for (builtin, input) in [
+        (B::Date, "2023-02-29"),
+        (B::Date, "2024-13-01"),
+        (B::Date, "2024-04-31"),
+        (B::Date, "2024-01-32"),
+        (B::Date, "2024-02-30"),
+        (B::Date, "1700-02-29"),
+        (B::Date, "1582-10-05"),
+        (B::Date, "1582-10-14"),
+        (B::Date, "2024-W53-1"),
+        (B::Date, "2024-000"),
+        (B::Date, "2024-367"),
+        (B::Date, "not a date"),
+        (B::Date, "2024"),
+        (B::Date, "2024年01月01日"),
+        (B::DateTime, "2024-01-01T12:60:00Z"),
+        (B::DateTime, "2024-01-01T12:00:61Z"),
+        (B::DateTime, "2024-01-01T24:00:01Z"),
+        (B::Time, "2024-01-01T25:00:00Z"),
+        (B::Time, "2024-01-01T12:60:00Z"),
+        (B::Time, "2024-01-01T12:00:61Z"),
+        (B::Time, "2024-01-32"),
+        (B::Time, "not a time"),
+        (B::TimeWithoutDate, "24:00:00"),
+        (B::TimeWithoutDate, "12:60:00"),
+        (B::TimeWithoutDate, "12:00:61"),
+        (B::TimeWithoutDate, "not a time"),
+    ] {
+        assert!(
+            values::lexical::canonical_builtin_text(&builtin, input).is_err(),
+            "{builtin:?} {input}"
+        );
+    }
+    for (builtin, input) in [
+        (B::Date, "Jan 1"),
+        (B::Date, "W011"),
+        (B::Date, "--11-24"),
+        (B::Date, "---24"),
+        (B::Date, "07:00:00Z"),
+        (B::DateTime, "12:00"),
+        (B::DateTime, "7:30"),
+        (B::DateTime, "07:00:00"),
+        (B::DateTime, "24:00:00"),
+        (B::DateTime, "12:00:60"),
+        (B::Time, "12:00"),
+        (B::Time, "07:00:00"),
+        (B::Time, "24:00:00"),
+        (B::Time, "12:00:00+05:30"),
+        (B::TimeWithoutDate, "PT2M30.5S"),
+    ] {
+        let error = values::lexical::canonical_builtin_text(&builtin, input)
+            .expect_err(&format!("{builtin:?} {input} must be a named boundary"));
+        assert!(
+            error.contains("host-date-dependent"),
+            "{builtin:?} {input}: {error}"
+        );
+    }
+    // Ruby Date._parse enforces a 128-character limit (ArgumentError -> nil).
+    let long = format!("2024-01-01{}", " ".repeat(120));
+    for builtin in [B::Date, B::DateTime, B::Time, B::TimeWithoutDate] {
+        assert!(values::lexical::canonical_builtin_text(&builtin, &long).is_err());
+    }
+}
+
+/// #218: Ruby cast outcomes distinguish nil, canonical text and host-date
+/// boundaries (the generated codecs map nil to an omitted field).
+#[test]
+fn temporal_ruby_cast_outcomes_classify_nil_text_and_host_boundaries() {
+    use contracts::BuiltinType as B;
+    use values::lexical::{ruby_temporal_cast, RubyCast};
+    assert_eq!(
+        ruby_temporal_cast(&B::Date, "not a date"),
+        Some(RubyCast::Nil)
+    );
+    assert_eq!(
+        ruby_temporal_cast(&B::Date, "2024-01-01"),
+        Some(RubyCast::Text("2024-01-01".into()))
+    );
+    assert!(matches!(
+        ruby_temporal_cast(&B::Date, "Jan 1"),
+        Some(RubyCast::HostDependent(_))
+    ));
+    assert_eq!(
+        ruby_temporal_cast(&B::Time, "not a time"),
+        Some(RubyCast::Nil)
+    );
+    assert_eq!(
+        ruby_temporal_cast(&B::Time, "2024-01-01T12:00:00Z"),
+        Some(RubyCast::Text("2024-01-01T12:00:00Z".into()))
+    );
+    assert!(matches!(
+        ruby_temporal_cast(&B::Time, "12:00"),
+        Some(RubyCast::HostDependent(_))
+    ));
+    assert_eq!(
+        ruby_temporal_cast(&B::TimeWithoutDate, "12:00"),
+        Some(RubyCast::Text("12:00:00".into()))
+    );
+    assert_eq!(ruby_temporal_cast(&B::Integer, "1"), None);
+}
+
+/// #218: Ruby Duration component readers and G* partial calendar accessors.
+#[test]
+fn duration_components_and_partial_values_match_ruby() {
+    use values::lexical::{
+        duration_components, partial_values, partial_zone_offset_minutes, DurationComponents,
+    };
+    assert_eq!(
+        duration_components("P1Y2M3DT4H5M6.5S"),
+        Some(DurationComponents {
+            years: 1,
+            months: 2,
+            days: 3,
+            hours: 4,
+            minutes: 5,
+            seconds: 6.5,
+        })
+    );
+    assert_eq!(
+        duration_components("PT1H"),
+        Some(DurationComponents {
+            years: 0,
+            months: 0,
+            days: 0,
+            hours: 1,
+            minutes: 0,
+            seconds: 0.0,
+        })
+    );
+    // Ruby Duration.new regex has no leading sign.
+    assert_eq!(duration_components("-P1DT2H"), None);
+    assert_eq!(duration_components("bogus"), None);
+    assert_eq!(duration_components("P1.5D"), None);
+
+    let (g_year, zone) = partial_values("g_year", "2026+05:30").unwrap();
+    assert_eq!(
+        (g_year.year, g_year.month, g_year.day),
+        (Some(2026), None, None)
+    );
+    assert_eq!(zone, Some("+05:30"));
+    assert_eq!(partial_zone_offset_minutes("+05:30"), Some(330));
+    let (gym, _) = partial_values("g_year_month", "-2026-11").unwrap();
+    assert_eq!((gym.year, gym.month), (Some(-2026), Some(11)));
+    let (gm, _) = partial_values("g_month", "--11Z").unwrap();
+    assert_eq!(
+        (gm.month, partial_zone_offset_minutes("Z")),
+        (Some(11), Some(0))
+    );
+    let (gmd, zone) = partial_values("g_month_day", "--11-24+25:00").unwrap();
+    assert_eq!((gmd.month, gmd.day), (Some(11), Some(24)));
+    assert_eq!(partial_zone_offset_minutes(zone.unwrap()), Some(1500));
+    let (gd, _) = partial_values("g_day", "---24Z").unwrap();
+    assert_eq!(gd.day, Some(24));
+    assert!(partial_values("g_month", "--13").is_none());
+}

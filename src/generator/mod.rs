@@ -1094,6 +1094,9 @@ impl<'de> Deserialize<'de> for EmptyMark { fn deserialize<D: serde::Deserializer
 fn emit_models(plan: &Plan, optional_serde: bool) -> String {
     let mut output = include_str!("runtime.rs.txt").to_owned();
     if plan.uses_lexical_scalars {
+        output.push_str("#[allow(dead_code)]\nmod __lml_temporal {\n");
+        output.push_str(include_str!("../values/temporal_codec.rs.txt"));
+        output.push_str("\n}\n");
         output.push_str(include_str!("builtin_scalars.rs.txt"));
     }
     if plan

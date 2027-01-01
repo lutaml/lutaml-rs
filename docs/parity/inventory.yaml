@@ -54,47 +54,102 @@ features:
   - id: "type.date"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/date.rb", "spec/lutaml/model/type/date_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#calendar"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/113"
-    scope: "Generated models emit a Ruby-compatible date newtype that mirrors Ruby Date.cast/serialize: date-only text, bare-date offsets preserved and normalized (including +24:00 and +24:60 -> +25:00), ISO dateTime with offsets and fractional seconds, lowercase-z/time-bearing forms dropped to the date, and Ruby cast nil becoming a parse error. Recorded baseline vectors (valid, invalid-cast and timezone boundary lexemes) pass tests/builtins_parity.rs, and the recorded parity/person-scalars-json plus JSON/XML builtin-scalars cases pass. Remaining: Ruby Date.parse/Time.parse grammar beyond the recorded ISO, slash, compact and month-name forms is not implemented; Ruby cast nil omits the field while the Rust newtype rejects it; promotion_evidence has not been recorded yet."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated models emit a Ruby-compatible date newtype mirroring Ruby Date.cast/serialize on the recorded baseline: Date.parse grammar (ISO extended/basic, ordinal and ISO week dates, slash/dot/compact forms, English month names with ordinals, JIS-era and VMS forms, two-digit-year completion, BC years, the 1582 Italy reform cutover and arbitrary-size years), Date.cast timezone handling (bare-date raw offsets including +24:60/+99:99, ISO dateTime parsing, lowercase-z and time-bearing date-only forms), Date#iso8601 rendering, and Ruby nil-cast error mapping. Target profile: Ruby 4.0.10 (date 3.5.1), TZ=UTC on the pinned Ruby baseline. Ruby cast nil is a portable Rust error and becomes an omitted field on the ruby-native wire profile; host-date-dependent lexemes are named rejections and lexemes over Ruby's 128-character Date._parse limit are rejected. Missing leading year/month/day and time-only inputs are the host-date boundaries covered by the recorded boundary cases. Recorded Ruby-derived vectors and JSON/XML/YAML/TOML/LML differential cases pass."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/temporal_codec.rs.txt", "src/executor/cast.rs", "src/codecs/mod.rs", "src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines:
+        ruby: "e8da9859c01dfe0634dd925493380293795aa9e3"
+        rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
+      corpus_cases: ["temporal-scalars/date-valid-json", "temporal-scalars/date-invalid-json", "temporal-scalars/date-valid-xml", "temporal-scalars/date-sample-json", "temporal-scalars/date-invalid-xml", "temporal-scalars/all-valid-json", "temporal-scalars/all-valid-xml", "temporal-scalars/all-valid-yaml", "temporal-scalars/all-valid-toml", "temporal-scalars/all-valid-lml", "temporal-scalars/all-offsets-json", "temporal-scalars/all-offsets-xml", "temporal-scalars/all-offsets-yaml", "temporal-scalars/all-offsets-toml", "temporal-scalars/all-offsets-lml", "temporal-scalars/cast-nil-json", "temporal-scalars/cast-nil-xml", "temporal-scalars/cast-nil-toml", "temporal-scalars/cast-nil-lml"]
+      fixtures: ["tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/date.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/values.rs", "tests/parity.rs"]
+      test_cases: ["tests/builtins_parity.rs::temporal_fixture_pins_the_recorded_ruby_baseline", "tests/builtins_parity.rs::recorded_temporal_ruby_vectors_match_rust", "tests/builtins_parity.rs::host_date_dependent_temporal_lexemes_are_named_rejections", "tests/values.rs::temporal_grammar_matches_the_recorded_ruby_forms", "tests/values.rs::temporal_invalid_lexemes_and_host_boundaries_are_named", "tests/values.rs::temporal_ruby_cast_outcomes_classify_nil_text_and_host_boundaries", "tests/temporal_parity.rs::generated_temporal_newtypes_expose_ruby_accessors_and_nil_cast_policy", "tests/parity.rs::replay_corpus"]
+      commands: ["cargo test --locked --test builtins_parity", "cargo test --locked --features xml,toml,yaml --test parity replay_corpus", "cargo test --locked --features xml,toml,yaml --test temporal_parity", "cargo test --locked --test values", "cargo test --locked --features xml,toml,yaml --test parity_integrity"]
 
   - id: "type.date-time"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/date_time.rb", "spec/lutaml/model/type/date_time_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#calendar"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/113"
-    scope: "Generated models mirror Ruby DateTime.parse for the recorded forms: optional T/space separator, Z/z and fixed offsets (out-of-range offsets ignored to +00:00), date-only and date+offset hour/minute quirk, comma/dot fractional seconds truncated to six digits with Ruby trailing-000 trimming, and Ruby cast nil becoming a parse error. Recorded valid and invalid-cast baseline vectors pass tests/builtins_parity.rs and the JSON/XML builtin-scalars cases. Remaining: Ruby Date.parse/Time.parse grammar beyond the recorded ISO, slash, compact and month-name forms is not implemented; Ruby cast nil omits the field while the Rust newtype rejects it; promotion_evidence has not been recorded yet."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated models emit a Ruby-compatible date_time newtype mirroring Ruby DateTime.parse/serialize on the recorded baseline: T/space separators, English month names, named and standard/daylight zone abbreviations, numeric offsets (+/-HH, +/-HHMM, +/-HH:MM, seconds, fractional hours truncated to integer seconds, out-of-range offsets above 86400 ignored), comma/dot fractional seconds truncated to six digits with Ruby trailing-000 trimming, hour-24 day carry, second-60 clamp, the parse_time date+offset quirk, and ISO fractional rendering. Target profile: Ruby 4.0.10 (date 3.5.1), TZ=UTC on the pinned Ruby baseline. Ruby cast nil is a portable Rust error and becomes an omitted field on the ruby-native wire profile; host-date-dependent lexemes are named rejections and lexemes over Ruby's 128-character Date._parse limit are rejected. Time-only inputs depend on the host date and are named rejections; date-only offsets are preserved per Ruby. Recorded Ruby-derived vectors and JSON/XML/YAML/TOML/LML differential cases pass."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/temporal_codec.rs.txt", "src/executor/cast.rs", "src/codecs/mod.rs", "src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines:
+        ruby: "e8da9859c01dfe0634dd925493380293795aa9e3"
+        rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
+      corpus_cases: ["temporal-scalars/date_time-valid-json", "temporal-scalars/date_time-invalid-json", "temporal-scalars/date_time-valid-xml", "temporal-scalars/date_time-sample-json", "temporal-scalars/date_time-invalid-xml", "temporal-scalars/all-valid-json", "temporal-scalars/all-valid-xml", "temporal-scalars/all-valid-yaml", "temporal-scalars/all-valid-toml", "temporal-scalars/all-valid-lml", "temporal-scalars/all-offsets-json", "temporal-scalars/all-offsets-xml", "temporal-scalars/all-offsets-yaml", "temporal-scalars/all-offsets-toml", "temporal-scalars/all-offsets-lml", "temporal-scalars/cast-nil-json", "temporal-scalars/cast-nil-xml", "temporal-scalars/cast-nil-toml", "temporal-scalars/cast-nil-lml"]
+      fixtures: ["tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/date_time.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/values.rs", "tests/parity.rs"]
+      test_cases: ["tests/builtins_parity.rs::temporal_fixture_pins_the_recorded_ruby_baseline", "tests/builtins_parity.rs::recorded_temporal_ruby_vectors_match_rust", "tests/builtins_parity.rs::host_date_dependent_temporal_lexemes_are_named_rejections", "tests/values.rs::temporal_grammar_matches_the_recorded_ruby_forms", "tests/values.rs::temporal_invalid_lexemes_and_host_boundaries_are_named", "tests/values.rs::temporal_ruby_cast_outcomes_classify_nil_text_and_host_boundaries", "tests/temporal_parity.rs::generated_temporal_newtypes_expose_ruby_accessors_and_nil_cast_policy", "tests/parity.rs::replay_corpus"]
+      commands: ["cargo test --locked --test builtins_parity", "cargo test --locked --features xml,toml,yaml --test parity replay_corpus", "cargo test --locked --features xml,toml,yaml --test temporal_parity", "cargo test --locked --test values", "cargo test --locked --features xml,toml,yaml --test parity_integrity"]
 
   - id: "type.date-time-with-timezone"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/date_time_with_timezone.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#calendar"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/113"
-    scope: "Generated models now mirror Ruby DateTimeWithTimezone, which inherits DateTime.cast/serialize without requiring a timezone on the wire; valid_date_time_with_timezone mirrors the Ruby suffix pattern. Recorded timezone-boundary and no-timezone baseline vectors pass tests/builtins_parity.rs and the JSON/XML builtin-scalars cases. Remaining: Ruby Date.parse/Time.parse grammar beyond the recorded ISO, slash, compact and month-name forms is not implemented; Ruby cast nil omits the field while the Rust newtype rejects it; promotion_evidence has not been recorded yet."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated models emit a Ruby-compatible date_time_with_timezone newtype inheriting DateTime.parse/serialize, plus the Ruby DateTimeWithTimezone.valid? suffix pattern (Z or +/-HH:MM) as a Rust predicate; the DateTime grammar, offsets, fractions, carries and nil-cast mapping match the date_time row. Target profile: Ruby 4.0.10 (date 3.5.1), TZ=UTC on the pinned Ruby baseline. Ruby cast nil is a portable Rust error and becomes an omitted field on the ruby-native wire profile; host-date-dependent lexemes are named rejections and lexemes over Ruby's 128-character Date._parse limit are rejected. Recorded Ruby-derived vectors and JSON/XML/YAML/TOML/LML differential cases pass."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/temporal_codec.rs.txt", "src/executor/cast.rs", "src/codecs/mod.rs", "src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines:
+        ruby: "e8da9859c01dfe0634dd925493380293795aa9e3"
+        rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
+      corpus_cases: ["temporal-scalars/date_time_with_timezone-valid-json", "temporal-scalars/date_time_with_timezone-invalid-json", "temporal-scalars/date_time_with_timezone-valid-xml", "temporal-scalars/date_time_with_timezone-sample-json", "temporal-scalars/date_time_with_timezone-invalid-xml", "temporal-scalars/all-valid-json", "temporal-scalars/all-valid-xml", "temporal-scalars/all-valid-yaml", "temporal-scalars/all-valid-toml", "temporal-scalars/all-valid-lml", "temporal-scalars/all-offsets-json", "temporal-scalars/all-offsets-xml", "temporal-scalars/all-offsets-yaml", "temporal-scalars/all-offsets-toml", "temporal-scalars/all-offsets-lml", "temporal-scalars/cast-nil-json", "temporal-scalars/cast-nil-xml", "temporal-scalars/cast-nil-toml", "temporal-scalars/cast-nil-lml"]
+      fixtures: ["tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/date_time_with_timezone.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/values.rs", "tests/parity.rs"]
+      test_cases: ["tests/builtins_parity.rs::temporal_fixture_pins_the_recorded_ruby_baseline", "tests/builtins_parity.rs::recorded_temporal_ruby_vectors_match_rust", "tests/builtins_parity.rs::host_date_dependent_temporal_lexemes_are_named_rejections", "tests/values.rs::temporal_grammar_matches_the_recorded_ruby_forms", "tests/values.rs::temporal_invalid_lexemes_and_host_boundaries_are_named", "tests/values.rs::temporal_ruby_cast_outcomes_classify_nil_text_and_host_boundaries", "tests/temporal_parity.rs::generated_temporal_newtypes_expose_ruby_accessors_and_nil_cast_policy", "tests/parity.rs::replay_corpus"]
+      commands: ["cargo test --locked --test builtins_parity", "cargo test --locked --features xml,toml,yaml --test parity replay_corpus", "cargo test --locked --features xml,toml,yaml --test temporal_parity", "cargo test --locked --test values", "cargo test --locked --features xml,toml,yaml --test parity_integrity"]
 
   - id: "type.date-with-timezone"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/date_with_timezone.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#calendar"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/113"
-    scope: "Generated models now mirror Ruby DateWithTimezone, which inherits Date.cast/serialize without requiring a timezone on the wire; valid_date_with_timezone mirrors the Ruby suffix pattern (Z or +/-HH:MM). Recorded timezone-boundary and no-timezone baseline vectors pass tests/builtins_parity.rs and the JSON/XML builtin-scalars cases. Remaining: Ruby Date.parse/Time.parse grammar beyond the recorded ISO, slash, compact and month-name forms is not implemented; Ruby cast nil omits the field while the Rust newtype rejects it; promotion_evidence has not been recorded yet."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated models emit a Ruby-compatible date_with_timezone newtype inheriting Date.cast/serialize, plus the Ruby DateWithTimezone.valid? suffix pattern (Z or +/-HH:MM) as a Rust predicate; Date.parse grammar, offsets, 1582 cutover, arbitrary-size years and nil-cast mapping match the date row. Target profile: Ruby 4.0.10 (date 3.5.1), TZ=UTC on the pinned Ruby baseline. Ruby cast nil is a portable Rust error and becomes an omitted field on the ruby-native wire profile; host-date-dependent lexemes are named rejections and lexemes over Ruby's 128-character Date._parse limit are rejected. Recorded Ruby-derived vectors and JSON/XML/YAML/TOML/LML differential cases pass."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/temporal_codec.rs.txt", "src/executor/cast.rs", "src/codecs/mod.rs", "src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines:
+        ruby: "e8da9859c01dfe0634dd925493380293795aa9e3"
+        rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
+      corpus_cases: ["temporal-scalars/date_with_timezone-valid-json", "temporal-scalars/date_with_timezone-invalid-json", "temporal-scalars/date_with_timezone-valid-xml", "temporal-scalars/date_with_timezone-sample-json", "temporal-scalars/date_with_timezone-invalid-xml", "temporal-scalars/all-valid-json", "temporal-scalars/all-valid-xml", "temporal-scalars/all-valid-yaml", "temporal-scalars/all-valid-toml", "temporal-scalars/all-valid-lml", "temporal-scalars/all-offsets-json", "temporal-scalars/all-offsets-xml", "temporal-scalars/all-offsets-yaml", "temporal-scalars/all-offsets-toml", "temporal-scalars/all-offsets-lml", "temporal-scalars/cast-nil-json", "temporal-scalars/cast-nil-xml", "temporal-scalars/cast-nil-toml", "temporal-scalars/cast-nil-lml"]
+      fixtures: ["tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/date_with_timezone.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/values.rs", "tests/parity.rs"]
+      test_cases: ["tests/builtins_parity.rs::temporal_fixture_pins_the_recorded_ruby_baseline", "tests/builtins_parity.rs::recorded_temporal_ruby_vectors_match_rust", "tests/builtins_parity.rs::host_date_dependent_temporal_lexemes_are_named_rejections", "tests/values.rs::temporal_grammar_matches_the_recorded_ruby_forms", "tests/values.rs::temporal_invalid_lexemes_and_host_boundaries_are_named", "tests/values.rs::temporal_ruby_cast_outcomes_classify_nil_text_and_host_boundaries", "tests/temporal_parity.rs::generated_temporal_newtypes_expose_ruby_accessors_and_nil_cast_policy", "tests/parity.rs::replay_corpus"]
+      commands: ["cargo test --locked --test builtins_parity", "cargo test --locked --features xml,toml,yaml --test parity replay_corpus", "cargo test --locked --features xml,toml,yaml --test temporal_parity", "cargo test --locked --test values", "cargo test --locked --features xml,toml,yaml --test parity_integrity"]
 
   - id: "type.day-time-duration"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/day_time_duration.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#durations"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/115"
-    scope: "Generated models echo the wire text like Ruby cast/serialize, and valid_* mirrors the Ruby subtype PATTERN across recorded valid/invalid lexemes; Ruby declares no pattern facet so model validate reports nothing (Rust matches). Recorded JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded cast and valid? verdict. Remaining: promotion_evidence has not been recorded yet."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated models echo the wire text verbatim like Ruby Duration.cast/serialize, mirror the Ruby DayTimeDuration.valid? PATTERN as a Rust predicate, and expose the inherited Duration component readers. Target profile: Ruby 4.0.10 (date 3.5.1), TZ=UTC on the pinned Ruby baseline. Ruby cast nil is a portable Rust error and becomes an omitted field on the ruby-native wire profile; host-date-dependent lexemes are named rejections and lexemes over Ruby's 128-character Date._parse limit are rejected. Recorded Ruby-derived vectors, valid? verdicts and JSON/XML/YAML/TOML/LML differential cases pass."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/temporal_codec.rs.txt", "src/executor/cast.rs", "src/codecs/mod.rs", "src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines:
+        ruby: "e8da9859c01dfe0634dd925493380293795aa9e3"
+        rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
+      corpus_cases: ["temporal-scalars/day_time_duration-valid-json", "temporal-scalars/day_time_duration-invalid-json", "temporal-scalars/day_time_duration-valid-xml", "temporal-scalars/day_time_duration-sample-json", "temporal-scalars/all-valid-json", "temporal-scalars/all-valid-xml", "temporal-scalars/all-valid-yaml", "temporal-scalars/all-valid-toml", "temporal-scalars/all-valid-lml", "temporal-scalars/all-offsets-json", "temporal-scalars/all-offsets-xml", "temporal-scalars/all-offsets-yaml", "temporal-scalars/all-offsets-toml", "temporal-scalars/all-offsets-lml"]
+      fixtures: ["tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/day_time_duration.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/values.rs", "tests/parity.rs"]
+      test_cases: ["tests/builtins_parity.rs::temporal_fixture_pins_the_recorded_ruby_baseline", "tests/builtins_parity.rs::recorded_temporal_ruby_vectors_match_rust", "tests/builtins_parity.rs::host_date_dependent_temporal_lexemes_are_named_rejections", "tests/values.rs::temporal_grammar_matches_the_recorded_ruby_forms", "tests/values.rs::temporal_invalid_lexemes_and_host_boundaries_are_named", "tests/values.rs::temporal_ruby_cast_outcomes_classify_nil_text_and_host_boundaries", "tests/temporal_parity.rs::generated_temporal_newtypes_expose_ruby_accessors_and_nil_cast_policy", "tests/parity.rs::replay_corpus", "tests/values.rs::duration_components_and_partial_values_match_ruby"]
+      commands: ["cargo test --locked --test builtins_parity", "cargo test --locked --features xml,toml,yaml --test parity replay_corpus", "cargo test --locked --features xml,toml,yaml --test temporal_parity", "cargo test --locked --test values", "cargo test --locked --features xml,toml,yaml --test parity_integrity"]
 
   - id: "type.decimal"
     area: "types"
@@ -108,11 +163,22 @@ features:
   - id: "type.duration"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/duration.rb", "spec/lutaml/model/type/duration_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#durations"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/115"
-    scope: "Generated models echo the wire text like Ruby Duration.cast/serialize, and valid_duration mirrors Ruby Duration.valid_duration? component syntax (Ruby exposes no public valid? or pattern facet for the base type). Recorded valid/invalid JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded cast verdict. Remaining: Ruby Duration component accessors (years/months/days/hours/minutes/seconds) are not modeled as Rust accessors; promotion_evidence has not been recorded yet."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated models echo the wire text verbatim like Ruby Duration.cast/serialize, expose Ruby Duration#years/months/days/hours/minutes/seconds readers (Ruby nil when the component grammar does not match; u64/f64 representation) and the Ruby component syntax validation.Target profile: Ruby 4.0.10 (date 3.5.1), TZ=UTC on the pinned Ruby baseline. Ruby cast nil is a portable Rust error and becomes an omitted field on the ruby-native wire profile; host-date-dependent lexemes are named rejections and lexemes over Ruby's 128-character Date._parse limit are rejected. Recorded Ruby-derived vectors, component verdicts and JSON/XML/YAML/TOML/LML differential cases pass."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/temporal_codec.rs.txt", "src/executor/cast.rs", "src/codecs/mod.rs", "src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines:
+        ruby: "e8da9859c01dfe0634dd925493380293795aa9e3"
+        rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
+      corpus_cases: ["temporal-scalars/duration-valid-json", "temporal-scalars/duration-invalid-json", "temporal-scalars/duration-valid-xml", "temporal-scalars/duration-sample-json", "temporal-scalars/all-valid-json", "temporal-scalars/all-valid-xml", "temporal-scalars/all-valid-yaml", "temporal-scalars/all-valid-toml", "temporal-scalars/all-valid-lml", "temporal-scalars/all-offsets-json", "temporal-scalars/all-offsets-xml", "temporal-scalars/all-offsets-yaml", "temporal-scalars/all-offsets-toml", "temporal-scalars/all-offsets-lml"]
+      fixtures: ["tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/duration.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/values.rs", "tests/parity.rs"]
+      test_cases: ["tests/builtins_parity.rs::temporal_fixture_pins_the_recorded_ruby_baseline", "tests/builtins_parity.rs::recorded_temporal_ruby_vectors_match_rust", "tests/builtins_parity.rs::host_date_dependent_temporal_lexemes_are_named_rejections", "tests/values.rs::temporal_grammar_matches_the_recorded_ruby_forms", "tests/values.rs::temporal_invalid_lexemes_and_host_boundaries_are_named", "tests/values.rs::temporal_ruby_cast_outcomes_classify_nil_text_and_host_boundaries", "tests/temporal_parity.rs::generated_temporal_newtypes_expose_ruby_accessors_and_nil_cast_policy", "tests/parity.rs::replay_corpus", "tests/values.rs::duration_components_and_partial_values_match_ruby"]
+      commands: ["cargo test --locked --test builtins_parity", "cargo test --locked --features xml,toml,yaml --test parity replay_corpus", "cargo test --locked --features xml,toml,yaml --test temporal_parity", "cargo test --locked --test values", "cargo test --locked --features xml,toml,yaml --test parity_integrity"]
 
   - id: "type.email-address"
     area: "types"
@@ -135,47 +201,102 @@ features:
   - id: "type.g-day"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/g_day.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#partial-calendar"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/114"
-    scope: "Declared in the contract and LML vocabulary; generated models cast and serialize the wire text verbatim like Ruby G*.cast/serialize (invalid lexemes included), and valid_g_* mirrors the Ruby PATTERN across valid, invalid and timezone-bearing lexemes recorded in tests/builtins_parity.rs. Ruby G* types declare no pattern facet, so model validate reports nothing and Rust matches; pure-integer years whose Ruby JSON writer emits numbers are checked at the type level. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion_evidence has not been recorded yet."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated models echo the wire text verbatim like Ruby GDay.cast/serialize, mirror the Ruby GDay PATTERN as a Rust predicate, and expose Rust day/timezone/timezone_offset_minutes accessors that return None for invalid lexemes. Target profile: Ruby 4.0.10 (date 3.5.1), TZ=UTC on the pinned Ruby baseline. Ruby cast nil is a portable Rust error and becomes an omitted field on the ruby-native wire profile; host-date-dependent lexemes are named rejections and lexemes over Ruby's 128-character Date._parse limit are rejected. Recorded Ruby-derived vectors, valid? verdicts and JSON/XML/YAML/TOML/LML differential cases pass."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/temporal_codec.rs.txt", "src/executor/cast.rs", "src/codecs/mod.rs", "src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines:
+        ruby: "e8da9859c01dfe0634dd925493380293795aa9e3"
+        rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
+      corpus_cases: ["temporal-scalars/g_day-valid-json", "temporal-scalars/g_day-invalid-json", "temporal-scalars/g_day-valid-xml", "temporal-scalars/g_day-sample-json", "temporal-scalars/all-valid-json", "temporal-scalars/all-valid-xml", "temporal-scalars/all-valid-yaml", "temporal-scalars/all-valid-toml", "temporal-scalars/all-valid-lml", "temporal-scalars/all-offsets-json", "temporal-scalars/all-offsets-xml", "temporal-scalars/all-offsets-yaml", "temporal-scalars/all-offsets-toml", "temporal-scalars/all-offsets-lml"]
+      fixtures: ["tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/g_day.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/values.rs", "tests/parity.rs"]
+      test_cases: ["tests/builtins_parity.rs::temporal_fixture_pins_the_recorded_ruby_baseline", "tests/builtins_parity.rs::recorded_temporal_ruby_vectors_match_rust", "tests/builtins_parity.rs::host_date_dependent_temporal_lexemes_are_named_rejections", "tests/values.rs::temporal_grammar_matches_the_recorded_ruby_forms", "tests/values.rs::temporal_invalid_lexemes_and_host_boundaries_are_named", "tests/values.rs::temporal_ruby_cast_outcomes_classify_nil_text_and_host_boundaries", "tests/temporal_parity.rs::generated_temporal_newtypes_expose_ruby_accessors_and_nil_cast_policy", "tests/parity.rs::replay_corpus", "tests/values.rs::duration_components_and_partial_values_match_ruby"]
+      commands: ["cargo test --locked --test builtins_parity", "cargo test --locked --features xml,toml,yaml --test parity replay_corpus", "cargo test --locked --features xml,toml,yaml --test temporal_parity", "cargo test --locked --test values", "cargo test --locked --features xml,toml,yaml --test parity_integrity"]
 
   - id: "type.g-month"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/g_month.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#partial-calendar"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/114"
-    scope: "Declared in the contract and LML vocabulary; generated models cast and serialize the wire text verbatim like Ruby G*.cast/serialize (invalid lexemes included), and valid_g_* mirrors the Ruby PATTERN across valid, invalid and timezone-bearing lexemes recorded in tests/builtins_parity.rs. Ruby G* types declare no pattern facet, so model validate reports nothing and Rust matches; pure-integer years whose Ruby JSON writer emits numbers are checked at the type level. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion_evidence has not been recorded yet."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated models echo the wire text verbatim like Ruby GMonth.cast/serialize, mirror the Ruby GMonth PATTERN as a Rust predicate, and expose Rust month/timezone/timezone_offset_minutes accessors that return None for invalid lexemes. Target profile: Ruby 4.0.10 (date 3.5.1), TZ=UTC on the pinned Ruby baseline. Ruby cast nil is a portable Rust error and becomes an omitted field on the ruby-native wire profile; host-date-dependent lexemes are named rejections and lexemes over Ruby's 128-character Date._parse limit are rejected. Recorded Ruby-derived vectors, valid? verdicts and JSON/XML/YAML/TOML/LML differential cases pass."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/temporal_codec.rs.txt", "src/executor/cast.rs", "src/codecs/mod.rs", "src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines:
+        ruby: "e8da9859c01dfe0634dd925493380293795aa9e3"
+        rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
+      corpus_cases: ["temporal-scalars/g_month-valid-json", "temporal-scalars/g_month-invalid-json", "temporal-scalars/g_month-valid-xml", "temporal-scalars/g_month-sample-json", "temporal-scalars/all-valid-json", "temporal-scalars/all-valid-xml", "temporal-scalars/all-valid-yaml", "temporal-scalars/all-valid-toml", "temporal-scalars/all-valid-lml", "temporal-scalars/all-offsets-json", "temporal-scalars/all-offsets-xml", "temporal-scalars/all-offsets-yaml", "temporal-scalars/all-offsets-toml", "temporal-scalars/all-offsets-lml"]
+      fixtures: ["tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/g_month.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/values.rs", "tests/parity.rs"]
+      test_cases: ["tests/builtins_parity.rs::temporal_fixture_pins_the_recorded_ruby_baseline", "tests/builtins_parity.rs::recorded_temporal_ruby_vectors_match_rust", "tests/builtins_parity.rs::host_date_dependent_temporal_lexemes_are_named_rejections", "tests/values.rs::temporal_grammar_matches_the_recorded_ruby_forms", "tests/values.rs::temporal_invalid_lexemes_and_host_boundaries_are_named", "tests/values.rs::temporal_ruby_cast_outcomes_classify_nil_text_and_host_boundaries", "tests/temporal_parity.rs::generated_temporal_newtypes_expose_ruby_accessors_and_nil_cast_policy", "tests/parity.rs::replay_corpus", "tests/values.rs::duration_components_and_partial_values_match_ruby"]
+      commands: ["cargo test --locked --test builtins_parity", "cargo test --locked --features xml,toml,yaml --test parity replay_corpus", "cargo test --locked --features xml,toml,yaml --test temporal_parity", "cargo test --locked --test values", "cargo test --locked --features xml,toml,yaml --test parity_integrity"]
 
   - id: "type.g-month-day"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/g_month_day.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#partial-calendar"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/114"
-    scope: "Declared in the contract and LML vocabulary; generated models cast and serialize the wire text verbatim like Ruby G*.cast/serialize (invalid lexemes included), and valid_g_* mirrors the Ruby PATTERN across valid, invalid and timezone-bearing lexemes recorded in tests/builtins_parity.rs. Ruby G* types declare no pattern facet, so model validate reports nothing and Rust matches; pure-integer years whose Ruby JSON writer emits numbers are checked at the type level. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion_evidence has not been recorded yet."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated models echo the wire text verbatim like Ruby GMonthDay.cast/serialize, mirror the Ruby GMonthDay PATTERN as a Rust predicate, and expose Rust month/day/timezone/timezone_offset_minutes accessors that return None for invalid lexemes. Target profile: Ruby 4.0.10 (date 3.5.1), TZ=UTC on the pinned Ruby baseline. Ruby cast nil is a portable Rust error and becomes an omitted field on the ruby-native wire profile; host-date-dependent lexemes are named rejections and lexemes over Ruby's 128-character Date._parse limit are rejected. Recorded Ruby-derived vectors, valid? verdicts and JSON/XML/YAML/TOML/LML differential cases pass."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/temporal_codec.rs.txt", "src/executor/cast.rs", "src/codecs/mod.rs", "src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines:
+        ruby: "e8da9859c01dfe0634dd925493380293795aa9e3"
+        rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
+      corpus_cases: ["temporal-scalars/g_month_day-valid-json", "temporal-scalars/g_month_day-invalid-json", "temporal-scalars/g_month_day-valid-xml", "temporal-scalars/g_month_day-sample-json", "temporal-scalars/all-valid-json", "temporal-scalars/all-valid-xml", "temporal-scalars/all-valid-yaml", "temporal-scalars/all-valid-toml", "temporal-scalars/all-valid-lml", "temporal-scalars/all-offsets-json", "temporal-scalars/all-offsets-xml", "temporal-scalars/all-offsets-yaml", "temporal-scalars/all-offsets-toml", "temporal-scalars/all-offsets-lml"]
+      fixtures: ["tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/g_month_day.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/values.rs", "tests/parity.rs"]
+      test_cases: ["tests/builtins_parity.rs::temporal_fixture_pins_the_recorded_ruby_baseline", "tests/builtins_parity.rs::recorded_temporal_ruby_vectors_match_rust", "tests/builtins_parity.rs::host_date_dependent_temporal_lexemes_are_named_rejections", "tests/values.rs::temporal_grammar_matches_the_recorded_ruby_forms", "tests/values.rs::temporal_invalid_lexemes_and_host_boundaries_are_named", "tests/values.rs::temporal_ruby_cast_outcomes_classify_nil_text_and_host_boundaries", "tests/temporal_parity.rs::generated_temporal_newtypes_expose_ruby_accessors_and_nil_cast_policy", "tests/parity.rs::replay_corpus", "tests/values.rs::duration_components_and_partial_values_match_ruby"]
+      commands: ["cargo test --locked --test builtins_parity", "cargo test --locked --features xml,toml,yaml --test parity replay_corpus", "cargo test --locked --features xml,toml,yaml --test temporal_parity", "cargo test --locked --test values", "cargo test --locked --features xml,toml,yaml --test parity_integrity"]
 
   - id: "type.g-year"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/g_year.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#partial-calendar"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/114"
-    scope: "Declared in the contract and LML vocabulary; generated models cast and serialize the wire text verbatim like Ruby G*.cast/serialize (invalid lexemes included), and valid_g_* mirrors the Ruby PATTERN across valid, invalid and timezone-bearing lexemes recorded in tests/builtins_parity.rs. Ruby G* types declare no pattern facet, so model validate reports nothing and Rust matches; pure-integer years whose Ruby JSON writer emits numbers are checked at the type level. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion_evidence has not been recorded yet."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated models echo the wire text verbatim like Ruby GYear.cast/serialize, mirror the Ruby GYear PATTERN as a Rust predicate, and expose Rust year/timezone/timezone_offset_minutes accessors that return None for invalid lexemes (years are i64). Target profile: Ruby 4.0.10 (date 3.5.1), TZ=UTC on the pinned Ruby baseline. Ruby cast nil is a portable Rust error and becomes an omitted field on the ruby-native wire profile; host-date-dependent lexemes are named rejections and lexemes over Ruby's 128-character Date._parse limit are rejected. Recorded Ruby-derived vectors, valid? verdicts and JSON/XML/YAML/TOML/LML differential cases pass."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/temporal_codec.rs.txt", "src/executor/cast.rs", "src/codecs/mod.rs", "src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines:
+        ruby: "e8da9859c01dfe0634dd925493380293795aa9e3"
+        rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
+      corpus_cases: ["temporal-scalars/g_year-valid-json", "temporal-scalars/g_year-invalid-json", "temporal-scalars/g_year-valid-xml", "temporal-scalars/g_year-sample-json", "temporal-scalars/all-valid-json", "temporal-scalars/all-valid-xml", "temporal-scalars/all-valid-yaml", "temporal-scalars/all-valid-toml", "temporal-scalars/all-valid-lml", "temporal-scalars/all-offsets-json", "temporal-scalars/all-offsets-xml", "temporal-scalars/all-offsets-yaml", "temporal-scalars/all-offsets-toml", "temporal-scalars/all-offsets-lml"]
+      fixtures: ["tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/g_year.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/values.rs", "tests/parity.rs"]
+      test_cases: ["tests/builtins_parity.rs::temporal_fixture_pins_the_recorded_ruby_baseline", "tests/builtins_parity.rs::recorded_temporal_ruby_vectors_match_rust", "tests/builtins_parity.rs::host_date_dependent_temporal_lexemes_are_named_rejections", "tests/values.rs::temporal_grammar_matches_the_recorded_ruby_forms", "tests/values.rs::temporal_invalid_lexemes_and_host_boundaries_are_named", "tests/values.rs::temporal_ruby_cast_outcomes_classify_nil_text_and_host_boundaries", "tests/temporal_parity.rs::generated_temporal_newtypes_expose_ruby_accessors_and_nil_cast_policy", "tests/parity.rs::replay_corpus", "tests/values.rs::duration_components_and_partial_values_match_ruby"]
+      commands: ["cargo test --locked --test builtins_parity", "cargo test --locked --features xml,toml,yaml --test parity replay_corpus", "cargo test --locked --features xml,toml,yaml --test temporal_parity", "cargo test --locked --test values", "cargo test --locked --features xml,toml,yaml --test parity_integrity"]
 
   - id: "type.g-year-month"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/g_year_month.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#partial-calendar"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/114"
-    scope: "Declared in the contract and LML vocabulary; generated models cast and serialize the wire text verbatim like Ruby G*.cast/serialize (invalid lexemes included), and valid_g_* mirrors the Ruby PATTERN across valid, invalid and timezone-bearing lexemes recorded in tests/builtins_parity.rs. Ruby G* types declare no pattern facet, so model validate reports nothing and Rust matches; pure-integer years whose Ruby JSON writer emits numbers are checked at the type level. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion_evidence has not been recorded yet."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated models echo the wire text verbatim like Ruby GYearMonth.cast/serialize, mirror the Ruby GYearMonth PATTERN as a Rust predicate, and expose Rust year/month/timezone/timezone_offset_minutes accessors that return None for invalid lexemes. Target profile: Ruby 4.0.10 (date 3.5.1), TZ=UTC on the pinned Ruby baseline. Ruby cast nil is a portable Rust error and becomes an omitted field on the ruby-native wire profile; host-date-dependent lexemes are named rejections and lexemes over Ruby's 128-character Date._parse limit are rejected. Recorded Ruby-derived vectors, valid? verdicts and JSON/XML/YAML/TOML/LML differential cases pass."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/temporal_codec.rs.txt", "src/executor/cast.rs", "src/codecs/mod.rs", "src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines:
+        ruby: "e8da9859c01dfe0634dd925493380293795aa9e3"
+        rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
+      corpus_cases: ["temporal-scalars/g_year_month-valid-json", "temporal-scalars/g_year_month-invalid-json", "temporal-scalars/g_year_month-valid-xml", "temporal-scalars/g_year_month-sample-json", "temporal-scalars/all-valid-json", "temporal-scalars/all-valid-xml", "temporal-scalars/all-valid-yaml", "temporal-scalars/all-valid-toml", "temporal-scalars/all-valid-lml", "temporal-scalars/all-offsets-json", "temporal-scalars/all-offsets-xml", "temporal-scalars/all-offsets-yaml", "temporal-scalars/all-offsets-toml", "temporal-scalars/all-offsets-lml"]
+      fixtures: ["tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/g_year_month.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/values.rs", "tests/parity.rs"]
+      test_cases: ["tests/builtins_parity.rs::temporal_fixture_pins_the_recorded_ruby_baseline", "tests/builtins_parity.rs::recorded_temporal_ruby_vectors_match_rust", "tests/builtins_parity.rs::host_date_dependent_temporal_lexemes_are_named_rejections", "tests/values.rs::temporal_grammar_matches_the_recorded_ruby_forms", "tests/values.rs::temporal_invalid_lexemes_and_host_boundaries_are_named", "tests/values.rs::temporal_ruby_cast_outcomes_classify_nil_text_and_host_boundaries", "tests/temporal_parity.rs::generated_temporal_newtypes_expose_ruby_accessors_and_nil_cast_policy", "tests/parity.rs::replay_corpus", "tests/values.rs::duration_components_and_partial_values_match_ruby"]
+      commands: ["cargo test --locked --test builtins_parity", "cargo test --locked --features xml,toml,yaml --test parity replay_corpus", "cargo test --locked --features xml,toml,yaml --test temporal_parity", "cargo test --locked --test values", "cargo test --locked --features xml,toml,yaml --test parity_integrity"]
 
   - id: "type.hash"
     area: "types"
@@ -315,20 +436,42 @@ features:
   - id: "type.time"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/time.rb", "spec/lutaml/model/type/time_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#calendar"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/113"
-    scope: "Generated models mirror Ruby Time.parse/iso8601 on recorded full date-time forms: Z/z and -00:00 render as Z while +00:00 and no-zone text (recorded TZ=UTC) render +00:00, fixed offsets normalize (+08:60 -> +09:00) and reject >=24h, fractions keep six digits for UTC and trim trailing 000 for numeric offsets, lenient day normalization accepts day 1-31, and second 60 / hour 24:00:00 carry. Recorded baseline vectors pass tests/builtins_parity.rs and the JSON/XML builtin-scalars cases. Remaining: Ruby time-only inputs depend on the host date (Rust passes the lexical text through unchanged); no-zone inputs depend on the Ruby host timezone (the recorded profile pins UTC); promotion_evidence has not been recorded yet."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated models emit a Ruby-compatible time newtype mirroring Ruby Time.parse/Time#iso8601 on the recorded TZ=UTC host profile: Z/z/-00:00 UTC versus fixed-offset (+00:00) rendering, RFC822/military and named zone offsets, local-UTC fallback for unknown zones, lenient day normalization, hour-24 00:00:00 carry, second-60 carry, offset application before validation, and iso8601(6) fraction rules (UTC keeps six digits, numeric offsets trim trailing 000). Ruby Time.cast(Integer) is refused as a named host-date boundary in key-value codecs; TOML and LML serialize Ruby's Time object projection derived from the canonical wire. Target profile: Ruby 4.0.10 (date 3.5.1), TZ=UTC on the pinned Ruby baseline. Ruby cast nil is a portable Rust error and becomes an omitted field on the ruby-native wire profile; host-date-dependent lexemes are named rejections and lexemes over Ruby's 128-character Date._parse limit are rejected. No-zone/unknown-zone inputs assume the recorded UTC host profile; time-only inputs depend on the host date and are named rejections. Recorded Ruby-derived vectors and JSON/XML/YAML/TOML/LML differential cases pass."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/temporal_codec.rs.txt", "src/executor/cast.rs", "src/codecs/mod.rs", "src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines:
+        ruby: "e8da9859c01dfe0634dd925493380293795aa9e3"
+        rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
+      corpus_cases: ["temporal-scalars/time-valid-json", "temporal-scalars/time-invalid-json", "temporal-scalars/time-valid-xml", "temporal-scalars/time-sample-json", "temporal-scalars/time-invalid-xml", "temporal-scalars/all-valid-json", "temporal-scalars/all-valid-xml", "temporal-scalars/all-valid-yaml", "temporal-scalars/all-valid-toml", "temporal-scalars/all-valid-lml", "temporal-scalars/all-offsets-json", "temporal-scalars/all-offsets-xml", "temporal-scalars/all-offsets-yaml", "temporal-scalars/all-offsets-toml", "temporal-scalars/all-offsets-lml", "temporal-scalars/cast-nil-json", "temporal-scalars/cast-nil-xml", "temporal-scalars/cast-nil-toml", "temporal-scalars/cast-nil-lml", "temporal-scalars/time-fraction-json", "temporal-scalars/time-fraction-xml", "temporal-scalars/time-fraction-yaml", "temporal-scalars/time-fraction-toml", "temporal-scalars/time-fraction-lml"]
+      fixtures: ["tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/time.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/values.rs", "tests/parity.rs"]
+      test_cases: ["tests/builtins_parity.rs::temporal_fixture_pins_the_recorded_ruby_baseline", "tests/builtins_parity.rs::recorded_temporal_ruby_vectors_match_rust", "tests/builtins_parity.rs::host_date_dependent_temporal_lexemes_are_named_rejections", "tests/values.rs::temporal_grammar_matches_the_recorded_ruby_forms", "tests/values.rs::temporal_invalid_lexemes_and_host_boundaries_are_named", "tests/values.rs::temporal_ruby_cast_outcomes_classify_nil_text_and_host_boundaries", "tests/temporal_parity.rs::generated_temporal_newtypes_expose_ruby_accessors_and_nil_cast_policy", "tests/parity.rs::replay_corpus"]
+      commands: ["cargo test --locked --test builtins_parity", "cargo test --locked --features xml,toml,yaml --test parity replay_corpus", "cargo test --locked --features xml,toml,yaml --test temporal_parity", "cargo test --locked --test values", "cargo test --locked --features xml,toml,yaml --test parity_integrity"]
 
   - id: "type.time-without-date"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/time_without_date.rb", "spec/lutaml/model/type/time_without_date_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#calendar"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/113"
-    scope: "Generated models mirror Ruby TimeWithoutDate.parse_time/serialize: time-only hours >=24 reject, date-time hour 24:00:00 carries to 00:00:00, second 60 carries, fractions are dropped from output, dates accept day 1-31 with lenient normalization, and offsets validate then drop from output. parity/person-scalars-json and recorded valid/invalid builtin-scalars JSON/XML cases pass; tests/builtins_parity.rs matches every recorded Ruby cast verdict. Remaining: promotion_evidence has not been recorded yet."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated models emit a Ruby-compatible time_without_date newtype mirroring Ruby TimeWithoutDate.parse_time/serialize: neutral 0001-01-01 date, time-only lexemes (deterministic), leading hour>=24 rejection, second-60 carry, hour-24 carry, lenient day normalization, offset validation followed by wire drop of fraction/offset, and HH:MM:SS rendering. Target profile: Ruby 4.0.10 (date 3.5.1), TZ=UTC on the pinned Ruby baseline. Ruby cast nil is a portable Rust error and becomes an omitted field on the ruby-native wire profile; host-date-dependent lexemes are named rejections and lexemes over Ruby's 128-character Date._parse limit are rejected. Host-clock-dependent lexemes (only a second fragment, where Ruby fills hour/minute from the current clock) and yday-366-without-year are named rejections. TOML and LML Ruby Time-object projections cover offset/subsecond-free lexemes; subsecond/offset lexemes are a recorded representation boundary because the lutaml wire drops that Time state. Recorded Ruby-derived vectors and JSON/XML/YAML/TOML/LML differential cases pass."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/temporal_codec.rs.txt", "src/executor/cast.rs", "src/codecs/mod.rs", "src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines:
+        ruby: "e8da9859c01dfe0634dd925493380293795aa9e3"
+        rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
+      corpus_cases: ["temporal-scalars/time_without_date-valid-json", "temporal-scalars/time_without_date-invalid-json", "temporal-scalars/time_without_date-valid-xml", "temporal-scalars/time_without_date-sample-json", "temporal-scalars/time_without_date-invalid-xml", "temporal-scalars/all-valid-json", "temporal-scalars/all-valid-xml", "temporal-scalars/all-valid-yaml", "temporal-scalars/all-valid-toml", "temporal-scalars/all-valid-lml", "temporal-scalars/all-offsets-json", "temporal-scalars/all-offsets-xml", "temporal-scalars/all-offsets-yaml", "temporal-scalars/all-offsets-toml", "temporal-scalars/all-offsets-lml", "temporal-scalars/cast-nil-json", "temporal-scalars/cast-nil-xml", "temporal-scalars/cast-nil-toml", "temporal-scalars/cast-nil-lml", "temporal-scalars/time-fraction-json", "temporal-scalars/time-fraction-xml", "temporal-scalars/time-fraction-yaml", "temporal-scalars/time-fraction-toml", "temporal-scalars/time-fraction-lml"]
+      fixtures: ["tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/time_without_date.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/values.rs", "tests/parity.rs"]
+      test_cases: ["tests/builtins_parity.rs::temporal_fixture_pins_the_recorded_ruby_baseline", "tests/builtins_parity.rs::recorded_temporal_ruby_vectors_match_rust", "tests/builtins_parity.rs::host_date_dependent_temporal_lexemes_are_named_rejections", "tests/values.rs::temporal_grammar_matches_the_recorded_ruby_forms", "tests/values.rs::temporal_invalid_lexemes_and_host_boundaries_are_named", "tests/values.rs::temporal_ruby_cast_outcomes_classify_nil_text_and_host_boundaries", "tests/temporal_parity.rs::generated_temporal_newtypes_expose_ruby_accessors_and_nil_cast_policy", "tests/parity.rs::replay_corpus", "tests/builtins_parity.rs::format_representation_boundaries_are_recorded_for_time_without_date"]
+      commands: ["cargo test --locked --test builtins_parity", "cargo test --locked --features xml,toml,yaml --test parity replay_corpus", "cargo test --locked --features xml,toml,yaml --test temporal_parity", "cargo test --locked --test values", "cargo test --locked --features xml,toml,yaml --test parity_integrity"]
 
   - id: "type.token"
     area: "types"
@@ -387,11 +530,22 @@ features:
   - id: "type.year-month-duration"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/year_month_duration.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#durations"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/115"
-    scope: "Generated models echo the wire text like Ruby cast/serialize, and valid_* mirrors the Ruby subtype PATTERN across recorded valid/invalid lexemes; Ruby declares no pattern facet so model validate reports nothing (Rust matches). Recorded JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded cast and valid? verdict. Remaining: promotion_evidence has not been recorded yet."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated models echo the wire text verbatim like Ruby Duration.cast/serialize, mirror the Ruby YearMonthDuration.valid? PATTERN as a Rust predicate, and expose the inherited Duration component readers. Target profile: Ruby 4.0.10 (date 3.5.1), TZ=UTC on the pinned Ruby baseline. Ruby cast nil is a portable Rust error and becomes an omitted field on the ruby-native wire profile; host-date-dependent lexemes are named rejections and lexemes over Ruby's 128-character Date._parse limit are rejected. Recorded Ruby-derived vectors, valid? verdicts and JSON/XML/YAML/TOML/LML differential cases pass."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/temporal_codec.rs.txt", "src/executor/cast.rs", "src/codecs/mod.rs", "src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines:
+        ruby: "e8da9859c01dfe0634dd925493380293795aa9e3"
+        rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
+      corpus_cases: ["temporal-scalars/year_month_duration-valid-json", "temporal-scalars/year_month_duration-invalid-json", "temporal-scalars/year_month_duration-valid-xml", "temporal-scalars/year_month_duration-sample-json", "temporal-scalars/all-valid-json", "temporal-scalars/all-valid-xml", "temporal-scalars/all-valid-yaml", "temporal-scalars/all-valid-toml", "temporal-scalars/all-valid-lml", "temporal-scalars/all-offsets-json", "temporal-scalars/all-offsets-xml", "temporal-scalars/all-offsets-yaml", "temporal-scalars/all-offsets-toml", "temporal-scalars/all-offsets-lml"]
+      fixtures: ["tests/fixtures/temporal_scalars_corpus.json", "tests/fixtures/temporal_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/year_month_duration.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/builtins_parity.rs", "tests/temporal_parity.rs", "tests/values.rs", "tests/parity.rs"]
+      test_cases: ["tests/builtins_parity.rs::temporal_fixture_pins_the_recorded_ruby_baseline", "tests/builtins_parity.rs::recorded_temporal_ruby_vectors_match_rust", "tests/builtins_parity.rs::host_date_dependent_temporal_lexemes_are_named_rejections", "tests/values.rs::temporal_grammar_matches_the_recorded_ruby_forms", "tests/values.rs::temporal_invalid_lexemes_and_host_boundaries_are_named", "tests/values.rs::temporal_ruby_cast_outcomes_classify_nil_text_and_host_boundaries", "tests/temporal_parity.rs::generated_temporal_newtypes_expose_ruby_accessors_and_nil_cast_policy", "tests/parity.rs::replay_corpus", "tests/values.rs::duration_components_and_partial_values_match_ruby"]
+      commands: ["cargo test --locked --test builtins_parity", "cargo test --locked --features xml,toml,yaml --test parity replay_corpus", "cargo test --locked --features xml,toml,yaml --test temporal_parity", "cargo test --locked --test values", "cargo test --locked --features xml,toml,yaml --test parity_integrity"]
 
   - id: "collections"
     area: "collections"

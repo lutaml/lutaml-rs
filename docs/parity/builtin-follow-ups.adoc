@@ -8,29 +8,29 @@ Each card maps to one tracking issue for the capability.
 [[calendar]]
 == Calendar and clock codecs
 
-Status:: Open
+Status:: Closed
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/113
 Feature IDs:: type.date, type.date-time, type.date-with-timezone, type.date-time-with-timezone, type.time, type.time-without-date
 Done when:: Match Ruby calendar validation, offsets, fractional seconds and wire rendering. Make the existing PersonScalars JSON case pass and add timezone boundary cases.
-Recorded evidence:: `tests/fixtures/builtin_scalars_corpus.json` (Ruby baseline `e8da9859`, UTC) replays valid, invalid-cast and timezone-boundary lexemes through the `builtin-scalars` package in `tests/parity.rs` (JSON and XML); `tests/builtins_parity.rs` compares every recorded Ruby cast/serialize verdict with the Rust codec. Remaining: Ruby cast-nil omits the field while Rust rejects; Ruby Date.parse/Time.parse grammar outside the recorded forms; Ruby Time time-only/host-timezone inputs.
+Recorded evidence:: `tests/fixtures/builtin_scalars_corpus.json` and `tests/fixtures/temporal_scalars_corpus.json` (Ruby baseline `e8da9859`, Ruby 4.0.10/date 3.5.1, UTC) record valid, invalid-cast, grammar, zone and timezone-boundary lexemes; the `builtin-scalars` and `temporal-scalars` packages replay JSON/XML/YAML/TOML/LML cases in `tests/parity.rs`, and `tests/builtins_parity.rs` plus `tests/values.rs` compare every recorded Ruby cast/serialize/valid? verdict with the Rust codec. Host-date-dependent lexemes are recorded boundaries with named Rust rejections; nil cast omits the field on the ruby-native wire profile. Promoted 2027-01-01.
 
 [[partial-calendar]]
 == Partial calendar codecs
 
-Status:: Open
+Status:: Closed
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/114
 Feature IDs:: type.g-day, type.g-month, type.g-month-day, type.g-year, type.g-year-month
 Done when:: Declare the partial calendar builtins and compare valid, invalid and timezone-bearing lexemes with Ruby.
-Recorded evidence:: `tests/fixtures/builtin_scalars_corpus.json` records valid, invalid and timezone-bearing lexemes with Ruby `valid?` verdicts and JSON/XML round trips (including invalid text, which Ruby casts verbatim); the `builtin-scalars` package in `tests/parity.rs` and `tests/builtins_parity.rs` replay them.
+Recorded evidence:: `tests/fixtures/builtin_scalars_corpus.json` and `tests/fixtures/temporal_scalars_corpus.json` record valid, invalid and timezone-bearing lexemes with Ruby `valid?` verdicts, Rust component/timezone accessors and JSON/XML/YAML/TOML/LML round trips (invalid text casts verbatim); the `builtin-scalars`/`temporal-scalars` packages in `tests/parity.rs`, `tests/builtins_parity.rs` and `tests/temporal_parity.rs` replay them. Promoted 2027-01-01.
 
 [[durations]]
 == Duration codecs
 
-Status:: Open
+Status:: Closed
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/115
 Feature IDs:: type.duration, type.day-time-duration, type.year-month-duration
 Done when:: Match duration component syntax, subtype restrictions and Ruby round trips.
-Recorded evidence:: `tests/fixtures/builtin_scalars_corpus.json` records base and subtype durations with Ruby cast/serialize and subtype `valid?` verdicts; JSON/XML wrap cases replay through `tests/parity.rs` and predicates through `tests/builtins_parity.rs`. Remaining: Ruby Duration component accessors are not modeled in Rust.
+Recorded evidence:: `tests/fixtures/builtin_scalars_corpus.json` and `tests/fixtures/temporal_scalars_corpus.json` record base and subtype durations with Ruby cast/serialize, subtype `valid?` verdicts and Duration component readers; JSON/XML/YAML/TOML/LML cases replay through `tests/parity.rs`, predicates and component readers through `tests/builtins_parity.rs`, `tests/values.rs` and `tests/temporal_parity.rs`. Promoted 2027-01-01.
 
 [[binary]]
 == Binary codecs

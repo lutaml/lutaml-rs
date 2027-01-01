@@ -79,6 +79,7 @@ pub(super) fn ns_lit(ns: &Ns) -> String {
 pub(super) enum Kind {
     Str,
     Temporal,
+    Clock,
     Bool,
     Int,
     Decimal,
@@ -91,6 +92,7 @@ impl Kind {
         let n = match self {
             Self::Str => "Str",
             Self::Temporal => "Temporal",
+            Self::Clock => "Clock",
             Self::Bool => "Bool",
             Self::Int => "Int",
             Self::Decimal => "Decimal",
@@ -257,8 +259,6 @@ fn scalar_kind(
             | BuiltinType::Email
             | BuiltinType::Hostname
             | BuiltinType::Ip
-            | BuiltinType::Time
-            | BuiltinType::TimeWithoutDate
             | BuiltinType::Duration
             | BuiltinType::EmailAddress
             | BuiltinType::IpV4Address
@@ -282,6 +282,7 @@ fn scalar_kind(
             | BuiltinType::DateWithTimezone
             | BuiltinType::DateTime
             | BuiltinType::DateTimeWithTimezone => Kind::Temporal,
+            BuiltinType::Time | BuiltinType::TimeWithoutDate => Kind::Clock,
             BuiltinType::Boolean => Kind::Bool,
             BuiltinType::Integer
             | BuiltinType::PositiveInteger

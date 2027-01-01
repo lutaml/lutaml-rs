@@ -1,0 +1,4768 @@
+// Shared temporal codec: Ruby lutaml v0.12.73 cast/serialize semantics
+// (Ruby 4.0.10, date 3.5.1, host timezone profile UTC).
+//
+// Included verbatim by `src/values/lexical.rs` and emitted into generated
+// `models.rs` so the executor and generated newtypes share one lexical
+// implementation. Only `std` is used; generated models stay standalone.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CastFailure {
+    /// Ruby `cast` rescues ArgumentError and returns nil.
+    Nil,
+    /// Ruby would fill a missing leading date component from the current host
+    /// date; the lexeme is not portable without that host state.
+    HostDate,
+}
+
+impl CastFailure {
+    pub fn detail(self) -> &'static str {
+        match self {
+            Self::Nil => "invalid date/time lexeme",
+            Self::HostDate => "host-date-dependent date lexeme (Ruby fills the current date)",
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Arbitrary-size year: Ruby Integer years are not bounded by i64.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BigYear {
+    negative: bool,
+    digits: String,
+}
+
+impl BigYear {
+    fn from_parts(negative: bool, digits: &str) -> Self {
+        let trimmed = digits.trim_start_matches('0');
+        let digits = if trimmed.is_empty() {
+            "0".to_string()
+        } else {
+            trimmed.to_string()
+        };
+        let negative = negative && digits != "0";
+        Self { negative, digits }
+    }
+
+    fn from_i64(value: i64) -> Self {
+        let negative = value < 0;
+        let digits = value.unsigned_abs().to_string();
+        Self::from_parts(negative, &digits)
+    }
+
+    fn parse_signed(text: &str) -> Option<Self> {
+        let (negative, rest) = match text.as_bytes().first() {
+            Some(b'-') => (true, &text[1..]),
+            Some(b'+') => (false, &text[1..]),
+            _ => (false, text),
+        };
+        if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        Some(Self::from_parts(negative, rest))
+    }
+
+    fn parse_unsigned_digits(digits: &str) -> Self {
+        Self::from_parts(false, digits)
+    }
+
+    fn is_zero(&self) -> bool {
+        self.digits == "0"
+    }
+
+    fn to_i64(&self) -> Option<i64> {
+        let mut text = String::new();
+        if self.negative {
+            text.push('-');
+        }
+        text.push_str(&self.digits);
+        text.parse::<i64>().ok()
+    }
+
+    fn cmp_big(&self, other: &Self) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        if self.negative != other.negative {
+            return if self.negative {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            };
+        }
+        let mag = cmp_mag(&self.digits, &other.digits);
+        if self.negative {
+            mag.reverse()
+        } else {
+            mag
+        }
+    }
+
+    fn cmp_i64(&self, value: i64) -> std::cmp::Ordering {
+        self.cmp_big(&Self::from_i64(value))
+    }
+
+    fn add_i64(&self, delta: i64) -> Self {
+        if delta == 0 {
+            return self.clone();
+        }
+        let other = Self::from_i64(delta);
+        if self.negative == other.negative {
+            let digits = add_mag(&self.digits, &other.digits);
+            Self::from_parts(self.negative, &digits)
+        } else {
+            match cmp_mag(&self.digits, &other.digits) {
+                std::cmp::Ordering::Equal => Self::from_i64(0),
+                std::cmp::Ordering::Greater => {
+                    let digits = sub_mag(&self.digits, &other.digits);
+                    Self::from_parts(self.negative, &digits)
+                }
+                std::cmp::Ordering::Less => {
+                    let digits = sub_mag(&other.digits, &self.digits);
+                    Self::from_parts(other.negative, &digits)
+                }
+            }
+        }
+    }
+
+    /// `-year + 1`, used by Ruby's `_bc` year rewrite.
+    fn negate_plus_one(&self) -> Self {
+        let negated = Self {
+            negative: !self.negative && !self.is_zero(),
+            digits: self.digits.clone(),
+        };
+        negated.add_i64(1)
+    }
+
+    /// Digits modulo `modulus` (abs value; zero tests only need divisibility).
+    fn mod_u32(&self, modulus: u32) -> u32 {
+        let mut value = 0u32;
+        for byte in self.digits.bytes() {
+            value = (value * 10 + u32::from(byte - b'0')) % modulus;
+        }
+        value
+    }
+
+    fn in_0_99(&self) -> Option<i64> {
+        if self.negative || self.digits.len() > 2 {
+            return None;
+        }
+        self.digits.parse::<i64>().ok()
+    }
+
+    /// Ruby default `comp = true`: 69..99 -> 1900+, 0..68 -> 2000+.
+    fn expand_two_digit(&self) -> Self {
+        match self.in_0_99() {
+            Some(value) if value >= 69 => self.add_i64(1900),
+            Some(_) => self.add_i64(2000),
+            None => self.clone(),
+        }
+    }
+
+    fn render(&self) -> String {
+        let mut padded = self.digits.clone();
+        while padded.len() < 4 {
+            padded.insert(0, '0');
+        }
+        if self.negative {
+            format!("-{padded}")
+        } else {
+            padded
+        }
+    }
+}
+
+fn cmp_mag(a: &str, b: &str) -> std::cmp::Ordering {
+    a.len().cmp(&b.len()).then_with(|| a.cmp(b))
+}
+
+fn add_mag(a: &str, b: &str) -> String {
+    let mut out = Vec::new();
+    let mut ai = a.bytes().rev();
+    let mut bi = b.bytes().rev();
+    let mut carry = 0u8;
+    loop {
+        let x = ai.next().map(|c| c - b'0');
+        let y = bi.next().map(|c| c - b'0');
+        if x.is_none() && y.is_none() && carry == 0 {
+            break;
+        }
+        let sum = x.unwrap_or(0) + y.unwrap_or(0) + carry;
+        out.push(b'0' + sum % 10);
+        carry = sum / 10;
+    }
+    out.reverse();
+    String::from_utf8(out).expect("ascii digits")
+}
+
+fn sub_mag(a: &str, b: &str) -> String {
+    let mut out = Vec::new();
+    let mut ai = a.bytes().rev();
+    let mut bi = b.bytes().rev();
+    let mut borrow = 0i16;
+    loop {
+        let x = ai.next().map(|c| i16::from(c - b'0'));
+        if x.is_none() {
+            break;
+        }
+        let y = bi.next().map(|c| i16::from(c - b'0')).unwrap_or(0);
+        let mut value = x.unwrap() - y - borrow;
+        if value < 0 {
+            value += 10;
+            borrow = 1;
+        } else {
+            borrow = 0;
+        }
+        out.push(b'0' + value as u8);
+    }
+    while out.len() > 1 && out.last() == Some(&b'0') {
+        out.pop();
+    }
+    out.reverse();
+    String::from_utf8(out).expect("ascii digits")
+}
+
+// ---------------------------------------------------------------------------
+// Calendar helpers (Italy reform: Julian before 1582-10-15, Gregorian after,
+// 1582-10-05..14 did not exist).
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Ymd {
+    year: BigYear,
+    month: u32,
+    day: u32,
+}
+
+impl Ymd {
+    fn new(year: BigYear, month: u32, day: u32) -> Self {
+        Self { year, month, day }
+    }
+
+    fn render(&self) -> String {
+        format!(
+            "{}-{:02}-{:02}",
+            self.year.render(),
+            self.month,
+            self.day
+        )
+    }
+
+    fn is_1582(&self) -> bool {
+        self.year.cmp_i64(1582) == std::cmp::Ordering::Equal
+    }
+
+    /// True when this civil tuple lies in the Gregorian reform gap.
+    fn in_reform_gap(&self) -> bool {
+        self.is_1582() && self.month == 10 && (5..=14).contains(&self.day)
+    }
+
+    fn uses_julian(&self) -> bool {
+        match self.year.cmp_i64(1582) {
+            std::cmp::Ordering::Less => true,
+            std::cmp::Ordering::Greater => false,
+            std::cmp::Ordering::Equal => {
+                self.month < 10 || (self.month == 10 && self.day <= 4)
+            }
+        }
+    }
+
+    fn julian_leap(&self) -> bool {
+        self.year.mod_u32(4) == 0
+    }
+
+    fn gregorian_leap(&self) -> bool {
+        let m4 = self.year.mod_u32(4) == 0;
+        let m100 = self.year.mod_u32(100) == 0;
+        let m400 = self.year.mod_u32(400) == 0;
+        (m4 && !m100) || m400
+    }
+
+    fn leap(&self) -> bool {
+        if self.uses_julian() {
+            self.julian_leap()
+        } else {
+            self.gregorian_leap()
+        }
+    }
+
+    fn days_in_month(&self, month: u32) -> u32 {
+        match month {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 => {
+                if self.leap() {
+                    29
+                } else {
+                    28
+                }
+            }
+            _ => 0,
+        }
+    }
+
+    fn valid(&self) -> bool {
+        if !(1..=12).contains(&self.month) {
+            return false;
+        }
+        if self.in_reform_gap() {
+            return false;
+        }
+        self.day >= 1 && self.day <= self.days_in_month(self.month)
+    }
+
+    fn last_day_of_year(&self) -> u32 {
+        if self.is_1582() {
+            // Jan..Sep 273 + Oct 1..4 and 15..31 (21 days) + Nov 30 + Dec 31.
+            355
+        } else if self.leap() {
+            366
+        } else {
+            365
+        }
+    }
+
+    /// Add one day in the Italy calendar (skips the reform gap).
+    fn next_day(&self) -> Self {
+        if self.is_1582() && self.month == 10 && self.day == 4 {
+            return Self {
+                year: self.year.clone(),
+                month: 10,
+                day: 15,
+            };
+        }
+        if self.day < self.days_in_month(self.month) {
+            return Self {
+                year: self.year.clone(),
+                month: self.month,
+                day: self.day + 1,
+            };
+        }
+        if self.month < 12 {
+            Self {
+                year: self.year.clone(),
+                month: self.month + 1,
+                day: 1,
+            }
+        } else {
+            Self {
+                year: self.year.add_i64(1),
+                month: 1,
+                day: 1,
+            }
+        }
+    }
+
+    /// Add one day in the proleptic Gregorian calendar (Ruby `Time`).
+    fn next_day_gregorian(&self) -> Self {
+        let dim = gregorian_days_in_month(&self.year, self.month);
+        if self.day < dim {
+            return Self {
+                year: self.year.clone(),
+                month: self.month,
+                day: self.day + 1,
+            };
+        }
+        if self.month < 12 {
+            Self {
+                year: self.year.clone(),
+                month: self.month + 1,
+                day: 1,
+            }
+        } else {
+            Self {
+                year: self.year.add_i64(1),
+                month: 1,
+                day: 1,
+            }
+        }
+    }
+
+    fn prev_day_gregorian(&self) -> Self {
+        if self.day > 1 {
+            return Self {
+                year: self.year.clone(),
+                month: self.month,
+                day: self.day - 1,
+            };
+        }
+        if self.month > 1 {
+            let month = self.month - 1;
+            let day = gregorian_days_in_month(&self.year, month);
+            return Self {
+                year: self.year.clone(),
+                month,
+                day,
+            };
+        }
+        let year = self.year.add_i64(-1);
+        let day = gregorian_days_in_month(&year, 12);
+        Self {
+            year,
+            month: 12,
+            day,
+        }
+    }
+}
+
+fn gregorian_leap(year: &BigYear) -> bool {
+    let m4 = year.mod_u32(4) == 0;
+    let m100 = year.mod_u32(100) == 0;
+    let m400 = year.mod_u32(400) == 0;
+    (m4 && !m100) || m400
+}
+
+fn gregorian_days_in_month(year: &BigYear, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if gregorian_leap(year) {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 0,
+    }
+}
+
+/// Ordinal day (1-based) to civil date, Italy calendar.
+fn ordinal_to_ymd(year: &BigYear, yday: u32) -> Option<Ymd> {
+    let first = Ymd::new(year.clone(), 1, 1);
+    if yday == 0 || yday > first.last_day_of_year() {
+        return None;
+    }
+    let mut remaining = yday;
+    for month in 1..=12 {
+        let dim = if year.cmp_i64(1582) == std::cmp::Ordering::Equal && month == 10 {
+            // October 1582 has 21 civil days: 1..4 and 15..31.
+            let days = 21;
+            if remaining <= days {
+                let day = if remaining <= 4 {
+                    remaining
+                } else {
+                    remaining + 10
+                };
+                return Some(Ymd::new(year.clone(), 10, day));
+            }
+            remaining -= days;
+            continue;
+        } else {
+            first.days_in_month(month)
+        };
+        if remaining <= dim {
+            return Some(Ymd::new(year.clone(), month, remaining));
+        }
+        remaining -= dim;
+    }
+    None
+}
+
+fn ymd_to_ordinal(date: &Ymd) -> u32 {
+    let first = Ymd::new(date.year.clone(), 1, 1);
+    let mut total = 0u32;
+    for month in 1..date.month {
+        if date.is_1582() && month == 10 {
+            total += 21;
+        } else {
+            total += first.days_in_month(month);
+        }
+    }
+    if date.is_1582() && date.month == 10 {
+        // Oct 1..4 are days 274..277; Oct 15..31 are 278..294.
+        if date.day <= 4 {
+            total += date.day;
+        } else {
+            total += 4 + (date.day - 14);
+        }
+    } else {
+        total += date.day;
+    }
+    total
+}
+
+// Julian day number helpers (i128 covers every i64 year; ISO week dates and
+// Gregorian reform semantics match Ruby's date_core conversions).
+const SG_ITALY: i128 = 2299161;
+
+fn julian_civil_to_jd(y: i128, m: u32, d: u32) -> i128 {
+    let a = (14 - i128::from(m)).div_euclid(12);
+    let y2 = y + 4800 - a;
+    let m2 = i128::from(m) + 12 * a - 3;
+    i128::from(d) + (153 * m2 + 2).div_euclid(5) + 365 * y2 + y2.div_euclid(4) - 32083
+}
+
+fn gregorian_civil_to_jd(y: i128, m: u32, d: u32) -> i128 {
+    let a = (14 - i128::from(m)).div_euclid(12);
+    let y2 = y + 4800 - a;
+    let m2 = i128::from(m) + 12 * a - 3;
+    i128::from(d)
+        + (153 * m2 + 2).div_euclid(5)
+        + 365 * y2
+        + y2.div_euclid(4)
+        - y2.div_euclid(100)
+        + y2.div_euclid(400)
+        - 32045
+}
+
+/// Ruby `c_civil_to_jd` with the Italy reform (`sg = 2299161`).
+fn civil_to_jd_italy(y: i128, m: u32, d: u32) -> i128 {
+    let jd = gregorian_civil_to_jd(y, m, d);
+    if jd < SG_ITALY {
+        julian_civil_to_jd(y, m, d)
+    } else {
+        jd
+    }
+}
+
+fn jd_to_gregorian(jd: i128) -> (i128, u32, u32) {
+    let a = jd + 32044;
+    let b = (4 * a + 3).div_euclid(146097);
+    let c = a - (146097 * b).div_euclid(4);
+    let d = (4 * c + 3).div_euclid(1461);
+    let e = c - (1461 * d).div_euclid(4);
+    let m = (5 * e + 2).div_euclid(153);
+    let day = e - (153 * m + 2).div_euclid(5) + 1;
+    let month = m + 3 - 12 * m.div_euclid(10);
+    let year = 100 * b + d - 4800 + m.div_euclid(10);
+    (year, month as u32, day as u32)
+}
+
+fn jd_to_julian(jd: i128) -> (i128, u32, u32) {
+    let c = jd + 32082;
+    let d = (4 * c + 3).div_euclid(1461);
+    let e = c - (1461 * d).div_euclid(4);
+    let m = (5 * e + 2).div_euclid(153);
+    let day = e - (153 * m + 2).div_euclid(5) + 1;
+    let month = m + 3 - 12 * m.div_euclid(10);
+    let year = d - 4800 + m.div_euclid(10);
+    (year, month as u32, day as u32)
+}
+
+fn jd_to_civil_italy(jd: i128) -> (i128, u32, u32) {
+    if jd < SG_ITALY {
+        jd_to_julian(jd)
+    } else {
+        jd_to_gregorian(jd)
+    }
+}
+
+fn positive_mod(value: i128, modulus: i128) -> i128 {
+    value.rem_euclid(modulus)
+}
+
+// ---------------------------------------------------------------------------
+// Fragments produced by Ruby `Date._parse` (loose parser, comp = true).
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+struct Frags {
+    year: Option<BigYear>,
+    cwyear: Option<BigYear>,
+    cweek: Option<i64>,
+    cwday: Option<i64>,
+    yday: Option<i64>,
+    mon: Option<i64>,
+    mday: Option<i64>,
+    wday: Option<i64>,
+    hour: Option<i64>,
+    min: Option<i64>,
+    sec: Option<i64>,
+    sec_fraction: Option<String>,
+    zone: Option<String>,
+    offset: Option<(i128, i128)>,
+    wnum0: Option<i64>,
+    wnum1: Option<i64>,
+    jd: Option<Ymd>,
+    comp: bool,
+    bc: bool,
+}
+
+impl Default for Frags {
+    fn default() -> Self {
+        Self {
+            year: None,
+            cwyear: None,
+            cweek: None,
+            cwday: None,
+            yday: None,
+            mon: None,
+            mday: None,
+            wday: None,
+            hour: None,
+            min: None,
+            sec: None,
+            sec_fraction: None,
+            zone: None,
+            offset: None,
+            wnum0: None,
+            wnum1: None,
+            jd: None,
+            comp: true,
+            bc: false,
+        }
+    }
+}
+
+fn is_space(c: char) -> bool {
+    c == ' '
+}
+fn is_digit(c: char) -> bool {
+    c.is_ascii_digit()
+}
+fn is_alpha_flag(c: char) -> bool {
+    c.is_ascii_alphabetic()
+}
+fn is_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+fn is_letter(c: char) -> bool {
+    c.is_alphabetic()
+}
+fn is_slash_or_dash(c: char) -> bool {
+    c == '-' || c == '/'
+}
+
+fn chars_string(chars: &[char]) -> String {
+    chars.iter().collect()
+}
+
+fn starts_ci(chars: &[char], pos: usize, pattern: &str) -> bool {
+    let mut index = pos;
+    for expected in pattern.chars() {
+        if index >= chars.len() {
+            return false;
+        }
+        if !chars[index].eq_ignore_ascii_case(&expected) {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+fn starts_with(chars: &[char], pos: usize, pattern: &str) -> bool {
+    let mut index = pos;
+    for expected in pattern.chars() {
+        if index >= chars.len() || chars[index] != expected {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+fn word_boundary(chars: &[char], pos: usize) -> bool {
+    let before = pos > 0 && is_word(chars[pos - 1]);
+    let after = pos < chars.len() && is_word(chars[pos]);
+    before != after
+}
+
+fn digit_run_end(chars: &[char], mut pos: usize) -> usize {
+    while pos < chars.len() && is_digit(chars[pos]) {
+        pos += 1;
+    }
+    pos
+}
+
+fn space_run_end(chars: &[char], mut pos: usize) -> usize {
+    while pos < chars.len() && is_space(chars[pos]) {
+        pos += 1;
+    }
+    pos
+}
+
+fn parse_i64_digits(digits: &str) -> i64 {
+    // Ruby uses arbitrary integers; an out-of-range component is invalid for
+    // every calendar/clock range check, so saturating keeps the verdict.
+    match digits.parse::<i64>() {
+        Ok(value) => value,
+        Err(_) => {
+            if digits.starts_with('-') {
+                i64::MIN
+            } else {
+                i64::MAX
+            }
+        }
+    }
+}
+
+fn replace_span(chars: &mut Vec<char>, start: usize, end: usize) {
+    chars.splice(start..end, std::iter::once(' '));
+}
+
+fn month_number(token: &str) -> Option<i64> {
+    let letters: String = token
+        .chars()
+        .filter(|c| c.is_ascii_alphabetic())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if letters.len() < 3 {
+        return None;
+    }
+    match &letters[..3] {
+        "jan" => Some(1),
+        "feb" => Some(2),
+        "mar" => Some(3),
+        "apr" => Some(4),
+        "may" => Some(5),
+        "jun" => Some(6),
+        "jul" => Some(7),
+        "aug" => Some(8),
+        "sep" => Some(9),
+        "oct" => Some(10),
+        "nov" => Some(11),
+        "dec" => Some(12),
+        _ => None,
+    }
+}
+
+fn day_number(token: &str) -> Option<i64> {
+    let letters: String = token
+        .chars()
+        .filter(|c| c.is_ascii_alphabetic())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if letters.len() < 3 {
+        return None;
+    }
+    match &letters[..3] {
+        "sun" => Some(0),
+        "mon" => Some(1),
+        "tue" => Some(2),
+        "wed" => Some(3),
+        "thu" => Some(4),
+        "fri" => Some(5),
+        "sat" => Some(6),
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Ruby Date._parse passes.
+// ---------------------------------------------------------------------------
+
+fn preprocess(text: &str) -> Vec<char> {
+    let mut out = Vec::new();
+    let mut in_run = false;
+    for ch in text.chars() {
+        let keep = matches!(ch, '-' | '+' | '\'' | ',' | '.' | '/' | ':' | '@' | '[' | ']')
+            || ch.is_alphanumeric();
+        if keep {
+            if in_run {
+                out.push(' ');
+                in_run = false;
+            }
+            out.push(ch);
+        } else {
+            in_run = true;
+        }
+    }
+    if in_run {
+        out.push(' ');
+    }
+    out
+}
+
+#[derive(Default)]
+struct ClassFlags {
+    alpha: bool,
+    digit: bool,
+    dash: bool,
+    dot: bool,
+    slash: bool,
+}
+
+fn class_flags(chars: &[char]) -> ClassFlags {
+    let mut flags = ClassFlags::default();
+    for &ch in chars {
+        if is_alpha_flag(ch) {
+            flags.alpha = true;
+        }
+        if is_digit(ch) {
+            flags.digit = true;
+        }
+        if ch == '-' {
+            flags.dash = true;
+        }
+        if ch == '.' {
+            flags.dot = true;
+        }
+        if ch == '/' {
+            flags.slash = true;
+        }
+    }
+    flags
+}
+
+fn parse_day(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    let n = buf.len();
+    for pos in 0..n {
+        if !word_boundary(buf, pos) {
+            continue;
+        }
+        for (index, abbr) in ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+            .iter()
+            .enumerate()
+        {
+            if starts_ci(buf, pos, abbr) {
+                let mut end = pos + 3;
+                while end < n
+                    && !matches!(buf[end], '-' | '/' | ' ')
+                    && !is_digit(buf[end])
+                {
+                    end += 1;
+                }
+                frags.wday = Some(index as i64);
+                replace_span(buf, pos, end);
+                return true;
+            }
+        }
+    }
+    false
+}
+
+struct TimeMatch {
+    start: usize,
+    end: usize,
+    group1: String,
+    zone: Option<String>,
+}
+
+fn match_ampm_suffix(chars: &[char], pos: usize) -> Option<usize> {
+    if pos >= chars.len() {
+        return None;
+    }
+    let c = chars[pos];
+    if !(c.eq_ignore_ascii_case(&'a') || c.eq_ignore_ascii_case(&'p')) {
+        return None;
+    }
+    // m\b or \.m\.
+    if pos + 1 < chars.len() && chars[pos + 1].eq_ignore_ascii_case(&'m') {
+        let after = pos + 2;
+        if word_boundary(chars, after) {
+            return Some(after);
+        }
+    }
+    if pos + 2 < chars.len()
+        && chars[pos + 1] == '.'
+        && chars[pos + 2].eq_ignore_ascii_case(&'m')
+        && pos + 3 < chars.len()
+        && chars[pos + 3] == '.'
+    {
+        return Some(pos + 4);
+    }
+    None
+}
+
+fn match_time2(chars: &[char], frags: &mut Frags) -> bool {
+    let n = chars.len();
+    let mut pos = 0;
+    if pos >= n || !is_digit(chars[pos]) {
+        return false;
+    }
+    while pos < n && is_digit(chars[pos]) {
+        pos += 1;
+    }
+    let hour_digits: String = chars[..pos].iter().collect();
+    if pos < n && chars[pos].eq_ignore_ascii_case(&'h') {
+        pos += 1;
+    }
+    let mut min_digits: Option<String> = None;
+    let mut sec_digits: Option<String> = None;
+    let mut frac_digits: Option<String> = None;
+    // Optional (?:\s*:?\s*(\d+)m?(?:\s*:?\s*(\d+)(?:[,.](\d+))?s?)?)?
+    let save = pos;
+    let mut matched_end = save;
+    let mut probe = space_run_end(chars, pos);
+    if probe < n && chars[probe] == ':' {
+        probe += 1;
+        probe = space_run_end(chars, probe);
+    }
+    let dstart = probe;
+    while probe < n && is_digit(chars[probe]) {
+        probe += 1;
+    }
+    if probe > dstart {
+        min_digits = Some(chars[dstart..probe].iter().collect());
+        if probe < n && chars[probe].eq_ignore_ascii_case(&'m') {
+            probe += 1;
+        }
+        let save2 = probe;
+        let mut probe2 = space_run_end(chars, probe);
+        if probe2 < n && chars[probe2] == ':' {
+            probe2 += 1;
+            probe2 = space_run_end(chars, probe2);
+        }
+        let sstart = probe2;
+        while probe2 < n && is_digit(chars[probe2]) {
+            probe2 += 1;
+        }
+        if probe2 > sstart {
+            let mut end2 = probe2;
+            if end2 < n && (chars[end2] == ',' || chars[end2] == '.') {
+                let fstart = end2 + 1;
+                let mut fend = fstart;
+                while fend < n && is_digit(chars[fend]) {
+                    fend += 1;
+                }
+                if fend > fstart {
+                    frac_digits = Some(chars[fstart..fend].iter().collect());
+                    end2 = fend;
+                }
+            }
+            if end2 < n && chars[end2].eq_ignore_ascii_case(&'s') {
+                end2 += 1;
+            }
+            sec_digits = Some(chars[sstart..probe2].iter().collect());
+            matched_end = end2;
+        } else {
+            matched_end = save2;
+        }
+    }
+    // Optional ampm suffix.
+    let mut hour = parse_i64_digits(&hour_digits);
+    let ap = space_run_end(chars, matched_end);
+    if let Some(_end) = match_ampm_suffix(chars, ap) {
+        let letter = chars[ap];
+        if letter.eq_ignore_ascii_case(&'p') {
+            hour = hour % 12 + 12;
+        } else {
+            hour %= 12;
+        }
+    }
+    frags.hour = Some(hour);
+    if let Some(text) = min_digits {
+        frags.min = Some(parse_i64_digits(&text));
+    }
+    if let Some(text) = sec_digits {
+        frags.sec = Some(parse_i64_digits(&text));
+    }
+    if let Some(text) = frac_digits {
+        frags.sec_fraction = Some(text);
+    }
+    true
+}
+
+fn match_time_zone(chars: &[char], pos: usize) -> Option<usize> {
+    let n = chars.len();
+    if pos >= n {
+        return None;
+    }
+    // Alteration 1: (?:gmt|utc?)?[-+]\d+(?:[,.:]\d+(?::\d+)?)?
+    {
+        let mut p = pos;
+        if starts_ci(chars, p, "gmt") {
+            p += 3;
+        } else if starts_ci(chars, p, "utc") {
+            p += 3;
+        } else if starts_ci(chars, p, "ut") {
+            p += 2;
+        }
+        if p < n && (chars[p] == '+' || chars[p] == '-') {
+            let sign = p;
+            p += 1;
+            let digits = p;
+            while p < n && is_digit(chars[p]) {
+                p += 1;
+            }
+            if p > digits {
+                let save = p;
+                let mut q = p;
+                if q < n && matches!(chars[q], ',' | '.' | ':') {
+                    q += 1;
+                    let d2 = q;
+                    while q < n && is_digit(chars[q]) {
+                        q += 1;
+                    }
+                    if q > d2 {
+                        if q < n && chars[q] == ':' {
+                            let mut r = q + 1;
+                            let d3 = r;
+                            while r < n && is_digit(chars[r]) {
+                                r += 1;
+                            }
+                            if r > d3 {
+                                q = r;
+                            }
+                        }
+                    } else {
+                        q = save;
+                    }
+                }
+                p = q;
+                let _ = sign;
+                return Some(p);
+            }
+        }
+    }
+    // Alteration 2: [[:alpha:].\s]+(?:standard|daylight)\stime\b
+    {
+        let mut run_end = pos;
+        while run_end < n
+            && (is_letter(chars[run_end]) || chars[run_end] == '.' || is_space(chars[run_end]))
+        {
+            run_end += 1;
+        }
+        if run_end > pos {
+            for split in (pos + 1..=run_end).rev() {
+                let word_end = split + 8;
+                if word_end > n {
+                    continue;
+                }
+                let is_standard = starts_ci(chars, split, "standard");
+                let is_daylight = starts_ci(chars, split, "daylight");
+                if !(is_standard || is_daylight) {
+                    continue;
+                }
+                if word_end < n && is_space(chars[word_end]) && starts_ci(chars, word_end + 1, "time")
+                {
+                    let end = word_end + 1 + 4;
+                    if word_boundary(chars, end) {
+                        return Some(end);
+                    }
+                }
+            }
+        }
+    }
+    // Alteration 3: [[:alpha:]]+(?:\sdst)?\b
+    if is_letter(chars[pos]) {
+        let mut run_end = pos + 1;
+        while run_end < n && is_letter(chars[run_end]) {
+            run_end += 1;
+        }
+        // Greedy optional " dst" then boundary.
+        if run_end + 1 < n
+            && is_space(chars[run_end])
+            && starts_ci(chars, run_end + 1, "dst")
+        {
+            let after = run_end + 4;
+            if word_boundary(chars, after) {
+                return Some(after);
+            }
+        }
+        let mut after = run_end;
+        // optional absent: boundary required
+        let _ = &mut after;
+        if word_boundary(chars, run_end) {
+            return Some(run_end);
+        }
+    }
+    None
+}
+
+fn digit_lookbehind_ok(chars: &[char], pos: usize) -> bool {
+    pos == 0 || !is_digit(chars[pos - 1])
+}
+
+fn match_ampm_with_spaces(chars: &[char], pos: usize) -> Option<(usize, usize)> {
+    // Returns (start_of_ampm, end) when optional \s* + [ap](?:m\b|\.m\.) matches.
+    let ap = space_run_end(chars, pos);
+    match_ampm_suffix(chars, ap).map(|end| (ap, end))
+}
+
+fn match_time_at(chars: &[char], start: usize) -> Option<TimeMatch> {
+    let n = chars.len();
+    if start >= n || !is_digit(chars[start]) || !digit_lookbehind_ok(chars, start) {
+        return None;
+    }
+    let mut pos = start;
+    while pos < n && is_digit(chars[pos]) {
+        pos += 1;
+    }
+    pos = space_run_end(chars, pos);
+    let mut branch_ok = false;
+    let mut pure_ampm = false;
+    if pos < n && chars[pos] == ':' {
+        pos += 1;
+        pos = space_run_end(chars, pos);
+        let dstart = pos;
+        while pos < n && is_digit(chars[pos]) {
+            pos += 1;
+        }
+        if pos > dstart {
+            let save = pos;
+            let mut probe = space_run_end(chars, pos);
+            let mut matched = false;
+            if probe < n && chars[probe] == ':' {
+                probe += 1;
+                probe = space_run_end(chars, probe);
+                let d2 = probe;
+                while probe < n && is_digit(chars[probe]) {
+                    probe += 1;
+                }
+                if probe > d2 {
+                    if probe < n && (chars[probe] == ',' || chars[probe] == '.') {
+                        probe += 1;
+                        while probe < n && is_digit(chars[probe]) {
+                            probe += 1;
+                        }
+                    }
+                    pos = probe;
+                    matched = true;
+                }
+            }
+            if !matched {
+                pos = save;
+            }
+            branch_ok = true;
+        }
+    } else if pos < n && chars[pos].eq_ignore_ascii_case(&'h') {
+        pos += 1;
+        let save = pos;
+        let mut probe = space_run_end(chars, pos);
+        let dstart = probe;
+        while probe < n && is_digit(chars[probe]) {
+            probe += 1;
+        }
+        if probe > dstart {
+            if probe < n && chars[probe].eq_ignore_ascii_case(&'m') {
+                probe += 1;
+            }
+            let save2 = probe;
+            let mut p2 = space_run_end(chars, probe);
+            let d2 = p2;
+            while p2 < n && is_digit(chars[p2]) {
+                p2 += 1;
+            }
+            if p2 > d2 {
+                if p2 < n && chars[p2].eq_ignore_ascii_case(&'s') {
+                    p2 += 1;
+                }
+                probe = p2;
+            } else {
+                probe = save2;
+            }
+            pos = probe;
+        } else {
+            pos = save;
+        }
+        branch_ok = true;
+    } else if let Some((_, end)) = match_ampm_with_spaces(chars, pos) {
+        pos = end;
+        branch_ok = true;
+        pure_ampm = true;
+    }
+    if !branch_ok {
+        return None;
+    }
+    if !pure_ampm {
+        if let Some((_, end)) = match_ampm_with_spaces(chars, pos) {
+            pos = end;
+        }
+    }
+    let group1_end = pos;
+    let save_zone = pos;
+    let zone_start = space_run_end(chars, pos);
+    let zone = if let Some(zone_end) = match_time_zone(chars, zone_start) {
+        pos = zone_end;
+        Some(chars_string(&chars[zone_start..zone_end]))
+    } else {
+        pos = save_zone;
+        None
+    };
+    Some(TimeMatch {
+        start,
+        end: pos,
+        group1: chars_string(&chars[start..group1_end]),
+        zone,
+    })
+}
+
+fn parse_time(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    let n = buf.len();
+    for start in 0..n {
+        if let Some(matched) = match_time_at(buf, start) {
+            if let Some(zone) = &matched.zone {
+                frags.zone = Some(zone.clone());
+            }
+            let group1: Vec<char> = matched.group1.chars().collect();
+            match_time2(&group1, frags);
+            replace_span(buf, matched.start, matched.end);
+            return true;
+        }
+    }
+    false
+}
+
+fn first_digit_run_value(text: &str) -> Option<i64> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut index = 0;
+    while index < chars.len() && !is_digit(chars[index]) {
+        index += 1;
+    }
+    if index >= chars.len() {
+        return None;
+    }
+    let start = index;
+    while index < chars.len() && is_digit(chars[index]) {
+        index += 1;
+    }
+    let digits: String = chars[start..index].iter().collect();
+    Some(parse_i64_digits(&digits))
+}
+
+fn skip_to_sign_or_digit(chars: &[char]) -> usize {
+    let mut index = 0;
+    while index < chars.len()
+        && !matches!(chars[index], '+' | '-')
+        && !is_digit(chars[index])
+    {
+        index += 1;
+    }
+    index
+}
+
+/// Ruby `s3e`: month-name date heuristics shared by the eu/us/vms/sla/dot/iso
+/// patterns.
+fn s3e(frags: &mut Frags, y_in: Option<String>, m_in: Option<String>, d_in: Option<String>, bc: bool) {
+    let mut y = y_in;
+    let mut m = m_in;
+    let mut d = d_in;
+    if y.is_some() && m.is_some() && d.is_none() {
+        let old_y = y.take().unwrap();
+        let old_m = m.take().unwrap();
+        m = Some(old_y);
+        d = Some(old_m);
+    }
+    if y.is_none() {
+        if let Some(text) = &d {
+            let chars: Vec<char> = text.chars().collect();
+            if chars.len() > 2 || chars.first() == Some(&'\'') {
+                y = d.take();
+            }
+        }
+    }
+    if let Some(text) = &y {
+        let chars: Vec<char> = text.chars().collect();
+        let start = skip_to_sign_or_digit(&chars);
+        if start >= chars.len() {
+            y = None;
+        } else {
+            let bp = start;
+            let mut cursor = start;
+            if matches!(chars[cursor], '+' | '-') {
+                cursor += 1;
+            }
+            let digits_start = cursor;
+            while cursor < chars.len() && is_digit(chars[cursor]) {
+                cursor += 1;
+            }
+            if cursor < chars.len() {
+                // Trailing junk after the leading number: y <- old d, d <- number.
+                let number: String = chars[bp..cursor].iter().collect();
+                y = d.take();
+                d = Some(number);
+            } else if cursor == digits_start {
+                y = None;
+            }
+        }
+    }
+    if let Some(text) = &m {
+        let chars: Vec<char> = text.chars().collect();
+        if chars.first() == Some(&'\'') || chars.len() > 2 {
+            let old_y = y.take();
+            let old_m = m.take();
+            let old_d = d.take();
+            y = old_m;
+            m = old_d;
+            d = old_y;
+        }
+    }
+    if let Some(text) = &d {
+        let chars: Vec<char> = text.chars().collect();
+        if chars.first() == Some(&'\'') || chars.len() > 2 {
+            let old_y = y.take();
+            let old_d = d.take();
+            y = old_d;
+            d = old_y;
+        }
+    }
+    let mut comp_false = false;
+    if let Some(text) = &y {
+        let chars: Vec<char> = text.chars().collect();
+        let start = skip_to_sign_or_digit(&chars);
+        if start < chars.len() {
+            let mut cursor = start;
+            let mut negative = false;
+            if matches!(chars[cursor], '+' | '-') {
+                negative = chars[cursor] == '-';
+                cursor += 1;
+                comp_false = true;
+            }
+            let digits_start = cursor;
+            while cursor < chars.len() && is_digit(chars[cursor]) {
+                cursor += 1;
+            }
+            let digits: String = chars[digits_start..cursor].iter().collect();
+            if digits.len() > 2 {
+                comp_false = true;
+            }
+            if !digits.is_empty() {
+                frags.year = Some(BigYear::from_parts(negative, &digits));
+            }
+        }
+    }
+    if bc {
+        frags.bc = true;
+    }
+    if let Some(text) = &m {
+        if let Some(value) = first_digit_run_value(text) {
+            frags.mon = Some(value);
+        }
+    }
+    if let Some(text) = &d {
+        if let Some(value) = first_digit_run_value(text) {
+            frags.mday = Some(value);
+        }
+    }
+    if comp_false {
+        frags.comp = false;
+    }
+}
+
+// ---------- parse_eu ----------
+
+fn match_era(chars: &[char], pos: usize) -> Option<(usize, bool)> {
+    // Match alternatives in Ruby's alternation order:
+    // c(?:e|\.e\.)|b(?:ce|\.c\.e\.)|a(?:d|\.d\.)|b(?:c|\.c\.)
+    for (pattern, bc) in [
+        ("ce", false),
+        ("c.e.", false),
+        ("bce", true),
+        ("b.c.e.", true),
+        ("ad", false),
+        ("a.d.", false),
+        ("bc", true),
+        ("b.c.", true),
+    ] {
+        if starts_ci(chars, pos, pattern) {
+            let end = pos + pattern.len();
+            // END_ERA (?!(?<!\.)[a-z]): fail when next char is a letter not
+            // preceded by a dot.
+            if end < chars.len() && is_letter(chars[end]) {
+                let prev = chars[end - 1];
+                if prev != '.' {
+                    continue;
+                }
+            }
+            return Some((end, bc));
+        }
+    }
+    None
+}
+
+fn month_at(chars: &[char], pos: usize, require_boundary: bool) -> Option<(String, usize)> {
+    if pos + 3 > chars.len() {
+        return None;
+    }
+    if require_boundary && !word_boundary(chars, pos) {
+        return None;
+    }
+    let token: String = chars[pos..pos + 3].iter().collect();
+    if month_number(&token).is_some() {
+        Some((token, pos + 3))
+    } else {
+        None
+    }
+}
+
+fn match_eu(chars: &[char]) -> Option<(usize, usize, String, String, Option<String>, bool)> {
+    let n = chars.len();
+    for start in 0..n {
+        // ('?NUMBER+): the first digit must not be preceded by a digit.
+        let mut pos = start;
+        if pos < n && chars[pos] == '\'' {
+            pos += 1;
+        }
+        if pos >= n || !is_digit(chars[pos]) || !digit_lookbehind_ok(chars, pos) {
+            continue;
+        }
+        while pos < n && is_digit(chars[pos]) {
+            pos += 1;
+        }
+        let day: String = chars_string(&chars[start..pos]);
+        // [^-\d\s]* then \s* then month. Ruby backtracks the greedy tail to
+        // find the earliest position where a month abbreviation matches.
+        let tail_start = pos;
+        let mut run_end = pos;
+        while run_end < n && !matches!(chars[run_end], '-') && !is_digit(chars[run_end]) && !is_space(chars[run_end]) {
+            run_end += 1;
+        }
+        let mut month_match: Option<(String, usize)> = None;
+        if run_end < n && is_space(chars[run_end]) {
+            let sp = space_run_end(chars, run_end);
+            month_match = month_at(chars, sp, false);
+        }
+        if month_match.is_none() {
+            for k in (tail_start..run_end).rev() {
+                if let Some(found) = month_at(chars, k, false) {
+                    month_match = Some(found);
+                    break;
+                }
+            }
+        }
+        let (month_text, month_end) = match month_match {
+            Some(found) => found,
+            None => continue,
+        };
+        let mut cursor = month_end;
+        while cursor < n
+            && !matches!(chars[cursor], '-' | '\'')
+            && !is_digit(chars[cursor])
+            && !is_space(chars[cursor])
+        {
+            cursor += 1;
+        }
+        // Optional year group: \s*(?:ERA\b)?\s*('?-?\d+(?:st|nd|rd|th\b)?)?
+        let save = cursor;
+        let mut probe = space_run_end(chars, cursor);
+        let mut bc = false;
+        if probe < n && word_boundary(chars, probe) {
+            if let Some((end, is_bc)) = match_era(chars, probe) {
+                bc = is_bc;
+                probe = end;
+            }
+        }
+        probe = space_run_end(chars, probe);
+        let mut year_text = None;
+        if probe < n {
+            let ystart = probe;
+            let mut q = probe;
+            if q < n && chars[q] == '\'' {
+                q += 1;
+            }
+            if q < n && chars[q] == '-' {
+                q += 1;
+            }
+            let digits_start = q;
+            while q < n && is_digit(chars[q]) {
+                q += 1;
+            }
+            if q > digits_start {
+                for suffix in ["st", "nd", "rd", "th"] {
+                    if starts_ci(chars, q, suffix) && word_boundary(chars, q + 2) {
+                        q += 2;
+                        break;
+                    }
+                }
+                year_text = Some(chars_string(&chars[ystart..q]));
+                probe = q;
+            } else {
+                probe = save;
+                bc = false;
+            }
+        } else {
+            probe = save;
+            bc = false;
+        }
+        return Some((start, probe, day, month_text, year_text, bc));
+    }
+    None
+}
+
+fn parse_eu(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    if let Some((start, end, day, month, year, bc)) = match_eu(buf) {
+        let mon = month_number(&month);
+        s3e(frags, year, mon.map(|v| v.to_string()), Some(day), bc);
+        replace_span(buf, start, end);
+        return true;
+    }
+    false
+}
+
+// ---------- parse_us ----------
+
+fn match_us(chars: &[char]) -> Option<(usize, usize, String, String, Option<String>, bool)> {
+    let n = chars.len();
+    for start in 0..n {
+        if !word_boundary(chars, start) {
+            continue;
+        }
+        if start + 3 > n {
+            continue;
+        }
+        let month_text: String = chars[start..start + 3].iter().collect();
+        if month_number(&month_text).is_none() {
+            continue;
+        }
+        let mut pos = start + 3;
+        while pos < n
+            && !matches!(chars[pos], '-' | '\'')
+            && !is_digit(chars[pos])
+            && !is_space(chars[pos])
+        {
+            pos += 1;
+        }
+        pos = space_run_end(chars, pos);
+        let dstart = pos;
+        if pos < n && chars[pos] == '\'' {
+            pos += 1;
+        }
+        let ddigits = pos;
+        while pos < n && is_digit(chars[pos]) {
+            pos += 1;
+        }
+        if pos == ddigits {
+            continue;
+        }
+        let day: String = chars[dstart..pos].iter().collect();
+        while pos < n
+            && !matches!(chars[pos], '-' | '\'')
+            && !is_digit(chars[pos])
+            && !is_space(chars[pos])
+        {
+            pos += 1;
+        }
+        // Optional year group: \s*+,?\s*+(?:ERA)?\s*('?-?\d+)
+        let save = pos;
+        let mut probe = space_run_end(chars, pos);
+        if probe < n && chars[probe] == ',' {
+            probe += 1;
+        }
+        probe = space_run_end(chars, probe);
+        let mut bc = false;
+        if probe < n {
+            if let Some((end, is_bc)) = match_era(chars, probe) {
+                bc = is_bc;
+                probe = end;
+            }
+        }
+        probe = space_run_end(chars, probe);
+        let mut year_text = None;
+        if probe < n {
+            let ystart = probe;
+            let mut q = probe;
+            if q < n && chars[q] == '\'' {
+                q += 1;
+            }
+            if q < n && chars[q] == '-' {
+                q += 1;
+            }
+            let digits_start = q;
+            while q < n && is_digit(chars[q]) {
+                q += 1;
+            }
+            if q > digits_start {
+                year_text = Some(chars_string(&chars[ystart..q]));
+                probe = q;
+            } else {
+                probe = save;
+                bc = false;
+            }
+        } else {
+            probe = save;
+            bc = false;
+        }
+        return Some((start, probe, day, month_text, year_text, bc));
+    }
+    None
+}
+
+fn parse_us(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    if let Some((start, end, day, month, year, bc)) = match_us(buf) {
+        let mon = month_number(&month);
+        s3e(frags, year, mon.map(|v| v.to_string()), Some(day), bc);
+        replace_span(buf, start, end);
+        return true;
+    }
+    false
+}
+
+// ---------- parse_iso ----------
+
+fn match_iso(chars: &[char]) -> Option<(usize, usize, String, String, String)> {
+    let n = chars.len();
+    for start in 0..n {
+        let mut pos = start;
+        if pos < n && chars[pos] == '\'' {
+            pos += 1;
+        }
+        if pos < n && (chars[pos] == '+' || chars[pos] == '-') {
+            pos += 1;
+        }
+        if pos >= n || !is_digit(chars[pos]) || !digit_lookbehind_ok(chars, pos) {
+            continue;
+        }
+        let ystart = start;
+        while pos < n && is_digit(chars[pos]) {
+            pos += 1;
+        }
+        let yend = pos;
+        if pos >= n || chars[pos] != '-' {
+            continue;
+        }
+        pos += 1;
+        let mstart = pos;
+        while pos < n && is_digit(chars[pos]) {
+            pos += 1;
+        }
+        if pos == mstart || pos >= n || chars[pos] != '-' {
+            continue;
+        }
+        let mend = pos;
+        pos += 1;
+        let dstart = pos;
+        if pos < n && chars[pos] == '\'' {
+            pos += 1;
+        }
+        if pos < n && chars[pos] == '-' {
+            pos += 1;
+        }
+        let ddigits = pos;
+        while pos < n && is_digit(chars[pos]) {
+            pos += 1;
+        }
+        if pos == ddigits {
+            continue;
+        }
+        return Some((
+            start,
+            pos,
+            chars_string(&chars[ystart..yend]),
+            chars_string(&chars[mstart..mend]),
+            chars_string(&chars[dstart..pos]),
+        ));
+    }
+    None
+}
+
+fn parse_iso(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    if let Some((start, end, year, mon, day)) = match_iso(buf) {
+        s3e(frags, Some(year), Some(mon), Some(day), false);
+        replace_span(buf, start, end);
+        return true;
+    }
+    false
+}
+
+// ---------- parse_jis ----------
+
+fn parse_jis(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    let n = buf.len();
+    for start in 0..n {
+        if !word_boundary(buf, start) {
+            continue;
+        }
+        let era = buf[start];
+        let base = match era.to_ascii_uppercase() {
+            'M' => 1867,
+            'T' => 1911,
+            'S' => 1925,
+            'H' => 1988,
+            'R' => 2018,
+            _ => continue,
+        };
+        let mut pos = start + 1;
+        let ystart = pos;
+        while pos < n && is_digit(buf[pos]) {
+            pos += 1;
+        }
+        if pos == ystart || pos >= n || buf[pos] != '.' {
+            continue;
+        }
+        let ytext: String = buf[ystart..pos].iter().collect();
+        pos += 1;
+        let mstart = pos;
+        while pos < n && is_digit(buf[pos]) {
+            pos += 1;
+        }
+        if pos == mstart || pos >= n || buf[pos] != '.' {
+            continue;
+        }
+        let mtext: String = buf[mstart..pos].iter().collect();
+        pos += 1;
+        let dstart = pos;
+        while pos < n && is_digit(buf[pos]) {
+            pos += 1;
+        }
+        if pos == dstart {
+            continue;
+        }
+        let dtext: String = buf[dstart..pos].iter().collect();
+        let year = BigYear::from_i64(parse_i64_digits(&ytext).saturating_add(base));
+        frags.year = Some(year);
+        frags.mon = Some(parse_i64_digits(&mtext));
+        frags.mday = Some(parse_i64_digits(&dtext));
+        frags.comp = false;
+        replace_span(buf, start, pos);
+        return true;
+    }
+    false
+}
+
+// ---------- parse_vms ----------
+
+fn parse_vms11(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    let n = buf.len();
+    for start in 0..n {
+        let mut pos = start;
+        let dstart = pos;
+        if pos < n && buf[pos] == '\'' {
+            pos += 1;
+        }
+        if pos < n && buf[pos] == '-' {
+            pos += 1;
+        }
+        if pos >= n || !is_digit(buf[pos]) || !digit_lookbehind_ok(buf, pos) {
+            continue;
+        }
+        while pos < n && is_digit(buf[pos]) {
+            pos += 1;
+        }
+        if pos == dstart || pos >= n || buf[pos] != '-' {
+            continue;
+        }
+        let dtext: String = chars_string(&buf[dstart..pos]);
+        pos += 1;
+        let (mtext, month_end) = match month_at(buf, pos, false) {
+            Some(found) => found,
+            None => continue,
+        };
+        pos = month_end;
+        while pos < n && !matches!(buf[pos], '-' | '/' | '.') {
+            pos += 1;
+        }
+        if pos >= n || buf[pos] != '-' {
+            continue;
+        }
+        pos += 1;
+        let ystart = pos;
+        if pos < n && buf[pos] == '\'' {
+            pos += 1;
+        }
+        if pos < n && buf[pos] == '-' {
+            pos += 1;
+        }
+        let ydigits = pos;
+        while pos < n && is_digit(buf[pos]) {
+            pos += 1;
+        }
+        if pos == ydigits {
+            continue;
+        }
+        let ytext: String = chars_string(&buf[ystart..pos]);
+        let mon = month_number(&mtext);
+        s3e(frags, Some(ytext), mon.map(|v| v.to_string()), Some(dtext), false);
+        replace_span(buf, start, pos);
+        return true;
+    }
+    false
+}
+
+fn parse_vms12(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    let n = buf.len();
+    for start in 0..n {
+        if !word_boundary(buf, start) || start + 3 > n {
+            continue;
+        }
+        let mtext: String = buf[start..start + 3].iter().collect();
+        if month_number(&mtext).is_none() {
+            continue;
+        }
+        let mut pos = start + 3;
+        while pos < n && !matches!(buf[pos], '-' | '/' | '.') {
+            pos += 1;
+        }
+        if pos >= n || buf[pos] != '-' {
+            continue;
+        }
+        pos += 1;
+        let dstart = pos;
+        if pos < n && buf[pos] == '\'' {
+            pos += 1;
+        }
+        if pos < n && buf[pos] == '-' {
+            pos += 1;
+        }
+        let ddigits = pos;
+        while pos < n && is_digit(buf[pos]) {
+            pos += 1;
+        }
+        if pos == ddigits {
+            continue;
+        }
+        let dtext: String = buf[dstart..pos].iter().collect();
+        let mut year_text = None;
+        let save = pos;
+        if pos < n && buf[pos] == '-' {
+            pos += 1;
+            let ystart = pos;
+            if pos < n && buf[pos] == '\'' {
+                pos += 1;
+            }
+            if pos < n && buf[pos] == '-' {
+                pos += 1;
+            }
+            let ydigits = pos;
+            while pos < n && is_digit(buf[pos]) {
+                pos += 1;
+            }
+            if pos > ydigits {
+                year_text = Some(chars_string(&buf[ystart..pos]));
+            } else {
+                pos = save;
+            }
+        }
+        let mon = month_number(&mtext);
+        s3e(frags, year_text, mon.map(|v| v.to_string()), Some(dtext), false);
+        replace_span(buf, start, pos);
+        return true;
+    }
+    false
+}
+
+fn parse_vms(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    parse_vms11(buf, frags) || parse_vms12(buf, frags)
+}
+
+// ---------- parse_sla ----------
+
+fn parse_sla(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    let n = buf.len();
+    for start in 0..n {
+        let mut pos = start;
+        let ystart = pos;
+        if pos < n && buf[pos] == '\'' {
+            pos += 1;
+        }
+        if pos < n && buf[pos] == '-' {
+            pos += 1;
+        }
+        if pos >= n || !is_digit(buf[pos]) || !digit_lookbehind_ok(buf, pos) {
+            continue;
+        }
+        let ydigits = pos;
+        while pos < n && is_digit(buf[pos]) {
+            pos += 1;
+        }
+        if pos == ydigits || pos >= n || buf[pos] != '/' {
+            continue;
+        }
+        let ytext: String = buf[ystart..pos].iter().collect();
+        pos += 1;
+        pos = space_run_end(buf, pos);
+        let mstart = pos;
+        if pos < n && buf[pos] == '\'' {
+            pos += 1;
+        }
+        let mdigits = pos;
+        while pos < n && is_digit(buf[pos]) {
+            pos += 1;
+        }
+        if pos == mdigits {
+            continue;
+        }
+        let mtext: String = buf[mstart..pos].iter().collect();
+        let mut end = pos;
+        let save = pos;
+        // (?:\D\s*('?-?\d+))?
+        if pos < n {
+            let mut probe = pos;
+            if !is_digit(buf[probe]) {
+                probe += 1;
+                probe = space_run_end(buf, probe);
+                let dstart = probe;
+                if probe < n && buf[probe] == '\'' {
+                    probe += 1;
+                }
+                if probe < n && buf[probe] == '-' {
+                    probe += 1;
+                }
+                let ddigits = probe;
+                while probe < n && is_digit(buf[probe]) {
+                    probe += 1;
+                }
+                if probe > ddigits {
+                    let dtext: String = buf[dstart..probe].iter().collect();
+                    s3e(frags, Some(ytext), Some(mtext), Some(dtext), false);
+                    replace_span(buf, start, probe);
+                    return true;
+                }
+            }
+            end = save;
+        }
+        let _ = end;
+        s3e(frags, Some(ytext), Some(mtext), None, false);
+        replace_span(buf, start, pos);
+        return true;
+    }
+    false
+}
+
+// ---------- parse_dot ----------
+
+fn parse_dot(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    let n = buf.len();
+    for start in 0..n {
+        let mut pos = start;
+        let ystart = pos;
+        if pos < n && buf[pos] == '\'' {
+            pos += 1;
+        }
+        if pos < n && buf[pos] == '-' {
+            pos += 1;
+        }
+        if pos >= n || !is_digit(buf[pos]) || !digit_lookbehind_ok(buf, pos) {
+            continue;
+        }
+        let ydigits = pos;
+        while pos < n && is_digit(buf[pos]) {
+            pos += 1;
+        }
+        if pos == ydigits || pos >= n || buf[pos] != '.' {
+            continue;
+        }
+        let ytext: String = buf[ystart..pos].iter().collect();
+        pos += 1;
+        pos = space_run_end(buf, pos);
+        let mstart = pos;
+        if pos < n && buf[pos] == '\'' {
+            pos += 1;
+        }
+        let mdigits = pos;
+        while pos < n && is_digit(buf[pos]) {
+            pos += 1;
+        }
+        if pos == mdigits || pos >= n || buf[pos] != '.' {
+            continue;
+        }
+        let mtext: String = buf[mstart..pos].iter().collect();
+        pos += 1;
+        pos = space_run_end(buf, pos);
+        let dstart = pos;
+        if pos < n && buf[pos] == '\'' {
+            pos += 1;
+        }
+        if pos < n && buf[pos] == '-' {
+            pos += 1;
+        }
+        let ddigits = pos;
+        while pos < n && is_digit(buf[pos]) {
+            pos += 1;
+        }
+        if pos == ddigits {
+            continue;
+        }
+        let dtext: String = buf[dstart..pos].iter().collect();
+        s3e(frags, Some(ytext), Some(mtext), Some(dtext), false);
+        replace_span(buf, start, pos);
+        return true;
+    }
+    false
+}
+
+// ---------- parse_iso2 ----------
+
+fn parse_iso21(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    let n = buf.len();
+    for start in 0..n {
+        if !word_boundary(buf, start) {
+            continue;
+        }
+        let mut year_end = None;
+        for width in [4usize, 2] {
+            let end = start + width;
+            if end > n || !buf[start..end].iter().all(|c| is_digit(*c)) {
+                continue;
+            }
+            let mut probe = end;
+            if probe < n && buf[probe] == '-' {
+                probe += 1;
+            }
+            if probe < n && buf[probe].eq_ignore_ascii_case(&'w') {
+                year_end = Some((end, probe + 1));
+                break;
+            }
+        }
+        let (year_end, mut pos) = match year_end {
+            Some(found) => found,
+            None => {
+                let mut probe = start;
+                if probe < n && buf[probe] == '-' {
+                    probe += 1;
+                }
+                if probe < n && buf[probe].eq_ignore_ascii_case(&'w') {
+                    (start, probe + 1)
+                } else {
+                    continue;
+                }
+            }
+        };
+        let ytext: Option<String> = if year_end > start {
+            Some(chars_string(&buf[start..year_end]))
+        } else {
+            None
+        };
+        if pos + 2 > n || !is_digit(buf[pos]) || !is_digit(buf[pos + 1]) {
+            continue;
+        }
+        let week_text: String = chars_string(&buf[pos..pos + 2]);
+        pos += 2;
+        let mut day_text = None;
+        let mut probe = pos;
+        if probe < n && buf[probe] == '-' {
+            probe += 1;
+        }
+        if probe < n && is_digit(buf[probe]) {
+            day_text = Some(buf[probe].to_string());
+            probe += 1;
+        }
+        if !word_boundary(buf, probe) {
+            continue;
+        }
+        if let Some(y) = ytext {
+            frags.cwyear = BigYear::parse_signed(&y);
+        }
+        frags.cweek = Some(parse_i64_digits(&week_text));
+        if let Some(d) = day_text {
+            frags.cwday = Some(parse_i64_digits(&d));
+        }
+        replace_span(buf, start, probe);
+        return true;
+    }
+    false
+}
+
+fn parse_iso22(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    let n = buf.len();
+    for start in 0..n {
+        if start + 4 <= n
+            && buf[start] == '-'
+            && buf[start + 1].eq_ignore_ascii_case(&'w')
+            && buf[start + 2] == '-'
+            && is_digit(buf[start + 3])
+        {
+            if word_boundary(buf, start + 4) {
+                frags.cwday = Some(parse_i64_digits(&buf[start + 3].to_string()));
+                replace_span(buf, start, start + 4);
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn parse_iso23(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    let n = buf.len();
+    for start in 0..n {
+        if start + 2 > n || buf[start] != '-' || buf[start + 1] != '-' {
+            continue;
+        }
+        // --(\d{2})?-(\d{2})\b
+        let mut pos = start + 2;
+        let mut mon_text = None;
+        if pos + 2 <= n && is_digit(buf[pos]) && is_digit(buf[pos + 1]) {
+            mon_text = Some(chars_string(&buf[pos..pos + 2]));
+            pos += 2;
+        }
+        if pos >= n || buf[pos] != '-' {
+            continue;
+        }
+        pos += 1;
+        if pos + 2 > n || !is_digit(buf[pos]) || !is_digit(buf[pos + 1]) {
+            continue;
+        }
+        let day_text: String = chars_string(&buf[pos..pos + 2]);
+        pos += 2;
+        if !word_boundary(buf, pos) {
+            continue;
+        }
+        if let Some(m) = mon_text {
+            frags.mon = Some(parse_i64_digits(&m));
+        }
+        frags.mday = Some(parse_i64_digits(&day_text));
+        replace_span(buf, start, pos);
+        return true;
+    }
+    false
+}
+
+fn parse_iso24(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    let n = buf.len();
+    for start in 0..n {
+        if start + 4 > n || buf[start] != '-' || buf[start + 1] != '-' {
+            continue;
+        }
+        if !is_digit(buf[start + 2]) || !is_digit(buf[start + 3]) {
+            continue;
+        }
+        let mon_text: String = chars_string(&buf[start + 2..start + 4]);
+        let mut pos = start + 4;
+        let mut day_text = None;
+        if pos + 2 <= n && is_digit(buf[pos]) && is_digit(buf[pos + 1]) {
+            day_text = Some(chars_string(&buf[pos..pos + 2]));
+            pos += 2;
+        }
+        if !word_boundary(buf, pos) {
+            continue;
+        }
+        frags.mon = Some(parse_i64_digits(&mon_text));
+        if let Some(d) = day_text {
+            frags.mday = Some(parse_i64_digits(&d));
+        }
+        replace_span(buf, start, pos);
+        return true;
+    }
+    false
+}
+
+fn match_iso25_precheck(chars: &[char]) -> bool {
+    let n = chars.len();
+    for start in 0..n {
+        if matches!(chars[start], ',' | '.') && start + 1 < n {
+            let pos = start + 1;
+            let mut ok = false;
+            for width in [2usize, 4] {
+                let end = pos + width;
+                if end <= n && chars[pos..end].iter().all(|c| is_digit(*c)) {
+                    if end < n && chars[end] == '-' {
+                        let dend = end + 4;
+                        if dend <= n
+                            && chars[end + 1..dend].iter().all(|c| is_digit(*c))
+                            && word_boundary(chars, dend)
+                        {
+                            ok = true;
+                        }
+                    }
+                }
+                if ok {
+                    break;
+                }
+            }
+            if ok {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn match_iso26_precheck(chars: &[char]) -> bool {
+    let n = chars.len();
+    for start in 0..n {
+        if is_digit(chars[start]) && start + 5 <= n && chars[start + 1] == '-' {
+            if chars[start + 2..start + 5].iter().all(|c| is_digit(*c))
+                && word_boundary(chars, start + 5)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn parse_iso25(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    if match_iso25_precheck(buf) {
+        return false;
+    }
+    let n = buf.len();
+    for start in 0..n {
+        if !word_boundary(buf, start) {
+            continue;
+        }
+        let mut matched = None;
+        for width in [2usize, 4] {
+            let end = start + width;
+            if end + 4 <= n
+                && buf[start..end].iter().all(|c| is_digit(*c))
+                && buf[end] == '-'
+                && buf[end + 1..end + 4].iter().all(|c| is_digit(*c))
+                && word_boundary(buf, end + 4)
+            {
+                matched = Some((end, end + 4));
+                break;
+            }
+        }
+        if let Some((yend, dend)) = matched {
+            let ytext = chars_string(&buf[start..yend]);
+            let dtext = chars_string(&buf[yend + 1..dend]);
+            frags.year = BigYear::parse_signed(&ytext);
+            frags.yday = Some(parse_i64_digits(&dtext));
+            replace_span(buf, start, dend);
+            return true;
+        }
+    }
+    false
+}
+
+fn parse_iso26(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    if match_iso26_precheck(buf) {
+        return false;
+    }
+    let n = buf.len();
+    for start in 0..n {
+        if start + 4 <= n
+            && buf[start] == '-'
+            && buf[start + 1..start + 4].iter().all(|c| is_digit(*c))
+            && word_boundary(buf, start + 4)
+        {
+            let text = chars_string(&buf[start + 1..start + 4]);
+            frags.yday = Some(parse_i64_digits(&text));
+            replace_span(buf, start, start + 4);
+            return true;
+        }
+    }
+    false
+}
+
+fn parse_iso2(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    parse_iso21(buf, frags)
+        || parse_iso22(buf, frags)
+        || parse_iso23(buf, frags)
+        || parse_iso24(buf, frags)
+        || parse_iso25(buf, frags)
+        || parse_iso26(buf, frags)
+}
+
+// ---------- parse_year / parse_mon / parse_mday ----------
+
+fn parse_year(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    let n = buf.len();
+    for start in 0..n {
+        if buf[start] != '\'' {
+            continue;
+        }
+        let mut pos = start + 1;
+        let dstart = pos;
+        while pos < n && is_digit(buf[pos]) {
+            pos += 1;
+        }
+        if pos > dstart && word_boundary(buf, pos) {
+            let text = chars_string(&buf[dstart..pos]);
+            frags.year = BigYear::parse_signed(&text);
+            replace_span(buf, start, pos);
+            return true;
+        }
+    }
+    false
+}
+
+fn parse_mon(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    let n = buf.len();
+    for start in 0..n {
+        if !word_boundary(buf, start) || start + 3 > n {
+            continue;
+        }
+        let token: String = chars_string(&buf[start..start + 3]);
+        if let Some(month) = month_number(&token) {
+            let mut pos = start + 3;
+            while pos < n && buf[pos] != ' ' {
+                pos += 1;
+            }
+            frags.mon = Some(month);
+            replace_span(buf, start, pos);
+            return true;
+        }
+    }
+    false
+}
+
+fn parse_mday(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    let n = buf.len();
+    for start in 0..n {
+        if !is_digit(buf[start]) {
+            continue;
+        }
+        let mut pos = start;
+        while pos < n && is_digit(buf[pos]) {
+            pos += 1;
+        }
+        for suffix in ["st", "nd", "rd", "th"] {
+            if starts_ci(buf, pos, suffix) && word_boundary(buf, pos + 2) {
+                let text = chars_string(&buf[start..pos]);
+                frags.mday = Some(parse_i64_digits(&text));
+                replace_span(buf, start, pos + 2);
+                return true;
+            }
+        }
+    }
+    false
+}
+
+// ---------- parse_ddd ----------
+
+#[derive(Clone, Debug)]
+struct DddMatch {
+    sign_negative: bool,
+    digits: String,
+    time_digits: Option<String>,
+    fraction: Option<String>,
+    zone: Option<String>,
+    zone_offset: Option<(i128, i128)>,
+    start: usize,
+    end: usize,
+}
+
+fn match_ddd_at(chars: &[char], start: usize) -> Option<DddMatch> {
+    let n = chars.len();
+    let mut pos = start;
+    let mut sign_negative = false;
+    if pos < n && (chars[pos] == '+' || chars[pos] == '-') {
+        sign_negative = chars[pos] == '-';
+        pos += 1;
+    }
+    if pos >= n || !is_digit(chars[pos]) {
+        return None;
+    }
+    if pos > 0 && is_digit(chars[pos - 1]) {
+        return None;
+    }
+    let digits_start = pos;
+    let mut count = 0usize;
+    while pos < n && is_digit(chars[pos]) && count < 14 {
+        pos += 1;
+        count += 1;
+    }
+    if count < 2 {
+        return None;
+    }
+    let digits: String = chars[digits_start..pos].iter().collect();
+    // Optional time/fraction group: (?:\s*t?\s*(\d{2,6})?(?:[,.](\\d*))?)?
+    let mut time_digits: Option<String> = None;
+    let mut fraction: Option<String> = None;
+    let save_time = pos;
+    {
+        let mut probe = space_run_end(chars, pos);
+        if probe < n && chars[probe].eq_ignore_ascii_case(&'t') {
+            probe += 1;
+            probe = space_run_end(chars, probe);
+        }
+        let mut consumed = probe != pos;
+        let dstart = probe;
+        let mut dcount = 0usize;
+        while probe < n && is_digit(chars[probe]) && dcount < 6 {
+            probe += 1;
+            dcount += 1;
+        }
+        if dcount >= 2 {
+            time_digits = Some(chars_string(&chars[dstart..probe]));
+            consumed = true;
+        } else if dcount == 1 {
+            // Group requires 2..6 digits; leave the digit unconsumed.
+            probe = dstart;
+        }
+        if probe < n && (chars[probe] == ',' || chars[probe] == '.') {
+            probe += 1;
+            let fstart = probe;
+            while probe < n && is_digit(chars[probe]) {
+                probe += 1;
+            }
+            fraction = Some(chars_string(&chars[fstart..probe]));
+            consumed = true;
+        }
+        if consumed {
+            pos = probe;
+        } else {
+            pos = save_time;
+        }
+    }
+    // Optional zone: (?:\s*(z\b|[-+]\d{1,4}\b|\[[-+]?\d[^\]]*\]))?
+    let mut zone: Option<String> = None;
+    let mut zone_offset: Option<(i128, i128)> = None;
+    let save_zone = pos;
+    {
+        let probe = space_run_end(chars, pos);
+        if probe < n {
+            if chars[probe].eq_ignore_ascii_case(&'z') && word_boundary(chars, probe + 1) {
+                zone = Some(chars_string(&chars[probe..probe + 1]));
+                pos = probe + 1;
+            } else if chars[probe] == '+' || chars[probe] == '-' {
+                let mut q = probe + 1;
+                let mut count = 0usize;
+                while q < n && is_digit(chars[q]) && count < 4 {
+                    q += 1;
+                    count += 1;
+                }
+                if count >= 1 && word_boundary(chars, q) {
+                    zone = Some(chars_string(&chars[probe..q]));
+                    pos = q;
+                }
+            } else if chars[probe] == '['
+                && probe + 2 < n
+                && {
+                    let mut q = probe + 1;
+                    if chars[q] == '+' || chars[q] == '-' {
+                        q += 1;
+                    }
+                    q < n && is_digit(chars[q])
+                }
+            {
+                let mut q = probe + 1;
+                while q < n && chars[q] != ']' {
+                    q += 1;
+                }
+                if q < n && chars[q] == ']' {
+                    let raw = chars_string(&chars[probe..=q]);
+                    let inner: Vec<char> = raw[1..raw.len() - 1].chars().collect();
+                    if let Some(colon) = inner.iter().position(|c| *c == ':') {
+                        let after = inner[colon + 1..].iter().collect::<String>();
+                        let before: Vec<char> = inner[..=colon].to_vec();
+                        zone = Some(after);
+                        let mut normalized = String::from("+");
+                        normalized.push_str(&before.iter().collect::<String>().trim_start_matches('+').trim_start_matches('-').to_string());
+                        zone_offset = date_zone_to_diff(&normalized);
+                    } else {
+                        let content: String = inner.iter().collect();
+                        zone = Some(content.clone());
+                        let probe_str = if inner.first().is_some_and(|c| is_digit(*c)) {
+                            format!("+{content}")
+                        } else {
+                            content
+                        };
+                        zone_offset = date_zone_to_diff(&probe_str);
+                    }
+                    pos = q + 1;
+                }
+            }
+        }
+        if zone.is_none() {
+            pos = save_zone;
+        }
+    }
+    Some(DddMatch {
+        sign_negative,
+        digits,
+        time_digits,
+        fraction,
+        zone,
+        zone_offset,
+        start,
+        end: pos,
+    })
+}
+
+fn n2i(text: &str, start: usize, width: usize) -> i64 {
+    if start + width > text.len() {
+        return 0;
+    }
+    parse_i64_digits(&text[start..start + width])
+}
+
+fn apply_ddd(frags: &mut Frags, matched: &DddMatch) {
+    let s2 = matched.digits.as_str();
+    let l2 = s2.len();
+    let s3 = matched.time_digits.as_deref();
+    let s4 = matched.fraction.as_deref();
+    let has_s4 = s4.is_some();
+    let has_s3 = s3.is_some();
+    let negate = matched.sign_negative;
+    let apply_neg = |value: i64| if negate { -value } else { value };
+    match l2 {
+        2 => {
+            if !has_s3 && has_s4 {
+                frags.sec = Some(n2i(s2, l2 - 2, 2));
+            } else {
+                frags.mday = Some(n2i(s2, 0, 2));
+            }
+        }
+        3 => {
+            if !has_s3 && has_s4 {
+                frags.sec = Some(n2i(s2, l2 - 2, 2));
+                frags.min = Some(n2i(s2, l2 - 3, 1));
+            } else {
+                frags.yday = Some(n2i(s2, 0, 3));
+            }
+        }
+        4 => {
+            if !has_s3 && has_s4 {
+                frags.sec = Some(n2i(s2, l2 - 2, 2));
+                frags.min = Some(n2i(s2, l2 - 4, 2));
+            } else {
+                frags.mon = Some(n2i(s2, 0, 2));
+                frags.mday = Some(n2i(s2, 2, 2));
+            }
+        }
+        5 => {
+            if !has_s3 && has_s4 {
+                frags.sec = Some(n2i(s2, l2 - 2, 2));
+                frags.min = Some(n2i(s2, l2 - 4, 2));
+                frags.hour = Some(n2i(s2, l2 - 5, 1));
+            } else {
+                frags.year = Some(BigYear::from_i64(apply_neg(n2i(s2, 0, 2))));
+                frags.yday = Some(n2i(s2, 2, 3));
+            }
+        }
+        6 => {
+            if !has_s3 && has_s4 {
+                frags.sec = Some(n2i(s2, l2 - 2, 2));
+                frags.min = Some(n2i(s2, l2 - 4, 2));
+                frags.hour = Some(n2i(s2, l2 - 6, 2));
+            } else {
+                frags.year = Some(BigYear::from_i64(apply_neg(n2i(s2, 0, 2))));
+                frags.mon = Some(n2i(s2, 2, 2));
+                frags.mday = Some(n2i(s2, 4, 2));
+            }
+        }
+        7 => {
+            if !has_s3 && has_s4 {
+                frags.sec = Some(n2i(s2, l2 - 2, 2));
+                frags.min = Some(n2i(s2, l2 - 4, 2));
+                frags.hour = Some(n2i(s2, l2 - 6, 2));
+                frags.mday = Some(n2i(s2, l2 - 7, 1));
+            } else {
+                frags.year = Some(BigYear::from_i64(apply_neg(n2i(s2, 0, 4))));
+                frags.yday = Some(n2i(s2, 4, 3));
+            }
+        }
+        8 | 10 | 12 | 14 => {
+            if !has_s3 && has_s4 {
+                frags.sec = Some(n2i(s2, l2 - 2, 2));
+                frags.min = Some(n2i(s2, l2 - 4, 2));
+                frags.hour = Some(n2i(s2, l2 - 6, 2));
+                frags.mday = Some(n2i(s2, l2 - 8, 2));
+                if l2 >= 10 {
+                    frags.mon = Some(n2i(s2, l2 - 10, 2));
+                }
+                if l2 == 12 {
+                    let year = n2i(s2, l2 - 12, 2);
+                    frags.year = Some(BigYear::from_i64(apply_neg(year)));
+                }
+                if l2 == 14 {
+                    let year = n2i(s2, l2 - 14, 4);
+                    frags.year = Some(BigYear::from_i64(apply_neg(year)));
+                    frags.comp = false;
+                }
+            } else {
+                frags.year = Some(BigYear::from_i64(apply_neg(n2i(s2, 0, 4))));
+                frags.mon = Some(n2i(s2, 4, 2));
+                frags.mday = Some(n2i(s2, 6, 2));
+                if l2 >= 10 {
+                    frags.hour = Some(n2i(s2, 8, 2));
+                }
+                if l2 >= 12 {
+                    frags.min = Some(n2i(s2, 10, 2));
+                }
+                if l2 >= 14 {
+                    frags.sec = Some(n2i(s2, 12, 2));
+                }
+                frags.comp = false;
+            }
+        }
+        _ => {}
+    }
+    if let Some(text) = s3 {
+        let l3 = text.len();
+        if has_s4 {
+            match l3 {
+                2 | 4 | 6 => {
+                    frags.sec = Some(n2i(text, l3 - 2, 2));
+                    if l3 >= 4 {
+                        frags.min = Some(n2i(text, l3 - 4, 2));
+                    }
+                    if l3 >= 6 {
+                        frags.hour = Some(n2i(text, l3 - 6, 2));
+                    }
+                }
+                _ => {}
+            }
+        } else {
+            match l3 {
+                2 | 4 | 6 => {
+                    frags.hour = Some(n2i(text, 0, 2));
+                    if l3 >= 4 {
+                        frags.min = Some(n2i(text, 2, 2));
+                    }
+                    if l3 >= 6 {
+                        frags.sec = Some(n2i(text, 4, 2));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    if let Some(text) = s4 {
+        frags.sec_fraction = Some(text.to_string());
+    }
+    if let Some(zone) = &matched.zone {
+        frags.zone = Some(zone.clone());
+    }
+    if let Some(offset) = matched.zone_offset {
+        frags.offset = Some(offset);
+    }
+}
+
+fn parse_ddd(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    let n = buf.len();
+    for start in 0..n {
+        if let Some(matched) = match_ddd_at(buf, start) {
+            apply_ddd(frags, &matched);
+            replace_span(buf, matched.start, matched.end);
+            return true;
+        }
+    }
+    false
+}
+
+// ---------- parse_bc / parse_frag ----------
+
+fn parse_bc(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    let n = buf.len();
+    for start in 0..n {
+        if !word_boundary(buf, start) {
+            continue;
+        }
+        for pattern in ["bce", "bc", "b.c.e.", "b.c."] {
+            if starts_ci(buf, start, pattern) {
+                let end = start + pattern.len();
+                let bounded = pattern.ends_with('.') || word_boundary(buf, end);
+                if bounded {
+                    frags.bc = true;
+                    replace_span(buf, start, end);
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn parse_frag(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+    let mut start = 0;
+    while start < buf.len() && is_space(buf[start]) {
+        start += 1;
+    }
+    let digits_start = start;
+    while start < buf.len() && is_digit(buf[start]) {
+        start += 1;
+    }
+    let len = start - digits_start;
+    if len == 0 || len > 2 {
+        return false;
+    }
+    let mut end = start;
+    while end < buf.len() && is_space(buf[end]) {
+        end += 1;
+    }
+    if end != buf.len() {
+        return false;
+    }
+    let text: String = buf[digits_start..start].iter().collect();
+    let value = parse_i64_digits(&text);
+    if frags.hour.is_some() && frags.mday.is_none() && (1..=31).contains(&value) {
+        frags.mday = Some(value);
+    }
+    if frags.mday.is_some() && frags.hour.is_none() && (0..=24).contains(&value) {
+        frags.hour = Some(value);
+    }
+    true
+}
+
+// ---------------------------------------------------------------------------
+// Zone tables and parsing (Ruby date 3.5.1 `date_zone_to_diff`, Time.zone_offset)
+// ---------------------------------------------------------------------------
+
+const ZONETAB: &[(&str, i64)] = &[("ut", 0), ("gmt", 0), ("est", -18000), ("edt", -14400), ("cst", -21600), ("cdt", -18000), ("mst", -25200), ("mdt", -21600), ("pst", -28800), ("pdt", -25200), ("a", 3600), ("b", 7200), ("c", 10800), ("d", 14400), ("e", 18000), ("f", 21600), ("g", 25200), ("h", 28800), ("i", 32400), ("k", 36000), ("l", 39600), ("m", 43200), ("n", -3600), ("o", -7200), ("p", -10800), ("q", -14400), ("r", -18000), ("s", -21600), ("t", -25200), ("u", -28800), ("v", -32400), ("w", -36000), ("x", -39600), ("y", -43200), ("z", 0), ("utc", 0), ("wet", 0), ("at", -7200), ("brst", -7200), ("ndt", -5400), ("art", -10800), ("adt", -10800), ("brt", -10800), ("clst", -10800), ("nst", -9000), ("ast", -14400), ("clt", -14400), ("akdt", -28800), ("ydt", -28800), ("akst", -32400), ("hadt", -32400), ("hdt", -32400), ("yst", -32400), ("ahst", -36000), ("cat", 7200), ("hast", -36000), ("hst", -36000), ("nt", -39600), ("idlw", -43200), ("bst", 3600), ("cet", 3600), ("fwt", 3600), ("met", 3600), ("mewt", 3600), ("mez", 3600), ("swt", 3600), ("wat", 3600), ("west", 3600), ("cest", 7200), ("eet", 7200), ("fst", 7200), ("mest", 7200), ("mesz", 7200), ("sast", 7200), ("sst", -39600), ("bt", 10800), ("eat", 10800), ("eest", 10800), ("msk", 10800), ("msd", 14400), ("zp4", 14400), ("zp5", 18000), ("ist", 19800), ("zp6", 21600), ("wast", 7200), ("cct", 23400), ("sgt", 28800), ("wadt", 28800), ("jst", 32400), ("kst", 32400), ("east", -21600), ("gst", 36000), ("eadt", 39600), ("idle", 43200), ("nzst", 43200), ("nzt", 43200), ("nzdt", 46800), ("afghanistan", 16200), ("alaskan", -32400), ("arab", 10800), ("arabian", 14400), ("arabic", 10800), ("atlantic", -14400), ("aus central", 34200), ("aus eastern", 36000), ("azores", -3600), ("canada central", -21600), ("cape verde", -3600), ("caucasus", 14400), ("cen. australia", 34200), ("central america", -21600), ("central asia", 21600), ("central europe", 3600), ("central european", 3600), ("central pacific", 39600), ("central", -21600), ("china", 28800), ("dateline", -43200), ("e. africa", 10800), ("e. australia", 36000), ("e. europe", 7200), ("e. south america", -10800), ("eastern", -18000), ("egypt", 7200), ("ekaterinburg", 18000), ("fiji", 43200), ("fle", 7200), ("greenland", -10800), ("greenwich", 0), ("gtb", 7200), ("hawaiian", -36000), ("india", 19800), ("iran", 12600), ("jerusalem", 7200), ("korea", 32400), ("mexico", -21600), ("mid-atlantic", -7200), ("mountain", -25200), ("myanmar", 23400), ("n. central asia", 21600), ("nepal", 20700), ("new zealand", 43200), ("newfoundland", -12600), ("north asia east", 28800), ("north asia", 25200), ("pacific sa", -14400), ("pacific", -28800), ("romance", 3600), ("russian", 10800), ("sa eastern", -10800), ("sa pacific", -18000), ("sa western", -14400), ("samoa", -39600), ("se asia", 25200), ("malay peninsula", 28800), ("south africa", 7200), ("sri lanka", 21600), ("taipei", 28800), ("tasmania", 36000), ("tokyo", 32400), ("tonga", 46800), ("us eastern", -18000), ("us mountain", -25200), ("vladivostok", 36000), ("w. australia", 28800), ("w. central africa", 3600), ("w. europe", 3600), ("west asia", 18000), ("west pacific", 36000), ("yakutsk", 32400), ("acdt", 37800), ("acst", 34200), ("act", -18000), ("acwst", 31500), ("aedt", 39600), ("aest", 36000), ("aft", 16200), ("almt", 21600), ("anast", 43200), ("anat", 43200), ("aoe", -43200), ("aqtt", 18000), ("awdt", 32400), ("awst", 28800), ("azost", 0), ("azot", -3600), ("azst", 18000), ("azt", 14400), ("bnt", 28800), ("bot", -14400), ("btt", 21600), ("cast", 28800), ("chadt", 49500), ("chast", 45900), ("chost", 32400), ("chot", 28800), ("chst", 36000), ("chut", 36000), ("cidst", -14400), ("cist", -18000), ("ckt", -36000), ("cot", -18000), ("cvt", -3600), ("cxt", 25200), ("davt", 25200), ("ddut", 36000), ("easst", -18000), ("ect", -18000), ("egst", 0), ("egt", -3600), ("fet", 10800), ("fjst", 46800), ("fjt", 43200), ("fkst", -10800), ("fkt", -14400), ("fnt", -7200), ("galt", -21600), ("gamt", -32400), ("get", 14400), ("gft", -10800), ("gilt", 43200), ("gyt", -14400), ("hkt", 28800), ("hovst", 28800), ("hovt", 25200), ("ict", 25200), ("idt", 10800), ("iot", 21600), ("irdt", 16200), ("irkst", 32400), ("irkt", 28800), ("irst", 12600), ("kgt", 21600), ("kost", 39600), ("krast", 28800), ("krat", 25200), ("kuyt", 14400), ("lhdt", 39600), ("lhst", 37800), ("lint", 50400), ("magst", 43200), ("magt", 39600), ("mart", -30600), ("mawt", 18000), ("mht", 43200), ("mmt", 23400), ("mut", 14400), ("mvt", 18000), ("myt", 28800), ("nct", 39600), ("nfdt", 43200), ("nft", 39600), ("novst", 25200), ("novt", 25200), ("npt", 20700), ("nrt", 43200), ("nut", -39600), ("omsst", 25200), ("omst", 21600), ("orat", 18000), ("pet", -18000), ("petst", 43200), ("pett", 43200), ("pgt", 36000), ("phot", 46800), ("pht", 28800), ("pkt", 18000), ("pmdt", -7200), ("pmst", -10800), ("pont", 39600), ("pwt", 32400), ("pyst", -10800), ("qyzt", 21600), ("ret", 14400), ("rott", -10800), ("sakt", 39600), ("samt", 14400), ("sbt", 39600), ("sct", 14400), ("sret", 39600), ("srt", -10800), ("syot", 10800), ("taht", -36000), ("tft", 18000), ("tjt", 18000), ("tkt", 46800), ("tlt", 32400), ("tmt", 18000), ("tost", 50400), ("tot", 46800), ("trt", 10800), ("tvt", 43200), ("ulast", 32400), ("ulat", 28800), ("uyst", -7200), ("uyt", -10800), ("uzt", 18000), ("vet", -14400), ("vlast", 39600), ("vlat", 36000), ("vost", 21600), ("vut", 39600), ("wakt", 43200), ("warst", -10800), ("wft", 43200), ("wgst", -3600), ("wgt", -7200), ("wib", 25200), ("wit", 32400), ("wita", 28800), ("wt", 0), ("yakst", 36000), ("yakt", 32400), ("yapt", 36000), ("yekst", 21600), ("yekt", 18000)];
+
+fn zonetab_lookup(name: &str) -> Option<i64> {
+    let lower = name.to_ascii_lowercase();
+    ZONETAB
+        .iter()
+        .find(|(candidate, _)| *candidate == lower)
+        .map(|(_, offset)| *offset)
+}
+
+fn is_ruby_isspace(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c')
+}
+
+fn str_end_with_word(chars: &[char], length: usize, word: &str) -> Option<usize> {
+    let n = word.chars().count();
+    if length <= n {
+        return None;
+    }
+    if !is_ruby_isspace(chars[length - n - 1]) {
+        return None;
+    }
+    let mut index = 0;
+    for expected in word.chars() {
+        if !chars[length - n + index].eq_ignore_ascii_case(&expected) {
+            return None;
+        }
+        index += 1;
+    }
+    let mut consumed = n;
+    while length > consumed && is_ruby_isspace(chars[length - consumed - 1]) {
+        consumed += 1;
+    }
+    Some(consumed)
+}
+
+fn shrink_for_lookup(chars: &[char]) -> String {
+    let mut out = String::new();
+    let mut pending_space = false;
+    for &c in chars {
+        if is_ruby_isspace(c) {
+            pending_space = true;
+        } else {
+            if pending_space && !out.is_empty() {
+                out.push(' ');
+            }
+            pending_space = false;
+            out.push(c.to_ascii_lowercase());
+        }
+    }
+    out
+}
+
+fn starts_ci_chars(chars: &[char], pattern: &str) -> bool {
+    if chars.len() < pattern.len() {
+        return false;
+    }
+    chars
+        .iter()
+        .zip(pattern.chars())
+        .all(|(a, b)| a.eq_ignore_ascii_case(&b))
+}
+
+fn scan_digits_at(chars: &[char], offset: usize, width: usize) -> i128 {
+    let mut value = 0i128;
+    let mut count = 0usize;
+    while count < width && offset + count < chars.len() && is_digit(chars[offset + count]) {
+        value = value * 10 + i128::from(chars[offset + count] as u8 - b'0');
+        count += 1;
+    }
+    value
+}
+
+/// Ruby `date_zone_to_diff`: seconds (as a rational `(num, den)`) or None.
+fn date_zone_to_diff(zone: &str) -> Option<(i128, i128)> {
+    let chars: Vec<char> = zone.chars().collect();
+    let mut length = chars.len();
+    let mut dst = false;
+    if let Some(w) = str_end_with_word(&chars, length, "time") {
+        let wtime = w;
+        length -= w;
+        if let Some(w2) = str_end_with_word(&chars, length, "standard") {
+            length -= w2;
+        } else if let Some(w2) = str_end_with_word(&chars, length, "daylight") {
+            length -= w2;
+            dst = true;
+        } else {
+            length += wtime;
+        }
+    } else if let Some(w) = str_end_with_word(&chars, length, "dst") {
+        length -= w;
+        dst = true;
+    }
+    let candidate = &chars[..length];
+    let lookup = shrink_for_lookup(candidate);
+    if !lookup.is_empty() && lookup.len() <= 48 {
+        if let Some(base) = zonetab_lookup(&lookup) {
+            return Some((i128::from(base + if dst { 3600 } else { 0 }), 1));
+        }
+    }
+    // Numeric offsets.
+    let mut sig = candidate;
+    let mut len = sig.len();
+    if len > 3 && (starts_ci_chars(sig, "gmt") || starts_ci_chars(sig, "utc")) {
+        sig = &sig[3..];
+        len -= 3;
+    }
+    if len == 0 || !(sig[0] == '+' || sig[0] == '-') {
+        return None;
+    }
+    let negative = sig[0] == '-';
+    sig = &sig[1..];
+    len -= 1;
+    let mut idx = 0usize;
+    while idx < len && is_digit(sig[idx]) {
+        idx += 1;
+    }
+    let hour_digits: String = sig[..idx].iter().collect();
+    let hour: i128 = if hour_digits.is_empty() {
+        0
+    } else {
+        hour_digits.parse::<i128>().unwrap_or(i128::MAX / 4)
+    };
+    if idx < len && sig[idx] == ':' {
+        if hour > 23 {
+            return None;
+        }
+        let rest = &sig[idx + 1..];
+        let mut j = 0usize;
+        while j < rest.len() && is_digit(rest[j]) {
+            j += 1;
+        }
+        let min_text: String = rest[..j].iter().collect();
+        let min: i128 = if min_text.is_empty() {
+            0
+        } else {
+            min_text.parse::<i128>().unwrap_or(i128::MAX / 4)
+        };
+        if min > 59 {
+            return None;
+        }
+        let mut sec = 0i128;
+        if j < rest.len() && rest[j] == ':' {
+            let r2 = &rest[j + 1..];
+            let mut k = 0usize;
+            while k < r2.len() && is_digit(r2[k]) {
+                k += 1;
+            }
+            let text: String = r2[..k].iter().collect();
+            sec = if text.is_empty() {
+                0
+            } else {
+                text.parse::<i128>().unwrap_or(i128::MAX / 4)
+            };
+            if sec > 59 {
+                return None;
+            }
+        }
+        let total = hour * 3600 + min * 60 + sec;
+        return Some((if negative { -total } else { total }, 1));
+    } else if idx < len && (sig[idx] == ',' || sig[idx] == '.') {
+        if hour > 23 {
+            return None;
+        }
+        let frac = &sig[idx + 1..];
+        let max_digits = frac.len().min(7);
+        let mut count = 0usize;
+        while count < max_digits && is_digit(frac[count]) {
+            count += 1;
+        }
+        let frac_text: String = frac[..count].iter().collect();
+        let mut sec: i128 = if frac_text.is_empty() {
+            0
+        } else {
+            frac_text.parse::<i128>().unwrap_or(i128::MAX / 4)
+        };
+        let threshold = if sec % 2 == 1 { '5' } else { '6' };
+        if count < frac.len() && frac[count] >= threshold && frac[count] <= '9' {
+            sec += 1;
+        }
+        sec *= 36;
+        let n = count;
+        if n <= 2 {
+            if n == 1 {
+                sec *= 10;
+            }
+            let total = if negative {
+                -(sec + hour * 3600)
+            } else {
+                sec + hour * 3600
+            };
+            return Some((total, 1));
+        }
+        let den = 10i128.pow((n - 2) as u32);
+        let (mut h, mut s) = (hour * 3600, sec);
+        if negative {
+            h = -h;
+            s = -s;
+        }
+        return Some((h * den + s, den));
+    } else if len > 2 {
+        let width = 2 - (len % 2);
+        let hour2 = scan_digits_at(sig, 0, width);
+        let min2 = if len >= 3 {
+            scan_digits_at(sig, 2 - (len % 2), 2)
+        } else {
+            0
+        };
+        let sec2 = if len >= 5 {
+            scan_digits_at(sig, 4 - (len % 2), 2)
+        } else {
+            0
+        };
+        let total = hour2 * 3600 + min2 * 60 + sec2;
+        return Some((if negative { -total } else { total }, 1));
+    }
+    let total = hour * 3600;
+    Some((if negative { -total } else { total }, 1))
+}
+
+const ZONE_UTC_NAMES: &[&str] = &["-00:00", "-0000", "-00", "UTC", "Z", "UT"];
+
+fn zone_utc_p(zone: &str) -> bool {
+    ZONE_UTC_NAMES
+        .iter()
+        .any(|name| zone.eq_ignore_ascii_case(name))
+}
+
+/// Ruby `Time.zone_offset` under the recorded UTC host profile.
+fn time_zone_offset(zone: &str) -> Option<i64> {
+    let up: Vec<char> = zone.to_ascii_uppercase().chars().collect();
+    let n = up.len();
+    if n >= 5 && (up[0] == '+' || up[0] == '-') && is_digit(up[1]) && is_digit(up[2]) {
+        let sign: i64 = if up[0] == '-' { -1 } else { 1 };
+        let hh = i64::from(up[1] as u8 - b'0') * 10 + i64::from(up[2] as u8 - b'0');
+        let sep_len = usize::from(up[3] == ':');
+        let mm_start = 3 + sep_len;
+        if mm_start + 2 <= n && is_digit(up[mm_start]) && is_digit(up[mm_start + 1]) {
+            let mm = i64::from(up[mm_start] as u8 - b'0') * 10
+                + i64::from(up[mm_start + 1] as u8 - b'0');
+            let mut pos = mm_start + 2;
+            let mut ss = 0i64;
+            let mut ok = true;
+            if pos < n {
+                // Optional \3(\d\d): the same separator character (or empty).
+                if sep_len == 1 {
+                    if pos < n && up[pos] == ':' {
+                        pos += 1;
+                    } else {
+                        ok = false;
+                    }
+                }
+            }
+            if ok && pos < n {
+                if pos + 2 == n && is_digit(up[pos]) && is_digit(up[pos + 1]) {
+                    ss = i64::from(up[pos] as u8 - b'0') * 10
+                        + i64::from(up[pos + 1] as u8 - b'0');
+                    pos += 2;
+                } else {
+                    ok = false;
+                }
+            }
+            if ok && pos == n {
+                let total = (hh * 60 + mm) * 60 + ss;
+                return Some(sign * total);
+            }
+        }
+    }
+    if n == 3 && (up[0] == '+' || up[0] == '-') && is_digit(up[1]) && is_digit(up[2]) {
+        let sign: i64 = if up[0] == '-' { -1 } else { 1 };
+        let hh = i64::from(up[1] as u8 - b'0') * 10 + i64::from(up[2] as u8 - b'0');
+        return Some(sign * hh * 3600);
+    }
+    let text: String = up.iter().collect();
+    let fixed = match text.as_str() {
+        "UTC" | "Z" | "UT" | "GMT" => Some(0),
+        "EST" => Some(-5 * 3600),
+        "EDT" => Some(-4 * 3600),
+        "CST" => Some(-6 * 3600),
+        "CDT" => Some(-5 * 3600),
+        "MST" => Some(-7 * 3600),
+        "MDT" => Some(-6 * 3600),
+        "PST" => Some(-8 * 3600),
+        "PDT" => Some(-7 * 3600),
+        "A" => Some(1 * 3600),
+        "B" => Some(2 * 3600),
+        "C" => Some(3 * 3600),
+        "D" => Some(4 * 3600),
+        "E" => Some(5 * 3600),
+        "F" => Some(6 * 3600),
+        "G" => Some(7 * 3600),
+        "H" => Some(8 * 3600),
+        "I" => Some(9 * 3600),
+        "K" => Some(10 * 3600),
+        "L" => Some(11 * 3600),
+        "M" => Some(12 * 3600),
+        "N" => Some(-1 * 3600),
+        "O" => Some(-2 * 3600),
+        "P" => Some(-3 * 3600),
+        "Q" => Some(-4 * 3600),
+        "R" => Some(-5 * 3600),
+        "S" => Some(-6 * 3600),
+        "T" => Some(-7 * 3600),
+        "U" => Some(-8 * 3600),
+        "V" => Some(-9 * 3600),
+        "W" => Some(-10 * 3600),
+        "X" => Some(-11 * 3600),
+        "Y" => Some(-12 * 3600),
+        _ => None,
+    };
+    if fixed.is_some() {
+        return fixed;
+    }
+    // Under the recorded TZ=UTC host profile the local zone name is "UTC".
+    if text == "UTC" {
+        Some(0)
+    } else {
+        None
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Ruby Date._parse orchestration.
+// ---------------------------------------------------------------------------
+
+fn date_parse(text: &str) -> Frags {
+    let mut buf = preprocess(text);
+    let mut frags = Frags::default();
+    {
+        let flags = class_flags(&buf);
+        if flags.alpha {
+            parse_day(&mut buf, &mut frags);
+        }
+    }
+    {
+        let flags = class_flags(&buf);
+        if flags.digit {
+            parse_time(&mut buf, &mut frags);
+        }
+    }
+    let mut done = false;
+    {
+        let flags = class_flags(&buf);
+        if flags.alpha && flags.digit {
+            if parse_eu(&mut buf, &mut frags) {
+                done = true;
+            } else if parse_us(&mut buf, &mut frags) {
+                done = true;
+            }
+        }
+    }
+    if !done {
+        let flags = class_flags(&buf);
+        if flags.digit && flags.dash {
+            done = parse_iso(&mut buf, &mut frags);
+        }
+    }
+    if !done {
+        let flags = class_flags(&buf);
+        if flags.digit && flags.dot {
+            done = parse_jis(&mut buf, &mut frags);
+        }
+    }
+    if !done {
+        let flags = class_flags(&buf);
+        if flags.alpha && flags.digit && flags.dash {
+            done = parse_vms(&mut buf, &mut frags);
+        }
+    }
+    if !done {
+        let flags = class_flags(&buf);
+        if flags.digit && flags.slash {
+            done = parse_sla(&mut buf, &mut frags);
+        }
+    }
+    if !done {
+        let flags = class_flags(&buf);
+        if flags.digit && flags.dot {
+            done = parse_dot(&mut buf, &mut frags);
+        }
+    }
+    if !done {
+        let flags = class_flags(&buf);
+        if flags.digit {
+            done = parse_iso2(&mut buf, &mut frags);
+        }
+    }
+    if !done {
+        let flags = class_flags(&buf);
+        if flags.digit {
+            done = parse_year(&mut buf, &mut frags);
+        }
+    }
+    if !done {
+        let flags = class_flags(&buf);
+        if flags.alpha {
+            done = parse_mon(&mut buf, &mut frags);
+        }
+    }
+    if !done {
+        let flags = class_flags(&buf);
+        if flags.digit {
+            done = parse_mday(&mut buf, &mut frags);
+        }
+    }
+    if !done {
+        let flags = class_flags(&buf);
+        if flags.digit {
+            parse_ddd(&mut buf, &mut frags);
+        }
+    }
+    {
+        let flags = class_flags(&buf);
+        if flags.alpha {
+            parse_bc(&mut buf, &mut frags);
+        }
+    }
+    {
+        let flags = class_flags(&buf);
+        if flags.digit {
+            parse_frag(&mut buf, &mut frags);
+        }
+    }
+    post_process_frags(frags)
+}
+
+fn post_process_frags(mut frags: Frags) -> Frags {
+    if frags.bc {
+        if let Some(year) = &frags.cwyear {
+            frags.cwyear = Some(year.negate_plus_one());
+        }
+        if let Some(year) = &frags.year {
+            frags.year = Some(year.negate_plus_one());
+        }
+    }
+    if frags.comp {
+        if let Some(year) = &frags.cwyear {
+            frags.cwyear = Some(year.expand_two_digit());
+        }
+        if let Some(year) = &frags.year {
+            frags.year = Some(year.expand_two_digit());
+        }
+    }
+    if let Some(zone) = &frags.zone {
+        if frags.offset.is_none() {
+            frags.offset = date_zone_to_diff(zone);
+        }
+    }
+    frags
+}
+
+// ---------------------------------------------------------------------------
+// Date / DateTime construction.
+// ---------------------------------------------------------------------------
+
+fn reference_year() -> BigYear {
+    BigYear::from_i64(2027)
+}
+
+fn dt_offset_seconds(frags: &Frags) -> i64 {
+    let raw = match frags.offset {
+        Some((num, den)) if den != 0 => (num / den) as i64,
+        _ => 0,
+    };
+    if raw < -86400 || raw > 86400 {
+        0
+    } else {
+        raw
+    }
+}
+
+fn field_names() -> [(&'static str, &'static [&'static str]); 11] {
+    [
+        ("time", &["hour", "min", "sec"]),
+        ("__none", &[]),
+        ("ordinal", &["year", "yday", "hour", "min", "sec"]),
+        ("civil", &["year", "mon", "mday", "hour", "min", "sec"]),
+        (
+            "commercial",
+            &["cwyear", "cweek", "cwday", "hour", "min", "sec"],
+        ),
+        ("wday", &["wday", "hour", "min", "sec"]),
+        (
+            "wnum0",
+            &["year", "wnum0", "wday", "hour", "min", "sec"],
+        ),
+        (
+            "wnum1",
+            &["year", "wnum1", "wday", "hour", "min", "sec"],
+        ),
+        (
+            "__none",
+            &["cwyear", "cweek", "wday", "hour", "min", "sec"],
+        ),
+        (
+            "__none",
+            &["year", "wnum0", "cwday", "hour", "min", "sec"],
+        ),
+        (
+            "__none",
+            &["year", "wnum1", "cwday", "hour", "min", "sec"],
+        ),
+    ]
+}
+
+fn frag_field_present(frags: &Frags, name: &str) -> bool {
+    match name {
+        "year" => frags.year.is_some(),
+        "cwyear" => frags.cwyear.is_some(),
+        "cweek" => frags.cweek.is_some(),
+        "cwday" => frags.cwday.is_some(),
+        "yday" => frags.yday.is_some(),
+        "mon" => frags.mon.is_some(),
+        "mday" => frags.mday.is_some(),
+        "wday" => frags.wday.is_some(),
+        "hour" => frags.hour.is_some(),
+        "min" => frags.min.is_some(),
+        "sec" => frags.sec.is_some(),
+        "wnum0" => frags.wnum0.is_some(),
+        "wnum1" => frags.wnum1.is_some(),
+        _ => false,
+    }
+}
+
+fn reference_date() -> Ymd {
+    Ymd::new(reference_year(), 1, 1)
+}
+
+fn wday_of_reference() -> i64 {
+    // 2027-01-01 is a Friday (Ruby wday 5).
+    5
+}
+
+fn shift_reference_date(delta: i64) -> Ymd {
+    let mut date = reference_date();
+    let mut remaining = delta;
+    while remaining > 0 {
+        date = date.next_day_gregorian();
+        remaining -= 1;
+    }
+    while remaining < 0 {
+        date = date.prev_day_gregorian();
+        remaining += 1;
+    }
+    date
+}
+
+fn complete_frags(frags: &mut Frags, for_datetime: bool) -> bool {
+    let rows = field_names();
+    let mut eno = 0usize;
+    let mut chosen: Option<usize> = None;
+    for (index, (_, fields)) in rows.iter().enumerate() {
+        let count = fields
+            .iter()
+            .filter(|name| frag_field_present(frags, name))
+            .count();
+        if count > eno {
+            eno = count;
+            chosen = Some(index);
+        }
+    }
+    let mut used_today = false;
+    if let Some(index) = chosen {
+        let (key, fields) = rows[index];
+        if fields.len() > eno {
+            match key {
+                "ordinal" => {
+                    if frags.year.is_none() {
+                        frags.year = Some(reference_year());
+                        used_today = true;
+                    }
+                    if frags.yday.is_none() {
+                        frags.yday = Some(1);
+                    }
+                }
+                "civil" => {
+                    for name in ["year", "mon", "mday", "hour", "min", "sec"] {
+                        if frag_field_present(frags, name) {
+                            break;
+                        }
+                        match name {
+                            "year" => {
+                                frags.year = Some(reference_year());
+                                used_today = true;
+                            }
+                            "mon" => {
+                                frags.mon = Some(1);
+                                used_today = true;
+                            }
+                            "mday" => {
+                                frags.mday = Some(1);
+                                used_today = true;
+                            }
+                            "hour" => {
+                                frags.hour = Some(0);
+                                used_today = true;
+                            }
+                            "min" => {
+                                frags.min = Some(0);
+                                used_today = true;
+                            }
+                            _ => {
+                                frags.sec = Some(0);
+                                used_today = true;
+                            }
+                        }
+                    }
+                    if frags.mon.is_none() {
+                        frags.mon = Some(1);
+                    }
+                    if frags.mday.is_none() {
+                        frags.mday = Some(1);
+                    }
+                }
+                "commercial" => {
+                    for name in ["cwyear", "cweek", "cwday", "hour", "min", "sec"] {
+                        if frag_field_present(frags, name) {
+                            break;
+                        }
+                        match name {
+                            "cwyear" => {
+                                frags.cwyear = Some(reference_year());
+                                used_today = true;
+                            }
+                            "cweek" => {
+                                frags.cweek = Some(1);
+                                used_today = true;
+                            }
+                            "cwday" => {
+                                frags.cwday = Some(1);
+                                used_today = true;
+                            }
+                            "hour" => {
+                                frags.hour = Some(0);
+                                used_today = true;
+                            }
+                            "min" => {
+                                frags.min = Some(0);
+                                used_today = true;
+                            }
+                            _ => {
+                                frags.sec = Some(0);
+                                used_today = true;
+                            }
+                        }
+                    }
+                    if frags.cweek.is_none() {
+                        frags.cweek = Some(1);
+                    }
+                    if frags.cwday.is_none() {
+                        frags.cwday = Some(1);
+                    }
+                }
+                "wday" => {
+                    used_today = true;
+                    let wday = frags.wday.unwrap_or(wday_of_reference());
+                    frags.jd = Some(shift_reference_date(wday - wday_of_reference()));
+                }
+                "wnum0" => {
+                    for name in ["year", "wnum0", "wday", "hour", "min", "sec"] {
+                        if frag_field_present(frags, name) {
+                            break;
+                        }
+                        match name {
+                            "year" => {
+                                frags.year = Some(reference_year());
+                                used_today = true;
+                            }
+                            "wnum0" => {
+                                frags.wnum0 = Some(0);
+                                used_today = true;
+                            }
+                            "wday" => {
+                                frags.wday = Some(0);
+                                used_today = true;
+                            }
+                            "hour" => {
+                                frags.hour = Some(0);
+                                used_today = true;
+                            }
+                            "min" => {
+                                frags.min = Some(0);
+                                used_today = true;
+                            }
+                            _ => {
+                                frags.sec = Some(0);
+                                used_today = true;
+                            }
+                        }
+                    }
+                    if frags.wnum0.is_none() {
+                        frags.wnum0 = Some(0);
+                    }
+                    if frags.wday.is_none() {
+                        frags.wday = Some(0);
+                    }
+                }
+                "wnum1" => {
+                    for name in ["year", "wnum1", "wday", "hour", "min", "sec"] {
+                        if frag_field_present(frags, name) {
+                            break;
+                        }
+                        match name {
+                            "year" => {
+                                frags.year = Some(reference_year());
+                                used_today = true;
+                            }
+                            "wnum1" => {
+                                frags.wnum1 = Some(0);
+                                used_today = true;
+                            }
+                            "wday" => {
+                                frags.wday = Some(1);
+                                used_today = true;
+                            }
+                            "hour" => {
+                                frags.hour = Some(0);
+                                used_today = true;
+                            }
+                            "min" => {
+                                frags.min = Some(0);
+                                used_today = true;
+                            }
+                            _ => {
+                                frags.sec = Some(0);
+                                used_today = true;
+                            }
+                        }
+                    }
+                    if frags.wnum1.is_none() {
+                        frags.wnum1 = Some(0);
+                    }
+                    if frags.wday.is_none() {
+                        frags.wday = Some(1);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if key == "time" && for_datetime && frags.jd.is_none() {
+            frags.jd = Some(reference_date());
+            used_today = true;
+        }
+    }
+    if frags.hour.is_none() {
+        frags.hour = Some(0);
+    }
+    if frags.min.is_none() {
+        frags.min = Some(0);
+    }
+    match frags.sec {
+        None => frags.sec = Some(0),
+        Some(value) if value > 59 => frags.sec = Some(59),
+        Some(_) => {}
+    }
+    used_today
+}
+
+fn commercial_to_jd_i128(y: i128, w: i64, d: i64) -> i128 {
+    let fdoy = civil_to_jd_italy(y, 1, 1);
+    let rjd2 = fdoy + 3;
+    let m = rjd2.rem_euclid(7);
+    (rjd2 - m) + 7 * (i128::from(w) - 1) + (i128::from(d) - 1)
+}
+
+fn jd_to_commercial_i128(jd: i128) -> (i128, i64, i64) {
+    let (ry2, _, _) = jd_to_civil_italy(jd - 3);
+    let a = ry2;
+    let next_start = commercial_to_jd_i128(a + 1, 1, 1);
+    let (ry, start) = if jd >= next_start {
+        (a + 1, next_start)
+    } else {
+        (a, commercial_to_jd_i128(a, 1, 1))
+    };
+    let rw = 1 + (jd - start).div_euclid(7);
+    let mut rd = (jd + 1).rem_euclid(7);
+    if rd == 0 {
+        rd = 7;
+    }
+    (ry, rw as i64, rd as i64)
+}
+
+fn valid_commercial(year: &BigYear, week: i64, wday: i64) -> Option<Ymd> {
+    let yi = year.to_i64()? as i128;
+    let mut d = wday;
+    if d < 0 {
+        d += 8;
+    }
+    if !(1..=53).contains(&week) {
+        return None;
+    }
+    if !(1..=7).contains(&d) {
+        return None;
+    }
+    let jd = commercial_to_jd_i128(yi, week, d);
+    let (ry, rw, rd) = jd_to_commercial_i128(jd);
+    if BigYear::from_i64(ry as i64) != *year || rw != week || rd != d {
+        return None;
+    }
+    let (cy, cm, cd) = jd_to_civil_italy(jd);
+    Some(Ymd::new(
+        BigYear::from_i64(cy as i64),
+        cm,
+        cd,
+    ))
+}
+
+fn weeknum_to_jd_i128(y: i128, w: i64, d: i64, f: i64) -> i128 {
+    let fdoy = civil_to_jd_italy(y, 1, 1);
+    let rjd2 = fdoy + 6;
+    let m = (rjd2 - i128::from(f) + 1).rem_euclid(7);
+    (rjd2 - m - 7) + 7 * i128::from(w) + i128::from(d)
+}
+
+fn jd_to_weeknum_i128(jd: i128, f: i64) -> (i128, i64, i64) {
+    let (ry, _, _) = jd_to_civil_italy(jd);
+    let fdoy = civil_to_jd_italy(ry, 1, 1);
+    let rjd = fdoy + 6;
+    let m = (rjd - i128::from(f) + 1).rem_euclid(7);
+    let j = jd - (rjd - m) + 7;
+    let rw = j.div_euclid(7);
+    let rd = j.rem_euclid(7);
+    (ry, rw as i64, rd as i64)
+}
+
+fn valid_weeknum(year: &BigYear, week: i64, wday: i64, f: i64) -> Option<Ymd> {
+    let yi = year.to_i64()? as i128;
+    let mut d = wday;
+    if d < 0 {
+        d += 7;
+    }
+    if week < 0 {
+        return None;
+    }
+    let jd = weeknum_to_jd_i128(yi, week, d, f);
+    let (ry, rw, rd) = jd_to_weeknum_i128(jd, f);
+    if BigYear::from_i64(ry as i64) != *year || rw != week || rd != d {
+        return None;
+    }
+    let (cy, cm, cd) = jd_to_civil_italy(jd);
+    Some(Ymd::new(BigYear::from_i64(cy as i64), cm, cd))
+}
+
+fn valid_date_frags(frags: &Frags) -> Option<Ymd> {
+    if let Some(date) = &frags.jd {
+        return Some(date.clone());
+    }
+    if let (Some(year), Some(yday)) = (&frags.year, frags.yday) {
+        if yday > 0 && yday <= i64::from(u32::MAX) {
+            if let Some(date) = ordinal_to_ymd(year, yday as u32) {
+                return Some(date);
+            }
+        }
+    }
+    if let (Some(year), Some(mon), Some(mday)) = (&frags.year, frags.mon, frags.mday) {
+        if mon >= 1 && mon <= 12 && mday >= 1 && mday <= 31 {
+            let date = Ymd::new(year.clone(), mon as u32, mday as u32);
+            if date.valid() {
+                return Some(date);
+            }
+        }
+    }
+    {
+        let wday = frags.cwday.or_else(|| {
+            frags
+                .wday
+                .map(|value| if value == 0 { 7 } else { value })
+        });
+        if let (Some(wday), Some(week), Some(year)) = (wday, frags.cweek, &frags.cwyear) {
+            if let Some(date) = valid_commercial(year, week, wday) {
+                return Some(date);
+            }
+        }
+    }
+    {
+        let wday = frags.wday.or_else(|| {
+            frags
+                .cwday
+                .map(|value| if value == 7 { 0 } else { value })
+        });
+        if let (Some(wday), Some(week), Some(year)) = (wday, frags.wnum0, &frags.year) {
+            if let Some(date) = valid_weeknum(year, week, wday, 0) {
+                return Some(date);
+            }
+        }
+    }
+    {
+        let wday = frags.wday.or_else(|| {
+            frags
+                .cwday
+                .map(|value| if value == 7 { 0 } else { value })
+        });
+        if let (Some(wday), Some(week), Some(year)) = (wday, frags.wnum1, &frags.year) {
+            if let Some(date) = valid_weeknum(year, week, wday, 1) {
+                return Some(date);
+            }
+        }
+    }
+    None
+}
+
+fn build_date(frags: &Frags) -> Result<(Ymd, bool), CastFailure> {
+    if frags.yday.is_none() {
+        if let (Some(year), Some(mon), Some(day)) = (&frags.year, frags.mon, frags.mday) {
+            if mon >= 1 && mon <= 12 && day >= 1 && day <= 31 {
+                let date = Ymd::new(year.clone(), mon as u32, day as u32);
+                if date.valid() {
+                    return Ok((date, false));
+                }
+            }
+            return Err(CastFailure::Nil);
+        }
+    }
+    let mut completed = frags.clone();
+    let used_today = complete_frags(&mut completed, false);
+    match valid_date_frags(&completed) {
+        Some(date) => Ok((date, used_today)),
+        None => Err(CastFailure::Nil),
+    }
+}
+
+struct BuiltDateTime {
+    date: Ymd,
+    hour: i64,
+    min: i64,
+    sec: i64,
+    fraction: String,
+    offset_seconds: i64,
+}
+
+fn valid_time_parts(hour: i64, min: i64, sec: i64) -> Option<(i64, i64, i64, bool)> {
+    let mut h = hour;
+    if h < 0 {
+        h += 24;
+    }
+    let mut mi = min;
+    if mi < 0 {
+        mi += 60;
+    }
+    let mut s = sec;
+    if s < 0 {
+        s += 60;
+    }
+    if !(0..=24).contains(&h)
+        || !(0..=59).contains(&mi)
+        || !(0..=59).contains(&s)
+        || (h == 24 && (mi > 0 || s > 0))
+    {
+        return None;
+    }
+    if h == 24 {
+        Some((0, mi, s, true))
+    } else {
+        Some((h, mi, s, false))
+    }
+}
+
+fn build_datetime(frags: &Frags) -> Result<(BuiltDateTime, bool), CastFailure> {
+    if frags.yday.is_none() {
+        if let (Some(year), Some(mon), Some(day)) = (&frags.year, frags.mon, frags.mday) {
+            if !(mon >= 1 && mon <= 12 && day >= 1 && day <= 31) {
+                return Err(CastFailure::Nil);
+            }
+            let mut date = Ymd::new(year.clone(), mon as u32, day as u32);
+            if !date.valid() {
+                return Err(CastFailure::Nil);
+            }
+            let hour = frags.hour.unwrap_or(0);
+            let min = frags.min.unwrap_or(0);
+            let mut sec = frags.sec.unwrap_or(0);
+            if sec == 60 {
+                sec = 59;
+            }
+            let (h, mi, s, carry) = valid_time_parts(hour, min, sec).ok_or(CastFailure::Nil)?;
+            if carry {
+                date = date.next_day();
+            }
+            return Ok((
+                BuiltDateTime {
+                    date,
+                    hour: h,
+                    min: mi,
+                    sec: s,
+                    fraction: frags.sec_fraction.clone().unwrap_or_default(),
+                    offset_seconds: dt_offset_seconds(frags),
+                },
+                false,
+            ));
+        }
+    }
+    let mut completed = frags.clone();
+    let used_today = complete_frags(&mut completed, true);
+    let date = valid_date_frags(&completed).ok_or(CastFailure::Nil)?;
+    let hour = completed.hour.unwrap_or(0);
+    let min = completed.min.unwrap_or(0);
+    let sec = completed.sec.unwrap_or(0);
+    let (h, mi, s, carry) = valid_time_parts(hour, min, sec).ok_or(CastFailure::Nil)?;
+    let date = if carry { date.next_day() } else { date };
+    Ok((
+        BuiltDateTime {
+            date,
+            hour: h,
+            min: mi,
+            sec: s,
+            fraction: completed.sec_fraction.clone().unwrap_or_default(),
+            offset_seconds: dt_offset_seconds(&completed),
+        },
+        used_today,
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// Rendering.
+// ---------------------------------------------------------------------------
+
+fn format_offset_seconds(offset: i64) -> String {
+    let sign = if offset < 0 { '-' } else { '+' };
+    let abs = offset.unsigned_abs();
+    let hours = abs / 3600;
+    let minutes = (abs % 3600) / 60;
+    format!("{sign}{:02}:{:02}", hours, minutes)
+}
+
+fn format_datetime_fraction(digits: &str) -> String {
+    if digits.is_empty() || digits.bytes().all(|b| b == b'0') {
+        return String::new();
+    }
+    let mut taken: String = digits.chars().take(6).collect();
+    while taken.len() < 6 {
+        taken.push('0');
+    }
+    if taken.ends_with("000") {
+        taken.truncate(3);
+    }
+    format!(".{taken}")
+}
+
+fn format_time_fraction(digits: &str, utc: bool) -> String {
+    if digits.is_empty() || digits.bytes().all(|b| b == b'0') {
+        return String::new();
+    }
+    let mut taken: String = digits.chars().take(6).collect();
+    while taken.len() < 6 {
+        taken.push('0');
+    }
+    if !utc && taken.ends_with("000") {
+        taken.truncate(3);
+    }
+    format!(".{taken}")
+}
+
+fn render_datetime(built: &BuiltDateTime) -> String {
+    format!(
+        "{}T{:02}:{:02}:{:02}{}{}",
+        built.date.render(),
+        built.hour,
+        built.min,
+        built.sec,
+        format_datetime_fraction(&built.fraction),
+        format_offset_seconds(built.offset_seconds)
+    )
+}
+
+fn render_time_iso8601(
+    date: &Ymd,
+    hour: i64,
+    min: i64,
+    sec: i64,
+    fraction: &str,
+    utc: bool,
+    fixed_offset: Option<i64>,
+) -> String {
+    let zone = if utc {
+        "Z".to_string()
+    } else if let Some(offset) = fixed_offset {
+        format_offset_seconds(offset)
+    } else {
+        format_offset_seconds(0)
+    };
+    format!(
+        "{}T{:02}:{:02}:{:02}{}{}",
+        date.render(),
+        hour,
+        min,
+        sec,
+        format_time_fraction(fraction, utc),
+        zone
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Date / DateTime casts.
+// ---------------------------------------------------------------------------
+
+/// Ruby `Date._parse`/`Date.parse` length limit (128 characters); exceeding it
+/// raises ArgumentError, which the Lutaml casts rescue to nil.
+fn within_parse_limit(text: &str) -> bool {
+    text.chars().count() <= 128
+}
+
+fn strip_trailing_ascii_space(text: &str) -> (&str, &str) {
+    let bytes = text.as_bytes();
+    let mut end = bytes.len();
+    while end > 0 && matches!(bytes[end - 1], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
+        end -= 1;
+    }
+    (&text[..end], &text[end..])
+}
+
+/// Ruby `Date::TIMEZONE_RE = /(Z|[+-]\d{2}:\d{2})\s*$/`.
+fn split_date_timezone_re(text: &str) -> Option<(&str, &str)> {
+    let (trimmed, _) = strip_trailing_ascii_space(text);
+    if let Some(body) = trimmed.strip_suffix('Z') {
+        return Some((body, "Z"));
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 6 {
+        let start = trimmed.len() - 6;
+        let tb = &bytes[start..];
+        if (tb[0] == b'+' || tb[0] == b'-')
+            && tb[3] == b':'
+            && tb[1].is_ascii_digit()
+            && tb[2].is_ascii_digit()
+            && tb[4].is_ascii_digit()
+            && tb[5].is_ascii_digit()
+        {
+            return Some((&trimmed[..start], &trimmed[start..]));
+        }
+    }
+    None
+}
+
+fn parse_timezone_minutes(offset: &str) -> i64 {
+    if offset == "Z" {
+        return 0;
+    }
+    let negative = offset.starts_with('-');
+    let digits: String = offset.chars().filter(|c| c.is_ascii_digit()).collect();
+    let mut parts = digits.as_str().splitn(2, |_| false); // placeholder
+    let _ = &mut parts;
+    let (hours, minutes) = {
+        let cleaned: String = offset.chars().filter(|c| *c == ':' || c.is_ascii_digit()).collect();
+        let mut split = cleaned.split(':');
+        let h: i64 = split
+            .next()
+            .and_then(|v| v.trim_start_matches(['+', '-']).parse().ok())
+            .unwrap_or(0);
+        let m: i64 = split.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        (h, m)
+    };
+    let total = hours * 60 + minutes;
+    if negative {
+        -total
+    } else {
+        total
+    }
+}
+
+pub fn date_cast(text: &str) -> Result<String, CastFailure> {
+    if let Some((body, offset)) = split_date_timezone_re(text) {
+        if body.contains(':') {
+            return datetime_cast(text);
+        }
+        if !within_parse_limit(body) {
+            return Err(CastFailure::Nil);
+        }
+        let frags = date_parse(body);
+        let (date, used_today) = build_date(&frags)?;
+        if used_today {
+            return Err(CastFailure::HostDate);
+        }
+        let offset_minutes = parse_timezone_minutes(offset);
+        let built = BuiltDateTime {
+            date,
+            hour: 0,
+            min: 0,
+            sec: 0,
+            fraction: String::new(),
+            offset_seconds: offset_minutes * 60,
+        };
+        return Ok(render_datetime(&built));
+    }
+    if !within_parse_limit(text) {
+        return Err(CastFailure::Nil);
+    }
+    let frags = date_parse(text);
+    let (date, used_today) = build_date(&frags)?;
+    if used_today {
+        return Err(CastFailure::HostDate);
+    }
+    Ok(date.render())
+}
+
+pub fn date_with_timezone_cast(text: &str) -> Result<String, CastFailure> {
+    date_cast(text)
+}
+
+pub fn datetime_cast(text: &str) -> Result<String, CastFailure> {
+    if !within_parse_limit(text) {
+        return Err(CastFailure::Nil);
+    }
+    let frags = date_parse(text);
+    let (built, used_today) = build_datetime(&frags)?;
+    if used_today {
+        return Err(CastFailure::HostDate);
+    }
+    Ok(render_datetime(&built))
+}
+
+pub fn datetime_with_timezone_cast(text: &str) -> Result<String, CastFailure> {
+    datetime_cast(text)
+}
+
+// ---------------------------------------------------------------------------
+// Time cast (Ruby Time.parse + Time#iso8601, TZ=UTC profile).
+// ---------------------------------------------------------------------------
+
+fn time_month_days(year: &BigYear, mon: i64) -> Option<i64> {
+    if !(1..=12).contains(&mon) {
+        return None;
+    }
+    Some(i64::from(gregorian_days_in_month(year, mon as u32)))
+}
+
+fn apply_offset_time(
+    year: &BigYear,
+    mon: i64,
+    day: i64,
+    hour: i64,
+    min: i64,
+    sec: i64,
+    off: i64,
+) -> (BigYear, i64, i64, i64, i64, i64) {
+    let mut y = year.clone();
+    let mut mo = mon;
+    let mut d = day;
+    let mut h = hour;
+    let mut mi = min;
+    let mut s = sec;
+    if off < 0 {
+        let mut remaining = -off;
+        let (q, r) = (remaining.div_euclid(60), remaining.rem_euclid(60));
+        remaining = q;
+        if r != 0 {
+            s += r;
+            let carry = s.div_euclid(60);
+            s = s.rem_euclid(60);
+            remaining += carry;
+        }
+        let (q, r) = (remaining.div_euclid(60), remaining.rem_euclid(60));
+        remaining = q;
+        if r != 0 {
+            mi += r;
+            let carry = mi.div_euclid(60);
+            mi = mi.rem_euclid(60);
+            remaining += carry;
+        }
+        let (q, r) = (remaining.div_euclid(24), remaining.rem_euclid(24));
+        remaining = q;
+        if r != 0 {
+            h += r;
+            let carry = h.div_euclid(24);
+            h = h.rem_euclid(24);
+            remaining += carry;
+        }
+        if remaining != 0 {
+            d += remaining;
+            if let Some(days) = time_month_days(&y, mo) {
+                if days < d {
+                    mo += 1;
+                    if mo > 12 {
+                        mo = 1;
+                        y = y.add_i64(1);
+                    }
+                    d = 1;
+                }
+            }
+        }
+    } else if off > 0 {
+        let mut remaining = off;
+        let (q, r) = (remaining.div_euclid(60), remaining.rem_euclid(60));
+        remaining = q;
+        if r != 0 {
+            s -= r;
+            let carry = s.div_euclid(60);
+            s = s.rem_euclid(60);
+            remaining -= carry;
+        }
+        let (q, r) = (remaining.div_euclid(60), remaining.rem_euclid(60));
+        remaining = q;
+        if r != 0 {
+            mi -= r;
+            let carry = mi.div_euclid(60);
+            mi = mi.rem_euclid(60);
+            remaining -= carry;
+        }
+        let (q, r) = (remaining.div_euclid(24), remaining.rem_euclid(24));
+        remaining = q;
+        if r != 0 {
+            h -= r;
+            let carry = h.div_euclid(24);
+            h = h.rem_euclid(24);
+            remaining -= carry;
+        }
+        if remaining != 0 {
+            d -= remaining;
+            if d < 1 {
+                mo -= 1;
+                if mo < 1 {
+                    y = y.add_i64(-1);
+                    mo = 12;
+                }
+                d = time_month_days(&y, mo).unwrap_or(31);
+            }
+        }
+    }
+    (y, mo, d, h, mi, s)
+}
+
+struct TimeNormalized {
+    date: Ymd,
+    hour: i64,
+    min: i64,
+    sec: i64,
+}
+
+fn time_utc_normalize(
+    year: BigYear,
+    mon: i64,
+    day: i64,
+    hour: i64,
+    min: i64,
+    sec: i64,
+) -> Option<TimeNormalized> {
+    if !(1..=12).contains(&mon) {
+        return None;
+    }
+    if !(1..=31).contains(&day) {
+        return None;
+    }
+    if !(0..=24).contains(&hour) {
+        return None;
+    }
+    if !(0..=59).contains(&min) {
+        return None;
+    }
+    if !(0..=60).contains(&sec) {
+        return None;
+    }
+    if hour == 24 && (min != 0 || sec != 0) {
+        return None;
+    }
+    let mut y = year;
+    let mut mo = mon;
+    let mut d = day;
+    let mut h = hour;
+    let mut mi = min;
+    let mut s = sec;
+    if s == 60 {
+        s = 0;
+        mi += 1;
+        if mi == 60 {
+            mi = 0;
+            h += 1;
+        }
+    }
+    if h == 24 {
+        h = 0;
+        d += 1;
+    }
+    let dim = i64::from(gregorian_days_in_month(&y, mo as u32));
+    if d > dim {
+        d -= dim;
+        mo += 1;
+        if mo > 12 {
+            mo = 1;
+            y = y.add_i64(1);
+        }
+    }
+    Some(TimeNormalized {
+        date: Ymd::new(y, mo as u32, d as u32),
+        hour: h,
+        min: mi,
+        sec: s,
+    })
+}
+
+fn shift_normalized_by_offset(n: &TimeNormalized, offset: i64) -> (Ymd, i64, i64, i64) {
+    let total = n.hour * 3600 + n.min * 60 + n.sec + offset;
+    let mut day_delta = total.div_euclid(86400);
+    let rem = total.rem_euclid(86400);
+    let mut date = n.date.clone();
+    while day_delta > 0 {
+        date = date.next_day_gregorian();
+        day_delta -= 1;
+    }
+    while day_delta < 0 {
+        date = date.prev_day_gregorian();
+        day_delta += 1;
+    }
+    (date, rem / 3600, (rem % 3600) / 60, rem % 60)
+}
+
+struct TimePoint {
+    date: Ymd,
+    hour: i64,
+    min: i64,
+    sec: i64,
+    fraction: String,
+    utc: bool,
+    fixed_offset: Option<i64>,
+    used_today: bool,
+    /// `yday` was present without a year; the recorded baseline year decides
+    /// whether yday 366 is valid.
+    yday_without_year: bool,
+    /// Ruby filled hour/min/sec from `now` because no date component and no
+    /// hour fragment was present; the wall time is a host-clock value.
+    time_from_today: bool,
+}
+
+fn parse_time_point(text: &str) -> Result<TimePoint, CastFailure> {
+    let frags = date_parse(text);
+    if frags.year.is_none()
+        && frags.yday.is_none()
+        && frags.mon.is_none()
+        && frags.mday.is_none()
+        && frags.hour.is_none()
+        && frags.min.is_none()
+        && frags.sec.is_none()
+        && frags.sec_fraction.is_none()
+    {
+        return Err(CastFailure::Nil);
+    }
+    let mut used_today = false;
+    let mut year: BigYear;
+    let mon: Option<i64>;
+    let mday: Option<i64>;
+    let mut hour: Option<i64> = frags.hour;
+    let mut min: Option<i64> = frags.min;
+    let mut sec: Option<i64> = frags.sec;
+    let mut fraction: String = frags.sec_fraction.clone().unwrap_or_default();
+    let off: Option<i64> = frags.zone.as_deref().and_then(time_zone_offset);
+    let utc_zone: bool = frags.zone.as_deref().is_some_and(zone_utc_p);
+    let mut time_from_today = false;
+    let mut resolved_yday_without_year = false;
+    if let Some(yday) = frags.yday {
+        if !(1..=366).contains(&yday) {
+            return Err(CastFailure::Nil);
+        }
+        year = match &frags.year {
+            Some(y) => y.clone(),
+            None => {
+                used_today = true;
+                resolved_yday_without_year = true;
+                reference_year()
+            }
+        };
+        let max_days = if gregorian_leap(&year) { 366 } else { 365 };
+        if yday > max_days {
+            return Err(CastFailure::Nil);
+        }
+        let date = gregorian_ordinal_date(&year, yday as u32).ok_or(CastFailure::Nil)?;
+        mon = Some(i64::from(date.month));
+        mday = Some(i64::from(date.day));
+        year = date.year;
+    } else {
+        let mut year_opt = frags.year.clone();
+        let mut mon_opt = frags.mon;
+        let mut day_opt = frags.mday;
+        if year_opt.is_none() {
+            year_opt = Some(reference_year());
+            used_today = true;
+            if mon_opt.is_none() {
+                mon_opt = Some(1);
+                used_today = true;
+                if day_opt.is_none() {
+                    day_opt = Some(1);
+                    used_today = true;
+                    if hour.is_none() {
+                        hour = Some(0);
+                        used_today = true;
+                        time_from_today = true;
+                        if min.is_none() {
+                            min = Some(0);
+                            used_today = true;
+                            if sec.is_none() {
+                                sec = Some(0);
+                                used_today = true;
+                                if frags.sec_fraction.is_none() {
+                                    fraction = String::new();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        year = year_opt.unwrap();
+        mon = mon_opt;
+        mday = day_opt;
+    }
+    let mon_v = mon.unwrap_or(1);
+    let day_v = mday.unwrap_or(1);
+    let hour_v = hour.unwrap_or(0);
+    let min_v = min.unwrap_or(0);
+    let sec_v = sec.unwrap_or(0);
+    let (date, hour, min, sec, utc, fixed_offset) = if let Some(offset) = off {
+        if offset.abs() >= 86400 {
+            return Err(CastFailure::Nil);
+        }
+        let (y, mo, d, h, mi, s) =
+            apply_offset_time(&year, mon_v, day_v, hour_v, min_v, sec_v, offset);
+        let normalized = time_utc_normalize(y, mo, d, h, mi, s).ok_or(CastFailure::Nil)?;
+        if utc_zone {
+            (
+                normalized.date.clone(),
+                normalized.hour,
+                normalized.min,
+                normalized.sec,
+                true,
+                None,
+            )
+        } else {
+            let (disp_date, dh, dmi, ds) = shift_normalized_by_offset(&normalized, offset);
+            (disp_date, dh, dmi, ds, false, Some(offset))
+        }
+    } else {
+        let normalized = time_utc_normalize(year, mon_v, day_v, hour_v, min_v, sec_v)
+            .ok_or(CastFailure::Nil)?;
+        (
+            normalized.date.clone(),
+            normalized.hour,
+            normalized.min,
+            normalized.sec,
+            false,
+            None,
+        )
+    };
+    Ok(TimePoint {
+        date,
+        hour,
+        min,
+        sec,
+        fraction,
+        utc,
+        fixed_offset,
+        used_today,
+        yday_without_year: resolved_yday_without_year,
+        time_from_today,
+    })
+}
+
+fn gregorian_ordinal_date(year: &BigYear, yday: u32) -> Option<Ymd> {
+    let max = if gregorian_leap(year) { 366 } else { 365 };
+    if yday == 0 || yday > max {
+        return None;
+    }
+    let mut remaining = yday;
+    for month in 1..=12 {
+        let dim = gregorian_days_in_month(year, month);
+        if remaining <= dim {
+            return Some(Ymd::new(year.clone(), month, remaining));
+        }
+        remaining -= dim;
+    }
+    None
+}
+
+pub fn time_cast(text: &str) -> Result<String, CastFailure> {
+    if !within_parse_limit(text) {
+        return Err(CastFailure::Nil);
+    }
+    let point = parse_time_point(text)?;
+    if point.used_today {
+        return Err(CastFailure::HostDate);
+    }
+    Ok(render_time_iso8601(
+        &point.date,
+        point.hour,
+        point.min,
+        point.sec,
+        &point.fraction,
+        point.utc,
+        point.fixed_offset,
+    ))
+}
+
+pub fn time_without_date_cast(text: &str) -> Result<String, CastFailure> {
+    if !within_parse_limit(text) {
+        return Err(CastFailure::Nil);
+    }
+    // Ruby `TimeWithoutDate.parse_time`: /^(\d+):/ with hour >= 24 -> nil.
+    {
+        let bytes = text.as_bytes();
+        let mut index = 0usize;
+        while index < bytes.len() && bytes[index].is_ascii_digit() {
+            index += 1;
+        }
+        if index > 0 && index < bytes.len() && bytes[index] == b':' {
+            let hour: i64 = text[..index].parse().unwrap_or(i64::MAX);
+            if hour >= 24 {
+                return Err(CastFailure::Nil);
+            }
+        }
+    }
+    let point = parse_time_point(text)?;
+    if point.time_from_today {
+        return Err(CastFailure::HostDate);
+    }
+    if point.yday_without_year {
+        let frags = date_parse(text);
+        if frags.yday == Some(366) {
+            return Err(CastFailure::HostDate);
+        }
+    }
+    Ok(format!("{:02}:{:02}:{:02}", point.hour, point.min, point.sec))
+}
+
+// ---------------------------------------------------------------------------
+// Partial calendar types (Ruby G* String subclasses).
+// ---------------------------------------------------------------------------
+
+fn has_date_timezone_suffix(text: &str) -> bool {
+    if text.ends_with('Z') {
+        return true;
+    }
+    let bytes = text.as_bytes();
+    if bytes.len() < 6 {
+        return false;
+    }
+    let tail = &bytes[bytes.len() - 6..];
+    (tail[0] == b'+' || tail[0] == b'-')
+        && tail[3] == b':'
+        && tail[1].is_ascii_digit()
+        && tail[2].is_ascii_digit()
+        && tail[4].is_ascii_digit()
+        && tail[5].is_ascii_digit()
+}
+
+pub fn valid_date_with_timezone(text: &str) -> bool {
+    has_date_timezone_suffix(text)
+}
+
+pub fn valid_date_time_with_timezone(text: &str) -> bool {
+    has_date_timezone_suffix(text)
+}
+
+fn split_partial_zone(text: &str) -> (&str, Option<&str>) {
+    if let Some(body) = text.strip_suffix('Z') {
+        return (body, Some("Z"));
+    }
+    let bytes = text.as_bytes();
+    if bytes.len() >= 6 {
+        let start = text.len() - 6;
+        let tail = &bytes[start..];
+        if (tail[0] == b'+' || tail[0] == b'-')
+            && tail[3] == b':'
+            && tail[1].is_ascii_digit()
+            && tail[2].is_ascii_digit()
+            && tail[4].is_ascii_digit()
+            && tail[5].is_ascii_digit()
+        {
+            return (&text[..start], Some(&text[start..]));
+        }
+    }
+    (text, None)
+}
+
+fn digits_at_least(text: &str, minimum: usize) -> bool {
+    text.len() >= minimum && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn two_digits(text: &str) -> Option<u32> {
+    if text.len() != 2 || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<u32>().ok()
+}
+
+pub fn valid_g_year(text: &str) -> bool {
+    let (body, _) = split_partial_zone(text);
+    let body = body.strip_prefix('-').unwrap_or(body);
+    digits_at_least(body, 4)
+}
+
+pub fn valid_g_year_month(text: &str) -> bool {
+    let (body, _) = split_partial_zone(text);
+    let body = body.strip_prefix('-').unwrap_or(body);
+    if body.len() < 7 {
+        return false;
+    }
+    let split = body.len() - 3;
+    if body.as_bytes()[split] != b'-' {
+        return false;
+    }
+    let (year, month) = (&body[..split], &body[split + 1..]);
+    digits_at_least(year, 4)
+        && two_digits(month).is_some_and(|value| (1..=12).contains(&value))
+}
+
+pub fn valid_g_month(text: &str) -> bool {
+    let (body, _) = split_partial_zone(text);
+    body.strip_prefix("--")
+        .and_then(two_digits)
+        .is_some_and(|value| (1..=12).contains(&value))
+}
+
+pub fn valid_g_month_day(text: &str) -> bool {
+    let (body, _) = split_partial_zone(text);
+    let Some(rest) = body.strip_prefix("--") else {
+        return false;
+    };
+    rest.len() == 5
+        && rest.as_bytes()[2] == b'-'
+        && two_digits(&rest[..2]).is_some_and(|month| (1..=12).contains(&month))
+        && two_digits(&rest[3..]).is_some_and(|day| (1..=31).contains(&day))
+}
+
+pub fn valid_g_day(text: &str) -> bool {
+    let (body, _) = split_partial_zone(text);
+    body.strip_prefix("---")
+        .and_then(two_digits)
+        .is_some_and(|value| (1..=31).contains(&value))
+}
+
+/// Parsed components of a valid G* partial calendar value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PartialValues {
+    pub year: Option<i64>,
+    pub month: Option<i64>,
+    pub day: Option<i64>,
+}
+
+pub fn partial_values<'a>(kind: &str, text: &'a str) -> Option<(PartialValues, Option<&'a str>)> {
+    let valid = match kind {
+        "g_year" => valid_g_year(text),
+        "g_year_month" => valid_g_year_month(text),
+        "g_month" => valid_g_month(text),
+        "g_month_day" => valid_g_month_day(text),
+        "g_day" => valid_g_day(text),
+        _ => false,
+    };
+    if !valid {
+        return None;
+    }
+    let (body, zone) = split_partial_zone(text);
+    match kind {
+        "g_year" => {
+            let value = body.parse::<i64>().ok()?;
+            Some((
+                PartialValues {
+                    year: Some(value),
+                    month: None,
+                    day: None,
+                },
+                zone,
+            ))
+        }
+        "g_year_month" => {
+            let split = body.len() - 3;
+            let year = body[..split].parse::<i64>().ok()?;
+            let month = body[split + 1..].parse::<i64>().ok()?;
+            Some((
+                PartialValues {
+                    year: Some(year),
+                    month: Some(month),
+                    day: None,
+                },
+                zone,
+            ))
+        }
+        "g_month" => {
+            let month = body[2..].parse::<i64>().ok()?;
+            Some((
+                PartialValues {
+                    year: None,
+                    month: Some(month),
+                    day: None,
+                },
+                zone,
+            ))
+        }
+        "g_month_day" => {
+            let month = body[2..4].parse::<i64>().ok()?;
+            let day = body[5..].parse::<i64>().ok()?;
+            Some((
+                PartialValues {
+                    year: None,
+                    month: Some(month),
+                    day: Some(day),
+                },
+                zone,
+            ))
+        }
+        "g_day" => {
+            let day = body[3..].parse::<i64>().ok()?;
+            Some((
+                PartialValues {
+                    year: None,
+                    month: None,
+                    day: Some(day),
+                },
+                zone,
+            ))
+        }
+        _ => None,
+    }
+}
+
+pub fn partial_zone_offset_minutes(zone: &str) -> Option<i64> {
+    if zone == "Z" {
+        return Some(0);
+    }
+    let bytes = zone.as_bytes();
+    if bytes.len() != 6
+        || !matches!(bytes[0], b'+' | b'-')
+        || bytes[3] != b':'
+        || !bytes[1].is_ascii_digit()
+        || !bytes[2].is_ascii_digit()
+        || !bytes[4].is_ascii_digit()
+        || !bytes[5].is_ascii_digit()
+    {
+        return None;
+    }
+    let hours = i64::from(bytes[1] - b'0') * 10 + i64::from(bytes[2] - b'0');
+    let minutes = i64::from(bytes[4] - b'0') * 10 + i64::from(bytes[5] - b'0');
+    let total = hours * 60 + minutes;
+    Some(if bytes[0] == b'-' { -total } else { total })
+}
+
+// ---------------------------------------------------------------------------
+// Durations (Ruby Duration.cast/serialize verbatim; valid? patterns).
+// ---------------------------------------------------------------------------
+
+pub fn valid_duration(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix('P') else {
+        return false;
+    };
+    let (date_part, time_part) = match rest.split_once('T') {
+        Some((date, time)) => (date, Some(time)),
+        None => (rest, None),
+    };
+    let mut remaining = date_part;
+    for marker in ['Y', 'M', 'D'] {
+        if let Some(rest) = strip_digits_marker(remaining, marker) {
+            remaining = rest;
+        }
+    }
+    if !remaining.is_empty() {
+        return false;
+    }
+    if let Some(time) = time_part {
+        let mut remaining = time;
+        if let Some(rest) = strip_digits_marker(remaining, 'H') {
+            remaining = rest;
+        }
+        if let Some(rest) = strip_digits_marker(remaining, 'M') {
+            remaining = rest;
+        }
+        if !remaining.is_empty() {
+            let (digits, after) = take_ascii_digits(remaining);
+            if digits.is_empty() {
+                return false;
+            }
+            let after = if let Some(fraction) = after.strip_prefix('.') {
+                let (digits, after) = take_ascii_digits(fraction);
+                if digits.is_empty() {
+                    return false;
+                }
+                after
+            } else {
+                after
+            };
+            let Some(tail) = after.strip_prefix('S') else {
+                return false;
+            };
+            if !tail.is_empty() {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn take_ascii_digits(text: &str) -> (&str, &str) {
+    let index = text
+        .bytes()
+        .position(|b| !b.is_ascii_digit())
+        .unwrap_or(text.len());
+    (&text[..index], &text[index..])
+}
+
+fn strip_digits_marker<'a>(text: &'a str, marker: char) -> Option<&'a str> {
+    let (digits, after) = take_ascii_digits(text);
+    if digits.is_empty() {
+        return None;
+    }
+    after.strip_prefix(marker)
+}
+
+fn valid_opt_seconds(rest: &str) -> bool {
+    if rest.is_empty() {
+        return true;
+    }
+    let (digits, after) = take_ascii_digits(rest);
+    if digits.is_empty() {
+        return false;
+    }
+    let after = if let Some(fraction) = after.strip_prefix('.') {
+        let (digits, after) = take_ascii_digits(fraction);
+        if digits.is_empty() {
+            return false;
+        }
+        after
+    } else {
+        after
+    };
+    after
+        .strip_prefix('S')
+        .is_some_and(|tail| tail.is_empty())
+}
+
+fn valid_opt_minutes_then_seconds(rest: &str) -> bool {
+    let (digits, after) = take_ascii_digits(rest);
+    if !digits.is_empty() {
+        if let Some(after_marker) = after.strip_prefix('M') {
+            return valid_opt_seconds(after_marker);
+        }
+    }
+    valid_opt_seconds(rest)
+}
+
+fn valid_elapsed_time(text: &str) -> bool {
+    let (digits, after) = take_ascii_digits(text);
+    if digits.is_empty() {
+        return false;
+    }
+    if let Some(rest) = after.strip_prefix('H') {
+        return valid_opt_minutes_then_seconds(rest);
+    }
+    if let Some(rest) = after.strip_prefix('M') {
+        return valid_opt_seconds(rest);
+    }
+    if let Some(fraction) = after.strip_prefix('.') {
+        let (digits, after) = take_ascii_digits(fraction);
+        if digits.is_empty() {
+            return false;
+        }
+        return after
+            .strip_prefix('S')
+            .is_some_and(|tail| tail.is_empty());
+    }
+    after
+        .strip_prefix('S')
+        .is_some_and(|tail| tail.is_empty())
+}
+
+pub fn valid_day_time_duration(text: &str) -> bool {
+    let rest = text.strip_prefix('-').unwrap_or(text);
+    let Some(rest) = rest.strip_prefix('P') else {
+        return false;
+    };
+    if let Some((date, time)) = rest.split_once('T') {
+        if date.is_empty() {
+            return valid_elapsed_time(time);
+        }
+        let Some(days) = date.strip_suffix('D') else {
+            return false;
+        };
+        if !digits_at_least(days, 1) {
+            return false;
+        }
+        valid_elapsed_time(time)
+    } else {
+        let Some(days) = rest.strip_suffix('D') else {
+            return false;
+        };
+        digits_at_least(days, 1)
+    }
+}
+
+pub fn valid_year_month_duration(text: &str) -> bool {
+    let rest = text.strip_prefix('-').unwrap_or(text);
+    let Some(rest) = rest.strip_prefix('P') else {
+        return false;
+    };
+    let (digits, after) = take_ascii_digits(rest);
+    if digits.is_empty() {
+        return false;
+    }
+    if let Some(rest) = after.strip_prefix('Y') {
+        if rest.is_empty() {
+            return true;
+        }
+        let (digits, after) = take_ascii_digits(rest);
+        if digits.is_empty() {
+            return false;
+        }
+        return after
+            .strip_prefix('M')
+            .is_some_and(|tail| tail.is_empty());
+    }
+    after
+        .strip_prefix('M')
+        .is_some_and(|tail| tail.is_empty())
+}
+
+/// Ruby `Duration.new(str)` component readers (`years` .. `seconds`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DurationComponents {
+    pub years: u64,
+    pub months: u64,
+    pub days: u64,
+    pub hours: u64,
+    pub minutes: u64,
+    pub seconds: f64,
+}
+
+pub fn duration_components(text: &str) -> Option<DurationComponents> {
+    // Ruby `parse_duration` regex:
+    // ^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$
+    let rest = text.strip_prefix('P')?;
+    let (date_part, time_part) = match rest.split_once('T') {
+        Some((date, time)) => (date, Some(time)),
+        None => (rest, None),
+    };
+    let mut remaining = date_part;
+    let mut years = None;
+    let mut months = None;
+    let mut days = None;
+    for (slot, marker) in [(&mut years, 'Y'), (&mut months, 'M'), (&mut days, 'D')] {
+        if let Some(value) = take_component_u64(remaining, marker) {
+            *slot = Some(value.0);
+            remaining = value.1;
+        }
+    }
+    if !remaining.is_empty() {
+        return None;
+    }
+    let mut hours = None;
+    let mut minutes = None;
+    let mut seconds: Option<f64> = None;
+    if let Some(time) = time_part {
+        let mut remaining = time;
+        if let Some(value) = take_component_u64(remaining, 'H') {
+            hours = Some(value.0);
+            remaining = value.1;
+        }
+        if let Some(value) = take_component_u64(remaining, 'M') {
+            minutes = Some(value.0);
+            remaining = value.1;
+        }
+        if !remaining.is_empty() {
+            let (digits, after) = take_ascii_digits(remaining);
+            if digits.is_empty() {
+                return None;
+            }
+            let mut after = after;
+            if let Some(fraction) = after.strip_prefix('.') {
+                let (fd, rest) = take_ascii_digits(fraction);
+                if fd.is_empty() {
+                    return None;
+                }
+                let mut combined = digits.to_string();
+                combined.push('.');
+                combined.push_str(fd);
+                seconds = combined.parse::<f64>().ok();
+                after = rest;
+            } else {
+                seconds = digits.parse::<f64>().ok();
+            }
+            let Some(tail) = after.strip_prefix('S') else {
+                return None;
+            };
+            if !tail.is_empty() {
+                return None;
+            }
+        }
+    }
+    Some(DurationComponents {
+        years: years.unwrap_or(0),
+        months: months.unwrap_or(0),
+        days: days.unwrap_or(0),
+        hours: hours.unwrap_or(0),
+        minutes: minutes.unwrap_or(0),
+        seconds: seconds.unwrap_or(0.0),
+    })
+}
+
+fn take_component_u64(text: &str, marker: char) -> Option<(u64, &str)> {
+    let (digits, after) = take_ascii_digits(text);
+    if digits.is_empty() {
+        return None;
+    }
+    let after = after.strip_prefix(marker)?;
+    let value = digits.parse::<u64>().ok()?;
+    Some((value, after))
+}
+
+// ---------------------------------------------------------------------------
+// Public lexical dispatch used by the executor and generated models.
+// ---------------------------------------------------------------------------
+
+pub fn builtin_cast(kind: &str, text: &str) -> Result<String, CastFailure> {
+    match kind {
+        "date" => date_cast(text),
+        "date_with_timezone" => date_with_timezone_cast(text),
+        "date_time" => datetime_cast(text),
+        "date_time_with_timezone" => datetime_with_timezone_cast(text),
+        "time" => time_cast(text),
+        "time_without_date" => time_without_date_cast(text),
+        _ => Err(CastFailure::Nil),
+    }
+}

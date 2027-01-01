@@ -787,6 +787,7 @@ pub fn scan(doc: &Doc, ord: usize, spec: &ModelSpec, loc: &str) -> ContractResul
 pub enum Kind {
     Str,
     Temporal,
+    Clock,
     Bool,
     Int,
     Decimal,
@@ -803,8 +804,13 @@ pub fn decode<T: DeserializeOwned>(
     at: &Where<'_>,
 ) -> ContractResult<Option<T>> {
     let t = text.trim();
+    if matches!(kind, Kind::Temporal | Kind::Clock) {
+        // Ruby Date/DateTime/Time casts rescue ArgumentError and return nil;
+        // an invalid or empty element is therefore absent, not an error.
+        return Ok(serde_json::from_value::<T>(Value::String(text.into())).ok());
+    }
     let value = match kind {
-        Kind::Str | Kind::Temporal => Value::String(text.into()),
+        Kind::Str => Value::String(text.into()),
         _ if t.is_empty() => return Ok(None),
         Kind::Bool => match t {
             "true" | "1" => Value::Bool(true),
@@ -819,6 +825,7 @@ pub fn decode<T: DeserializeOwned>(
             Value::String(t.strip_prefix('+').unwrap_or(t).into())
         }
         Kind::Decimal | Kind::Float => Value::String(t.into()),
+        Kind::Temporal | Kind::Clock => unreachable!("temporal kinds returned above"),
     };
     serde_json::from_value(value)
         .map(Some)
@@ -1297,6 +1304,7 @@ pub fn encode<T: Serialize>(x: &T, kind: Kind, id: &str, member: &str) -> Contra
         (Kind::Temporal, Value::String(s)) => Ok(s
             .strip_suffix("+00:00")
             .map_or_else(|| s.clone(), |prefix| format!("{prefix}Z"))),
+        (Kind::Clock | Kind::Str, Value::String(s)) => Ok(s),
         (_, Value::String(s)) => Ok(s),
         (_, Value::Bool(b)) => Ok(b.to_string()),
         (_, Value::Number(n)) => Ok(n.to_string()),

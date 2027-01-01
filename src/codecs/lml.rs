@@ -30,7 +30,12 @@ pub fn generate(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Sour
     let mut sources = RustJsonEmitter.generate_json_codecs(&projected, bindings)?;
     let shared = sources
         .remove("json_codecs.rs")
-        .expect("JSON key codec source");
+        .expect("JSON key codec source")
+        .replacen(
+            "const RUBY_JSON_TEXT: bool = true;",
+            "const RUBY_JSON_TEXT: bool = false;",
+            1,
+        );
     let names = crate::generator::model_names(&projected)?;
     finish(&projected, &names, shared).map_err(lml_error)
 }
@@ -79,6 +84,19 @@ fn finish(
                 _ => None,
             })
             .collect();
+        let time_fields: Vec<(&str, u8)> = model
+            .attributes
+            .iter()
+            .filter_map(|a| match &a.value_type {
+                TypeRef::Builtin {
+                    name: BuiltinType::Time,
+                } => Some((a.name.as_str(), 1u8)),
+                TypeRef::Builtin {
+                    name: BuiltinType::TimeWithoutDate,
+                } => Some((a.name.as_str(), 2u8)),
+                _ => None,
+            })
+            .collect();
         let mut normalize = String::new();
         if exact.is_empty() {
             normalize.push_str("value");
@@ -102,6 +120,25 @@ fn finish(
             }
             normalize.push_str("  }\n  value\n}");
         }
+        let mut lml_time_projection = String::new();
+        if !time_fields.is_empty() {
+            lml_time_projection
+                .push_str("if let Some(Value::Object(map)) = wire.as_object_mut() {\n");
+            for (field, kind) in &time_fields {
+                let key = format!("{field:?}");
+                let helper = if *kind == 1 {
+                    "ruby_time_lml_text"
+                } else {
+                    "ruby_time_without_date_lml_text"
+                };
+                writeln!(
+                    lml_time_projection,
+                    "        if let Some(Value::String(text)) = map.get_mut({key}) {{ if let Some(projected) = lutaml_rs::values::lexical::{helper}(text) {{ *text = projected; }} }}"
+                )
+                .unwrap();
+            }
+            lml_time_projection.push_str("    }");
+        }
         writeln!(
             out,
             r#"
@@ -122,7 +159,8 @@ pub fn read_{name}_lml(input: &str) -> ContractResult<{name}> {{
 pub fn write_{name}_lml(model: &{name}) -> ContractResult<String> {{
     {sort_write}model.validate_shape().map_err(|e| lml_error(failure(ErrorReason::InvalidDocument, e.model_id, e.attribute, "/output", e.reason)))?;
     let data = serde_json::to_value(model).map_err(|e| lml_failure({id_q}, "/output", e))?;
-    let wire = encode_{name}(data, true).map_err(lml_error)?;
+    let mut wire = encode_{name}(data, true).map_err(lml_error)?;
+    {lml_time_projection}
     let object = wire.as_object().ok_or_else(|| lml_failure({id_q}, "/output", "expected an object"))?;
     let body = lml_body(object, 1);
     Ok(format!("instance Data {{{{\n{{body}}\n}}}}"))

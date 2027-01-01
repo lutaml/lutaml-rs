@@ -19,13 +19,18 @@ directory: 40 type files and 19 format directories remain covered.
 |Status |Count |Rows
 
 |passing
-|6
+|20
 |`collections`, `collections.sorting`, `register`, `namespace`,
-`type-substitution`, `render-default` — each carries recorded
-`promotion_evidence` under the criteria below.
+`type-substitution`, `render-default`, and the fourteen temporal and duration
+rows (`type.date`, `type.date-time`, `type.date-time-with-timezone`,
+`type.date-with-timezone`, `type.time`, `type.time-without-date`,
+`type.duration`, `type.day-time-duration`, `type.year-month-duration`,
+`type.g-day`, `type.g-month`, `type.g-month-day`, `type.g-year`,
+`type.g-year-month`) — each carries recorded `promotion_evidence` under the
+criteria below.
 
 |partial
-|93
+|79
 |Each names its open remainder and maps to a specific tracking issue in
 `tracking_issue`; builtin and restriction rows also link the open
 `builtin-follow-ups.adoc` card from `open_task`.
@@ -44,10 +49,11 @@ directory: 40 type files and 19 format directories remain covered.
 denominator; `transforms.ruby-proc` has no tracking issue.
 |===
 
-Total: 115 features. The 93 partial rows are mapped to the specific
-capability issues #113–#136, #138–#160 and #217; #106 is a consumer
-integration request (external `model_schema.json` lowering) and has no
-inventory row. See <<tracking-issue-map>> for the issue-to-feature mapping.
+Total: 115 features. The 79 partial rows are mapped to the specific
+capability issues #116–#136, #138–#160 and #217; #113–#115 were promoted
+with the temporal and duration rows; #106 is a consumer integration request
+(external `model_schema.json` lowering) and has no inventory row. See
+<<tracking-issue-map>> for the issue-to-feature mapping.
 
 `model-formats.adoc` carries the Rust engine's runtime capability matrices and
 stable named refusal clauses for lutaml-rs issues #72 and #73. It is a separate
@@ -147,7 +153,14 @@ carries recorded evidence: `collections` (lazy absent-state storage,
 `preservation/cardinality-*` and `preservation/state-*` cases), `register`
 (`register-resolution/register-one-json` and `register-two-json`), `namespace`
 (`register-resolution/namespace-one-xml` and `namespace-two-xml`) and
-`type-substitution` (`type-substitution/substitution-json`). Every other row
+`type-substitution` (`type-substitution/substitution-json`). The 2027-01-01
+temporal reconciliation promotes the fourteen temporal and duration rows
+(`type.date`, `type.date-time`, `type.date-time-with-timezone`,
+`type.date-with-timezone`, `type.time`, `type.time-without-date`,
+`type.duration`, `type.day-time-duration`, `type.year-month-duration` and the
+five partial-calendar `type.g-*` rows) with recorded Ruby 4.0.10 (date 3.5.1,
+TZ=UTC) vectors, named host-date and representation boundaries, and replayed
+JSON/XML/YAML/TOML/LML `temporal-scalars` corpus cases. Every other row
 remains `partial` or `missing` because its scope names an open remainder. In
 particular, schema YAML input is not a generated YAML model codec, and neutral
 Hash storage is not proof of Ruby Hash-format parity. Unimplemented formats'
@@ -336,8 +349,13 @@ not separate inventory rows; those are noted rather than duplicated.
 
 |#98
 |Passing rows (`collections`, `collections.sorting`, `register`, `namespace`,
-`type-substitution`, `render-default`) for regression tracking;
-`type.uninitialized-class-guard`, `library.native-bridge`
+`type-substitution`, `render-default`, and the temporal/duration rows
+`type.date`, `type.date-time`, `type.date-time-with-timezone`,
+`type.date-with-timezone`, `type.time`, `type.time-without-date`,
+`type.duration`, `type.day-time-duration`, `type.year-month-duration`,
+`type.g-day`, `type.g-month`, `type.g-month-day`, `type.g-year`,
+`type.g-year-month`) for regression tracking; `type.uninitialized-class-guard`,
+`library.native-bridge`
 |Umbrella for the full parity program.
 
 |#106
@@ -346,18 +364,16 @@ not separate inventory rows; those are noted rather than duplicated.
 not a parity-inventory feature.
 
 |#113
-|`type.date`, `type.date-time`, `type.date-with-timezone`,
-`type.date-time-with-timezone`, `type.time`, `type.time-without-date`
-|`builtin-follow-ups.adoc#calendar`
+|—
+|Promoted to passing under #98 (`builtin-follow-ups.adoc#calendar`)
 
 |#114
-|`type.g-day`, `type.g-month`, `type.g-month-day`, `type.g-year`,
-`type.g-year-month`
-|`builtin-follow-ups.adoc#partial-calendar`
+|—
+|Promoted to passing under #98 (`builtin-follow-ups.adoc#partial-calendar`)
 
 |#115
-|`type.duration`, `type.day-time-duration`, `type.year-month-duration`
-|`builtin-follow-ups.adoc#durations`
+|—
+|Promoted to passing under #98 (`builtin-follow-ups.adoc#durations`)
 
 |#116
 |`type.base64-binary`, `type.hex-binary`
