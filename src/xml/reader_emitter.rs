@@ -39,7 +39,7 @@ pub(super) type Ns = Option<(String, Option<String>)>;
 
 fn ns_of(spec: &Namespace) -> Ns {
     match spec {
-        Namespace::Uri { uri, prefix, .. } => Some((uri.clone(), prefix.clone())),
+        Namespace::Uri { uri, prefix } => Some((uri.clone(), prefix.clone())),
         _ => None,
     }
 }
@@ -853,7 +853,7 @@ pub(super) fn plan(
     let projection = compile_projection(bundle, id)?;
     let own = ns_of(&mapping.namespace);
     let mut pis = Vec::new();
-    for pi in &mapping.processing_instructions {
+    for pi in mapping.processing_instructions() {
         let attribute = model
             .attributes
             .iter()
@@ -897,7 +897,7 @@ pub(super) fn plan(
         });
     }
     let mut writer_refusals = Vec::new();
-    let raw = match &mapping.raw {
+    let raw = match mapping.raw_mapping() {
         None => None,
         Some(raw_mapping) => {
             let attribute = model
@@ -945,12 +945,12 @@ pub(super) fn plan(
             })
         }
     };
-    let schema_location = match &mapping.namespace {
-        Namespace::Uri {
-            uri,
-            schema_location: Some(location),
-            ..
-        } if !location.is_empty() => Some(format!("{uri} {location}")),
+    let schema_location = match (&mapping.namespace, mapping.namespace_metadata()) {
+        (Namespace::Uri { uri, .. }, Some(metadata)) => metadata
+            .schema_location
+            .as_deref()
+            .filter(|location| !location.is_empty())
+            .map(|location| format!("{uri} {location}")),
         _ => None,
     };
     let mut out = Plan {
@@ -1076,7 +1076,7 @@ fn field_plan(
             }
             let kind = scalar_kind(bundle, bindings, id, &field.attribute)?;
             let (accept, outns) = match &field.namespace {
-                Namespace::Uri { uri, prefix, .. } => (
+                Namespace::Uri { uri, prefix } => (
                     accept_list(&[Some(uri)]),
                     Some((uri.clone(), field.prefix.clone().or(prefix.clone()))),
                 ),
@@ -1209,7 +1209,7 @@ fn field_plan(
                 }
             };
             let (accept, outns) = match &field.namespace {
-                Namespace::Uri { uri, prefix, .. } => (
+                Namespace::Uri { uri, prefix } => (
                     accept_list(&[Some(uri)]),
                     Some((uri.clone(), field.prefix.clone().or(prefix.clone()))),
                 ),

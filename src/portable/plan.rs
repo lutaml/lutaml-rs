@@ -357,16 +357,14 @@ fn xml_namespace_form(
     mapping: &XmlMapping,
     attribute: bool,
 ) -> Option<XmlNamespaceForm> {
+    let metadata = mapping.namespace_metadata();
+    let attr_default = metadata.and_then(|metadata| metadata.attribute_form_default);
+    let elem_default = metadata.and_then(|metadata| metadata.element_form_default);
     match &rule.namespace {
         Namespace::Unqualified => Some(XmlNamespaceForm::None),
         Namespace::Inherit => match &mapping.namespace {
-            Namespace::Uri {
-                uri,
-                prefix,
-                attribute_form_default,
-                ..
-            } if attribute => {
-                if *attribute_form_default == Some(crate::contracts::XmlFormDefault::Qualified) {
+            Namespace::Uri { uri, prefix } if attribute => {
+                if attr_default == Some(crate::contracts::XmlFormDefault::Qualified) {
                     Some(XmlNamespaceForm::Exact {
                         uri: uri.clone(),
                         prefix: prefix.clone(),
@@ -375,13 +373,8 @@ fn xml_namespace_form(
                     None
                 }
             }
-            Namespace::Uri {
-                uri,
-                prefix,
-                element_form_default,
-                ..
-            } => {
-                if *element_form_default == Some(crate::contracts::XmlFormDefault::Unqualified) {
+            Namespace::Uri { uri, prefix } => {
+                if elem_default == Some(crate::contracts::XmlFormDefault::Unqualified) {
                     Some(XmlNamespaceForm::None)
                 } else {
                     Some(XmlNamespaceForm::Exact {
@@ -393,7 +386,7 @@ fn xml_namespace_form(
             Namespace::Unqualified => Some(XmlNamespaceForm::None),
             Namespace::Inherit => None,
         },
-        Namespace::Uri { uri, prefix, .. } => Some(XmlNamespaceForm::Exact {
+        Namespace::Uri { uri, prefix } => Some(XmlNamespaceForm::Exact {
             uri: uri.clone(),
             prefix: prefix.clone(),
         }),
@@ -785,20 +778,17 @@ fn compile_xml_model(id: &str, model: &ModelDocument) -> ContractResult<Plan> {
         )
         .with_root(model.model.clone()));
     };
-    let schema_location = matches!(
-        &mapping.namespace,
-        Namespace::Uri {
-            schema_location: Some(location),
-            ..
-        } if !location.is_empty()
-    );
-    let has_raw = mapping.raw.is_some()
+    let schema_location = mapping
+        .namespace_metadata()
+        .and_then(|metadata| metadata.schema_location.as_deref())
+        .is_some_and(|location| !location.is_empty());
+    let has_raw = mapping.raw_mapping().is_some()
         || mapping.rules.iter().any(rule_has_raw)
         || mapping
             .sequence
             .as_deref()
             .is_some_and(|groups| groups.iter().any(rule_has_raw));
-    if schema_location || has_raw || !mapping.processing_instructions.is_empty() {
+    if schema_location || has_raw || !mapping.processing_instructions().is_empty() {
         return Err(failure(
             ErrorReason::UnsupportedMapping,
             Some(id),
@@ -865,7 +855,7 @@ fn compile_xml_model(id: &str, model: &ModelDocument) -> ContractResult<Plan> {
         element_order,
     )
     .with_root(root);
-    if let Namespace::Uri { uri, prefix, .. } = &mapping.namespace {
+    if let Namespace::Uri { uri, prefix } = &mapping.namespace {
         plan = plan.with_namespace(uri.clone(), prefix.clone());
     }
     if mapping.mixed_content == Some(true) {

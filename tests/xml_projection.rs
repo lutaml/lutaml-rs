@@ -80,9 +80,6 @@ fn compile_preserves_static_batch_and_all_field_metadata() {
             namespace: Namespace::Uri {
                 uri: "urn:node".into(),
                 prefix: Some("n".into()),
-                schema_location: None,
-                element_form_default: None,
-                attribute_form_default: None,
             }
         }
     );

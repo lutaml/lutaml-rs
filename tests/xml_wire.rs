@@ -113,21 +113,25 @@ fn new_xml_wire_fields_validate_and_round_trip() {
     let parsed = snapshot.bundle().unwrap();
     let xml = parsed.models["Doc@default"].mappings.xml.as_ref().unwrap();
     assert_eq!(xml.rules[1].raw, Some(XmlRawMode::Element));
-    assert_eq!(xml.processing_instructions.len(), 2);
-    assert_eq!(xml.raw.as_ref().unwrap().to, "rest");
-    match &xml.namespace {
+    assert_eq!(xml.processing_instructions().len(), 2);
+    assert_eq!(xml.raw_mapping().unwrap().to, "rest");
+    assert_eq!(
+        xml.namespace,
         Namespace::Uri {
-            schema_location,
-            element_form_default,
-            attribute_form_default,
-            ..
-        } => {
-            assert_eq!(schema_location.as_deref(), Some("urn:doc doc.xsd"));
-            assert_eq!(*element_form_default, Some(XmlFormDefault::Qualified));
-            assert_eq!(*attribute_form_default, Some(XmlFormDefault::Qualified));
+            uri: "urn:doc".into(),
+            prefix: Some("d".into()),
         }
-        other => panic!("unexpected namespace {other:?}"),
-    }
+    );
+    let metadata = xml.namespace_metadata().expect("namespace metadata");
+    assert_eq!(metadata.schema_location.as_deref(), Some("urn:doc doc.xsd"));
+    assert_eq!(
+        metadata.element_form_default,
+        Some(XmlFormDefault::Qualified)
+    );
+    assert_eq!(
+        metadata.attribute_form_default,
+        Some(XmlFormDefault::Qualified)
+    );
 }
 
 #[test]

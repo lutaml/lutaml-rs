@@ -366,6 +366,20 @@ pub enum XmlFormDefault {
     Unqualified,
 }
 
+/// Ruby namespace-class metadata carried by a mapping-level namespace:
+/// `schema_location` emits a root `xsi:schemaLocation` hint and the form
+/// defaults resolve inherited rule namespaces. Rule namespaces never carry
+/// these fields.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XmlNamespaceMetadata {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema_location: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub element_form_default: Option<XmlFormDefault>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attribute_form_default: Option<XmlFormDefault>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum Namespace {
@@ -376,19 +390,6 @@ pub enum Namespace {
         uri: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         prefix: Option<String>,
-        /// Ruby namespace-class `schema_location`: the XSD hint emitted as
-        /// root `xsi:schemaLocation` (`"<uri> <schema_location>"`).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        schema_location: Option<String>,
-        /// Ruby namespace-class `element_form_default`: `unqualified`
-        /// leaves inherited local elements unqualified; absent keeps the
-        /// wire's explicit-inherit behavior.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        element_form_default: Option<XmlFormDefault>,
-        /// Ruby namespace-class `attribute_form_default`: `qualified`
-        /// places inherited attributes in this namespace with its prefix.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        attribute_form_default: Option<XmlFormDefault>,
     },
 }
 /// Ruby accepts boolean and string policies. Unknown strings remain data and
@@ -713,29 +714,165 @@ pub struct XmlRawMapping {
     pub render: Option<RenderPolicy>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+/// Mapping-level XML metadata the Ruby LML v2 exporter does not yet project:
+/// processing-instruction target mappings, `map_all` raw remainder claims and
+/// namespace-class metadata. Boxed on `XmlMapping` so bundles without them
+/// keep their per-model footprint under the runtime ledger.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XmlMappingMetadata {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub processing_instructions: Vec<XmlProcessingInstruction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<XmlRawMapping>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace_metadata: Option<XmlNamespaceMetadata>,
+}
+
+impl XmlMappingMetadata {
+    pub fn is_empty(&self) -> bool {
+        self.processing_instructions.is_empty()
+            && self.raw.is_none()
+            && self.namespace_metadata.is_none()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct XmlMapping {
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub root: Option<XmlRoot>,
     pub namespace: Namespace,
     pub rules: Vec<XmlRule>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub sequence: Option<Vec<XmlRule>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub ordered: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub mixed_content: Option<bool>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub processing_instructions: Vec<XmlProcessingInstruction>,
-    /// Boxed so bundles without `map_all` keep their per-model footprint
-    /// under the runtime ledger.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw: Option<Box<XmlRawMapping>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<Box<XmlMappingMetadata>>,
     pub root_mappings: Option<BTreeMap<String, NeutralValue>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub child_mappings: Option<BTreeMap<String, NeutralValue>>,
 }
+
+impl XmlMapping {
+    pub fn processing_instructions(&self) -> &[XmlProcessingInstruction] {
+        self.metadata
+            .as_deref()
+            .map_or(&[], |metadata| metadata.processing_instructions.as_slice())
+    }
+
+    pub fn raw_mapping(&self) -> Option<&XmlRawMapping> {
+        self.metadata
+            .as_deref()
+            .and_then(|metadata| metadata.raw.as_ref())
+    }
+
+    pub fn namespace_metadata(&self) -> Option<&XmlNamespaceMetadata> {
+        self.metadata
+            .as_deref()
+            .and_then(|metadata| metadata.namespace_metadata.as_ref())
+    }
+}
+
+struct MappingNamespace<'a> {
+    namespace: &'a Namespace,
+    metadata: Option<&'a XmlNamespaceMetadata>,
+}
+
+impl Serialize for MappingNamespace<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        match self.namespace {
+            Namespace::Inherit => {
+                let mut map = serializer.serialize_map(Some(1))?;
+                map.serialize_entry("mode", "inherit")?;
+                map.end()
+            }
+            Namespace::Unqualified => {
+                let mut map = serializer.serialize_map(Some(1))?;
+                map.serialize_entry("mode", "unqualified")?;
+                map.end()
+            }
+            Namespace::Uri { uri, prefix } => {
+                let metadata = self.metadata;
+                let mut len = 2 + usize::from(prefix.is_some());
+                if let Some(metadata) = metadata {
+                    len += usize::from(metadata.schema_location.is_some());
+                    len += usize::from(metadata.element_form_default.is_some());
+                    len += usize::from(metadata.attribute_form_default.is_some());
+                }
+                let mut map = serializer.serialize_map(Some(len))?;
+                map.serialize_entry("mode", "uri")?;
+                map.serialize_entry("uri", uri)?;
+                if let Some(prefix) = prefix {
+                    map.serialize_entry("prefix", prefix)?;
+                }
+                if let Some(metadata) = metadata {
+                    if let Some(value) = &metadata.schema_location {
+                        map.serialize_entry("schema_location", value)?;
+                    }
+                    if let Some(value) = &metadata.element_form_default {
+                        map.serialize_entry("element_form_default", value)?;
+                    }
+                    if let Some(value) = &metadata.attribute_form_default {
+                        map.serialize_entry("attribute_form_default", value)?;
+                    }
+                }
+                map.end()
+            }
+        }
+    }
+}
+
+impl Serialize for XmlMapping {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let metadata = self.metadata.as_deref();
+        let mut len = 2;
+        len += usize::from(self.root.is_some());
+        len += usize::from(self.sequence.is_some());
+        len += usize::from(self.ordered.is_some());
+        len += usize::from(self.mixed_content.is_some());
+        len += usize::from(self.root_mappings.is_some());
+        len += usize::from(self.child_mappings.is_some());
+        if let Some(metadata) = metadata {
+            len += usize::from(!metadata.processing_instructions.is_empty());
+            len += usize::from(metadata.raw.is_some());
+        }
+        let mut map = serializer.serialize_map(Some(len))?;
+        if let Some(root) = &self.root {
+            map.serialize_entry("root", root)?;
+        }
+        map.serialize_entry(
+            "namespace",
+            &MappingNamespace {
+                namespace: &self.namespace,
+                metadata: metadata.and_then(|metadata| metadata.namespace_metadata.as_ref()),
+            },
+        )?;
+        map.serialize_entry("rules", &self.rules)?;
+        if let Some(sequence) = &self.sequence {
+            map.serialize_entry("sequence", sequence)?;
+        }
+        if let Some(ordered) = &self.ordered {
+            map.serialize_entry("ordered", ordered)?;
+        }
+        if let Some(mixed_content) = &self.mixed_content {
+            map.serialize_entry("mixed_content", mixed_content)?;
+        }
+        if let Some(metadata) = metadata {
+            if !metadata.processing_instructions.is_empty() {
+                map.serialize_entry("processing_instructions", &metadata.processing_instructions)?;
+            }
+            if let Some(raw) = &metadata.raw {
+                map.serialize_entry("raw", raw)?;
+            }
+        }
+        if let Some(root_mappings) = &self.root_mappings {
+            map.serialize_entry("root_mappings", root_mappings)?;
+        }
+        if let Some(child_mappings) = &self.child_mappings {
+            map.serialize_entry("child_mappings", child_mappings)?;
+        }
+        map.end()
+    }
+}
+
 impl<'de> Deserialize<'de> for XmlMapping {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
@@ -744,11 +881,56 @@ impl<'de> Deserialize<'de> for XmlMapping {
             Canonical(Vec<XmlRule>),
             Legacy(Compositor),
         }
+        #[derive(Deserialize)]
+        struct WireNamespace {
+            mode: String,
+            #[serde(default)]
+            uri: Option<String>,
+            #[serde(default)]
+            prefix: Option<String>,
+            #[serde(default)]
+            schema_location: Option<String>,
+            #[serde(default)]
+            element_form_default: Option<XmlFormDefault>,
+            #[serde(default)]
+            attribute_form_default: Option<XmlFormDefault>,
+        }
+        impl WireNamespace {
+            fn into_parts<E: serde::de::Error>(
+                self,
+            ) -> Result<(Namespace, Option<XmlNamespaceMetadata>), E> {
+                let namespace = match self.mode.as_str() {
+                    "inherit" => Namespace::Inherit,
+                    "unqualified" => Namespace::Unqualified,
+                    "uri" => Namespace::Uri {
+                        uri: self.uri.ok_or_else(|| E::missing_field("uri"))?,
+                        prefix: self.prefix,
+                    },
+                    other => {
+                        return Err(E::unknown_variant(
+                            other,
+                            &["inherit", "unqualified", "uri"],
+                        ))
+                    }
+                };
+                let metadata = if matches!(namespace, Namespace::Uri { .. }) {
+                    let metadata = XmlNamespaceMetadata {
+                        schema_location: self.schema_location,
+                        element_form_default: self.element_form_default,
+                        attribute_form_default: self.attribute_form_default,
+                    };
+                    (metadata != XmlNamespaceMetadata::default()).then_some(metadata)
+                } else {
+                    None
+                };
+                Ok((namespace, metadata))
+            }
+        }
         #[derive(Deserialize, Default)]
         struct Wire {
             root: Option<XmlRoot>,
             #[serde(default)]
-            namespace: Namespace,
+            namespace: Option<WireNamespace>,
             #[serde(default)]
             rules: Vec<XmlRule>,
             sequence: Option<Sequence>,
@@ -757,11 +939,15 @@ impl<'de> Deserialize<'de> for XmlMapping {
             mixed_content: Option<bool>,
             #[serde(default)]
             processing_instructions: Vec<XmlProcessingInstruction>,
-            raw: Option<Box<XmlRawMapping>>,
+            raw: Option<XmlRawMapping>,
             root_mappings: Option<BTreeMap<String, NeutralValue>>,
             child_mappings: Option<BTreeMap<String, NeutralValue>>,
         }
         let w = Wire::deserialize(d)?;
+        let (namespace, namespace_metadata) = match w.namespace {
+            Some(namespace) => namespace.into_parts()?,
+            None => (Namespace::default(), None),
+        };
         let mut sequence = w.sequence.map(|s| match s {
             Sequence::Canonical(v) => v,
             Sequence::Legacy(v) => vec![v.into()],
@@ -769,15 +955,19 @@ impl<'de> Deserialize<'de> for XmlMapping {
         if let Some(choice) = w.choice {
             sequence.get_or_insert_with(Vec::new).push(choice.into());
         }
+        let metadata = XmlMappingMetadata {
+            processing_instructions: w.processing_instructions,
+            raw: w.raw,
+            namespace_metadata,
+        };
         Ok(Self {
             root: w.root,
-            namespace: w.namespace,
+            namespace,
             rules: w.rules,
             sequence,
             ordered: w.ordered,
             mixed_content: w.mixed_content,
-            processing_instructions: w.processing_instructions,
-            raw: w.raw,
+            metadata: (!metadata.is_empty()).then(|| Box::new(metadata)),
             root_mappings: w.root_mappings,
             child_mappings: w.child_mappings,
         })

@@ -60,14 +60,13 @@ fn xml_name(id: &str, name: &str, location: &str) -> ContractResult<()> {
     }
 }
 
-fn namespace(id: &str, ns: &Namespace, location: &str) -> ContractResult<()> {
-    if let Namespace::Uri {
-        uri,
-        prefix,
-        schema_location,
-        ..
-    } = ns
-    {
+fn namespace(
+    id: &str,
+    ns: &Namespace,
+    metadata: Option<&XmlNamespaceMetadata>,
+    location: &str,
+) -> ContractResult<()> {
+    if let Namespace::Uri { uri, prefix } = ns {
         if let Some(prefix) = prefix {
             if !prefix.is_empty() {
                 xml_name(id, prefix, &format!("{location}/prefix"))?;
@@ -85,7 +84,7 @@ fn namespace(id: &str, ns: &Namespace, location: &str) -> ContractResult<()> {
                 "namespace",
             ));
         }
-        if schema_location.as_deref() == Some("") {
+        if metadata.and_then(|metadata| metadata.schema_location.as_deref()) == Some("") {
             return Err(error(
                 id,
                 ErrorReason::UnsupportedMapping,
@@ -93,6 +92,13 @@ fn namespace(id: &str, ns: &Namespace, location: &str) -> ContractResult<()> {
                 "schema_location must not be empty",
             ));
         }
+    } else if metadata.is_some() {
+        return Err(error(
+            id,
+            ErrorReason::UnsupportedMapping,
+            location,
+            "namespace metadata requires a uri namespace",
+        ));
     }
     Ok(())
 }
@@ -102,61 +108,32 @@ fn namespace(id: &str, ns: &Namespace, location: &str) -> ContractResult<()> {
 /// mapping namespace, and `element_form_default: unqualified` leaves inherited
 /// element rules unqualified.
 fn rule_namespace(
-    id: &str,
     kind: &XmlRuleKind,
     declared: &Namespace,
     own: &Namespace,
-    location: &str,
-) -> ContractResult<Namespace> {
-    if matches!(
-        declared,
-        Namespace::Uri {
-            schema_location: Some(_),
-            ..
-        } | Namespace::Uri {
-            element_form_default: Some(_),
-            ..
-        } | Namespace::Uri {
-            attribute_form_default: Some(_),
-            ..
-        }
-    ) {
-        return Err(error(
-            id,
-            ErrorReason::UnsupportedMapping,
-            location,
-            "namespace metadata applies to the mapping namespace only",
-        ));
-    }
+    metadata: Option<&XmlNamespaceMetadata>,
+) -> Namespace {
     if !matches!(declared, Namespace::Inherit) {
-        return Ok(declared.clone());
+        return declared.clone();
     }
-    if let Namespace::Uri {
-        uri,
-        prefix,
-        element_form_default,
-        attribute_form_default,
-        ..
-    } = own
-    {
+    if let Some(metadata) = metadata {
         if *kind == XmlRuleKind::Attribute
-            && *attribute_form_default == Some(XmlFormDefault::Qualified)
+            && metadata.attribute_form_default == Some(XmlFormDefault::Qualified)
         {
-            return Ok(Namespace::Uri {
-                uri: uri.clone(),
-                prefix: prefix.clone(),
-                schema_location: None,
-                element_form_default: None,
-                attribute_form_default: None,
-            });
+            if let Namespace::Uri { uri, prefix } = own {
+                return Namespace::Uri {
+                    uri: uri.clone(),
+                    prefix: prefix.clone(),
+                };
+            }
         }
         if *kind == XmlRuleKind::Element
-            && *element_form_default == Some(XmlFormDefault::Unqualified)
+            && metadata.element_form_default == Some(XmlFormDefault::Unqualified)
         {
-            return Ok(Namespace::Unqualified);
+            return Namespace::Unqualified;
         }
     }
-    Ok(declared.clone())
+    declared.clone()
 }
 
 fn discriminator(
@@ -364,7 +341,12 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
         .xml
         .as_ref()
         .ok_or_else(|| error(id, ErrorReason::UnsupportedFormat, &path, "xml"))?;
-    namespace(id, &mapping.namespace, &format!("{path}/namespace"))?;
+    namespace(
+        id,
+        &mapping.namespace,
+        mapping.namespace_metadata(),
+        &format!("{path}/namespace"),
+    )?;
     if mapping.root_mappings.is_some() || mapping.child_mappings.is_some() {
         return Err(error(
             id,
@@ -617,7 +599,7 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
                 "polymorphic scalar members have no XML form",
             ));
         }
-        namespace(id, &rule.namespace, &format!("{location}/namespace"))?;
+        namespace(id, &rule.namespace, None, &format!("{location}/namespace"))?;
         let aliases = rule.name.clone().unwrap_or_default();
         if (rule.kind == XmlRuleKind::Content && rule.name.is_some())
             || (rule.kind != XmlRuleKind::Content
@@ -713,12 +695,11 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
             kind: rule.kind.clone(),
             aliases,
             namespace: rule_namespace(
-                id,
                 &rule.kind,
                 &rule.namespace,
                 &mapping.namespace,
-                &format!("{location}/namespace"),
-            )?,
+                mapping.namespace_metadata(),
+            ),
             prefix: rule.prefix.clone(),
             raw: rule.raw,
             cdata: rule.cdata.unwrap_or(false),
@@ -738,7 +719,7 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
             Compositor::Choice { .. } => Operation::Choice(lowered),
         });
     }
-    for (index, pi) in mapping.processing_instructions.iter().enumerate() {
+    for (index, pi) in mapping.processing_instructions().iter().enumerate() {
         let location = format!("{path}/processing_instructions/{index}");
         if !is_ncname(&pi.target) || pi.target.eq_ignore_ascii_case("xml") {
             return Err(error(
@@ -785,7 +766,7 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
             ));
         }
     }
-    if let Some(raw) = &mapping.raw {
+    if let Some(raw) = mapping.raw_mapping() {
         let location = format!("{path}/raw");
         let attribute = attributes.get(raw.to.as_str()).ok_or_else(|| {
             error(
