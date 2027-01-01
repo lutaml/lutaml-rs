@@ -903,12 +903,12 @@ fn unsupported_formats_refuse_and_implemented_boundaries_are_recorded() {
     // None is a compiled plan format: their codec/adapter APIs are Rust modules,
     // so plan-format selection still refuses with the unsupported-format clause.
     let implemented = [
-        ("jsonld", CapabilityStatus::Partial),
-        ("JSON-LD", CapabilityStatus::Partial),
-        ("yamlld", CapabilityStatus::Partial),
-        ("YAML-LD", CapabilityStatus::Partial),
-        ("rdf", CapabilityStatus::Partial),
-        ("turtle", CapabilityStatus::Partial),
+        ("jsonld", CapabilityStatus::Supported),
+        ("JSON-LD", CapabilityStatus::Supported),
+        ("yamlld", CapabilityStatus::Supported),
+        ("YAML-LD", CapabilityStatus::Supported),
+        ("rdf", CapabilityStatus::Supported),
+        ("turtle", CapabilityStatus::Supported),
         ("vformat", CapabilityStatus::Partial),
         ("vcard", CapabilityStatus::Partial),
         ("vobject", CapabilityStatus::Partial),

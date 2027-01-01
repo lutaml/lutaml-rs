@@ -5,7 +5,8 @@
 //! the LML YAML tree parser (single document, anchors and tags refused) and
 //! the YAML serializer, so it is available in generator builds.
 
-use crate::rdf::{self, RdfError, RdfModel};
+use crate::contracts::{ContractError, ErrorReason};
+use crate::rdf::{self, RdfError, RdfHostBindings, RdfModel};
 use serde_json::Value;
 use std::fmt;
 
@@ -15,6 +16,10 @@ pub enum YamlLdError {
     Parse(String),
     Generate(String),
     Transform(RdfError),
+    /// Ruby's `to_yamlld(options)` forwards Psych dump/representation options
+    /// (`indentation`, `line_width`, `canonical`, `header`). They are Ruby-host
+    /// representation choices with no portable declaration form.
+    RepresentationOption(String),
 }
 
 impl fmt::Display for YamlLdError {
@@ -22,15 +27,90 @@ impl fmt::Display for YamlLdError {
         match self {
             Self::Parse(message) | Self::Generate(message) => f.write_str(message),
             Self::Transform(error) => error.fmt(f),
+            Self::RepresentationOption(detail) => f.write_str(&crate::capability::clause_detail(
+                &crate::capability::FORMAT_YAMLLD_REPRESENTATION_OPTIONS,
+                detail,
+            )),
         }
     }
 }
 
 impl std::error::Error for YamlLdError {}
 
+impl YamlLdError {
+    /// The named refusal clause carried by this error, if any.
+    pub fn refusal_clause(&self) -> Option<&'static str> {
+        match self {
+            Self::RepresentationOption(_) => {
+                Some(crate::capability::FORMAT_YAMLLD_REPRESENTATION_OPTIONS.id)
+            }
+            Self::Transform(error) => error.refusal_clause(),
+            Self::Parse(_) | Self::Generate(_) => None,
+        }
+    }
+
+    /// Converts this YAML-LD failure into the crate's structured contract error.
+    pub fn to_contract_error(&self, model_id: &str, location: &str) -> Box<ContractError> {
+        match self {
+            Self::Transform(error) => error.to_contract_error("yamlld", model_id, location),
+            Self::Parse(_) | Self::Generate(_) => Box::new(ContractError {
+                reason: ErrorReason::InvalidDocument,
+                model_id: Some(model_id.to_owned()),
+                attribute: None,
+                format: Some("yamlld".to_owned()),
+                rule: None,
+                location: location.to_owned(),
+                klass: Some(model_id.to_owned()),
+                detail: Some(self.to_string()),
+            }),
+            Self::RepresentationOption(_) => Box::new(ContractError {
+                reason: ErrorReason::UnsupportedMapping,
+                model_id: Some(model_id.to_owned()),
+                attribute: None,
+                format: Some("yamlld".to_owned()),
+                rule: None,
+                location: location.to_owned(),
+                klass: Some(model_id.to_owned()),
+                detail: Some(self.to_string()),
+            }),
+        }
+    }
+}
+
 impl From<RdfError> for YamlLdError {
     fn from(error: RdfError) -> Self {
         Self::Transform(error)
+    }
+}
+
+/// Ruby `YAML.dump` representation options accepted by `to_yamlld(options)`.
+///
+/// The defaults match Ruby's Psych defaults (2-space indentation, line width
+/// 80, no canonical/header output). Any non-default request is refused with
+/// the named `format.yamlld.representation-options` clause: the portable
+/// writer emits the deterministic Psych-compatible default layout only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct YamlLdOptions {
+    pub indentation: i64,
+    pub line_width: i64,
+    pub canonical: bool,
+    pub header: bool,
+}
+
+impl Default for YamlLdOptions {
+    fn default() -> Self {
+        Self {
+            indentation: 2,
+            line_width: 80,
+            canonical: false,
+            header: false,
+        }
+    }
+}
+
+impl YamlLdOptions {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
     }
 }
 
@@ -50,6 +130,7 @@ fn node_to_value(node: &crate::lml::Node) -> Value {
     }
 }
 
+#[cfg(not(feature = "yaml"))]
 fn value_to_yaml(value: &Value) -> Result<serde_yaml::Value, YamlLdError> {
     Ok(match value {
         Value::Null => serde_yaml::Value::Null,
@@ -77,20 +158,52 @@ pub fn parse(input: &str) -> Result<Value, YamlLdError> {
     Ok(node_to_value(&node))
 }
 
-/// Generates a YAML-LD document (Psych-style `---` document start).
+/// Generates a YAML-LD document with the default Psych representation layout.
 pub fn generate(value: &Value) -> Result<String, YamlLdError> {
-    let yaml = value_to_yaml(value)?;
-    let mut text =
-        serde_yaml::to_string(&yaml).map_err(|error| YamlLdError::Generate(error.to_string()))?;
-    if !text.starts_with("---") {
-        text.insert_str(0, "---\n");
+    generate_with_options(value, &YamlLdOptions::default())
+}
+
+/// Generates a YAML-LD document. Ruby's `to_yamlld(options)` forwards Psych
+/// dump/representation options; any non-default request refuses with the
+/// named `format.yamlld.representation-options` clause.
+pub fn generate_with_options(
+    value: &Value,
+    options: &YamlLdOptions,
+) -> Result<String, YamlLdError> {
+    if !options.is_default() {
+        return Err(YamlLdError::RepresentationOption(format!(
+            "expected Psych defaults (indentation 2, line_width 80, canonical false, header false), got indentation {}, line_width {}, canonical {}, header {}",
+            options.indentation, options.line_width, options.canonical, options.header
+        )));
     }
-    Ok(text)
+    #[cfg(feature = "yaml")]
+    {
+        crate::lanes::yaml_runtime::yaml_psych_dump(value).map_err(YamlLdError::Generate)
+    }
+    #[cfg(not(feature = "yaml"))]
+    {
+        let yaml = value_to_yaml(value)?;
+        let mut text = serde_yaml::to_string(&yaml)
+            .map_err(|error| YamlLdError::Generate(error.to_string()))?;
+        if !text.starts_with("---") {
+            text.insert_str(0, "---\n");
+        }
+        Ok(text)
+    }
 }
 
 /// Builds the YAML-LD document value for one model.
 pub fn model_to_data(instance: &Value, model: &RdfModel) -> Result<Value, YamlLdError> {
     Ok(rdf::model_to_data(instance, model)?)
+}
+
+/// Builds the YAML-LD document value with trusted host bindings installed.
+pub fn model_to_data_with_bindings(
+    instance: &Value,
+    model: &RdfModel,
+    bindings: &RdfHostBindings,
+) -> Result<Value, YamlLdError> {
+    Ok(rdf::model_to_data_with_bindings(instance, model, bindings)?)
 }
 
 /// Extracts the model attributes from a YAML-LD resource or graph.
@@ -103,9 +216,38 @@ pub fn from_yamlld(input: &str, model: &RdfModel) -> Result<Value, YamlLdError> 
     Ok(data_to_model(&parse(input)?, model))
 }
 
+/// Parses YAML-LD text and extracts the mapped model attributes; `bindings`
+/// is accepted for symmetry with the emitter (reading never resolves subjects
+/// or member links).
+pub fn from_yamlld_with_bindings(
+    input: &str,
+    model: &RdfModel,
+    _bindings: &RdfHostBindings,
+) -> Result<Value, YamlLdError> {
+    from_yamlld(input, model)
+}
+
 /// Serializes one model as YAML-LD.
 pub fn to_yamlld(instance: &Value, model: &RdfModel) -> Result<String, YamlLdError> {
     generate(&model_to_data(instance, model)?)
+}
+
+/// Serializes one model as YAML-LD with trusted host bindings installed.
+pub fn to_yamlld_with_bindings(
+    instance: &Value,
+    model: &RdfModel,
+    bindings: &RdfHostBindings,
+) -> Result<String, YamlLdError> {
+    generate(&model_to_data_with_bindings(instance, model, bindings)?)
+}
+
+/// Serializes one model as YAML-LD with explicit representation options.
+pub fn to_yamlld_with_options(
+    instance: &Value,
+    model: &RdfModel,
+    options: &YamlLdOptions,
+) -> Result<String, YamlLdError> {
+    generate_with_options(&model_to_data(instance, model)?, options)
 }
 
 /// The YAML-LD adapter shape, mirroring `Lutaml::YamlLd::Adapter`.
@@ -125,5 +267,9 @@ impl Adapter {
 
     pub fn to_yamlld(&self) -> Result<String, YamlLdError> {
         generate(&self.attributes)
+    }
+
+    pub fn to_yamlld_with_options(&self, options: &YamlLdOptions) -> Result<String, YamlLdError> {
+        generate_with_options(&self.attributes, options)
     }
 }

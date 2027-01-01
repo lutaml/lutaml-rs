@@ -9,8 +9,8 @@
 //! and booleans, `a`, `;` and `,` lists.
 
 use crate::rdf::{
-    self, NamespaceSet, PredicateKind, RdfError, RdfMapping, RdfModel, RDF_TYPE, XSD_BOOLEAN,
-    XSD_DOUBLE, XSD_INTEGER,
+    self, NamespaceSet, PredicateKind, RdfError, RdfModel, RDF_TYPE, XSD_BOOLEAN, XSD_DOUBLE,
+    XSD_INTEGER,
 };
 use serde_json::{Map, Number, Value};
 
@@ -189,9 +189,16 @@ fn render_literal(
                 .chars()
                 .all(|ch| ch.is_ascii_digit() || matches!(ch, '.' | 'e' | 'E' | '+' | '-'))
                 && value.parse::<f64>().is_ok();
+            // Turtle bare DOUBLE literals require an exponent; a bare
+            // decimal with a dot is xsd:decimal, so an xsd:double without an
+            // exponent keeps its typed literal spelling.
+            if valid && datatype == XSD_DOUBLE && (value.contains('e') || value.contains('E')) {
+                return value.to_owned();
+            }
             if valid
-                && datatype == XSD_DOUBLE
-                && (value.contains('.') || value.contains('e') || value.contains('E'))
+                && datatype == XSD_DECIMAL
+                && value.contains('.')
+                && !value.contains(['e', 'E'])
             {
                 return value.to_owned();
             }
@@ -856,22 +863,15 @@ impl Adapter {
     }
 }
 
-fn resolve_subject(mapping: &RdfMapping, instance: &Value) -> Result<Option<String>, RdfError> {
-    mapping.resolve_subject(instance)
-}
-
 fn build_object(value: &Value, kind: PredicateKind, namespaces: &NamespaceSet) -> Option<Term> {
     if value.is_null() {
         return None;
     }
     match kind {
         PredicateKind::UriReference => {
-            let text = match value {
-                Value::String(text) => text.clone(),
-                Value::Bool(flag) => flag.to_string(),
-                Value::Number(number) => number.to_string(),
-                other => other.to_string(),
-            };
+            // Ruby `value.to_s`: compact IRI forms resolve through the
+            // namespace set; full URIs stay as they are.
+            let text = crate::values::facets::ruby_to_s(value);
             let resolved = if text.contains(':') {
                 namespaces.resolve_compact_iri(&text)
             } else {
@@ -886,13 +886,12 @@ fn build_object(value: &Value, kind: PredicateKind, namespaces: &NamespaceSet) -
                 .and_then(Value::as_str)
                 .map(str::to_owned);
             let text = match value {
-                Value::String(text) => text.clone(),
-                Value::Object(map) => map
+                Value::Object(map) if map.contains_key("@value") => map
                     .get("@value")
                     .and_then(Value::as_str)
                     .map(str::to_owned)
-                    .unwrap_or_else(|| value.to_string()),
-                other => other.to_string(),
+                    .unwrap_or_else(|| crate::values::facets::ruby_to_s(value)),
+                other => crate::values::facets::ruby_to_s(other),
             };
             Some(Term::Literal {
                 value: text,
@@ -913,6 +912,8 @@ fn build_object(value: &Value, kind: PredicateKind, namespaces: &NamespaceSet) -
             },
             Value::Number(number) => {
                 let raw = number.to_string();
+                // Ruby `build_plain_literal`: Integer → xsd:integer, Float →
+                // xsd:double, anything else → its string form.
                 let datatype = if raw.contains(['.', 'e', 'E']) {
                     XSD_DOUBLE
                 } else {
@@ -924,8 +925,7 @@ fn build_object(value: &Value, kind: PredicateKind, namespaces: &NamespaceSet) -
                     language: None,
                 }
             }
-            Value::Array(_) => return None,
-            other => Term::literal(other.to_string()),
+            other => Term::literal(crate::values::facets::ruby_to_s(other)),
         }),
     }
 }
@@ -955,6 +955,7 @@ fn member_values<'a>(instance: &'a Value, attr: &str) -> Vec<&'a Value> {
 fn build_graph(
     instance: &Value,
     model: &RdfModel,
+    bindings: &rdf::RdfHostBindings,
     counter: &mut usize,
     graph: &mut Graph,
 ) -> Result<(), RdfError> {
@@ -962,7 +963,7 @@ fn build_graph(
     let has_resource_data =
         mapping.has_types_or_predicates() || mapping.members.iter().any(|member| member.linked());
     if has_resource_data {
-        let subject = match resolve_subject(mapping, instance)? {
+        let subject = match mapping.resolve_subject_with_bindings(instance, bindings)? {
             Some(uri) => Term::Iri(uri),
             None => {
                 let label = format!("b{}", *counter);
@@ -1000,13 +1001,19 @@ fn build_graph(
                 continue;
             };
             for value in member_values(instance, &member.attr_name) {
-                if child.mapping.subject.is_none() {
+                // Ruby `next unless member_mapping&.rdf_subject`.
+                if !child.mapping.has_subject() {
                     continue;
                 }
-                let Some(child_uri) = resolve_subject(&child.mapping, value)? else {
+                let Some(child_uri) = child
+                    .mapping
+                    .resolve_subject_with_bindings(value, bindings)?
+                else {
                     continue;
                 };
-                if let Some(link_uri) = member.link_predicate_uri(&mapping.namespaces) {
+                if let Some(link_uri) =
+                    member.resolve_link_uri(value, &mapping.namespaces, bindings)?
+                {
                     graph.add(subject.clone(), link_uri, Term::Iri(child_uri));
                 }
             }
@@ -1017,24 +1024,33 @@ fn build_graph(
             continue;
         };
         for value in member_values(instance, &member.attr_name) {
-            build_graph(value, child, counter, graph)?;
+            build_graph(value, child, bindings, counter, graph)?;
         }
     }
     Ok(())
 }
 
-/// Ruby `Turtle::Transform#model_to_data`.
+/// Ruby `Turtle::Transform#model_to_data` with no host bindings installed.
 pub fn model_to_turtle(instance: &Value, model: &RdfModel) -> Result<String, RdfError> {
+    model_to_turtle_with_bindings(instance, model, &rdf::RdfHostBindings::default())
+}
+
+/// Ruby `Turtle::Transform#model_to_data` with trusted host bindings for
+/// declarations that name Ruby Proc equivalents.
+pub fn model_to_turtle_with_bindings(
+    instance: &Value,
+    model: &RdfModel,
+    bindings: &rdf::RdfHostBindings,
+) -> Result<String, RdfError> {
     let mapping = &model.mapping;
-    if mapping.subject.is_none() && mapping.has_types_or_predicates() && mapping.members.is_empty()
-    {
+    if !mapping.has_subject() && mapping.has_types_or_predicates() && mapping.members.is_empty() {
         return Err(RdfError::Protocol(
             "Turtle mapping requires a subject block".into(),
         ));
     }
     let mut graph = Graph::new();
     let mut counter = 0usize;
-    build_graph(instance, model, &mut counter, &mut graph)?;
+    build_graph(instance, model, bindings, &mut counter, &mut graph)?;
     if graph.is_empty() {
         return Ok(String::new());
     }
@@ -1085,8 +1101,18 @@ fn literal_to_ruby(term: &Term, rule: &rdf::PredicateRule, namespaces: &Namespac
 
 /// Ruby `Turtle::Transform#data_to_model`.
 pub fn data_to_model(graph: &Graph, model: &RdfModel) -> Result<Value, RdfError> {
+    data_to_model_with_bindings(graph, model, &rdf::RdfHostBindings::default())
+}
+
+/// Ruby `Turtle::Transform#data_to_model`; `bindings` is accepted for
+/// symmetry with the emitter (reading never resolves subjects or links).
+pub fn data_to_model_with_bindings(
+    graph: &Graph,
+    model: &RdfModel,
+    _bindings: &rdf::RdfHostBindings,
+) -> Result<Value, RdfError> {
     let mapping = &model.mapping;
-    if mapping.subject.is_none() {
+    if !mapping.has_subject() {
         return Err(RdfError::Protocol(
             "Turtle mapping requires a subject block".into(),
         ));

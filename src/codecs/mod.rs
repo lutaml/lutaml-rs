@@ -2,6 +2,8 @@
 //! remain static types; JSON values below are transient codec buffers only.
 #[allow(dead_code)]
 pub mod lml;
+#[allow(dead_code)]
+pub mod rdf;
 #[cfg(feature = "yaml")]
 pub mod yaml;
 use crate::contracts::*;

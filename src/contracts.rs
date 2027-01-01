@@ -679,6 +679,148 @@ pub struct Mappings {
     /// Carried as data like yaml: no toml codec is generated, but a declaration the validator accepted is kept.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub toml: Option<KeyMapping>,
+    /// Portable RDF/linked-data mapping declaration (`mappings.rdf`). One
+    /// declaration serves every RDF format (JSON-LD, YAML-LD and Turtle),
+    /// mirroring Ruby's `rdf do ... end` DSL. Boxed so bundles without RDF
+    /// mappings keep their per-model footprint under the runtime ledger.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rdf: Option<Box<RdfMappingDeclaration>>,
+}
+
+/// The portable RDF mapping wire version carried by `mappings.rdf`.
+pub const RDF_MAPPING_VERSION: u32 = 1;
+
+/// Portable RDF/linked-data mapping declaration (LML v2 `mappings.rdf`).
+///
+/// The declaration mirrors `Lutaml::Rdf::Mapping`: namespaces, a subject, RDF
+/// types, predicate rules, member rules and optional explicit context term
+/// transforms. Ruby Procs (subject blocks and dynamic member links) are host
+/// code; the wire either carries the portable `{attribute}` subject template
+/// or names a trusted host binding installed by the embedder.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RdfMappingDeclaration {
+    pub version: u32,
+    #[serde(default)]
+    pub namespaces: Vec<RdfNamespaceDeclaration>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<RdfSubjectDeclaration>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub predicates: Vec<RdfPredicateDeclaration>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<RdfMemberDeclaration>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<RdfContextDeclaration>,
+}
+impl Default for RdfMappingDeclaration {
+    fn default() -> Self {
+        Self {
+            version: RDF_MAPPING_VERSION,
+            namespaces: Vec::new(),
+            subject: None,
+            types: Vec::new(),
+            predicates: Vec::new(),
+            members: Vec::new(),
+            context: None,
+        }
+    }
+}
+/// One RDF namespace prefix declaration.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RdfNamespaceDeclaration {
+    pub prefix: String,
+    pub uri: String,
+}
+/// Portable subject declaration: a `{attribute}` template or a named trusted
+/// host binding. Exactly one is present in a validated declaration.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RdfSubjectDeclaration {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+}
+/// Linked-data predicate value representation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RdfPredicateKind {
+    #[default]
+    Plain,
+    LangTagged,
+    UriReference,
+}
+/// One RDF predicate rule.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RdfPredicateDeclaration {
+    pub predicate: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace_uri: Option<String>,
+    pub to: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<RdfPredicateKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang_tagged: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uri_reference: Option<bool>,
+}
+/// A member linking predicate: a compact/full IRI string or a spec object.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RdfMemberLinkDeclaration {
+    Compact(String),
+    Spec(RdfMemberLinkSpec),
+}
+/// A member link spec: a static predicate (`predicate` plus a declared
+/// `namespace` prefix or a `namespace_uri`) or a named trusted host binding.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RdfMemberLinkSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predicate: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace_uri: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+}
+/// One `members` rule. An absent link contributes member resources without a
+/// linking triple.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RdfMemberDeclaration {
+    pub attr: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<RdfMemberLinkDeclaration>,
+}
+/// Optional explicit JSON-LD context/term declaration carried beside the
+/// derived mapping context.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RdfContextDeclaration {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vocab: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub terms: Vec<RdfTermDeclaration>,
+}
+/// One explicit term definition transform (Ruby `Lutaml::Rdf::TermDefinition`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RdfTermDeclaration {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub term_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reverse: Option<bool>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelDocument {
