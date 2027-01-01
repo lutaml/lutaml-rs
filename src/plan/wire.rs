@@ -1228,6 +1228,7 @@ mod tests {
                 plan: "Node@default".into(),
                 child_register: None,
                 polymorphic_map: None,
+                scalar_members: None,
                 collection: false,
                 absent_action: super::super::AbsentAction::Set,
                 default: None,

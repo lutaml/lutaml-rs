@@ -65,6 +65,7 @@ fn rich_graph() -> PlanGraph {
     let model = KvRow::model("children", "children", "Rich::Alpha@default")
         .with_collection(true)
         .with_polymorphic_map(poly)
+        .with_scalar_members([BuiltinType::String])
         .with_default(DocValue::string("fallback"));
     let child_map = KvRow::child_map("entries", "entries")
         .with_child_plan("Rich::Alpha@default", "Rich::Alpha")

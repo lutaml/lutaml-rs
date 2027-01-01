@@ -59,6 +59,7 @@ impl KvRow {
             plan: plan.into(),
             child_register: None,
             polymorphic_map: None,
+            scalar_members: None,
             collection: false,
             absent_action: AbsentAction::Set,
             default: None,
@@ -218,6 +219,20 @@ impl KvRow {
         } = &mut self
         {
             *polymorphic_map = Some(map);
+        }
+        self
+    }
+
+    /// Attach scalar member types admitted by an attribute-level polymorphic
+    /// list alongside the model cases (model rows only). An empty list leaves
+    /// the row model-only.
+    pub fn with_scalar_members(
+        mut self,
+        members: impl IntoIterator<Item = impl Into<ScalarType>>,
+    ) -> Self {
+        let members: Vec<ScalarType> = members.into_iter().map(Into::into).collect();
+        if let Self::Model { scalar_members, .. } = &mut self {
+            *scalar_members = (!members.is_empty()).then(|| Box::new(members));
         }
         self
     }
