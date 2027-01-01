@@ -822,6 +822,5 @@ pub(super) fn cases() -> Vec<Value> {
         data_actual(json!(lenient.len())),
     );
 
-    drop(record);
     results
 }

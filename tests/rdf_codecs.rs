@@ -303,12 +303,17 @@ fn generated_rdf_codecs_match_ruby_semantics() {
             "manifest capability {capability}"
         );
     }
-    support::run_consumer(
+    let run = support::run_consumer(
         "rdf-codecs-consumer",
         &bytes,
         &[],
         TAIL,
         "",
         &TypeBindings::new(),
+    );
+    assert!(
+        run.stdout.contains("test result: ok"),
+        "generated RDF codec consumer tests failed:\n{}",
+        run.stdout
     );
 }

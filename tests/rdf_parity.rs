@@ -1012,14 +1012,13 @@ fn host_bindings_match_ruby_and_refuse_unbound() {
     let cases = &fixture["host_cases"];
 
     // Ruby `subject { |m| "http://example.org/" + m.code.reverse }`.
-    let subject_model = model(
+    let mut subject_model = model(
         &["ex"],
         None,
         &["ex:Thing"],
         vec![PredicateRule::new("notation", EX, "code")],
         vec![],
     );
-    let mut subject_model = subject_model;
     subject_model.mapping.subject_host = Some("subject".into());
     let subject_bindings = RdfHostBindings::new().subject("subject", |instance| {
         let code: String = instance["code"].as_str().unwrap().chars().rev().collect();
