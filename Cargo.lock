@@ -1157,9 +1157,9 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "yeptris"
-version = "0.6.120"
+version = "0.6.131"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57135dbdbe17241847b757ff451cde529d5766b3ab660dd67828650555824348"
+checksum = "354479ec0d987329d2113921477266940d9201e02affde83b010b40c2b9ec62f"
 dependencies = [
  "cc",
  "serde",
