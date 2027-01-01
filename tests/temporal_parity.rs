@@ -9,7 +9,20 @@ mod support;
 fn temporal_bundle() -> String {
     let fixture: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/temporal_scalars_corpus.json")).unwrap();
-    fixture["bundle"].to_string()
+    let mut bundle = fixture["bundle"].clone();
+    // The shared consumer harness has no direct yeptris dependency; the
+    // temporal parity replay covers YAML over its dedicated consumer.
+    if let Some(models) = bundle["models"].as_object_mut() {
+        for model in models.values_mut() {
+            if let Some(mappings) = model.get_mut("mappings").and_then(|v| v.as_object_mut()) {
+                mappings.remove("yaml");
+            }
+        }
+    }
+    if let Some(capabilities) = bundle["capabilities"].as_array_mut() {
+        capabilities.retain(|capability| capability.as_str() != Some("yaml"));
+    }
+    bundle.to_string()
 }
 
 fn consumer_features() -> String {
@@ -19,9 +32,6 @@ fn consumer_features() -> String {
     }
     if cfg!(feature = "toml") {
         features.push("\"toml\"");
-    }
-    if cfg!(feature = "yaml") {
-        features.push("\"yaml\"");
     }
     features.join(",")
 }
@@ -139,6 +149,16 @@ mod temporal {
         );
         let error = read_LutamlTemporalParity_Temporal_json_ruby(r#"{"time":"12:00"}"#)
             .expect_err("time-only input must be refused");
+        assert!(
+            error
+                .detail
+                .as_deref()
+                .is_some_and(|detail| detail.contains("host-date-dependent")),
+            "{error:?}"
+        );
+        // JSON integers reach Ruby Time.cast as Integer, which also fills the host date.
+        let error = read_LutamlTemporalParity_Temporal_json_ruby(r#"{"time":12}"#)
+            .expect_err("integer Time input must be refused");
         assert!(
             error
                 .detail

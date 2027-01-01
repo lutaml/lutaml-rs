@@ -628,26 +628,21 @@ fn chars_string(chars: &[char]) -> String {
 }
 
 fn starts_ci(chars: &[char], pos: usize, pattern: &str) -> bool {
-    let mut index = pos;
-    for expected in pattern.chars() {
-        if index >= chars.len() {
+    for (offset, expected) in pattern.chars().enumerate() {
+        let index = pos + offset;
+        if index >= chars.len() || !chars[index].eq_ignore_ascii_case(&expected) {
             return false;
         }
-        if !chars[index].eq_ignore_ascii_case(&expected) {
-            return false;
-        }
-        index += 1;
     }
     true
 }
 
 fn starts_with(chars: &[char], pos: usize, pattern: &str) -> bool {
-    let mut index = pos;
-    for expected in pattern.chars() {
+    for (offset, expected) in pattern.chars().enumerate() {
+        let index = pos + offset;
         if index >= chars.len() || chars[index] != expected {
             return false;
         }
-        index += 1;
     }
     true
 }

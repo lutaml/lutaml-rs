@@ -17,6 +17,11 @@ require "time"
 require "digest"
 require "open3"
 require "lutaml/model"
+
+# Pin the TOML adapter so the recorded baseline does not depend on whether the
+# optional teptris gem is installed; the Rust TOML writer matches toml_rb's
+# sorted double-quoted output.
+Lutaml::Model::Config.toml_adapter_type = :toml_rb
 require "lutaml/lml/format"
 
 RUBY_REPOSITORY = ENV.fetch("LUTAML_RUBY", "/Users/mulgogi/src/lutaml/lutaml")
@@ -183,7 +188,7 @@ KLASS = Class.new(Lutaml::Model::Serializable) do
     ATTRS.each { |a| map_element a.to_s, to: a }
   end
   yaml { ATTRS.each { |a| map a.to_s, to: a } }
-  toml { ATTRS.sort.each { |a| map a.to_s, to: a } }
+  toml { ATTRS.each { |a| map a.to_s, to: a } }
   lml { ATTRS.each { |a| map a, to: a } }
 end
 
@@ -293,6 +298,17 @@ end
 
 def json_input(values)
   values.to_json
+end
+
+def yaml_input(values)
+  fields = canonical_fields(values)
+  body = ATTRS.filter_map do |attr|
+    name = attr.to_s
+    next unless fields.key?(name)
+
+    "#{name}: #{fields[name].inspect}"
+  end
+  "---\n#{body.join("\n")}\n"
 end
 
 def toml_input(values)
@@ -432,9 +448,9 @@ NIL_VALUES = {
       case format
       when "json" then json_input(values)
       when "xml" then model_for(values).to_xml
-      when "yaml" then model_for(values).to_yaml
+      when "yaml" then yaml_input(values)
       when "toml" then toml_input(values)
-      when "lml" then model_for(values).to_lml
+      when "lml" then lml_input(values)
       end
     cases << wire_case("#{label}-#{format}", ALL_FEATURES, values, format, input: input)
   end
@@ -452,9 +468,9 @@ cases << wire_case("cast-nil-lml", %w[type.date type.date-with-timezone type.dat
   input =
     case format
     when "json" then json_input(TIME_FRACTION_VALUES)
-    when "yaml" then model_for(TIME_FRACTION_VALUES).to_yaml
+    when "yaml" then yaml_input(TIME_FRACTION_VALUES)
     when "toml" then toml_input(TIME_FRACTION_VALUES)
-    when "lml" then model_for(TIME_FRACTION_VALUES).to_lml
+    when "lml" then lml_input(TIME_FRACTION_VALUES)
     end
   cases << wire_case("time-fraction-#{format}", %w[type.time type.time-without-date], TIME_FRACTION_VALUES, format, input: input)
 end
@@ -524,7 +540,6 @@ end
 
 render = { "nil" => "omit", "empty" => "omit", "default" => false }
 json_rules = ATTRS.map { |attr| { "key" => [attr.to_s], "to" => attr.to_s, "render" => render } }
-toml_rules = ATTRS.sort.map { |attr| { "key" => [attr.to_s], "to" => attr.to_s, "render" => render } }
 xml_rules = ATTRS.map do |attr|
   {
     "kind" => "element",
@@ -548,12 +563,12 @@ bundle = {
         "json" => { "rules" => json_rules },
         "xml" => { "root" => { "element" => "doc" }, "rules" => xml_rules },
         "yaml" => { "rules" => json_rules },
-        "toml" => { "rules" => toml_rules },
+        "toml" => { "rules" => json_rules },
       },
     },
   },
   "value_types" => {},
-  "capabilities" => %w[json xml yaml toml],
+  "capabilities" => %w[json toml xml yaml],
   "provenance" => { "source_revision" => TEMPORAL_RUBY_REVISION },
 }
 

@@ -95,6 +95,12 @@ fn finish(
                 TypeRef::Builtin {
                     name: BuiltinType::TimeWithoutDate,
                 } => Some((a.name.as_str(), 2u8)),
+                TypeRef::Builtin {
+                    name:
+                        BuiltinType::DateWithTimezone
+                        | BuiltinType::DateTime
+                        | BuiltinType::DateTimeWithTimezone,
+                } => Some((a.name.as_str(), 3u8)),
                 _ => None,
             })
             .collect();
@@ -126,10 +132,10 @@ fn finish(
             lml_time_projection.push_str("if let Some(map) = wire.as_object_mut() {\n");
             for (field, kind) in &time_fields {
                 let key = format!("{field:?}");
-                let helper = if *kind == 1 {
-                    "ruby_time_lml_text"
-                } else {
-                    "ruby_time_without_date_lml_text"
+                let helper = match kind {
+                    1 => "ruby_time_lml_text",
+                    2 => "ruby_time_without_date_lml_text",
+                    _ => "ruby_second_resolution_datetime_text",
                 };
                 writeln!(
                     lml_time_projection,

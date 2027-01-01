@@ -367,12 +367,14 @@ fn format_representation_boundaries_are_recorded_for_time_without_date() {
     );
     // Psych writes DateTime/Time scalars at second resolution.
     assert_eq!(
-        values::lexical::ruby_yaml_datetime_text("2018-04-15T10:30:00.500+00:00").as_deref(),
+        values::lexical::ruby_second_resolution_datetime_text("2018-04-15T10:30:00.500+00:00")
+            .as_deref(),
         Some("2018-04-15T10:30:00+00:00")
     );
     assert_eq!(
-        values::lexical::ruby_yaml_datetime_text("2024-01-01T12:00:00.500000Z").as_deref(),
+        values::lexical::ruby_second_resolution_datetime_text("2024-01-01T12:00:00.500000Z")
+            .as_deref(),
         Some("2024-01-01T12:00:00Z")
     );
-    assert!(values::lexical::ruby_yaml_datetime_text("not a time").is_none());
+    assert!(values::lexical::ruby_second_resolution_datetime_text("not a time").is_none());
 }

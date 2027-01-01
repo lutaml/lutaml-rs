@@ -139,7 +139,7 @@ pub(super) fn finish(
                             | BuiltinType::Time
                     ) =>
                 {
-                    "ruby_yaml_datetime_text"
+                    "ruby_second_resolution_datetime_text"
                 }
                 _ => continue,
             };
@@ -158,6 +158,7 @@ pub(super) fn finish(
                 .unwrap(),
             }
         }
+        let wire_mut = if projection.is_empty() { "" } else { "mut " };
         let id = q(id);
         writeln!(
             out,
@@ -179,7 +180,7 @@ pub fn read_{name}_yaml(input: &str) -> ContractResult<{name}> {{
 pub fn write_{name}_yaml(model: &{name}) -> ContractResult<String> {{
     {sort_write}model.validate_shape().map_err(|e| yaml_error(failure(ErrorReason::InvalidDocument, e.model_id, e.attribute, "/output", e.reason)))?;
     let data = serde_json::to_value(model).map_err(|e| yaml_failure({id}, "/output", e))?;
-    let wire = encode_{name}(data, true).map_err(yaml_error)?;
+    let {wire_mut}wire = encode_{name}(data, true).map_err(yaml_error)?;
 {projection}    yaml_psych_dump(&wire).map_err(|e| yaml_failure({id}, "/output", e))
 }}
 #[allow(non_snake_case)]

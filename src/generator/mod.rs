@@ -112,7 +112,6 @@ pub const RESERVED_NAMES: &[&str] = &[
     "LutamlGDay",
     "LutamlIdRefs",
     "LutamlNmTokens",
-    "__lml_temporal",
     // Imported by the generated files.
     "Serialize",
     "Deserialize",

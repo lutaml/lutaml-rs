@@ -21,7 +21,7 @@
     "lib/lutaml/model/type/duration.rb": "sha256:794a92da40062d22781d4b0adc3c631685c8b539965f00670ec9b747ebe04809",
     "lib/lutaml/model/type/day_time_duration.rb": "sha256:49443be2cde9a8d6be7354bdd5f30fc241b5d58fa03f0f7fd28595313b25665d",
     "lib/lutaml/model/type/year_month_duration.rb": "sha256:feff3e612781e3ad738927481208a12861b0bd4e177e86ac3217c62c2923e4fd",
-    "tests/fixtures/temporal_parity_oracle.rb": "sha256:72891012add998f2ae6b604e9d243c9674c57d47553f9e30090925715ea8172e"
+    "tests/fixtures/temporal_parity_oracle.rb": "sha256:1b858598b4579649e3f2967cb6dfb165687243d3f0f2433b819bc9c10615c84c"
   },
   "bundle": {
     "lml_bundle": 1,
@@ -766,6 +766,17 @@
               },
               {
                 "key": [
+                  "date_with_timezone"
+                ],
+                "to": "date_with_timezone",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
                   "date_time"
                 ],
                 "to": "date_time",
@@ -780,94 +791,6 @@
                   "date_time_with_timezone"
                 ],
                 "to": "date_time_with_timezone",
-                "render": {
-                  "nil": "omit",
-                  "empty": "omit",
-                  "default": false
-                }
-              },
-              {
-                "key": [
-                  "date_with_timezone"
-                ],
-                "to": "date_with_timezone",
-                "render": {
-                  "nil": "omit",
-                  "empty": "omit",
-                  "default": false
-                }
-              },
-              {
-                "key": [
-                  "day_time_duration"
-                ],
-                "to": "day_time_duration",
-                "render": {
-                  "nil": "omit",
-                  "empty": "omit",
-                  "default": false
-                }
-              },
-              {
-                "key": [
-                  "duration"
-                ],
-                "to": "duration",
-                "render": {
-                  "nil": "omit",
-                  "empty": "omit",
-                  "default": false
-                }
-              },
-              {
-                "key": [
-                  "g_day"
-                ],
-                "to": "g_day",
-                "render": {
-                  "nil": "omit",
-                  "empty": "omit",
-                  "default": false
-                }
-              },
-              {
-                "key": [
-                  "g_month"
-                ],
-                "to": "g_month",
-                "render": {
-                  "nil": "omit",
-                  "empty": "omit",
-                  "default": false
-                }
-              },
-              {
-                "key": [
-                  "g_month_day"
-                ],
-                "to": "g_month_day",
-                "render": {
-                  "nil": "omit",
-                  "empty": "omit",
-                  "default": false
-                }
-              },
-              {
-                "key": [
-                  "g_year"
-                ],
-                "to": "g_year",
-                "render": {
-                  "nil": "omit",
-                  "empty": "omit",
-                  "default": false
-                }
-              },
-              {
-                "key": [
-                  "g_year_month"
-                ],
-                "to": "g_year_month",
                 "render": {
                   "nil": "omit",
                   "empty": "omit",
@@ -898,6 +821,83 @@
               },
               {
                 "key": [
+                  "g_year"
+                ],
+                "to": "g_year",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "g_year_month"
+                ],
+                "to": "g_year_month",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "g_month"
+                ],
+                "to": "g_month",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "g_month_day"
+                ],
+                "to": "g_month_day",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "g_day"
+                ],
+                "to": "g_day",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "duration"
+                ],
+                "to": "duration",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "day_time_duration"
+                ],
+                "to": "day_time_duration",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
                   "year_month_duration"
                 ],
                 "to": "year_month_duration",
@@ -915,9 +915,9 @@
     "value_types": {},
     "capabilities": [
       "json",
+      "toml",
       "xml",
-      "yaml",
-      "toml"
+      "yaml"
     ],
     "provenance": {
       "source_revision": "e8da9859c01dfe0634dd925493380293795aa9e3"
@@ -2979,7 +2979,7 @@
       "comparison": "bytes",
       "wire_profile": "ruby-native-v1",
       "data_profile": "exact-values-decimal-v1",
-      "input": "---\ndate: '2024-01-01'\ndate_with_timezone: '2019-09-28T00:00:00+00:00'\ndate_time: '2024-01-01T12:00:00+00:00'\ndate_time_with_timezone: '2024-01-01T12:00:00+08:00'\ntime: '2024-01-01T12:00:00Z'\ntime_without_date: '12:34:56'\ng_year: '0942'\ng_year_month: '0942-01Z'\ng_month: \"--11+05:30\"\ng_month_day: \"--11-24\"\ng_day: \"---24Z\"\nduration: P1Y2M3DT4H5M6S\nday_time_duration: P1DT2H\nyear_month_duration: \"-P9M\"\n",
+      "input": "---\ndate: \"2024-01-01\"\ndate_with_timezone: \"2019-09-28T00:00:00+00:00\"\ndate_time: \"2024-01-01T12:00:00+00:00\"\ndate_time_with_timezone: \"2024-01-01T12:00:00+08:00\"\ntime: \"2024-01-01T12:00:00Z\"\ntime_without_date: \"12:34:56\"\ng_year: \"0942\"\ng_year_month: \"0942-01Z\"\ng_month: \"--11+05:30\"\ng_month_day: \"--11-24\"\ng_day: \"---24Z\"\nduration: \"P1Y2M3DT4H5M6S\"\nday_time_duration: \"P1DT2H\"\nyear_month_duration: \"-P9M\"\n",
       "expected_data": {
         "date": "2024-01-01",
         "date_with_timezone": "2019-09-28T00:00:00+00:00",
@@ -3022,7 +3022,7 @@
       "comparison": "bytes",
       "wire_profile": "ruby-native-v1",
       "data_profile": "exact-values-decimal-v1",
-      "input": "---\ndate: '2019-12-02T00:00:00+08:00'\ndate_with_timezone: '2019-12-02T00:00:00+08:00'\ndate_time: '2018-04-15T10:30:00+00:00'\ndate_time_with_timezone: '2024-01-01T12:00:00-05:30'\ntime: '2024-01-01T12:00:00+05:30'\ntime_without_date: '09:05:03'\ng_year: 2026+05:30\ng_year_month: \"-2026-11\"\ng_month: \"--11+05:30\"\ng_month_day: \"--11-24Z\"\ng_day: \"---24+05:30\"\nduration: PT4H5M6.5S\nday_time_duration: \"-P1DT2H\"\nyear_month_duration: P10M\n",
+      "input": "---\ndate: \"2019-12-02T00:00:00+08:00\"\ndate_with_timezone: \"2019-12-02T00:00:00+08:00\"\ndate_time: \"2018-04-15T10:30:00.500+00:00\"\ndate_time_with_timezone: \"2024-01-01T12:00:00-05:30\"\ntime: \"2024-01-01T12:00:00+05:30\"\ntime_without_date: \"09:05:03\"\ng_year: \"2026+05:30\"\ng_year_month: \"-2026-11\"\ng_month: \"--11+05:30\"\ng_month_day: \"--11-24Z\"\ng_day: \"---24+05:30\"\nduration: \"PT4H5M6.5S\"\nday_time_duration: \"-P1DT2H\"\nyear_month_duration: \"P10M\"\n",
       "expected_data": {
         "date": "2019-12-02T00:00:00+08:00",
         "date_with_timezone": "2019-12-02T00:00:00+08:00",
@@ -3082,7 +3082,7 @@
         "day_time_duration": "P1DT2H",
         "year_month_duration": "-P9M"
       },
-      "expected_output": "date = '2024-01-01'\ndate_time = '2024-01-01T12:00:00+00:00'\ndate_time_with_timezone = '2024-01-01T12:00:00+08:00'\ndate_with_timezone = '2019-09-28T00:00:00+00:00'\nday_time_duration = 'P1DT2H'\nduration = 'P1Y2M3DT4H5M6S'\ng_day = '---24Z'\ng_month = '--11+05:30'\ng_month_day = '--11-24'\ng_year = '0942'\ng_year_month = '0942-01Z'\ntime = '12:00:00.000'\ntime_without_date = '12:34:56.000'\nyear_month_duration = '-P9M'\n",
+      "expected_output": "date = \"2024-01-01\"\ndate_time = \"2024-01-01T12:00:00+00:00\"\ndate_time_with_timezone = \"2024-01-01T12:00:00+08:00\"\ndate_with_timezone = \"2019-09-28T00:00:00+00:00\"\nday_time_duration = \"P1DT2H\"\nduration = \"P1Y2M3DT4H5M6S\"\ng_day = \"---24Z\"\ng_month = \"--11+05:30\"\ng_month_day = \"--11-24\"\ng_year = \"0942\"\ng_year_month = \"0942-01Z\"\ntime = \"12:00:00.000\"\ntime_without_date = \"12:34:56.000\"\nyear_month_duration = \"-P9M\"\n",
       "expected_error": null
     },
     {
@@ -3125,7 +3125,7 @@
         "day_time_duration": "-P1DT2H",
         "year_month_duration": "P10M"
       },
-      "expected_output": "date = '2019-12-02T00:00:00+08:00'\ndate_time = '2018-04-15T10:30:00.500+00:00'\ndate_time_with_timezone = '2024-01-01T12:00:00-05:30'\ndate_with_timezone = '2019-12-02T00:00:00+08:00'\nday_time_duration = '-P1DT2H'\nduration = 'PT4H5M6.5S'\ng_day = '---24+05:30'\ng_month = '--11+05:30'\ng_month_day = '--11-24Z'\ng_year = '2026+05:30'\ng_year_month = '-2026-11'\ntime = '12:00:00.000'\ntime_without_date = '09:05:03.000'\nyear_month_duration = 'P10M'\n",
+      "expected_output": "date = \"2019-12-02T00:00:00+08:00\"\ndate_time = \"2018-04-15T10:30:00.500+00:00\"\ndate_time_with_timezone = \"2024-01-01T12:00:00-05:30\"\ndate_with_timezone = \"2019-12-02T00:00:00+08:00\"\nday_time_duration = \"-P1DT2H\"\nduration = \"PT4H5M6.5S\"\ng_day = \"---24+05:30\"\ng_month = \"--11+05:30\"\ng_month_day = \"--11-24Z\"\ng_year = \"2026+05:30\"\ng_year_month = \"-2026-11\"\ntime = \"12:00:00.000\"\ntime_without_date = \"09:05:03.000\"\nyear_month_duration = \"P10M\"\n",
       "expected_error": null
     },
     {
@@ -3151,7 +3151,7 @@
       "comparison": "bytes",
       "wire_profile": "ruby-native-v1",
       "data_profile": "exact-values-decimal-v1",
-      "input": "instance Data {\n  date = \"2024-01-01\"\n  date_with_timezone = \"2019-09-28T00:00:00+00:00\"\n  date_time = \"2024-01-01T12:00:00+00:00\"\n  date_time_with_timezone = \"2024-01-01T12:00:00+08:00\"\n  time = \"2024-01-01 12:00:00 UTC\"\n  time_without_date = \"0001-01-01 12:34:56 +0000\"\n  g_year = \"0942\"\n  g_year_month = \"0942-01Z\"\n  g_month = \"--11+05:30\"\n  g_month_day = \"--11-24\"\n  g_day = \"---24Z\"\n  duration = P1Y2M3DT4H5M6S\n  day_time_duration = P1DT2H\n  year_month_duration = \"-P9M\"\n}",
+      "input": "instance Data {\n  date = \"2024-01-01\"\n  date_with_timezone = \"2019-09-28Z\"\n  date_time = \"2024-01-01T12:00:00Z\"\n  date_time_with_timezone = \"2024-01-01T12:00:00+08:00\"\n  time = \"2024-01-01T12:00:00Z\"\n  time_without_date = \"12:34:56\"\n  g_year = \"0942\"\n  g_year_month = \"0942-01Z\"\n  g_month = \"--11+05:30\"\n  g_month_day = \"--11-24\"\n  g_day = \"---24Z\"\n  duration = \"P1Y2M3DT4H5M6S\"\n  day_time_duration = \"P1DT2H\"\n  year_month_duration = \"-P9M\"\n}",
       "expected_data": {
         "date": "2024-01-01",
         "date_with_timezone": "2019-09-28T00:00:00+00:00",
@@ -3194,7 +3194,7 @@
       "comparison": "bytes",
       "wire_profile": "ruby-native-v1",
       "data_profile": "exact-values-decimal-v1",
-      "input": "instance Data {\n  date = \"2019-12-02T00:00:00+08:00\"\n  date_with_timezone = \"2019-12-02T00:00:00+08:00\"\n  date_time = \"2018-04-15T10:30:00+00:00\"\n  date_time_with_timezone = \"2024-01-01T12:00:00-05:30\"\n  time = \"2024-01-01 12:00:00 +0530\"\n  time_without_date = \"0001-01-01 09:05:03 +0000\"\n  g_year = \"2026+05:30\"\n  g_year_month = \"-2026-11\"\n  g_month = \"--11+05:30\"\n  g_month_day = \"--11-24Z\"\n  g_day = \"---24+05:30\"\n  duration = \"PT4H5M6.5S\"\n  day_time_duration = \"-P1DT2H\"\n  year_month_duration = P10M\n}",
+      "input": "instance Data {\n  date = \"2019-12-02+08:00\"\n  date_with_timezone = \"2019-12-02+08:00\"\n  date_time = \"2018-04-15T10:30:00.500Z\"\n  date_time_with_timezone = \"2024-01-01T12:00:00-05:30\"\n  time = \"2024-01-01T12:00:00+05:30\"\n  time_without_date = \"09:05:03\"\n  g_year = \"2026+05:30\"\n  g_year_month = \"-2026-11\"\n  g_month = \"--11+05:30\"\n  g_month_day = \"--11-24Z\"\n  g_day = \"---24+05:30\"\n  duration = \"PT4H5M6.5S\"\n  day_time_duration = \"-P1DT2H\"\n  year_month_duration = \"P10M\"\n}",
       "expected_data": {
         "date": "2019-12-02T00:00:00+08:00",
         "date_with_timezone": "2019-12-02T00:00:00+08:00",
@@ -3396,7 +3396,7 @@
       "comparison": "bytes",
       "wire_profile": "ruby-native-v1",
       "data_profile": "exact-values-decimal-v1",
-      "input": "---\ntime: '2024-01-01T12:00:00Z'\ntime_without_date: '12:34:56'\n",
+      "input": "---\ntime: \"2024-01-01T12:00:00.500000Z\"\ntime_without_date: \"12:34:56\"\n",
       "expected_data": {
         "date": null,
         "date_with_timezone": null,
@@ -3444,7 +3444,7 @@
         "day_time_duration": null,
         "year_month_duration": null
       },
-      "expected_output": "time = '12:00:00.500'\ntime_without_date = '12:34:56.000'\n",
+      "expected_output": "time = \"12:00:00.500\"\ntime_without_date = \"12:34:56.000\"\n",
       "expected_error": null
     },
     {
@@ -3458,7 +3458,7 @@
       "comparison": "bytes",
       "wire_profile": "ruby-native-v1",
       "data_profile": "exact-values-decimal-v1",
-      "input": "instance Data {\n  time = \"2024-01-01 12:00:00 UTC\"\n  time_without_date = \"0001-01-01 12:34:56 +0000\"\n}",
+      "input": "instance Data {\n  time = \"2024-01-01T12:00:00.500Z\"\n  time_without_date = \"12:34:56\"\n}",
       "expected_data": {
         "date": null,
         "date_with_timezone": null,

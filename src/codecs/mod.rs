@@ -560,13 +560,13 @@ fn transformed(
                         _ => "TimeWithoutDate",
                     };
                     let integer_time = if variant == "Time" {
-                        "if let Value::Number(number) = &v { if !number.contains('.') && !number.contains('e') && !number.contains('E') { return Err(failure(ErrorReason::InvalidDocument, {qi}, {qn}, \"/input\", \"Ruby Time.cast(Integer) fills the host date; not portable\")); } }"
+                        "if let Value::Number(number) = &v { let text = number.to_string(); if !text.contains('.') && !text.contains('e') && !text.contains('E') { return Err(failure(ErrorReason::InvalidDocument, {qi}, {qn}, \"/input\", \"host-date-dependent: Ruby Time.cast(Integer) fills the host date; not portable\")); } }"
                             .replace("{qi}", &qi)
                             .replace("{qn}", &qn)
                     } else {
                         String::new()
                     };
-                    writeln!(out,"if ruby && !v.is_null() {{ {integer_time} let __lml_text = match &v {{ Value::String(text) => text.clone(), other => lutaml_rs::values::facets::ruby_to_s(other) }}; match lutaml_rs::values::lexical::ruby_temporal_cast(&lutaml_rs::contracts::BuiltinType::{variant}, &__lml_text) {{ Some(lutaml_rs::values::lexical::RubyCast::Text(canonical)) => v = Value::String(canonical), Some(lutaml_rs::values::lexical::RubyCast::Nil) => v = Value::Null, Some(lutaml_rs::values::lexical::RubyCast::HostDependent(detail)) => return Err(failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/input\", detail)), None => {{}} }} }}").unwrap();
+                    writeln!(out,"if ruby && !v.is_null() {{ {integer_time} let __lml_was_string = matches!(&v, Value::String(_)); let __lml_text = match &v {{ Value::String(text) => text.clone(), other => lutaml_rs::values::facets::ruby_to_s(other) }}; match lutaml_rs::values::lexical::ruby_temporal_cast(&lutaml_rs::contracts::BuiltinType::{variant}, &__lml_text) {{ Some(lutaml_rs::values::lexical::RubyCast::Text(canonical)) => {{ if !__lml_was_string {{ v = Value::String(canonical); }} }}, Some(lutaml_rs::values::lexical::RubyCast::Nil) => v = Value::Null, Some(lutaml_rs::values::lexical::RubyCast::HostDependent(detail)) => return Err(failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/input\", detail)), None => {{}} }} }}").unwrap();
                 } else if !matches!(
                     a.value_type,
                     TypeRef::Builtin {
