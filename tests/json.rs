@@ -835,6 +835,7 @@ fn every_capitalized_name_in_emitted_code_is_reserved_or_known_to_be_scoped() {
         "Object",
         "NEUTRAL_NUMBERS",
         "RUBY_JSON_FORMAT",
+        "RUBY_JSON_TEXT",
         // `impl Drop for ProvenanceWire`: a prelude trait, never declared.
         "Drop",
         // The empty-model mark declared next to `AppliedDefaults` in the model runtime.
