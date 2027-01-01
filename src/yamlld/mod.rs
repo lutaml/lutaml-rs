@@ -17,8 +17,10 @@ pub enum YamlLdError {
     Generate(String),
     Transform(RdfError),
     /// Ruby's `to_yamlld(options)` forwards Psych dump/representation options
-    /// (`indentation`, `line_width`, `canonical`, `header`). They are Ruby-host
-    /// representation choices with no portable declaration form.
+    /// (`indentation`, `line_width`, `canonical`, `header`). Supported options
+    /// re-emit through yeptris `EmitOptions`; the options yeptris cannot emit
+    /// (and non-default options in generator-only builds) refuse with the
+    /// named `format.yamlld.representation-options` clause.
     RepresentationOption(String),
 }
 
@@ -85,34 +87,13 @@ impl From<RdfError> for YamlLdError {
 
 /// Ruby `YAML.dump` representation options accepted by `to_yamlld(options)`.
 ///
-/// The defaults match Ruby's Psych defaults (2-space indentation, line width
-/// 80, no canonical/header output). Any non-default request is refused with
-/// the named `format.yamlld.representation-options` clause: the portable
-/// writer emits the deterministic Psych-compatible default layout only.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct YamlLdOptions {
-    pub indentation: i64,
-    pub line_width: i64,
-    pub canonical: bool,
-    pub header: bool,
-}
-
-impl Default for YamlLdOptions {
-    fn default() -> Self {
-        Self {
-            indentation: 2,
-            line_width: 80,
-            canonical: false,
-            header: false,
-        }
-    }
-}
-
-impl YamlLdOptions {
-    fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
+/// The same option set as [`crate::yaml_options::YamlSerializeOptions`]:
+/// `indentation` and `line_width` re-emit the Psych-styled document through
+/// yeptris `EmitOptions`, `header` adds the `%YAML 1.1` directive, and
+/// `canonical` plus `line_width` folded-block strings refuse with the named
+/// `format.yamlld.representation-options` clause (see
+/// [`crate::yaml_options::YamlSerializeOptions::plan`]).
+pub type YamlLdOptions = crate::yaml_options::YamlSerializeOptions;
 
 fn node_to_value(node: &crate::lml::Node) -> Value {
     match node {
@@ -164,29 +145,44 @@ pub fn generate(value: &Value) -> Result<String, YamlLdError> {
 }
 
 /// Generates a YAML-LD document. Ruby's `to_yamlld(options)` forwards Psych
-/// dump/representation options; any non-default request refuses with the
-/// named `format.yamlld.representation-options` clause.
+/// dump/representation options; `indentation`, `line_width` and `header`
+/// re-emit through yeptris `EmitOptions`, while options yeptris cannot emit
+/// (canonical, folded-block line widths, explicit literal indicators) refuse
+/// with the named `format.yamlld.representation-options` clause.
 pub fn generate_with_options(
     value: &Value,
     options: &YamlLdOptions,
 ) -> Result<String, YamlLdError> {
-    if !options.is_default() {
-        return Err(YamlLdError::RepresentationOption(format!(
-            "expected Psych defaults (indentation 2, line_width 80, canonical false, header false), got indentation {}, line_width {}, canonical {}, header {}",
-            options.indentation, options.line_width, options.canonical, options.header
-        )));
-    }
+    let plan = options
+        .plan(value)
+        .map_err(|error| YamlLdError::RepresentationOption(error.detail))?;
     #[cfg(feature = "yaml")]
     {
-        crate::lanes::yaml_runtime::yaml_psych_dump(value).map_err(YamlLdError::Generate)
+        crate::lanes::yaml_runtime::yaml_psych_dump_with_options(
+            value,
+            plan.indent,
+            plan.line_width,
+            plan.header,
+            plan.default_layout,
+        )
+        .map_err(YamlLdError::Generate)
     }
     #[cfg(not(feature = "yaml"))]
     {
+        if !plan.default_layout {
+            return Err(YamlLdError::RepresentationOption(
+                "non-default YAML representation options require the `yaml` feature (yeptris)"
+                    .to_owned(),
+            ));
+        }
         let yaml = value_to_yaml(value)?;
         let mut text = serde_yaml::to_string(&yaml)
             .map_err(|error| YamlLdError::Generate(error.to_string()))?;
         if !text.starts_with("---") {
             text.insert_str(0, "---\n");
+        }
+        if plan.header {
+            text.insert_str(0, "%YAML 1.1\n");
         }
         Ok(text)
     }

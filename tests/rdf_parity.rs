@@ -1193,13 +1193,6 @@ fn host_option_boundaries_match_ruby() {
         indentation: 4,
         ..Default::default()
     };
-    let error = lutaml_rs::yamlld::to_yamlld_with_options(&basic_attrs, &basic_model, &indent4)
-        .unwrap_err();
-    assert_eq!(
-        error.refusal_clause(),
-        Some("format.yamlld.representation-options")
-    );
-    assert!(error.to_string().contains("refused clause"));
     assert_eq!(
         lutaml_rs::yamlld::to_yamlld_with_options(
             &basic_attrs,
@@ -1212,13 +1205,57 @@ fn host_option_boundaries_match_ruby() {
     let adapter =
         lutaml_rs::yamlld::Adapter::new(rdf::model_to_data(&basic_attrs, &basic_model).unwrap());
     assert_eq!(adapter.to_yamlld().unwrap(), default_yaml);
+    #[cfg(feature = "yaml")]
+    {
+        assert_eq!(
+            lutaml_rs::yamlld::to_yamlld_with_options(&basic_attrs, &basic_model, &indent4)
+                .unwrap(),
+            yamlld_options["indentation4"].as_str().unwrap(),
+            "indentation4 through yeptris EmitOptions"
+        );
+        assert_eq!(
+            adapter.to_yamlld_with_options(&indent4).unwrap(),
+            yamlld_options["indentation4"].as_str().unwrap()
+        );
+        let header = lutaml_rs::yamlld::YamlLdOptions {
+            header: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            lutaml_rs::yamlld::to_yamlld_with_options(&basic_attrs, &basic_model, &header).unwrap(),
+            format!("%YAML 1.1\n{default_yaml}")
+        );
+    }
+    #[cfg(not(feature = "yaml"))]
+    {
+        let error = lutaml_rs::yamlld::to_yamlld_with_options(&basic_attrs, &basic_model, &indent4)
+            .unwrap_err();
+        assert_eq!(
+            error.refusal_clause(),
+            Some("format.yamlld.representation-options")
+        );
+        assert!(error.to_string().contains("`yaml` feature"));
+        assert_eq!(
+            adapter
+                .to_yamlld_with_options(&indent4)
+                .unwrap_err()
+                .refusal_clause(),
+            Some("format.yamlld.representation-options")
+        );
+    }
+    // canonical is not a yeptris emitter capability in either build.
+    let canonical = lutaml_rs::yamlld::YamlLdOptions {
+        canonical: true,
+        ..Default::default()
+    };
+    let error = lutaml_rs::yamlld::to_yamlld_with_options(&basic_attrs, &basic_model, &canonical)
+        .unwrap_err();
     assert_eq!(
-        adapter
-            .to_yamlld_with_options(&indent4)
-            .unwrap_err()
-            .refusal_clause(),
+        error.refusal_clause(),
         Some("format.yamlld.representation-options")
     );
+    assert!(error.to_string().contains("refused clause"));
+    assert!(error.to_string().contains("canonical"));
 
     // Ruby's Turtle adapter accepts and ignores parse/write options.
     let adapter_case = &options["turtle_adapter"];

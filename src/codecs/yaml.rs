@@ -239,16 +239,23 @@ pub fn read_{name}_yaml(input: &str) -> ContractResult<{name}> {{
     decode_yaml_{name}(value)
 }}
 #[allow(non_snake_case)]
-pub fn write_{name}_yaml(model: &{name}) -> ContractResult<String> {{
+fn write_{name}_yaml_wire(model: &{name}) -> ContractResult<serde_json::Value> {{
     {sort_write}model.validate_shape().map_err(|e| yaml_error(failure(ErrorReason::InvalidDocument, e.model_id, e.attribute, "/output", e.reason)))?;
     let data = serde_json::to_value(model).map_err(|e| yaml_failure({id}, "/output", e))?;
     let {wire_mut}wire = encode_{name}(data, true).map_err(yaml_error)?;
-{projection}    yaml_psych_dump(&wire).map_err(|e| yaml_failure({id}, "/output", e))
+{projection}    Ok(wire)
+}}
+#[allow(non_snake_case)]
+pub fn write_{name}_yaml(model: &{name}) -> ContractResult<String> {{
+    let wire = write_{name}_yaml_wire(model)?;
+    yaml_psych_dump(&wire).map_err(|e| yaml_failure({id}, "/output", e))
 }}
 #[allow(non_snake_case)]
 pub fn write_{name}_yaml_with_options(model: &{name}, options: &lutaml_rs::yaml_options::YamlSerializeOptions) -> ContractResult<String> {{
-    lutaml_rs::yaml_options::ensure_default(options, {id})?;
-    write_{name}_yaml(model)
+    let wire = write_{name}_yaml_wire(model)?;
+    let plan = options.plan(&wire).map_err(|error| error.to_contract_error(Some({id})))?;
+    yaml_psych_dump_with_options(&wire, plan.indent, plan.line_width, plan.header, plan.default_layout)
+        .map_err(|e| yaml_failure({id}, "/output", e))
 }}
 #[allow(non_snake_case)]
 pub fn read_{name}_yamls(input: &str, mut warn: impl FnMut(&ContractError)) -> ContractResult<Vec<{name}>> {{

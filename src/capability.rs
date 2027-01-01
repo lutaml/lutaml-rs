@@ -330,11 +330,11 @@ pub static FORMAT_RDF_HOST_BINDING: RefusalClause = RefusalClause::new(
 );
 pub static FORMAT_YAMLLD_REPRESENTATION_OPTIONS: RefusalClause = RefusalClause::new(
     "format.yamlld.representation-options",
-    "Ruby YAML-LD generation forwards Psych dump/representation options (indentation, line_width, canonical, header); the portable writer emits only the deterministic default layout",
+    "Ruby YAML-LD generation forwards Psych dump/representation options (indentation, line_width, canonical, header); indentation, line_width and header are wired through yeptris EmitOptions, while canonical (libyaml canonical form), folded-block line_width and chomped explicit literal indentation indicators need yeptris emitter capabilities that do not exist",
 );
 pub static FORMAT_YAML_REPRESENTATION_OPTIONS: RefusalClause = RefusalClause::new(
     "format.yaml.representation-options",
-    "Ruby YAML generation over the standard Psych adapter forwards dump/representation options (indentation, line_width, canonical, header); the portable writer emits only the deterministic Psych-compatible default layout",
+    "Ruby YAML generation over the standard Psych adapter forwards dump/representation options (indentation, line_width, canonical, header); indentation, line_width and header are wired through yeptris EmitOptions, while canonical (libyaml canonical form), folded-block line_width and chomped explicit literal indentation indicators need yeptris emitter capabilities that do not exist",
 );
 pub static FORMAT_ENGINE_SELECTION_RUBY_ENGINE: RefusalClause = RefusalClause::new(
     "format.engine-selection.ruby-engine",
@@ -1240,9 +1240,13 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
             "tests/portable.rs",
             "tests/format_parity.rs",
             "tests/format_options.rs",
+            "tests/yaml.rs",
+            "tests/yaml_emit_options.rs",
             "tests/fixtures/format_options/cases.json",
+            "tests/fixtures/yaml_emit_options/cases.json",
+            "tests/fixtures/yaml_emit_options/generate.rb",
         ],
-        scope: "YAML plan rows, the yeptris lane behind the `yaml` feature with Psych-compatible YAML 1.1 scalar resolution and Psych block-emitter bytes, raw YAML tree loading for LML and registry parsing; multi-document streams are supported by format.yamls. Ruby standard-adapter Psych representation options (indentation, line_width, canonical, header) refuse with the named format.yaml.representation-options clause through yaml_options (YamlSerializeOptions and generated write_*_yaml_with_options); host-local timestamp casting (Ruby host timezone; Rust canonicalizes naive timestamps as UTC) and non-finite float fields (.inf/-.inf/.nan versus the finite portable float contract) are recorded boundaries in tests/fixtures/format_options.",
+        scope: "YAML plan rows, the yeptris lane behind the `yaml` feature with Psych-compatible YAML 1.1 scalar resolution and Psych block-emitter bytes, raw YAML tree loading for LML and registry parsing; multi-document streams are supported by format.yamls. Ruby standard-adapter Psych representation options (indentation, line_width, canonical, header) are wired through yaml_options::YamlSerializeOptions: the Psych default layout uses the Psych-compatible block emitter, non-default indentation and line_width parse the Psych-styled document and re-emit it through yeptris EmitOptions (explicit_document_start(true) plus indent/line_width/LineWidth), and header prefixes the `%YAML 1.1` directive (yeptris has no version-directive option). canonical (Psych's libyaml canonical form differs from yeptris's fixed flow canonical form), line_width folded-block strings (any key or value longer than the width, where Psych selects its folded scalar style) and chomped explicit literal indentation indicators (Psych writes `|2-`, yeptris writes `|-2`) refuse with the named format.yaml.representation-options clause. Ruby-byte parity across the option matrix is recorded in tests/fixtures/yaml_emit_options and replayed by tests/yaml_emit_options.rs and the generated write_*_yaml_with_options entry point in tests/yaml.rs; host-local timestamp casting (Ruby host timezone; Rust canonicalizes naive timestamps as UTC) and non-finite float fields (.inf/-.inf/.nan versus the finite portable float contract) are recorded boundaries in tests/fixtures/format_options.",
         aliases: &["yaml", "yml"],
     },
     CapabilityEntry {
@@ -1405,9 +1409,12 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
             "tests/rdf_parity.rs",
             "tests/rdf_wire.rs",
             "tests/rdf_codecs.rs",
+            "tests/yaml_emit_options.rs",
             "tests/fixtures/rdf_parity/cases.json",
+            "tests/fixtures/yaml_emit_options/cases.json",
+            "tests/fixtures/yaml_emit_options/generate.rb",
         ],
-        scope: "Portable YAML-LD adapter over strict YAML safe loading (disallowed tags/anchors and malformed YAML refused) and the shared linked-data transform, with Ruby-matched fixtures and Ruby-generated c3 parity corpus cases. With the yaml feature the Psych-compatible block emitter reproduces Ruby's YAML-LD bytes; generator-only builds fall back to serde_yaml with the same data model. Ruby's Psych representation options are host-only and refuse with the named format.yamlld.representation-options clause; LML v2 carries the declaration under mappings.rdf (Ruby exporter projection and importer reconstruction included) and generated Rust codecs read/write YAML-LD.",
+        scope: "Portable YAML-LD adapter over strict YAML safe loading (disallowed tags/anchors and malformed YAML refused) and the shared linked-data transform, with Ruby-matched fixtures and Ruby-generated c3 parity corpus cases. With the yaml feature the Psych-compatible block emitter reproduces Ruby's YAML-LD bytes; generator-only builds fall back to serde_yaml with the same data model. YamlLdOptions aliases yaml_options::YamlSerializeOptions: indentation, line_width and header re-emit the Psych-styled document through yeptris EmitOptions and header adds the `%YAML 1.1` directive, with Ruby-byte fixtures in tests/fixtures/yaml_emit_options (yamlld cases) and rdf_parity indentation4; canonical, folded-block line_width and chomped explicit literal indentation indicators refuse with the named format.yamlld.representation-options clause, and non-default options in generator-only builds also refuse with that clause because they need the yaml feature. LML v2 carries the declaration under mappings.rdf (Ruby exporter projection and importer reconstruction included) and generated Rust codecs read/write YAML-LD.",
         aliases: &["yamlld", "yaml-ld", "yaml_ld"],
     },
     CapabilityEntry {

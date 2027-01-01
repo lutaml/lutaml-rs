@@ -623,18 +623,26 @@ Evidence: `src/plan/mod.rs`, `src/portable/plan.rs`,
 Psych-compatible YAML 1.1 scalar resolution and Psych block-emitter bytes, raw
 YAML tree loading for LML and registry parsing; multi-document streams are
 supported by format.yamls. Ruby standard-adapter Psych representation options
-(indentation, line_width, canonical, header) are Ruby-byte-recorded and refuse
-with the named `format.yaml.representation-options` clause through
-YamlSerializeOptions and generated write_*_yaml_with_options. Host-local
-timestamp casting (Ruby resolves naive timestamps in the host timezone; Rust
-canonicalizes them as UTC) and non-finite YAML float fields (.inf/-.inf/.nan
-versus the finite portable float contract) are recorded boundaries in
-tests/fixtures/format_options/cases.json.
+(indentation, line_width, canonical, header) are wired through
+YamlSerializeOptions: the Psych default layout uses the Psych-compatible block
+emitter, non-default indentation and line_width parse the Psych-styled document
+and re-emit it through yeptris `EmitOptions` (explicit_document_start(true) plus
+indent/line_width/LineWidth), and header prefixes the `%YAML 1.1` directive
+(yeptris has no version-directive option). canonical (Psych's libyaml canonical
+form differs from yeptris's fixed flow form), line_width folded-block strings
+(any key or value longer than the width) and explicit literal indentation
+indicators (Psych writes `|2-`, yeptris writes `|-2`) refuse with the named
+`format.yaml.representation-options` clause. Host-local timestamp casting (Ruby
+resolves naive timestamps in the host timezone; Rust canonicalizes them as UTC)
+and non-finite YAML float fields (.inf/-.inf/.nan versus the finite portable
+float contract) are recorded boundaries in tests/fixtures/format_options/cases.json.
 Evidence: `src/lanes/yeptris_lane.rs`, `src/lml/tree.rs`,
 `src/registry/mod.rs`, `src/portable/plan.rs`, `src/codecs/yaml.rs`,
 `src/codecs/yaml_runtime.rs.txt`, `src/yaml_options.rs`, `tests/lml.rs`,
 `tests/registry.rs`, `tests/portable.rs`, `tests/format_parity.rs`,
-`tests/format_options.rs`, `tests/fixtures/format_options/cases.json`.
+`tests/format_options.rs`, `tests/yaml.rs`, `tests/yaml_emit_options.rs`,
+`tests/fixtures/format_options/cases.json`,
+`tests/fixtures/yaml_emit_options/cases.json`.
 
 |`format.toml`
 |`supported`
@@ -760,14 +768,22 @@ Evidence: `src/rdf/mod.rs`, `src/jsonld/mod.rs`, `src/lml/validate/mapping.rs`,
 tags, anchors and malformed YAML refused) and the shared linked-data transform
 with Ruby-matched fixtures and Ruby-generated c3 parity corpus cases. With the
 yaml feature the Psych-compatible block emitter reproduces Ruby YAML-LD bytes;
-generator-only builds fall back to serde_yaml. Ruby Psych representation
-options are host-only and refuse with `format.yamlld.representation-options`;
-LML v2 `mappings.rdf` (Ruby exporter projection and importer reconstruction)
-and generated codecs cover YAML-LD. Record: `docs/parity/rdf.adoc`.
+generator-only builds fall back to serde_yaml. YamlLdOptions aliases
+YamlSerializeOptions: indentation, line_width and header re-emit through
+yeptris `EmitOptions` with Ruby-byte fixtures in
+`tests/fixtures/yaml_emit_options`; canonical, folded-block line_width and
+chomped explicit literal indentation indicators refuse with
+`format.yamlld.representation-options`, and non-default options in
+generator-only builds also refuse with that clause because they need the yaml
+feature. LML v2 `mappings.rdf` (Ruby exporter projection and importer
+reconstruction) and generated codecs cover YAML-LD. Record:
+`docs/parity/rdf.adoc`.
 Evidence: `src/rdf/mod.rs`, `src/yamlld/mod.rs`, `src/lml/validate/mapping.rs`,
 `src/codecs/rdf.rs`, `tests/rdf_parity.rs`, `tests/rdf_wire.rs`,
-`tests/rdf_codecs.rs`, `tests/fixtures/rdf_parity/cases.json`,
-`tests/fixtures/lutaml_corpus/parity/index.json`.
+`tests/rdf_codecs.rs`, `tests/yaml_emit_options.rs`,
+`tests/fixtures/rdf_parity/cases.json`,
+`tests/fixtures/lutaml_corpus/parity/index.json`,
+`tests/fixtures/yaml_emit_options/cases.json`.
 
 |`format.rdf`
 |`supported`

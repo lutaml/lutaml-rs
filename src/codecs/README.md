@@ -63,8 +63,11 @@ A hooked model may only be a root: a model holding one as a member is refused (`
 Readers also expose `read_<Model>_json_with_options(input, options)` and
 `read_<Model>_json_ruby_with_options` with `lutaml_rs::json_options::JsonParserOptions`
 (`allow_duplicate_key`, defaulting to Ruby json 3.x duplicate-key refusal).
-`write_<Model>_yaml_with_options` accepts Ruby Psych representation options and
-refuses any non-default layout with the named `format.yaml.representation-options`
+`write_<Model>_yaml_with_options` accepts Ruby Psych representation options:
+`indentation`, `line_width` and `header` are wired through yeptris `EmitOptions`
+(Psych-styled document re-emitted by yeptris; `header` prefixes `%YAML 1.1`),
+while `canonical`, folded-block `line_width` strings and explicit literal
+indentation indicators refuse with the named `format.yaml.representation-options`
 clause. Models declaring separate `mappings.jsonl`, `mappings.yamls` or
 `mappings.hash` mappings get nested override artifacts compiled from that mapping
 so the `*_jsonl`, `*_yamls` and `*_hash` entry points honor the declared spelling.
