@@ -308,10 +308,7 @@ mod tests {{
         .arg(dir.join("Cargo.toml"))
         .args(["--", "--nocapture", "--test-threads=1"])
         .env("CARGO_BUILD_JOBS", "1")
-        .env(
-            "CARGO_TARGET_DIR",
-            root.join("target/xml-consumer-build"),
-        )
+        .env("CARGO_TARGET_DIR", root.join("target/xml-consumer-build"))
         .output()
         .unwrap();
     let log = [output.stdout.as_slice(), output.stderr.as_slice()].concat();
