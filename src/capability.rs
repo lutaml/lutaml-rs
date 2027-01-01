@@ -1380,7 +1380,7 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
             "tests/rdf_codecs.rs",
             "tests/fixtures/rdf_parity/cases.json",
         ],
-        scope: "Portable JSON-LD adapter, RDF namespaces/literals, explicit context term transforms and linked-data transform (@id, @type, predicates, @graph members, keyword stripping, language maps, URI references) verified against Ruby fixtures; compact and pretty JSON-LD bytes match Ruby's generator, and JsonGeneratorOptions covers the Ruby generator option set. LML v2 carries the declaration under mappings.rdf, and generated Rust codecs read/write JSON-LD. Ruby subject/link Procs map to {attribute} templates or named trusted host bindings (format.rdf.host-binding); JSON adapter engine selection is host-only, matching the json row.",
+        scope: "Portable JSON-LD adapter, RDF namespaces/literals, explicit context term transforms and linked-data transform (@id, @type, predicates, @graph members, keyword stripping, language maps, URI references) verified against Ruby fixtures and the Ruby-generated c3 parity corpus; compact and pretty JSON-LD bytes match Ruby's generator, and JsonGeneratorOptions covers the Ruby generator option set. LML v2 carries the declaration under mappings.rdf (projected by the Ruby exporter and reconstructed by the Ruby importer), and generated Rust codecs read/write JSON-LD. Ruby subject/link Procs map to {attribute} templates or named trusted host bindings (format.rdf.host-binding); JSON adapter engine selection is host-only, matching the json row.",
         aliases: &["jsonld", "json-ld", "json_ld"],
     },
     CapabilityEntry {
@@ -1399,7 +1399,7 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
             "tests/rdf_codecs.rs",
             "tests/fixtures/rdf_parity/cases.json",
         ],
-        scope: "Portable YAML-LD adapter over strict YAML safe loading (disallowed tags/anchors and malformed YAML refused) and the shared linked-data transform, with Ruby-matched fixtures. With the yaml feature the Psych-compatible block emitter reproduces Ruby's YAML-LD bytes; generator-only builds fall back to serde_yaml with the same data model. Ruby's Psych representation options are host-only and refuse with the named format.yamlld.representation-options clause; LML v2 carries the declaration under mappings.rdf and generated Rust codecs read/write YAML-LD.",
+        scope: "Portable YAML-LD adapter over strict YAML safe loading (disallowed tags/anchors and malformed YAML refused) and the shared linked-data transform, with Ruby-matched fixtures and Ruby-generated c3 parity corpus cases. With the yaml feature the Psych-compatible block emitter reproduces Ruby's YAML-LD bytes; generator-only builds fall back to serde_yaml with the same data model. Ruby's Psych representation options are host-only and refuse with the named format.yamlld.representation-options clause; LML v2 carries the declaration under mappings.rdf (Ruby exporter projection and importer reconstruction included) and generated Rust codecs read/write YAML-LD.",
         aliases: &["yamlld", "yaml-ld", "yaml_ld"],
     },
     CapabilityEntry {
@@ -1417,7 +1417,7 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
             "tests/rdf_codecs.rs",
             "tests/fixtures/rdf_parity/cases.json",
         ],
-        scope: "Portable RDF namespaces/namespace sets, IRIs, literals (language/datatype tags and Turtle/JSON-LD terms), Context/TermDefinition transforms, predicate/member rules, subject templates and trusted host bindings, declared once in LML v2 mappings.rdf and verified against Ruby fixtures. The Ruby class-bound rdf DSL and executable subject/link Procs remain host-side: wire declarations name templates or trusted bindings, malformed Proc declarations refuse with format.rdf.host-binding.",
+        scope: "Portable RDF namespaces/namespace sets, IRIs, literals (language/datatype tags and Turtle/JSON-LD terms), Context/TermDefinition transforms, predicate/member rules, subject templates and trusted host bindings, declared once in LML v2 mappings.rdf, projected by the Ruby LML v2 exporter and reconstructed by the Ruby importer, and verified against Ruby fixtures and the Ruby-generated c3 parity corpus. The Ruby class-bound rdf DSL and executable subject/link Procs remain host-side: declarative {attribute} subject templates and string links project, wire declarations name templates or trusted bindings, and malformed Proc declarations refuse with format.rdf.host-binding. Explicit context declarations are an optional wire extension that Ruby import refuses by name.",
         aliases: &["rdf"],
     },
     CapabilityEntry {
@@ -1436,7 +1436,7 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
             "tests/rdf_codecs.rs",
             "tests/fixtures/rdf_parity/cases.json",
         ],
-        scope: "Portable Turtle parser/writer and RDF graph serialization/deserialization over the RDF mapping (prefixes, compact names, blank nodes/property lists, literals with language/datatype tags, numbers/booleans including typed xsd:double, member links and missing-subject refusals), Ruby-verified by graph equivalence and attribute round trips. Writer bytes are deterministic Rust declaration-order output pinned by named tests rather than RDF::Turtle bytes (which sort prefixes/predicates and escape `/`); Ruby adapter parse/write options are ignored in Ruby itself and no options are accepted here. Declarations live in LML v2 mappings.rdf and generated Rust codecs read/write Turtle.",
+        scope: "Portable Turtle parser/writer and RDF graph serialization/deserialization over the RDF mapping (prefixes, compact names, blank nodes/property lists, literals with language/datatype tags, numbers/booleans including canonical xsd:double, member links and missing-subject refusals), Ruby-verified by byte-identical writer output, graph equivalence and attribute round trips against fixtures and the Ruby-generated c3 parity corpus. Ruby adapter parse/write options are ignored in Ruby itself and no options are accepted here. Declarations live in LML v2 mappings.rdf (Ruby exporter projection and importer reconstruction included) and generated Rust codecs read/write Turtle.",
         aliases: &["turtle", "ttl"],
     },
     CapabilityEntry {

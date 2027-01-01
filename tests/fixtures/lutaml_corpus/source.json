@@ -1,11 +1,11 @@
 {
   "repository": "https://github.com/lutaml/lutaml",
-  "revision": "5a7389c7df2faae911d42949c9c5ac30c0965ff4",
+  "revision": "57a55fe057679af653c35e02a7a8dd7f31119a8b",
   "path": "spec/fixtures/lml_conformance",
-  "inventory_revision": "206aae74e4bfdde79adf18eca33d6b4b9d852693",
+  "inventory_revision": "41ca3dbdb1b1f60e97c20629071abc9f78aa6f9b",
   "manifests": {
-    "core": "sha256:f43cc00d54f2eae73164ae8a0265424f376e6cdd141256009753ca78e6da2b3e",
-    "preservation": "sha256:c71ef850fbc879b1d018bea5686843d06d97f8db1558352f2fbedf03f875ee64",
-    "parity": "sha256:e1b8b26265e67ee257ddc9e3cb506d0aa1721db600987776ec08b711d4babb9e"
+    "core": "sha256:7b751ab737996e9f40e0b3a0a352f01d93df9a932fdd86503c80b6ae90c17298",
+    "preservation": "sha256:3c92a7a247889f1ed9bab35f8ef8212ae3efaebb5dcade016ee0a0193dcc3d0c",
+    "parity": "sha256:411c7dd37fd11ff506b4df38144fd6e93de12c88d92182dfc427481c21e24ab3"
   }
 }

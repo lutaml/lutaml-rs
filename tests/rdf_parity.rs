@@ -1268,44 +1268,30 @@ fn host_option_boundaries_match_ruby() {
 }
 
 #[test]
-fn turtle_writer_bytes_are_deterministic_and_boundary_is_documented() {
+fn turtle_writer_bytes_match_ruby_for_fixture_models() {
     let fixture = fixture();
-    // Ruby's RDF::Turtle writer sorts prefixes and predicates, escapes `/` in
-    // prefixed names and canonicalizes xsd:double literals (`1.25e1`). The
-    // Rust writer is deterministic declaration-order output; the named tests
-    // below pin that output and prove graph equivalence with the Ruby bytes.
-    for (name, expected_turtle) in [
-        (
-            "basic",
-            "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n@prefix ex: <http://example.org/> .\n\nex:test a skos:Concept ;\n  ex:name \"test\" ;\n  ex:description \"A test concept\" .\n",
-        ),
-        (
-            "float",
-            "@prefix ex: <http://example.org/> .\n\nex:1 a ex:Thing ;\n  ex:price \"12.5\"^^<http://www.w3.org/2001/XMLSchema#double> .\n",
-        ),
-    ] {
-        let case = fixture["transforms"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|case| case["name"] == name)
-            .unwrap_or_else(|| panic!("missing transform {name}"));
-        let model = transform_model(name).unwrap();
-        let output = turtle::model_to_turtle(&case["attrs"], &model).unwrap();
-        assert_eq!(output, expected_turtle, "{name}: deterministic Rust bytes");
-        let ruby_output = case["turtle_output"].as_str().unwrap();
-        assert_ne!(
-            output, ruby_output,
-            "{name}: expected a documented RDF::Turtle formatting boundary"
-        );
+    let mut checked = 0;
+    for case in fixture["transforms"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let Some(ruby_output) = case.get("turtle_output").and_then(Value::as_str) else {
+            continue;
+        };
+        let model = transform_model(name).unwrap_or_else(|| panic!("missing transform {name}"));
+        let output = turtle::model_to_turtle(&case["attrs"], &model)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(output, ruby_output, "{name}: Ruby RDF::Turtle byte parity");
         let expected = triples_from_fixture(&case["turtle_graph"]);
-        assert!(graphs_equivalent(
-            &expected,
-            &triples_from_graph(&turtle::parse_strict(&output).unwrap())
-        ));
-        assert!(graphs_equivalent(
-            &expected,
-            &triples_from_graph(&turtle::parse_strict(ruby_output).unwrap())
-        ));
+        assert!(
+            graphs_equivalent(
+                &expected,
+                &triples_from_graph(&turtle::parse_strict(&output).unwrap())
+            ),
+            "{name}: emitted Turtle graph differs"
+        );
+        checked += 1;
     }
+    assert!(
+        checked >= 20,
+        "expected the fixture Turtle outputs, got {checked}"
+    );
 }
