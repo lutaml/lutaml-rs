@@ -6,6 +6,21 @@
 //! document never overflows the call stack.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+/// Ruby `JSON.parse` document-parsing options (json 3.x).
+///
+/// Ruby's json 3.x parser rejects a duplicate object key with
+/// `JSON::ParserError` unless `allow_duplicate_key: true` is passed; the
+/// allow form keeps the last value at the first key position. LutaML's
+/// `StandardAdapter.parse` delegates to `JSON.parse(json)` and therefore
+/// rejects duplicates by default.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JsonParserOptions {
+    /// `JSON.parse(..., allow_duplicate_key: true)`: later duplicate keys
+    /// replace the earlier value while keeping the key's first position.
+    pub allow_duplicate_key: bool,
+}
+
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -243,12 +258,12 @@ impl Value {
     }
 
     /// Parse JSON with Ruby `JSON.parse` options. The default
-    /// [`crate::json_options::JsonParserOptions`] rejects duplicate object keys
-    /// (`JSON::ParserError` shape); `allow_duplicate_key: true` keeps the last
-    /// value at the first key position like Ruby.
+    /// [`JsonParserOptions`] rejects duplicate object keys (`JSON::ParserError`
+    /// shape); `allow_duplicate_key: true` keeps the last value at the first
+    /// key position like Ruby.
     pub fn parse_json_with_options(
         input: &str,
-        options: &crate::json_options::JsonParserOptions,
+        options: &JsonParserOptions,
     ) -> Result<Self, ValueError> {
         let parser = JsonParser::new(input, options.allow_duplicate_key);
         parser.parse()

@@ -22,8 +22,7 @@ pub fn generate(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Sour
             )));
         }
     }
-    let mut sources = RustJsonEmitter
-        .generate_key_codecs(&projected, bindings, false, true)
+    let mut sources = RustJsonEmitter::generate_key_codecs(&projected, bindings, false, true)
         .map_err(yaml_error)?;
     // A model declaring a separate `mappings.yamls` mapping gets a nested
     // override artifact compiled from that mapping; its `*_yamls` entry
@@ -49,9 +48,9 @@ pub fn generate(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Sour
         model.mappings.hash = None;
         model.mappings.json = model.mappings.yaml.clone();
     }
-    let override_sources = RustJsonEmitter
-        .generate_key_codecs(&override_bundle, bindings, false, true)
-        .map_err(yaml_error)?;
+    let override_sources =
+        RustJsonEmitter::generate_key_codecs(&override_bundle, bindings, false, true)
+            .map_err(yaml_error)?;
     let override_source = override_sources
         .get("yaml_codecs.rs")
         .expect("yaml codec source");

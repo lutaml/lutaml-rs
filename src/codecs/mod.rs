@@ -762,13 +762,12 @@ impl JsonCodecEmitter for RustJsonEmitter {
         bundle: &Bundle,
         bindings: &TypeBindings,
     ) -> ContractResult<SourceMap> {
-        self.generate_key_codecs(bundle, bindings, false, false)
+        RustJsonEmitter::generate_key_codecs(bundle, bindings, false, false)
     }
 }
 
 impl RustJsonEmitter {
     fn generate_key_codecs(
-        &self,
         bundle: &Bundle,
         bindings: &TypeBindings,
         toml: bool,
@@ -1054,7 +1053,8 @@ impl RustJsonEmitter {
                     continue;
                 }
                 let projected = project_mapping_override(bundle, ids, format);
-                let nested = self.generate_key_codecs(&projected, bindings, false, false)?;
+                let nested =
+                    RustJsonEmitter::generate_key_codecs(&projected, bindings, false, false)?;
                 let source = nested.get("json_codecs.rs").expect("key codec source");
                 out.push_str(&nest_generated_module(source, module));
             }
@@ -2128,8 +2128,7 @@ pub(crate) fn generate_toml_codecs(
             )));
         }
     }
-    let mut sources = RustJsonEmitter
-        .generate_key_codecs(&projection, bindings, true, false)
+    let mut sources = RustJsonEmitter::generate_key_codecs(&projection, bindings, true, false)
         .map_err(lutaml_rs::toml_rt::toml_error)?;
     let mapped = sources.remove("json_codecs.rs").expect("key codec source");
     let mut source = format!(
