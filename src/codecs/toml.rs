@@ -1,7 +1,9 @@
 //! TOML value conversion used by generated static models.
 use crate::contracts::*;
+use crate::values::facets::ruby_bigdecimal_lexeme;
 use serde_json::Value;
-use teptris::{DatetimeKind, Table, Value as Toml};
+use std::io::Write;
+use teptris::{DatetimeKind, EmitOptions, Table, Value as Toml, Writer, WriterError};
 
 #[doc(hidden)]
 pub fn toml_error(mut error: Box<ContractError>) -> Box<ContractError> {
@@ -41,156 +43,107 @@ pub fn parse(input: &str, id: &str) -> ContractResult<Value> {
 
 #[doc(hidden)]
 pub fn dump(input: &str, id: &str) -> ContractResult<String> {
+    let bytes = dump_to(input, id, Vec::new())?;
+    String::from_utf8(bytes).map_err(|e| invalid(id, "/output", e))
+}
+
+/// Emit the Ruby `toml_rb` TOML representation of the JSON wire document into
+/// `sink`, streaming through the teptris `Writer` with the
+/// `EmitOptions::toml_rb()` preset. Bytes are identical to [`dump`].
+///
+/// Documents whose Ruby output needs no implicit-parent table removal stream
+/// straight to the sink; documents with implicit parents, keys over the
+/// writer's 255-byte op-grammar cap, or mixed table-first arrays buffer
+/// through the engine serializer for the text pass and then write once.
+#[doc(hidden)]
+pub fn dump_to<W: Write>(input: &str, id: &str, sink: W) -> ContractResult<W> {
     let value = serde_json::from_str(input).map_err(|e| invalid(id, "/output", e))?;
-    let table = to_toml(value).map_err(|e| invalid(id, "/output", e))?;
-    let text = teptris::dump(&table).map_err(|e| invalid(id, "/output", e))?;
-    Ok(strip_implicit_parent_tables(&ruby_toml_quotes(&text)))
+    let Toml::Table(table) = to_toml(value).map_err(|e| invalid(id, "/output", e))? else {
+        return Err(invalid(id, "/output", "TOML root must be a table"));
+    };
+    dump_table_to(&table, id, sink)
 }
 
-/// Ruby's TOML emitter writes ordinary string literals with basic double
-/// quotes; teptris prefers literal single quotes when it can, and emits
-/// implicit parent tables for nested tables that Ruby omits.
-fn ruby_toml_quotes(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = String::new();
-    let mut i = 0usize;
-    while i < chars.len() {
-        match chars[i] {
-            '"' => {
-                if chars.get(i..i + 3).is_some_and(|s| s == ['"', '"', '"']) {
-                    let (content, end) = toml_multiline_basic(&chars, i);
-                    out.push('"');
-                    for c in content.chars() {
-                        toml_escape_basic(&mut out, c);
-                    }
-                    out.push('"');
-                    i = end;
-                } else {
-                    let start = i;
-                    i += 1;
-                    while i < chars.len() {
-                        if chars[i] == '\\' {
-                            i += 2;
-                        } else if chars[i] == '"' {
-                            i += 1;
-                            break;
-                        } else {
-                            i += 1;
-                        }
-                    }
-                    out.extend(chars[start..i.min(chars.len())].iter());
-                }
-            }
-            '\'' => {
-                if chars.get(i..i + 3).is_some_and(|s| s == ['\'', '\'', '\'']) {
-                    let mut j = i + 3;
-                    if chars.get(j) == Some(&'\n') {
-                        j += 1;
-                    }
-                    let start = j;
-                    while j < chars.len() {
-                        if chars.get(j..j + 3).is_some_and(|s| s == ['\'', '\'', '\'']) {
-                            break;
-                        }
-                        j += 1;
-                    }
-                    let end = if j < chars.len() { j + 3 } else { j };
-                    out.push('"');
-                    for c in &chars[start..j] {
-                        toml_escape_basic(&mut out, *c);
-                    }
-                    out.push('"');
-                    i = end;
-                } else {
-                    let start = i;
-                    let mut j = i + 1;
-                    while j < chars.len() && chars[j] != '\'' {
-                        j += 1;
-                    }
-                    if j < chars.len() {
-                        out.push('"');
-                        for c in &chars[start + 1..j] {
-                            toml_escape_basic(&mut out, *c);
-                        }
-                        out.push('"');
-                        i = j + 1;
-                    } else {
-                        out.extend(chars[start..].iter());
-                        i = chars.len();
-                    }
-                }
-            }
-            c => {
-                out.push(c);
-                i += 1;
-            }
-        }
+fn dump_table_to<W: Write>(table: &Table, id: &str, mut sink: W) -> ContractResult<W> {
+    let options = EmitOptions::toml_rb();
+    if table_needs_builder(table) {
+        let text = teptris::dump_with(&Toml::Table(table.clone()), &options)
+            .map_err(|e| invalid(id, "/output", e))?;
+        let text = strip_implicit_parent_tables(&text);
+        sink.write_all(text.as_bytes())
+            .map_err(|e| invalid(id, "/output", e))?;
+        sink.flush().map_err(|e| invalid(id, "/output", e))?;
+        return Ok(sink);
     }
-    out
+    if table_has_implicit_parent(table) {
+        let mut buffer = Vec::new();
+        stream_table(table, &mut buffer, &options).map_err(|e| writer_error(id, e))?;
+        let text = String::from_utf8(buffer).map_err(|e| invalid(id, "/output", e))?;
+        let text = strip_implicit_parent_tables(&text);
+        sink.write_all(text.as_bytes())
+            .map_err(|e| invalid(id, "/output", e))?;
+        sink.flush().map_err(|e| invalid(id, "/output", e))?;
+        return Ok(sink);
+    }
+    stream_table(table, sink, &options).map_err(|e| writer_error(id, e))
 }
 
-fn toml_escape_basic(out: &mut String, c: char) {
-    match c {
-        '"' => out.push_str("\\\""),
-        '\\' => out.push_str("\\\\"),
-        '\n' => out.push_str("\\n"),
-        '\r' => out.push_str("\\r"),
-        '\t' => out.push_str("\\t"),
-        '\u{8}' => out.push_str("\\b"),
-        '\u{c}' => out.push_str("\\f"),
-        c if (c as u32) < 0x20 || c as u32 == 0x7f => out.push_str(&format!("\\u{:04X}", c as u32)),
-        c => out.push(c),
+fn stream_table<W: Write>(table: &Table, sink: W, options: &EmitOptions) -> Result<W, WriterError> {
+    let mut writer = Writer::with_options(sink, options).map_err(WriterError::Engine)?;
+    writer.write_table(table)?;
+    writer.finish()
+}
+
+fn writer_error(id: &str, error: WriterError) -> Box<ContractError> {
+    invalid(id, "/output", error)
+}
+
+/// The engine writer's op grammar caps each key at 255 bytes and refuses a
+/// table-first array containing non-table elements; `dump_with` routes those
+/// shapes to the DOM builder, so the streaming path buffers them too.
+fn table_needs_builder(table: &Table) -> bool {
+    table
+        .iter()
+        .any(|(key, value)| key.len() > 255 || value_needs_builder(value))
+}
+
+fn value_needs_builder(value: &Toml) -> bool {
+    match value {
+        Toml::Table(table) => table_needs_builder(table),
+        Toml::Array(items) => {
+            let table_first = matches!(items.first(), Some(Toml::Table(_)));
+            (table_first && !items.iter().all(|item| matches!(item, Toml::Table(_))))
+                || items.iter().any(value_needs_builder)
+        }
+        _ => false,
     }
 }
 
-/// Decodes a triple-quoted basic string starting at `start` (which points at
-/// the opening `"""`) into its semantic text, returning it with the index
-/// after the closing delimiter.
-fn toml_multiline_basic(chars: &[char], start: usize) -> (String, usize) {
-    let mut i = start + 3;
-    if chars.get(i) == Some(&'\n') {
-        i += 1;
-    }
-    let mut out = String::new();
-    while i < chars.len() {
-        if chars.get(i..i + 3).is_some_and(|s| s == ['"', '"', '"']) {
-            return (out, i + 3);
-        }
-        if chars[i] == '\\' && i + 1 < chars.len() {
-            let escaped = chars[i + 1];
-            match escaped {
-                'b' => out.push('\u{8}'),
-                't' => out.push('\t'),
-                'n' => out.push('\n'),
-                'f' => out.push('\u{c}'),
-                'r' => out.push('\r'),
-                '"' => out.push('"'),
-                '\\' => out.push('\\'),
-                'u' if i + 6 <= chars.len() => {
-                    let hex: String = chars[i + 2..i + 6].iter().collect();
-                    if let Ok(code) = u32::from_str_radix(&hex, 16) {
-                        if let Some(c) = char::from_u32(code) {
-                            out.push(c);
-                            i += 6;
-                            continue;
-                        }
-                    }
-                    out.push('u');
-                }
-                '\n' | ' ' | '\t' | '\r' => {
-                    while i + 1 < chars.len() && matches!(chars[i + 1], '\n' | ' ' | '\t' | '\r') {
-                        i += 1;
-                    }
-                }
-                other => out.push(other),
-            }
-            i += 2;
-        } else {
-            out.push(chars[i]);
-            i += 1;
-        }
-    }
-    (out, chars.len())
+/// Ruby's `toml_rb` omits a table's header when it has only nested tables or
+/// arrays of tables (and is not empty); the teptris writer emits every
+/// table's header, so the text pass drops the implicit ones.
+fn table_has_implicit_parent(table: &Table) -> bool {
+    table.iter().any(|(_, value)| match value {
+        Toml::Table(child) => child_is_implicit_parent(child) || table_has_implicit_parent(child),
+        Toml::Array(items) if is_table_array(items) => items.iter().any(|item| match item {
+            Toml::Table(element) => table_has_implicit_parent(element),
+            _ => false,
+        }),
+        _ => false,
+    })
+}
+
+fn is_table_array(items: &[Toml]) -> bool {
+    !items.is_empty() && items.iter().all(|item| matches!(item, Toml::Table(_)))
+}
+
+fn child_is_implicit_parent(table: &Table) -> bool {
+    !table.is_empty()
+        && !table.iter().any(|(_, value)| match value {
+            Toml::Table(_) => false,
+            Toml::Array(items) if is_table_array(items) => false,
+            _ => true,
+        })
 }
 
 /// Ruby's toml_rb omits implicit parent table headers (`[a]` before
@@ -260,6 +213,10 @@ fn from_toml(value: Toml, lexical: Option<&Toml>) -> Result<Value, &'static str>
         Toml::Float(n) => Value::Number(serde_json::Number::from_f64(n).ok_or(
             "refused clause type.float.non-finite: non-finite TOML float has no portable wire form",
         )?),
+        Toml::RawNumber(lexeme) => Value::Number(
+            serde_json::from_str::<serde_json::Number>(&lexeme)
+                .map_err(|_| "raw TOML number lexeme is not a JSON number")?,
+        ),
         Toml::Boolean(b) => Value::Bool(b),
         Toml::Datetime(datetime) => {
             let raw = lexical
@@ -302,15 +259,22 @@ fn to_toml(value: Value) -> Result<Toml, &'static str> {
     Ok(match value {
         Value::String(s) => Toml::String(s),
         Value::Number(n) => {
+            let lexeme = n.to_string();
             if let Some(integer) = n.as_i64() {
                 Toml::Integer(integer)
-            } else if n.to_string().contains(['.', 'e', 'E']) {
+            } else if let Some(bigdecimal) = ruby_bigdecimal_lexeme(&lexeme) {
+                // Ruby toml_rb emits a finite BigDecimal#inspect lexeme
+                // (0.15e1) verbatim; keep its exact digits and scale.
+                Toml::RawNumber(bigdecimal)
+            } else if lexeme.contains(['.', 'e', 'E']) {
                 Toml::Float(
                     n.as_f64()
                         .ok_or("TOML float is outside the finite f64 range")?,
                 )
             } else {
-                return Err("refused clause type.integer.toml-bignum: TOML integer is outside the signed 64-bit range");
+                // Exact arbitrary-precision integers stay verbatim; the
+                // engine validates the lexeme as a TOML 1.0 number.
+                Toml::RawNumber(lexeme)
             }
         }
         Value::Bool(b) => Toml::Boolean(b),
@@ -319,11 +283,30 @@ fn to_toml(value: Value) -> Result<Toml, &'static str> {
             Toml::Array(items.into_iter().map(to_toml).collect::<Result<_, _>>()?)
         }
         Value::Object(table) => {
-            let mut entries = table
-                .into_iter()
-                .map(|(key, value)| to_toml(value).map(|value| (key, value)))
-                .collect::<Result<Vec<_>, _>>()?;
-            entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+            // Ruby toml_rb emits a table's simple pairs first, then its nested
+            // tables, then its arrays of tables, each group sorted by key. The
+            // engine writer keeps table insertion order in its scalar and
+            // section passes, so group the entries the same way.
+            let mut simple = Vec::new();
+            let mut tables = Vec::new();
+            let mut table_arrays = Vec::new();
+            for (key, value) in table {
+                let converted = to_toml(value)?;
+                match &converted {
+                    Toml::Table(_) => tables.push((key, converted)),
+                    Toml::Array(items) if is_table_array(items) => {
+                        table_arrays.push((key, converted))
+                    }
+                    _ => simple.push((key, converted)),
+                }
+            }
+            let by_key = |a: &(String, Toml), b: &(String, Toml)| a.0.cmp(&b.0);
+            simple.sort_unstable_by(by_key);
+            tables.sort_unstable_by(by_key);
+            table_arrays.sort_unstable_by(by_key);
+            let mut entries = simple;
+            entries.extend(tables);
+            entries.extend(table_arrays);
             Toml::Table(Table::from_entries(entries))
         }
     })

@@ -5,6 +5,12 @@
 #[cfg(any(feature = "yaml", feature = "toml"))]
 use crate::value::{ObjectMap, Value};
 
+#[cfg(feature = "toml")]
+fn is_toml_integer_lexeme(text: &str) -> bool {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
+}
+
 #[cfg(any(feature = "yaml", feature = "toml"))]
 pub type ConvertResult<T> = Result<T, String>;
 
@@ -104,6 +110,7 @@ pub fn from_teptris(value: &teptris::Value) -> ConvertResult<Value> {
         T::String(text) => Value::String(text.clone()),
         T::Integer(number) => Value::Number(number.to_string()),
         T::Float(number) => Value::Number(float_text(*number)?),
+        T::RawNumber(lexeme) => Value::Number(lexeme.clone()),
         T::Boolean(flag) => Value::Bool(*flag),
         T::Datetime(datetime) => Value::String(datetime.to_string()),
         T::Array(items) => Value::Array(
@@ -131,6 +138,8 @@ pub fn to_teptris(value: &Value) -> ConvertResult<teptris::Value> {
         Value::Number(number) => {
             if let Ok(parsed) = number.parse::<i64>() {
                 T::Integer(parsed)
+            } else if let Some(bigdecimal) = crate::values::facets::ruby_bigdecimal_lexeme(number) {
+                T::RawNumber(bigdecimal)
             } else if number.contains(['.', 'e', 'E']) {
                 let parsed: f64 = number
                     .parse()
@@ -139,6 +148,8 @@ pub fn to_teptris(value: &Value) -> ConvertResult<teptris::Value> {
                     return Err(format!("toml float {number} must be finite"));
                 }
                 T::Float(parsed)
+            } else if is_toml_integer_lexeme(number) {
+                T::RawNumber(number.clone())
             } else {
                 return Err(format!(
                     "toml integer {number} is outside the signed 64-bit range"

@@ -43,6 +43,11 @@ required-features = ["generator"]
 name = "stream-report"
 path = "src/bin/stream-report.rs"
 
+[[bin]]
+name = "toml-emit-bench"
+path = "src/bin/toml-emit-bench.rs"
+required-features = ["toml"]
+
 [features]
 default = ["generator"]
 # Host-only loading, canonical identity, and artifact production. The shared
@@ -103,7 +108,7 @@ unsafe-libyaml = { version = "=0.2.11", optional = true }
 # 0.1.16–0.1.18 range linked the system libteptris without its vendored
 # feature (moxml-rs#57), hence the 0.1.19 floor.
 moxml = { version = "0.1.19", optional = true }
-teptris = { version = "0.4.7", optional = true, default-features = false }
+teptris = { version = "0.4.13", optional = true, default-features = false }
 yeptris = { version = "0.6.132", optional = true }
 parsanol = { version = "1.8.30", optional = true, default-features = false }
 canon-rs = { version = "=0.1.13", optional = true }

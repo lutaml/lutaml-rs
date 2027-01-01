@@ -145,7 +145,7 @@ fn snapshot_wire_checksum_is_authoritative_and_generated_consumer_executes() {
     fs::create_dir(&src).unwrap();
     artifacts.write(&src.join("generated")).unwrap();
     let path = serde_json::to_string(env!("CARGO_MANIFEST_DIR")).unwrap();
-    fs::write(temp.0.join("Cargo.toml"),format!("[package]\nname=\"cli-generated-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nlutaml-rs={{path={path},default-features=false,features=[\"runtime\"]}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\"]}}\n")).unwrap();
+    fs::write(temp.0.join("Cargo.toml"),format!("[package]\nname=\"cli-generated-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nlutaml-rs={{path={path},default-features=false,features=[\"runtime\"]}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\"]}}\nmoxml=\"=0.1.19\"\nleptris=\"=1.10.41\"\nteptris=\"=0.4.13\"\nyeptris=\"=0.6.132\"\n")).unwrap();
     fs::write(
         src.join("main.rs"),
         r##"mod generated;
@@ -476,7 +476,7 @@ const CONSUMER_FEATURES: &str = if cfg!(feature = "xml") {
 fn cargo_consumer(temp: &Temp, name: &str, main: &str) -> Output {
     let src = temp.0.join("src");
     let path = serde_json::to_string(env!("CARGO_MANIFEST_DIR")).unwrap();
-    fs::write(temp.0.join("Cargo.toml"),format!("[package]\nname=\"{name}\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nlutaml-rs={{path={path},default-features=false,features=[{CONSUMER_FEATURES}]}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\"]}}\n")).unwrap();
+    fs::write(temp.0.join("Cargo.toml"),format!("[package]\nname=\"{name}\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nlutaml-rs={{path={path},default-features=false,features=[{CONSUMER_FEATURES}]}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\"]}}\nmoxml=\"=0.1.19\"\nleptris=\"=1.10.41\"\nteptris=\"=0.4.13\"\nyeptris=\"=0.6.132\"\n")).unwrap();
     fs::write(src.join("main.rs"), main).unwrap();
     Command::new(env!("CARGO"))
         .args(["run", "--offline", "--quiet"])

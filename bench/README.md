@@ -300,6 +300,34 @@ move-based conversion (27,086 allocations and 1,404,000 ns for
 option bytes and digests are asserted by `tests/json_generator_options.rs` and
 `tests/json_parser_options.rs` against the Ruby 3.3.2 fixtures.
 
+## TOML emission benchmark (`toml-emit-bench`)
+
+`src/bin/toml-emit-bench.rs` prices the Ruby toml_rb-compatible TOML emission
+paths through teptris 0.4.13: `toml_rt::dump` (buffered `String`) and
+`toml_rt::dump_to` (streaming `teptris::Writer` with
+`EmitOptions::toml_rb()`), over deterministic in-memory wire documents:
+
+* `flat`: 2,000 scalar rows (strings, integers, Ruby `Float#inspect` ratios)
+  plus a BigDecimal lexeme and an arbitrary-precision integer;
+* `streamable`: 300 section tables whose parents hold direct scalar keys, so
+  no implicit parent header removal is needed and `dump_to` streams straight
+  to the sink;
+* `implicit`: nested tables without direct scalar keys, matching Ruby
+  toml_rb's omitted implicit parent headers, which buffer for the
+  header-removal text pass before writing.
+
+Every row verifies an FNV-64 digest and byte count against `dump`; the
+workloads record min-of-N wall time, median wall time, allocation count,
+allocation bytes and peak live bytes:
+
+```sh
+cargo run --locked --release --features toml --bin toml-emit-bench -- --iterations 15 --warmup 3
+```
+
+The `dump_to` rows write to a counting sink, so their allocation figures show
+the streaming writer's op-buffer and engine allocation cost without retaining
+the output string.
+
 ## Remaining gaps
 
 - Python/Ruby/WASM bindings, WASM bundle size, binding overhead and Python

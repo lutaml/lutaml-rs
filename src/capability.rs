@@ -344,11 +344,7 @@ pub static TYPE_HASH_ROOT_TEXT: RefusalClause = RefusalClause::new(
 );
 pub static TYPE_DECIMAL_TOML_EMIT: RefusalClause = RefusalClause::new(
     "type.decimal.toml-emit",
-    "Ruby TOML's teptris emitter cannot dump BigDecimal; the generated TOML codec refuses decimal output by name",
-);
-pub static TYPE_INTEGER_TOML_BIGNUM: RefusalClause = RefusalClause::new(
-    "type.integer.toml-bignum",
-    "Ruby TOML's teptris emitter cannot dump Integers outside signed 64-bit; the generated TOML codec refuses them by name",
+    "Ruby toml_rb cannot dump non-finite BigDecimal or Rational to TOML; the generated TOML codec emits finite BigDecimal#inspect lexemes as exact numbers and refuses non-finite BigDecimal and Rational by name",
 );
 pub static TYPE_VALUE_RUBY_OVERRIDE: RefusalClause = RefusalClause::new(
     "type.value.ruby-override",
@@ -513,7 +509,6 @@ pub static REFUSAL_CLAUSES: &[&RefusalClause] = &[
     &TYPE_HASH_XML_COMPLEX,
     &TYPE_HASH_ROOT_TEXT,
     &TYPE_DECIMAL_TOML_EMIT,
-    &TYPE_INTEGER_TOML_BIGNUM,
     &TYPE_VALUE_RUBY_OVERRIDE,
     &FORMAT_CUSTOM_ADAPTER,
     &FORMAT_CUSTOM_ADAPTER_RUBY_HOST,
@@ -1369,7 +1364,7 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
     CapabilityEntry {
         id: "type.decimal.toml-emit",
         area: CapabilityArea::Model,
-        title: "TOML BigDecimal emission refusal",
+        title: "TOML non-finite BigDecimal and Rational emission refusal",
         status: CapabilityStatus::Refused,
         clause: Some(&TYPE_DECIMAL_TOML_EMIT),
         evidence: &[
@@ -1377,21 +1372,8 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
             "src/codecs/toml.rs",
             "tests/scalar_parity.rs",
         ],
-        scope: "Refused by name (#220): Ruby's TOML teptris emitter has no BigDecimal serializer and raises cannot dump BigDecimal; the generated TOML codec refuses decimal output with the same message and this clause.",
+        scope: "Refused by name (#220, #259): Ruby toml_rb raises Cannot dump BigDecimal to TOML for non-finite BigDecimal specials and Cannot dump Rational to TOML for Rational; the generated TOML codec refuses those by name while emitting finite BigDecimal as its BigDecimal#inspect lexeme through teptris Value::RawNumber.",
         aliases: &["decimal-toml-emit", "type.decimal.toml-emit", "toml-decimal"],
-    },
-    CapabilityEntry {
-        id: "type.integer.toml-bignum",
-        area: CapabilityArea::Model,
-        title: "TOML bignum emission refusal",
-        status: CapabilityStatus::Refused,
-        clause: Some(&TYPE_INTEGER_TOML_BIGNUM),
-        evidence: &[
-            "src/codecs/toml.rs",
-            "tests/scalar_parity.rs",
-        ],
-        scope: "Refused by name (#220): Ruby's TOML teptris emitter converts Integers through signed 64-bit and raises RangeError for larger values; the generated TOML codec refuses them by name.",
-        aliases: &["integer-toml-bignum", "type.integer.toml-bignum", "toml-bignum"],
     },
     CapabilityEntry {
         id: "type.value.ruby-override",
@@ -1508,7 +1490,9 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
         evidence: &[
             "src/lanes/toml_lane.rs",
             "src/lanes/engine.rs",
+            "src/lanes/convert.rs",
             "src/codecs/toml.rs",
+            "src/values/facets.rs",
             "src/lml/executable/toml.rs",
             "src/registry/mod.rs",
             "tests/toml.rs",
@@ -1516,8 +1500,10 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
             "tests/format_parity.rs",
             "tests/format_options.rs",
             "tests/fixtures/format_options/cases.json",
+            "tests/fixtures/toml_parity/cases.json",
+            "tests/fixtures/toml_parity/generate.rb",
         ],
-        scope: "TOML mapping rows, generated codecs and the teptris lane behind the `toml` feature with Ruby-style double-quoted strings, comment round-trip (dropped, like toml_rb), and an explicit datetime policy: native datetimes require a lexical binding on a datetime-typed field and refuse otherwise (Ruby casts them to Time/DateTime). TOML's no-null contract keeps null-valued shapes refused; Ruby teptris/tomlib/toml_rb adapter selection is probed through engine_probe and replaced by compile-time Cargo features (format.engine-selection), and Ruby TOML adapters accept and ignore option arguments (tests/fixtures/format_options). Non-finite floats and BigDecimal/bignum outputs refuse with clauses type.float.non-finite, type.decimal.toml-emit and type.integer.toml-bignum.",
+        scope: "TOML mapping rows, generated codecs and the teptris lane behind the `toml` feature with Ruby-style double-quoted strings, comment round-trip (dropped, like toml_rb), and an explicit datetime policy: native datetimes require a lexical binding on a datetime-typed field and refuse otherwise (Ruby casts them to Time/DateTime). TOML's no-null contract keeps null-valued shapes refused; Ruby teptris/tomlib/toml_rb adapter selection is probed through engine_probe and replaced by compile-time Cargo features (format.engine-selection), and Ruby TOML adapters accept and ignore option arguments (tests/fixtures/format_options). The Ruby-compatible generated codec rides teptris 0.4.13 EmitOptions::toml_rb() (basic string/key quoting and FloatStyle::Ruby spelling), emits arbitrary-precision integers and finite BigDecimal#inspect lexemes through Value::RawNumber, and streams documents to a byte-identical sink through teptris Writer (toml_rt::dump_to and generated write_*_toml_to). Non-finite floats refuse with type.float.non-finite; non-finite BigDecimal and Rational refuse with type.decimal.toml-emit.",
         aliases: &["toml"],
     },
     CapabilityEntry {

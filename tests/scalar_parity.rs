@@ -765,13 +765,24 @@ fn scalar_boundaries() {
     assert!(out.contains("<symbol>:plain:</symbol>"), "{out}");
 
     let m = json_codecs::read_ScalarParity_Scalars_json_ruby(r#"{"decimal":"1.5"}"#).unwrap();
-    let error = toml_codecs::write_ScalarParity_Scalars_toml(&m).unwrap_err();
-    assert_eq!(clause(&error), Some("type.decimal.toml-emit"), "{error:?}");
+    let toml = toml_codecs::write_ScalarParity_Scalars_toml(&m).unwrap();
+    // boundaries.toml_adapters.decimal_toml_rb (Ruby toml_rb 6.1.0)
+    assert_eq!(toml, "decimal = 0.15e1\n");
+    let streamed = toml_codecs::write_ScalarParity_Scalars_toml_to(&m, Vec::new()).unwrap();
+    assert_eq!(String::from_utf8(streamed).unwrap(), toml);
     let m = json_codecs::read_ScalarParity_Scalars_json_ruby(
         r#"{"whole":"1000000000000000019884624838656"}"#,
-    ).unwrap();
+    )
+    .unwrap();
+    let toml = toml_codecs::write_ScalarParity_Scalars_toml(&m).unwrap();
+    assert_eq!(toml, "whole = 1000000000000000019884624838656\n");
+    let m = json_codecs::read_ScalarParity_Scalars_json_ruby(r#"{"decimal":"NaN"}"#).unwrap();
     let error = toml_codecs::write_ScalarParity_Scalars_toml(&m).unwrap_err();
-    assert_eq!(clause(&error), Some("type.integer.toml-bignum"), "{error:?}");
+    assert_eq!(clause(&error), Some("type.decimal.toml-emit"), "{error:?}");
+    let m = json_codecs::read_ScalarParity_Scalars_json_ruby(r#"{"ratio":1e-5}"#).unwrap();
+    let toml = toml_codecs::write_ScalarParity_Scalars_toml(&m).unwrap();
+    // boundaries.toml_adapters.float_small_toml_rb (Ruby toml_rb 6.1.0)
+    assert_eq!(toml, "ratio = 1.0e-05\n");
     let m = json_codecs::read_ScalarParity_Scalars_json_ruby(r#"{"flag":true,"symbol":"plain"}"#).unwrap();
     let toml = toml_codecs::write_ScalarParity_Scalars_toml(&m).unwrap();
     assert!(toml.contains("flag = \"true\""), "{toml}");

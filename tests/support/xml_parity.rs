@@ -488,7 +488,7 @@ fn run_consumer_pinned(extra: &[(&str, &str)]) -> Value {
     files.push((
         dir.join("Cargo.toml"),
         format!(
-            "[package]\nname=\"xml-parity-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[workspace]\n[dependencies]\nlutaml-rs={{path={},features=[\"xml\"]}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\",\"preserve_order\"]}}\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\nmoxml=\"=0.1.19\"\nleptris=\"=1.10.41\"\nyeptris=\"=0.6.132\"\nteptris=\"=0.4.12\"\n",
+            "[package]\nname=\"xml-parity-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[workspace]\n[dependencies]\nlutaml-rs={{path={},features=[\"xml\"]}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\",\"preserve_order\"]}}\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\nmoxml=\"=0.1.19\"\nleptris=\"=1.10.41\"\nyeptris=\"=0.6.132\"\nteptris=\"=0.4.13\"\n",
             serde_json::to_string(root.to_str().unwrap()).unwrap()
         )
         .into_bytes(),

@@ -201,7 +201,7 @@ features:
     status: "passing"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
-    scope: "ExactDecimal model values with Ruby-native Decimal.cast semantics: BigDecimal finite strings and numbers (JSON fractional/exponent literals through Float#to_s, JSON integer literals exact), Ruby BigDecimal specials NaN/Infinity/-Infinity (and +Infinity canonicalized), Rational spellings and invalid input casting to nil, BigDecimal#to_s scientific JSON/LML/XML output, BigDecimal#to_s(\"F\") fixed YAML output, TOML decimal emission refused with clause type.decimal.toml-emit like Ruby's teptris cannot dump BigDecimal, and collection/format cases across JSON/YAML/TOML/XML/LML. Portable-exact decimals stay finite plain strings in lutaml_rs::values::ExactDecimal. Ruby TOML adapters diverge: toml_rb dumps BigDecimal#to_s scientific while the teptris adapter raises cannot dump BigDecimal; the fixture records both and the Rust teptris-rs lane refuses decimal output with clause type.decimal.toml-emit."
+    scope: "ExactDecimal model values with Ruby-native Decimal.cast semantics: BigDecimal finite strings and numbers (JSON fractional/exponent literals through Float#to_s, JSON integer literals exact), Ruby BigDecimal specials NaN/Infinity/-Infinity (and +Infinity canonicalized), Rational spellings and invalid input casting to nil, BigDecimal#to_s scientific JSON/LML/XML output, BigDecimal#to_s(\"F\") fixed YAML output, finite BigDecimal#inspect TOML output through teptris Value::RawNumber, and collection/format cases across JSON/YAML/TOML/XML/LML. Portable-exact decimals stay finite plain strings in lutaml_rs::values::ExactDecimal. Ruby TOML adapters diverge: toml_rb dumps BigDecimal#inspect while the teptris adapter raises cannot dump BigDecimal; the fixture records both and the Rust codec matches toml_rb for finite BigDecimal, refusing non-finite BigDecimal and Rational with clause type.decimal.toml-emit."
     rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "src/codecs/yaml.rs", "src/codecs/toml.rs", "src/codecs/lml.rs", "src/xml/moxml_binding.rs", "src/xml/emitter.rs", "src/capability.rs", "tests/scalar_parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
     promotion_evidence:
       verified: "2027-01-01"
@@ -530,7 +530,7 @@ features:
     status: "passing"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
-    scope: "ExactInteger model values with Ruby-native Integer.cast semantics: JSON integer literals keep arbitrary precision, JSON float/exponent literals truncate through binary64, string casts follow Ruby's grammar (leading-zero octal, float/exponent regex through Float(value).to_i binary64 rounding to arbitrary-precision BigInt, whitespace and underscores, invalid nil, and FloatDomainError on non-finite regex-matched strings mapped to invalid_document), booleans become 1/0, and collection-element casts are recorded. JSON output emits exact JSON integers, YAML exact numbers, XML decimal text and LML numbers; Ruby TOML's signed-64-bit bignum refusal is matched by clause type.integer.toml-bignum. Portable-exact integer strings remain unchanged. Ruby TOML adapters diverge: toml_rb dumps arbitrary-precision Integers while the teptris adapter raises RangeError; the fixture records both and the Rust teptris-rs lane refuses out-of-i64 Integers with clause type.integer.toml-bignum."
+    scope: "ExactInteger model values with Ruby-native Integer.cast semantics: JSON integer literals keep arbitrary precision, JSON float/exponent literals truncate through binary64, string casts follow Ruby's grammar (leading-zero octal, float/exponent regex through Float(value).to_i binary64 rounding to arbitrary-precision BigInt, whitespace and underscores, invalid nil, and FloatDomainError on non-finite regex-matched strings mapped to invalid_document), booleans become 1/0, and collection-element casts are recorded. JSON output emits exact JSON integers, YAML exact numbers, XML decimal text, LML numbers and TOML toml_rb-exact arbitrary-precision integers through teptris Value::RawNumber. Portable-exact integer strings remain unchanged. Ruby TOML adapters diverge: toml_rb dumps arbitrary-precision Integers while the teptris adapter raises RangeError; the fixture records both and the Rust codec matches toml_rb."
     rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "src/codecs/yaml.rs", "src/codecs/toml.rs", "src/codecs/lml.rs", "src/xml/moxml_binding.rs", "src/xml/emitter.rs", "src/capability.rs", "tests/scalar_parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
     promotion_evidence:
       verified: "2027-01-01"
@@ -1724,7 +1724,14 @@ features:
       Ruby-style basic double-quoted string literals. The pinned Vase TOML
       oracle passes byte-for-byte. Comments are parsed and dropped on
       round-trip, matching toml_rb, and Ruby-matched quoting/comment/error
-      cases replay in tests/fixtures/format_parity/cases.json.
+      cases replay in tests/fixtures/format_parity/cases.json. The Ruby
+      toml_rb-compatible codec rides teptris 0.4.13 EmitOptions::toml_rb()
+      (basic string/key quoting and FloatStyle::Ruby floats), emits
+      arbitrary-precision integers and finite BigDecimal#inspect lexemes via
+      Value::RawNumber, orders simple pairs, nested tables and arrays of tables
+      like toml_rb, and streams documents to a byte-identical sink through
+      teptris Writer (toml_rt::dump_to and generated write_*_toml_to);
+      tests/fixtures/toml_parity records the Ruby toml_rb 6.1.0 goldens.
       Datetime policy: native TOML datetimes require an explicit lexical
       binding on a datetime-typed field; unbound or mistyped values refuse
       InvalidDocument rather than casting. Ruby instead casts to its
@@ -1734,10 +1741,12 @@ features:
       by compile-time Cargo features and tracked in #153; the Ruby toml
       adapters accept and ignore option arguments as recorded in
       tests/fixtures/format_options, and TOML engine selection is probed
-      through engine_probe (tests/adapters_parity.rs). Remaining: Ruby TOML
-      datetime casts stay an explicit documented policy difference and c3
-      promotion evidence is pending.
-    rust_evidence: ["src/codecs/toml.rs", "src/lanes/toml_lane.rs", "src/lanes/engine.rs", "tests/parity.rs", "tests/toml.rs", "tests/format_parity.rs", "tests/format_options.rs", "tests/fixtures/format_options/cases.json"]
+      through engine_probe (tests/adapters_parity.rs). Non-finite floats
+      refuse with type.float.non-finite; non-finite BigDecimal and Rational
+      refuse with type.decimal.toml-emit. Remaining: Ruby TOML datetime casts
+      stay an explicit documented policy difference and c3 promotion evidence
+      is pending.
+    rust_evidence: ["src/codecs/toml.rs", "src/lanes/toml_lane.rs", "src/lanes/engine.rs", "src/lanes/convert.rs", "src/values/facets.rs", "tests/parity.rs", "tests/toml.rs", "tests/format_parity.rs", "tests/format_options.rs", "tests/fixtures/format_options/cases.json", "tests/fixtures/toml_parity/cases.json", "tests/fixtures/toml_parity/generate.rb"]
     ruby_directory: "lib/lutaml/toml"
 
   - id: "format.xml"

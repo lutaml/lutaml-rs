@@ -192,7 +192,6 @@ fn capability_matrices_are_complete_and_lookup_by_alias_and_clause() {
         ("mapping-hash", "type.hash.xml-complex"),
         ("text-node", "type.hash.root-text"),
         ("toml-decimal", "type.decimal.toml-emit"),
-        ("toml-bignum", "type.integer.toml-bignum"),
         ("custom-value-override", "type.value.ruby-override"),
     ] {
         let entry = lookup(query).unwrap_or_else(|| panic!("lookup failed for {query}"));

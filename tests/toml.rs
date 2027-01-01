@@ -14,12 +14,20 @@ fn generated_toml_round_trips_mapped_arrays_and_tables() {
             "attributes": [
                 {"name":"title","type":{"kind":"builtin","name":"string"},"required":false,"collection":false,"default":{"present":false},"initialize_empty":false},
                 {"name":"tags","type":{"kind":"builtin","name":"string"},"required":false,"collection":{"min":0,"max":null},"default":{"present":false},"initialize_empty":false},
-                {"name":"details","type":{"kind":"builtin","name":"hash"},"required":false,"collection":false,"default":{"present":false},"initialize_empty":false}
+                {"name":"details","type":{"kind":"builtin","name":"hash"},"required":false,"collection":false,"default":{"present":false},"initialize_empty":false},
+                {"name":"label","type":{"kind":"builtin","name":"string"},"required":false,"collection":false,"default":{"present":false},"initialize_empty":false},
+                {"name":"whole","type":{"kind":"builtin","name":"integer"},"required":false,"collection":false,"default":{"present":false},"initialize_empty":false},
+                {"name":"decimal","type":{"kind":"builtin","name":"decimal"},"required":false,"collection":false,"default":{"present":false},"initialize_empty":false},
+                {"name":"ratio","type":{"kind":"builtin","name":"float"},"required":false,"collection":false,"default":{"present":false},"initialize_empty":false}
             ],
             "mappings": {"toml":{"rules":[
                 {"key":["book-title","old-title"],"to":"title"},
                 {"key":["tags"],"to":"tags"},
-                {"key":["details"],"to":"details"}
+                {"key":["details"],"to":"details"},
+                {"key":["a.b"],"to":"label"},
+                {"key":["whole"],"to":"whole"},
+                {"key":["decimal"],"to":"decimal"},
+                {"key":["ratio"],"to":"ratio"}
             ]}}
         }}
     });
@@ -35,7 +43,19 @@ fn round_trip() {
     let output = write_Book_toml(&model).unwrap();
     assert!(output.contains("book-title = "), "{output:?}");
     assert!(!output.contains("old-title"));
+    let streamed = write_Book_toml_to(&model, Vec::new()).unwrap();
+    assert_eq!(String::from_utf8(streamed).unwrap(), output);
     assert_eq!(read_Book_toml(&output).unwrap(), model);
+    let quoted = json_codecs::read_Book_json_ruby(
+        r#"{"title":"Rust","label":"say \"hi\"\t\u0001","whole":"1000000000000000019884624838656","decimal":"1.5","ratio":1e-5}"#,
+    ).unwrap();
+    let output = write_Book_toml(&quoted).unwrap();
+    assert_eq!(
+        output,
+        "\"a.b\" = \"say \\\"hi\\\"\\t\\u0001\"\nbook-title = \"Rust\"\ndecimal = 0.15e1\nratio = 1.0e-05\nwhole = 1000000000000000019884624838656\n"
+    );
+    let streamed = write_Book_toml_to(&quoted, Vec::new()).unwrap();
+    assert_eq!(String::from_utf8(streamed).unwrap(), output);
     assert_eq!(json_codecs::write_Book_json(&model).unwrap(),
         r#"{"title":"Rust","tags":["a","b"],"details":{"printed":true}}"#);
     let error = read_Book_toml("book-title = 2026-12-14\n").unwrap_err();
@@ -298,7 +318,7 @@ mod tests {{
     std::fs::write(
         dir.join("Cargo.toml"),
         format!(
-            "[package]\nname=\"toml-render-policy-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[workspace]\n[dependencies]\nlutaml-rs={{path={}, default-features=false, features=[\"toml\"]}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\",\"preserve_order\"]}}\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\nmoxml=\"=0.1.19\"\nleptris=\"=1.10.41\"\nyeptris=\"=0.6.132\"\nteptris=\"=0.4.12\"\n",
+            "[package]\nname=\"toml-render-policy-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[workspace]\n[dependencies]\nlutaml-rs={{path={}, default-features=false, features=[\"toml\"]}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\",\"preserve_order\"]}}\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\nmoxml=\"=0.1.19\"\nleptris=\"=1.10.41\"\nyeptris=\"=0.6.132\"\nteptris=\"=0.4.13\"\n",
             serde_json::to_string(root.to_str().unwrap()).unwrap()
         ),
     )
@@ -317,5 +337,117 @@ mod tests {{
         output.status.success(),
         "toml render-policy consumer failed:\n{}",
         String::from_utf8_lossy(&log)
+    );
+}
+
+fn wire_dump(wire: &str) -> String {
+    lutaml_rs::toml_rt::dump(wire, "TomlParity@default").unwrap()
+}
+
+#[test]
+fn toml_dump_matches_ruby_toml_rb_fixture() {
+    // tests/fixtures/toml_parity/generate.rb records Ruby toml_rb 6.1.0
+    // output for the same wire values: keys, strings, implicit parents,
+    // table/AoT ordering, BigDecimal and arbitrary-precision integer lexemes,
+    // Float#inspect floats and exact numbers in arrays/inline tables.
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/toml_parity/cases.json")).unwrap();
+    assert_eq!(fixture["toml_rb_version"], "6.1.0");
+    for case in fixture["cases"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap();
+        let wire = case["wire"].as_str().unwrap();
+        let expected = case["expected"].as_str().unwrap();
+        assert_eq!(wire_dump(wire), expected, "{id}");
+        let streamed = lutaml_rs::toml_rt::dump_to(wire, id, Vec::new()).unwrap();
+        assert_eq!(
+            String::from_utf8(streamed).unwrap(),
+            expected,
+            "{id} streamed"
+        );
+    }
+}
+
+struct CountingSink {
+    bytes: Vec<u8>,
+    writes: usize,
+}
+
+impl std::io::Write for CountingSink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.bytes.extend_from_slice(buf);
+        self.writes += 1;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct FailingSink;
+
+impl std::io::Write for FailingSink {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("disk full"))
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn toml_dump_to_streams_with_writer_byte_parity() {
+    let long_key_wire = format!("{{{:?}:1}}", "k".repeat(300));
+    let shapes = [
+        r##"{"title":"hi","count":3,"ratio":0.00001}"##,
+        r##"{"label":"hi","extra":{},"items":{"a":{"path":{"name":"A"}}}}"##,
+        r##"{"big":900719925474099312345678901234567890,"dec":0.15e1}"##,
+        r##"{"a":{"x":1,"b":{"y":2}},"items":[{"x":1},{"x":2}],"t":{"q":1}}"##,
+        long_key_wire.as_str(),
+    ];
+    for wire in shapes {
+        let expected = lutaml_rs::toml_rt::dump(wire, "TomlParity@default").unwrap();
+        let streamed = lutaml_rs::toml_rt::dump_to(wire, "TomlParity@default", Vec::new()).unwrap();
+        assert_eq!(String::from_utf8(streamed).unwrap(), expected, "{wire}");
+    }
+    // A large flat document streams in chunks to the sink before finish.
+    let mut wire = String::from("{");
+    for index in 0..2000 {
+        if index > 0 {
+            wire.push(',');
+        }
+        wire.push_str(&format!(
+            "\"key{index}\":\"value-{index}-padding-padding-padding\""
+        ));
+    }
+    wire.push('}');
+    let expected = lutaml_rs::toml_rt::dump(&wire, "TomlParity@default").unwrap();
+    let sink = lutaml_rs::toml_rt::dump_to(
+        &wire,
+        "TomlParity@default",
+        CountingSink {
+            bytes: Vec::new(),
+            writes: 0,
+        },
+    )
+    .unwrap();
+    assert_eq!(String::from_utf8(sink.bytes).unwrap(), expected);
+    assert!(
+        sink.writes > 1,
+        "expected incremental sink writes, got {}",
+        sink.writes
+    );
+    // Sink failures are reported as invalid-document output errors.
+    let error =
+        lutaml_rs::toml_rt::dump_to(r##"{"a":1}"##, "TomlParity@default", FailingSink).unwrap_err();
+    assert_eq!(
+        error.reason,
+        lutaml_rs::contracts::ErrorReason::InvalidDocument
+    );
+    assert!(
+        error.detail.as_deref().unwrap().contains("disk full"),
+        "{error:?}"
     );
 }

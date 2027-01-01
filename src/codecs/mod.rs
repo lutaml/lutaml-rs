@@ -794,9 +794,16 @@ fn emit_scalar_transform(
         BuiltinType::Decimal | BuiltinType::Rational => {
             if encode {
                 if flavor.toml() {
-                    // Ruby's TOML emitter has no BigDecimal serializer: the raw
-                    // BigDecimal reaches Teptris and raises "cannot dump BigDecimal".
-                    writeln!(out,"if ruby {{ return Err(failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", \"refused clause type.decimal.toml-emit: cannot dump BigDecimal\")); }}").unwrap();
+                    if matches!(base, BuiltinType::Rational) {
+                        // Ruby toml_rb raises "Cannot dump Rational to TOML":
+                        // Rational has no TOML scalar form.
+                        writeln!(out,"if ruby {{ return Err(failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", \"refused clause type.decimal.toml-emit: cannot dump Rational\")); }}").unwrap();
+                    } else {
+                        // Ruby toml_rb emits a finite BigDecimal#inspect lexeme
+                        // (0.15e1) verbatim and refuses non-finite specials with
+                        // "Cannot dump BigDecimal to TOML".
+                        writeln!(out,"if ruby {{ let text=v.as_str().ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", \"exact value requires string\"))?; let spelled=lutaml_rs::values::facets::ruby_bigdecimal_toml_lexeme(text).ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", \"refused clause type.decimal.toml-emit: cannot dump BigDecimal\"))?; v=serde_json::from_str::<Value>(&spelled).map_err(|e|failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", e))?; }}").unwrap();
+                    }
                 } else if flavor.lml() && matches!(a.collection, Collection::Scalar(_)) {
                     // Ruby's LML formatter emits BigDecimal#to_s unquoted (it is
                     // Numeric); lml_number_scalar keeps the leading-zero
@@ -1137,8 +1144,10 @@ impl JsonCodecEmitter for RustJsonEmitter {
 /// scalar transforms are shared, but Ruby's per-format serializers differ:
 /// JSON writes Symbol as `:name:`, BigDecimal as scientific `0.15e1`, and
 /// Float through json 3.3.2 `fpconv_dtoa`; YAML writes BigDecimal as fixed
-/// `to_s("F")`; TOML writes Boolean as the string `"true"` and refuses
-/// BigDecimal; LML writes Symbol as its bare name and Float via `Float#to_s`.
+/// `to_s("F")`; TOML writes Boolean as the string `"true"`, writes finite
+/// BigDecimal as its `BigDecimal#inspect` lexeme and refuses non-finite
+/// BigDecimal and Rational; LML writes Symbol as its bare name and Float via
+/// `Float#to_s`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
 enum KeyFlavor {
@@ -2818,6 +2827,12 @@ pub fn write_{name}_toml(model: &{name}) -> ContractResult<String> {{
     let wire = mapping::write_{name}_json_ruby(model).map_err(toml::toml_error)?;
     {projection}
     toml::dump(&wire, {id})
+}}
+#[allow(non_snake_case)]
+pub fn write_{name}_toml_to<W: std::io::Write>(model: &{name}, writer: W) -> ContractResult<W> {{
+    let wire = mapping::write_{name}_json_ruby(model).map_err(toml::toml_error)?;
+    {projection}
+    toml::dump_to(&wire, {id}, writer)
 }}
 "#
         )

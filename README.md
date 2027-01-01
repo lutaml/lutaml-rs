@@ -46,7 +46,9 @@ required for streaming). Single-document formats, wrapper-framed XML emission
 (not implemented by the streaming record writer) and uncompiled lanes
 refuse with named clauses (`stream.full-tree-required`,
 `stream.lane-unavailable`, `stream.xml.unsupported-root-content`,
-`stream.xml.wrapper-emit`). A plan-free XML event stream (`XmlEventReader`,
+`stream.xml.wrapper-emit`); TOML documents can still stream within one
+document through the teptris `Writer` (`toml_rt::dump_to` and generated
+`write_<Model>_toml_to`). A plan-free XML event stream (`XmlEventReader`,
 `visit_xml_events`, `XmlEventStats`) and per-run metrics (`XmlStreamMetrics`,
 `XmlWriteMetrics`) expose measurable hooks for host layers such as
 Metanorma::Document and MXG, and `stream-report --xml-file` profiles a real XML

@@ -489,7 +489,7 @@ num-rational = "=0.4.2"
 num-traits = "=0.2.19"
 moxml = "=0.1.19"
 leptris = "=1.10.41"
-teptris = "=0.4.12"
+teptris = "=0.4.13"
 yeptris = "=0.6.132"
 "#,
             serde_json::to_string(root.to_str().unwrap()).unwrap()

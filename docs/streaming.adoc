@@ -99,7 +99,12 @@ a record plan.
 `json`, `yaml`, `toml` and `hash` plans are single-document formats with no
 record boundary. Passing one to a streaming reader or writer refuses with
 `stream.full-tree-required`. Use the batch lane (`Executor::hydrate` /
-`Executor::emit` or the lane APIs).
+`Executor::emit` or the lane APIs). TOML documents can still be emitted
+incrementally within one document through the teptris `Writer`:
+`lutaml_rs::toml_rt::dump_to` and the generated `write_<Model>_toml_to`
+functions stream basic-document bytes and match `dump`/`write_<Model>_toml`
+byte-for-byte (documents with implicit-parent header removal buffer for that
+text pass first).
 
 === XML shapes that refuse
 

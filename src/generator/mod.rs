@@ -3071,7 +3071,7 @@ fn unions() {
 
 "##);
         std::fs::write(dir.join("src/lib.rs"), source).unwrap();
-        std::fs::write(dir.join("Cargo.toml"), format!("[package]\nname=\"integer-domain-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nlutaml-rs={{path={:?},default-features=false,features=[\"runtime\"]}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\",\"preserve_order\"]}}\n", std::path::Path::new(env!("CARGO_MANIFEST_DIR")).to_str().unwrap())).unwrap();
+        std::fs::write(dir.join("Cargo.toml"), format!("[package]\nname=\"integer-domain-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nlutaml-rs={{path={:?},default-features=false,features=[\"runtime\"]}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\",\"preserve_order\"]}}\nmoxml=\"=0.1.19\"\nleptris=\"=1.10.41\"\nteptris=\"=0.4.13\"\nyeptris=\"=0.6.132\"\n", std::path::Path::new(env!("CARGO_MANIFEST_DIR")).to_str().unwrap())).unwrap();
         let result = std::process::Command::new(env!("CARGO"))
             .args(["test", "--offline", "--manifest-path"])
             .arg(dir.join("Cargo.toml"))
