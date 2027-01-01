@@ -94,6 +94,8 @@ impl KvRow {
             render_empty: RenderNil::Omit,
             custom: None,
             value_map: None,
+            when_attribute: None,
+            unmatched: UnmatchedPolicy::Drop,
         }
     }
 
@@ -141,7 +143,7 @@ impl KvRow {
         match &mut self {
             Self::Scalar { default: slot, .. }
             | Self::Model { default: slot, .. }
-            | Self::ChildMap { default: slot, .. } => *slot = Some(default),
+            | Self::ChildMap { default: slot, .. } => *slot = Some(Box::new(default)),
             Self::Unmapped { .. } => {}
         }
         self
@@ -206,7 +208,7 @@ impl KvRow {
             }
             | Self::ChildMap {
                 value_map: slot, ..
-            } => *slot = Some(value_map),
+            } => *slot = Some(Box::new(value_map)),
             Self::Unmapped { .. } => {}
         }
         self
@@ -237,15 +239,15 @@ impl KvRow {
         self
     }
 
-    /// Attach `when_attribute` discriminator pairs (scalar and model rows).
-    /// An empty map leaves the row unpartitioned.
+    /// Attach `when_attribute` discriminator pairs (scalar, model and
+    /// child-map rows). An empty map leaves the row unpartitioned.
     pub fn with_when_attribute(mut self, pairs: BTreeMap<String, String>) -> Self {
         let pairs = (!pairs.is_empty()).then(|| Box::new(pairs));
         match &mut self {
-            Self::Scalar { when_attribute, .. } | Self::Model { when_attribute, .. } => {
-                *when_attribute = pairs
-            }
-            Self::ChildMap { .. } | Self::Unmapped { .. } => {}
+            Self::Scalar { when_attribute, .. }
+            | Self::Model { when_attribute, .. }
+            | Self::ChildMap { when_attribute, .. } => *when_attribute = pairs,
+            Self::Unmapped { .. } => {}
         }
         self
     }
@@ -253,8 +255,10 @@ impl KvRow {
     /// Attach the unclaimed-occurrence policy (`when_attribute` rows).
     pub fn with_unmatched_policy(mut self, policy: UnmatchedPolicy) -> Self {
         match &mut self {
-            Self::Scalar { unmatched, .. } | Self::Model { unmatched, .. } => *unmatched = policy,
-            Self::ChildMap { .. } | Self::Unmapped { .. } => {}
+            Self::Scalar { unmatched, .. }
+            | Self::Model { unmatched, .. }
+            | Self::ChildMap { unmatched, .. } => *unmatched = policy,
+            Self::Unmapped { .. } => {}
         }
         self
     }
