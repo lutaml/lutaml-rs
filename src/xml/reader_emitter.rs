@@ -1283,43 +1283,37 @@ pub(super) fn emit_reader(out: &mut String, p: &Plan) {
     let (id, name) = (q(&p.id), &p.name);
     let (g, cp, ca) = (gen(p.hooked), cxp(p.hooked), cxa(p.hooked));
     emit_hook_trait(out, p);
-    let attrs: String = p
-        .attrs
-        .iter()
-        .map(|a| {
-            format!(
-                "rt::AttrRule {{ to: {}, names: {}, ns: {} }}, ",
-                q(&a.member),
-                str_list(&a.names),
-                str_list(&a.accept)
-            )
-        })
-        .collect();
-    let elems: String = p
-        .elems
-        .iter()
-        .map(|e| {
-            let when = e
-                .when
-                .iter()
-                .map(|(name, value)| format!("({}, {})", q(name), q(value)))
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!(
-                "rt::ElemRule {{ to: {}, names: {}, ns: {}, unprefixed_ns: {}, collection: {}, nullable: {}, scalar: {}, cdata: {}, any_ns: {}, when: &[{when}], raise: {} }}, ",
-                q(&e.member),
-                str_list(&e.names),
-                str_list(&e.accept),
-                str_list(&e.unprefixed_accept),
-                e.collection || e.hooks.only,
-                nullable(&e.child),
-                is_scalar_child(&e.child),
-                e.cdata,
-                e.any_ns,
-                e.raise
-            )
-        })
-        .collect();
+    let mut attrs = String::new();
+    for a in &p.attrs {
+        attrs.push_str(&format!(
+            "rt::AttrRule {{ to: {}, names: {}, ns: {} }}, ",
+            q(&a.member),
+            str_list(&a.names),
+            str_list(&a.accept)
+        ));
+    }
+    let mut elems = String::new();
+    for e in &p.elems {
+        let when = e
+            .when
+            .iter()
+            .map(|(name, value)| format!("({}, {})", q(name), q(value)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        elems.push_str(&format!(
+            "rt::ElemRule {{ to: {}, names: {}, ns: {}, unprefixed_ns: {}, collection: {}, nullable: {}, scalar: {}, cdata: {}, any_ns: {}, when: &[{when}], raise: {} }}, ",
+            q(&e.member),
+            str_list(&e.names),
+            str_list(&e.accept),
+            str_list(&e.unprefixed_accept),
+            e.collection || e.hooks.only,
+            nullable(&e.child),
+            is_scalar_child(&e.child),
+            e.cdata,
+            e.any_ns,
+            e.raise
+        ));
+    }
     let content = p.content.as_ref().map_or("None".into(), |c| {
         format!(
             "Some(rt::ContentRule {{ to: {}, collection: {}, cdata: {} }})",

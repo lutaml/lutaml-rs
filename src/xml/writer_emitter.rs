@@ -46,45 +46,41 @@ pub(super) fn emit_writer(out: &mut String, p: &Plan) {
     } else {
         format!("Some({})", q(&p.writer_refusals.join("; ")))
     };
-    let attrs: String = attrs_w
-        .iter()
-        .map(|a| {
-            format!(
-                "rt::WAttr {{ to: {}, name: {}, ns: {}, nil: {}, empty: {} }}, ",
-                q(&a.member),
-                q(&a.names[0]),
-                ns_lit(&a.out),
-                a.nil.path(),
-                a.empty.path()
-            )
-        })
-        .collect();
-    let elems: String = elems_w
-        .iter()
-        .map(|e| {
-            let when = e
-                .when
-                .iter()
-                .map(|(name, value)| format!("({}, {})", q(name), q(value)))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let raw = match &e.child {
-                Child::Raw(XmlRawMode::Element) => "Some(rt::XmlRawMode::Element)",
-                Child::Raw(XmlRawMode::Content) => "Some(rt::XmlRawMode::Content)",
-                _ => "None",
-            };
-            format!(
-                "rt::WElem {{ to: {}, name: {}, ns: {}, collection: {}, cdata: {}, raw: {raw}, nil: {}, empty: {}, when: &[{when}] }}, ",
-                q(&e.member),
-                q(&e.names[0]),
-                ns_lit(&e.out),
-                e.collection,
-                e.cdata,
-                e.nil.path(),
-                e.empty.path()
-            )
-        })
-        .collect();
+    let mut attrs = String::new();
+    for a in &attrs_w {
+        attrs.push_str(&format!(
+            "rt::WAttr {{ to: {}, name: {}, ns: {}, nil: {}, empty: {} }}, ",
+            q(&a.member),
+            q(&a.names[0]),
+            ns_lit(&a.out),
+            a.nil.path(),
+            a.empty.path()
+        ));
+    }
+    let mut elems = String::new();
+    for e in &elems_w {
+        let when = e
+            .when
+            .iter()
+            .map(|(name, value)| format!("({}, {})", q(name), q(value)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let raw = match &e.child {
+            Child::Raw(XmlRawMode::Element) => "Some(rt::XmlRawMode::Element)",
+            Child::Raw(XmlRawMode::Content) => "Some(rt::XmlRawMode::Content)",
+            _ => "None",
+        };
+        elems.push_str(&format!(
+            "rt::WElem {{ to: {}, name: {}, ns: {}, collection: {}, cdata: {}, raw: {raw}, nil: {}, empty: {}, when: &[{when}] }}, ",
+            q(&e.member),
+            q(&e.names[0]),
+            ns_lit(&e.out),
+            e.collection,
+            e.cdata,
+            e.nil.path(),
+            e.empty.path()
+        ));
+    }
     let content = content_w.map_or("None".into(), |c| {
         format!(
             "Some(rt::WContent {{ to: {}, collection: {}, cdata: {} }})",
