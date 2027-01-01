@@ -496,6 +496,10 @@ yeptris = "=0.6.120"
         ),
     )
     .map_err(|e| e.to_string())?;
+    // Pin the generated consumer's dependency graph to the workspace lock so
+    // the offline YAML consumer build resolves the same engine crate versions
+    // that the workspace tests (the consumer Cargo.toml only narrows yeptris).
+    std::fs::write(dir.join("Cargo.lock"), include_str!("../../Cargo.lock")).unwrap();
     let output = std::process::Command::new(env!("CARGO"))
         .args(["test", "--offline", "--manifest-path"])
         .arg(dir.join("Cargo.toml"))

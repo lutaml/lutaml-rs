@@ -312,6 +312,49 @@ pub static HOST_PROTOCOL: RefusalClause = RefusalClause::new(
     "the host callback protocol version does not match or the reply is not part of the versioned contract",
 );
 
+// ---- Scalar value host boundaries (#220) ------------------------------------
+
+pub static TYPE_BOOLEAN_HOST_VALUE: RefusalClause = RefusalClause::new(
+    "type.boolean.host-value",
+    "Ruby Boolean.cast keeps values outside the truthy/falsey lexical sets as their original type; a typed Rust bool cannot hold them",
+);
+pub static TYPE_FLOAT_NON_FINITE: RefusalClause = RefusalClause::new(
+    "type.float.non-finite",
+    "Ruby Float::NAN and Float::INFINITY have no portable float wire form; non-finite YAML/TOML/XML scalars are refused by name",
+);
+pub static TYPE_STRING_HOST_OBJECT: RefusalClause = RefusalClause::new(
+    "type.string.host-object",
+    "arbitrary Ruby class objects reach String.cast through their Ruby to_s/inspect methods; only neutral wire values coerce portably",
+);
+pub static TYPE_SCALAR_STRUCTURED_PASSTHROUGH: RefusalClause = RefusalClause::new(
+    "type.scalar.structured-passthrough",
+    "Ruby native value types (String, Integer, Float, Symbol) keep structured Hash documents verbatim (lutaml#1114); typed Rust scalar fields refuse them",
+);
+pub static TYPE_SYMBOL_YAML_NATIVE: RefusalClause = RefusalClause::new(
+    "type.symbol.yaml-native",
+    "Ruby YAML emits a native Symbol scalar (:name); the portable YAML codec writes the JSON-wire :name: string spelling and reads native :name scalars",
+);
+pub static TYPE_HASH_XML_COMPLEX: RefusalClause = RefusalClause::new(
+    "type.hash.xml-complex",
+    "Ruby MappingHash attribute shapes, repeated-key arrays and a text-only hash root have no portable NeutralHash form; element text normalization is supported",
+);
+pub static TYPE_HASH_ROOT_TEXT: RefusalClause = RefusalClause::new(
+    "type.hash.root-text",
+    "a hash value whose Ruby text-node normalization is a bare String ({\"text\" => string}) has no typed NeutralHash form",
+);
+pub static TYPE_DECIMAL_TOML_EMIT: RefusalClause = RefusalClause::new(
+    "type.decimal.toml-emit",
+    "Ruby TOML's teptris emitter cannot dump BigDecimal; the generated TOML codec refuses decimal output by name",
+);
+pub static TYPE_INTEGER_TOML_BIGNUM: RefusalClause = RefusalClause::new(
+    "type.integer.toml-bignum",
+    "Ruby TOML's teptris emitter cannot dump Integers outside signed 64-bit; the generated TOML codec refuses them by name",
+);
+pub static TYPE_VALUE_RUBY_OVERRIDE: RefusalClause = RefusalClause::new(
+    "type.value.ruby-override",
+    "custom Ruby Value subclass cast/serialize/format-serializer overrides have no portable declaration; supply a trusted TypeBinding or declared base+facets",
+);
+
 pub static FORMAT_CUSTOM_ADAPTER: RefusalClause = RefusalClause::new(
     "format.custom-adapter",
     "custom format declaration has no bound adapter; register a CustomAdapter or a grammar lens",
@@ -446,6 +489,16 @@ pub static REFUSAL_CLAUSES: &[&RefusalClause] = &[
     &TYPE_UNINITIALIZED_CLASS_GUARD,
     &LIBRARY_NATIVE_BRIDGE,
     &HOST_PROTOCOL,
+    &TYPE_BOOLEAN_HOST_VALUE,
+    &TYPE_FLOAT_NON_FINITE,
+    &TYPE_STRING_HOST_OBJECT,
+    &TYPE_SCALAR_STRUCTURED_PASSTHROUGH,
+    &TYPE_SYMBOL_YAML_NATIVE,
+    &TYPE_HASH_XML_COMPLEX,
+    &TYPE_HASH_ROOT_TEXT,
+    &TYPE_DECIMAL_TOML_EMIT,
+    &TYPE_INTEGER_TOML_BIGNUM,
+    &TYPE_VALUE_RUBY_OVERRIDE,
     &FORMAT_CUSTOM_ADAPTER,
     &FORMAT_CUSTOM_ADAPTER_RUBY_HOST,
     &FORMAT_UNSUPPORTED,
@@ -1174,6 +1227,170 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         scope: "Ruby-host-only: Type::Reference resolves model instances through Lutaml::Model::Store and carries `ref: [model, key]` attribute metadata. LML v2 has no declarative reference attribute (the portable materializer refuses attribute-level reference) and the Rust contract exposes reference targets only as string key passthrough. Host bridge (#228): the host.reference callback contract resolves a reference key through an installed HostBridge and refuses unhandled calls with model.type-reference.",
         aliases: &["type.reference", "reference-type"],
     },
+    CapabilityEntry {
+        id: "type.boolean.host-value",
+        area: CapabilityArea::Model,
+        title: "Boolean non-truthy/falsey cast values",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&TYPE_BOOLEAN_HOST_VALUE),
+        evidence: &[
+            "src/values/facets.rs",
+            "src/codecs/mod.rs",
+            "src/xml/moxml_binding.rs",
+            "tests/scalar_parity.rs",
+            "tests/values.rs",
+        ],
+        scope: "Ruby-host-only (#220): Boolean.cast returns values outside the truthy/falsey lexical sets unchanged (for example \"2\", 2, [] or {}) and Boolean.serialize coerces any non-nil to true; the typed Rust bool holds only true/false and the generated codecs refuse such values with this clause.",
+        aliases: &["boolean-host", "type.boolean.host-value", "boolean-preserved-value"],
+    },
+    CapabilityEntry {
+        id: "type.float.non-finite",
+        area: CapabilityArea::Model,
+        title: "Non-finite float values",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&TYPE_FLOAT_NON_FINITE),
+        evidence: &[
+            "src/values/facets.rs",
+            "src/values/mod.rs",
+            "src/codecs/yaml.rs",
+            "src/codecs/toml.rs",
+            "src/xml/moxml_binding.rs",
+            "tests/scalar_parity.rs",
+            "tests/values.rs",
+        ],
+        scope: "Ruby-host-only (#220): Ruby Float holds NaN and Infinity (YAML .nan/.inf, TOML nan/inf, XML Infinity text) and its default JSON generator refuses them; PortableFloat is finite-only and the generated YAML/TOML/XML/JSON codecs and helpers refuse non-finite floats by name instead of coercing them.",
+        aliases: &["float-non-finite", "type.float.non-finite", "nan-infinity"],
+    },
+    CapabilityEntry {
+        id: "type.float.fpconv-digit-run",
+        area: CapabilityArea::Model,
+        title: "Ruby json fpconv float digit-run boundary",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/values/facets.rs",
+            "tests/scalar_parity.rs",
+            "tests/fixtures/scalar_parity_corpus.json",
+        ],
+        scope: "Supported with a named digit-run boundary (#220): Ruby json 3.3.2 fpconv_dtoa emits a 17-digit digit run for a small set of binary64 values (1e23 -> 9.999999999999999e+22, 1e126 -> 9.999999999999999e+125) whose shortest round-trip spelling differs; ruby_json_float emits the shortest spelling in the same fpconv layout window (fixed for -4 < decpt <= 15 or |exp| < 10, signed exponent without padding, .0 on integral fixed values) and both spellings parse to the same binary64. The yeptris engine JSON writer documents the same host digit-run boundary.",
+        aliases: &["fpconv-digit-run", "type.float.fpconv-digit-run", "float-digit-run"],
+    },
+    CapabilityEntry {
+        id: "type.string.host-object",
+        area: CapabilityArea::Model,
+        title: "Arbitrary Ruby object String.cast coercion",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&TYPE_STRING_HOST_OBJECT),
+        evidence: &[
+            "src/values/facets.rs",
+            "src/codecs/mod.rs",
+            "tests/scalar_parity.rs",
+            "tests/values.rs",
+        ],
+        scope: "Ruby-host-only (#220): neutral wire values (numbers, booleans, arrays, objects) coerce through Ruby's to_s/inspect spelling; an arbitrary Ruby user class supplies its own to_s and has no portable representation.",
+        aliases: &["string-host-object", "type.string.host-object", "object-to-s"],
+    },
+    CapabilityEntry {
+        id: "type.scalar.structured-passthrough",
+        area: CapabilityArea::Model,
+        title: "Ruby native scalar structured Hash pass-through",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&TYPE_SCALAR_STRUCTURED_PASSTHROUGH),
+        evidence: &[
+            "src/codecs/mod.rs",
+            "src/values/facets.rs",
+            "tests/scalar_parity.rs",
+        ],
+        scope: "Ruby-host-only (#220): Ruby native value types (String, Integer, Float, Symbol) keep a structured Hash document verbatim on the attribute (lutaml#1114) and output it unchanged; arrays on scalar attributes are stored as a collection value and fail validation with CollectionTrueMissingError. Typed Rust scalar fields refuse both with this clause / the scalar collection rejection.",
+        aliases: &["structured-passthrough", "type.scalar.structured-passthrough", "native-structured"],
+    },
+    CapabilityEntry {
+        id: "type.symbol.yaml-native",
+        area: CapabilityArea::Model,
+        title: "Native YAML Symbol scalar emission",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&TYPE_SYMBOL_YAML_NATIVE),
+        evidence: &[
+            "src/codecs/mod.rs",
+            "src/codecs/yaml_runtime.rs.txt",
+            "tests/scalar_parity.rs",
+        ],
+        scope: "Ruby-host-only (#220): Psych emits a Symbol object as a native :name scalar. The portable YAML codec reads Ruby :name scalars to the bare Symbol name but writes the JSON-wire :name: string spelling (quoted by the emitter), which round-trips to the same Symbol value.",
+        aliases: &["symbol-yaml", "type.symbol.yaml-native", "yaml-symbol"],
+    },
+    CapabilityEntry {
+        id: "type.hash.xml-complex",
+        area: CapabilityArea::Model,
+        title: "XML hash MappingHash complex shapes",
+        status: CapabilityStatus::Refused,
+        clause: Some(&TYPE_HASH_XML_COMPLEX),
+        evidence: &[
+            "src/xml/moxml_binding.rs",
+            "src/xml/emitter.rs",
+            "tests/scalar_parity.rs",
+        ],
+        scope: "Refused by name (#220): element text normalization is supported (leaf text -> string, empty element -> {}, nested elements -> objects, mixed text dropped beside elements); XML hash elements with attributes, repeated keys or a text-only root (Ruby's bare String value) refuse with this clause.",
+        aliases: &["hash-xml-complex", "type.hash.xml-complex", "mapping-hash"],
+    },
+    CapabilityEntry {
+        id: "type.hash.root-text",
+        area: CapabilityArea::Model,
+        title: "Root hash text-node normalization",
+        status: CapabilityStatus::Refused,
+        clause: Some(&TYPE_HASH_ROOT_TEXT),
+        evidence: &[
+            "src/values/facets.rs",
+            "src/codecs/mod.rs",
+            "tests/scalar_parity.rs",
+        ],
+        scope: "Refused by name (#220): nested objects shaped {\"text\" => string} normalize to the string like Ruby's Hash.cast; a root hash value that normalizes to a bare String cannot be held by the typed NeutralHash model and Ruby cannot serialize it back either, so the codec refuses it.",
+        aliases: &["hash-root-text", "type.hash.root-text", "text-node"],
+    },
+    CapabilityEntry {
+        id: "type.decimal.toml-emit",
+        area: CapabilityArea::Model,
+        title: "TOML BigDecimal emission refusal",
+        status: CapabilityStatus::Refused,
+        clause: Some(&TYPE_DECIMAL_TOML_EMIT),
+        evidence: &[
+            "src/codecs/mod.rs",
+            "src/codecs/toml.rs",
+            "tests/scalar_parity.rs",
+        ],
+        scope: "Refused by name (#220): Ruby's TOML teptris emitter has no BigDecimal serializer and raises cannot dump BigDecimal; the generated TOML codec refuses decimal output with the same message and this clause.",
+        aliases: &["decimal-toml-emit", "type.decimal.toml-emit", "toml-decimal"],
+    },
+    CapabilityEntry {
+        id: "type.integer.toml-bignum",
+        area: CapabilityArea::Model,
+        title: "TOML bignum emission refusal",
+        status: CapabilityStatus::Refused,
+        clause: Some(&TYPE_INTEGER_TOML_BIGNUM),
+        evidence: &[
+            "src/codecs/toml.rs",
+            "tests/scalar_parity.rs",
+        ],
+        scope: "Refused by name (#220): Ruby's TOML teptris emitter converts Integers through signed 64-bit and raises RangeError for larger values; the generated TOML codec refuses them by name.",
+        aliases: &["integer-toml-bignum", "type.integer.toml-bignum", "toml-bignum"],
+    },
+    CapabilityEntry {
+        id: "type.value.ruby-override",
+        area: CapabilityArea::Model,
+        title: "Ruby custom Value subclass overrides",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&TYPE_VALUE_RUBY_OVERRIDE),
+        evidence: &[
+            "src/generator/named_values.rs",
+            "src/generator/mod.rs",
+            "src/portable/mod.rs",
+            "src/contracts.rs",
+            "tests/scalar_parity.rs",
+            "tests/generator.rs",
+            "tests/portable.rs",
+        ],
+        scope: "Ruby-host-only (#220): arbitrary Ruby Value subclass cast/serialize overrides and register_format_type_serializer Procs have no portable declaration. A declared base plus facets realizes a generated newtype, and a trusted TypeBinding takes precedence and supplies the Rust type (with an optional xml: codec module); a custom class without a declaration or binding refuses as MissingTypeBinding.",
+        aliases: &["value-ruby-override", "type.value.ruby-override", "custom-value-override"],
+    },
 ];
 
 // ---- Format capability matrix -----------------------------------------------
@@ -1254,7 +1471,7 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
             "tests/fixtures/yaml_emit_options/cases.json",
             "tests/fixtures/yaml_emit_options/generate.rb",
         ],
-        scope: "YAML plan rows, the yeptris lane behind the `yaml` feature with Psych-compatible YAML 1.1 scalar resolution and Psych block-emitter bytes, raw YAML tree loading for LML and registry parsing; multi-document streams are supported by format.yamls. Ruby standard-adapter Psych representation options (indentation, line_width, canonical, header) are wired through yaml_options::YamlSerializeOptions: the Psych default layout uses the Psych-compatible block emitter, non-default indentation and line_width parse the Psych-styled document and re-emit it through yeptris EmitOptions (explicit_document_start(true) plus indent/line_width/LineWidth), and header prefixes the `%YAML 1.1` directive (yeptris has no version-directive option). canonical (Psych's libyaml canonical form differs from yeptris's fixed flow canonical form), line_width folded-block strings (any key or value longer than the width, where Psych selects its folded scalar style) and chomped explicit literal indentation indicators (Psych writes `|2-`, yeptris writes `|-2`) refuse with the named format.yaml.representation-options clause. Ruby-byte parity across the option matrix is recorded in tests/fixtures/yaml_emit_options and replayed by tests/yaml_emit_options.rs and the generated write_*_yaml_with_options entry point in tests/yaml.rs; host-local timestamp casting (Ruby host timezone; Rust canonicalizes naive timestamps as UTC) and non-finite float fields (.inf/-.inf/.nan versus the finite portable float contract) are recorded boundaries in tests/fixtures/format_options.",
+        scope: "YAML plan rows, the yeptris lane behind the `yaml` feature with Psych-compatible YAML 1.1 scalar resolution and Psych block-emitter bytes, raw YAML tree loading for LML and registry parsing; multi-document streams are supported by format.yamls. Ruby standard-adapter Psych representation options (indentation, line_width, canonical, header) are wired through yaml_options::YamlSerializeOptions: the Psych default layout uses the Psych-compatible block emitter, non-default indentation and line_width parse the Psych-styled document and re-emit it through yeptris EmitOptions (explicit_document_start(true) plus indent/line_width/LineWidth), and header prefixes the `%YAML 1.1` directive (yeptris has no version-directive option). canonical (Psych's libyaml canonical form differs from yeptris's fixed flow canonical form), line_width folded-block strings (any key or value longer than the width, where Psych selects its folded scalar style) and chomped explicit literal indentation indicators (Psych writes `|2-`, yeptris writes `|-2`) refuse with the named format.yaml.representation-options clause. Ruby-byte parity across the option matrix is recorded in tests/fixtures/yaml_emit_options and replayed by tests/yaml_emit_options.rs and the generated write_*_yaml_with_options entry point in tests/yaml.rs; host-local timestamp casting (Ruby host timezone; Rust canonicalizes naive timestamps as UTC) and non-finite float fields (.inf/-.inf/.nan versus the finite portable float contract; generated codecs and helpers refuse them with clause type.float.non-finite) are recorded boundaries in tests/fixtures/format_options.",
         aliases: &["yaml", "yml"],
     },
     CapabilityEntry {
@@ -1275,7 +1492,7 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
             "tests/format_options.rs",
             "tests/fixtures/format_options/cases.json",
         ],
-        scope: "TOML mapping rows, generated codecs and the teptris lane behind the `toml` feature with Ruby-style double-quoted strings, comment round-trip (dropped, like toml_rb), and an explicit datetime policy: native datetimes require a lexical binding on a datetime-typed field and refuse otherwise (Ruby casts them to Time/DateTime). TOML's no-null contract keeps null-valued shapes refused; Ruby teptris/tomlib/toml_rb adapter selection is probed through engine_probe and replaced by compile-time Cargo features (format.engine-selection), and Ruby TOML adapters accept and ignore option arguments (tests/fixtures/format_options).",
+        scope: "TOML mapping rows, generated codecs and the teptris lane behind the `toml` feature with Ruby-style double-quoted strings, comment round-trip (dropped, like toml_rb), and an explicit datetime policy: native datetimes require a lexical binding on a datetime-typed field and refuse otherwise (Ruby casts them to Time/DateTime). TOML's no-null contract keeps null-valued shapes refused; Ruby teptris/tomlib/toml_rb adapter selection is probed through engine_probe and replaced by compile-time Cargo features (format.engine-selection), and Ruby TOML adapters accept and ignore option arguments (tests/fixtures/format_options). Non-finite floats and BigDecimal/bignum outputs refuse with clauses type.float.non-finite, type.decimal.toml-emit and type.integer.toml-bignum.",
         aliases: &["toml"],
     },
     CapabilityEntry {

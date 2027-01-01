@@ -785,9 +785,10 @@ fn identifier_list_tokenization_matches_ruby() {
 fn ruby_native_cast_helpers_match_ruby() {
     use values::facets::{
         canonical_integer_text, decimal_f_spelling, ruby_bigdecimal_to_s, ruby_boolean_value,
-        ruby_decimal_value, ruby_float_to_s, ruby_hash_value, ruby_integer_cast,
-        ruby_integer_encode_text, ruby_json_text_value, ruby_string_to_f, ruby_symbol_name,
-        ruby_symbol_wire, ruby_to_s,
+        ruby_decimal_value, ruby_float_to_s, ruby_hash_normalize, ruby_hash_value,
+        ruby_integer_cast, ruby_integer_cast_result, ruby_integer_encode_text, ruby_integer_native,
+        ruby_json_float, ruby_json_text_value, ruby_string_to_f, ruby_symbol_name,
+        ruby_symbol_wire, ruby_to_s, ruby_valid_integer_domain,
     };
     // Ruby Type::Integer.cast
     assert_eq!(ruby_integer_cast("0123").as_deref(), Some("83"));
@@ -847,6 +848,55 @@ fn ruby_native_cast_helpers_match_ruby() {
     assert_eq!(ruby_json_text_value("123"), Some(serde_json::json!(123)));
     assert_eq!(ruby_json_text_value("true"), Some(serde_json::json!(true)));
     assert_eq!(ruby_json_text_value("abc"), None);
+
+    // #220: binary64 string casts, FloatDomainError, BigDecimal specials and
+    // underscores, String#to_f separators, Ruby JSON fpconv windows and
+    // text-node hash normalization.
+    assert_eq!(
+        ruby_integer_cast("9999999999999999999999999999999999999999").as_deref(),
+        Some("10000000000000000303786028427003666890752")
+    );
+    assert_eq!(
+        ruby_integer_cast("1e30").as_deref(),
+        Some("1000000000000000019884624838656")
+    );
+    assert!(ruby_integer_cast_result("1e400")
+        .unwrap_err()
+        .contains("FloatDomainError"));
+    assert_eq!(
+        ruby_integer_native(&serde_json::json!("1.23e2")).unwrap(),
+        Some("123".into())
+    );
+    assert_eq!(
+        ruby_valid_integer_domain(&serde_json::json!("-0"), false),
+        Ok(true)
+    );
+    assert!(ruby_valid_integer_domain(&serde_json::json!("1e400"), true)
+        .unwrap_err()
+        .contains("FloatDomainError"));
+    assert_eq!(decimal_f_spelling("NaN").as_deref(), Some("NaN"));
+    assert_eq!(decimal_f_spelling("+Infinity").as_deref(), Some("Infinity"));
+    assert_eq!(
+        decimal_f_spelling("-Infinity").as_deref(),
+        Some("-Infinity")
+    );
+    assert_eq!(ruby_bigdecimal_to_s("NaN").as_deref(), Some("NaN"));
+    assert_eq!(decimal_f_spelling("1_0.5").as_deref(), Some("10.5"));
+    assert_eq!(decimal_f_spelling("1_0").as_deref(), Some("10.0"));
+    assert_eq!(ruby_string_to_f("1_0.5"), 10.5);
+    assert_eq!(ruby_string_to_f("1e1_0"), 1e10);
+    assert_eq!(ruby_string_to_f("1e400"), f64::INFINITY);
+    assert_eq!(ruby_json_float(1e-5), "0.00001");
+    assert_eq!(ruby_json_float(1e20), "1e+20");
+    assert_eq!(ruby_json_float(1e23), "1e+23");
+    assert_eq!(
+        ruby_hash_normalize(&serde_json::json!({"a": {"text": "hi"}, "b": 1})),
+        serde_json::json!({"a": "hi", "b": 1})
+    );
+    assert_eq!(
+        ruby_hash_normalize(&serde_json::json!({"text": "hi"})),
+        serde_json::json!("hi")
+    );
 }
 
 /// #123: Ruby Token uses Unicode General_Category Letter/Number, not Rust's

@@ -78,6 +78,7 @@ pub(super) fn ns_lit(ns: &Ns) -> String {
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Kind {
     Str,
+    Symbol,
     Temporal,
     Clock,
     Bool,
@@ -91,6 +92,7 @@ impl Kind {
     fn path(&self) -> String {
         let n = match self {
             Self::Str => "Str",
+            Self::Symbol => "Symbol",
             Self::Temporal => "Temporal",
             Self::Clock => "Clock",
             Self::Bool => "Bool",
@@ -306,7 +308,6 @@ fn scalar_kind(
         Ok(match name {
             BuiltinType::String
             | BuiltinType::Token
-            | BuiltinType::Symbol
             | BuiltinType::Uri
             | BuiltinType::Email
             | BuiltinType::Hostname
@@ -336,6 +337,7 @@ fn scalar_kind(
             | BuiltinType::DateTimeWithTimezone => Kind::Temporal,
             BuiltinType::Time | BuiltinType::TimeWithoutDate => Kind::Clock,
             BuiltinType::Boolean => Kind::Bool,
+            BuiltinType::Symbol => Kind::Symbol,
             BuiltinType::Integer
             | BuiltinType::PositiveInteger
             | BuiltinType::NonNegativeInteger => Kind::Int,

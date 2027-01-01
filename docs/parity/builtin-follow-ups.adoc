@@ -107,11 +107,11 @@ Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records Unicode 
 [[numeric]]
 == Ruby native numeric casts
 
-Status:: Open
+Status:: Closed
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/124
 Feature IDs:: type.integer, type.positive-integer, type.non-negative-integer, type.decimal, type.float
 Done when:: Replay native numeric casts, bounds and format cases while preserving portable exact values.
-Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records native numeric casts, nil fallbacks and domain rejections for `type.integer`, `type.positive-integer`, `type.non-negative-integer`, `type.decimal` and `type.float`, replayed through the `builtin-parity` package in `tests/parity.rs`; `tests/values.rs` keeps portable-exact values unchanged. Remaining: collection-element native casts and non-JSON formats are not separately recorded.
+Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records native numeric casts, nil fallbacks and domain rejections for `type.integer`, `type.positive-integer`, `type.non-negative-integer`, `type.decimal` and `type.float`, replayed through the `builtin-parity` package in `tests/parity.rs`; `tests/values.rs` keeps portable-exact values unchanged. `tests/fixtures/scalar_parity_corpus.json` records Ruby native cast/serialize/`valid?` vectors (binary64 `Float(value).to_i` string casts, exact JSON integer literals, `FloatDomainError` on non-finite regex-matched strings, Rational spellings, BigDecimal `NaN`/`Infinity`, collection-element casts) and multi-format JSON/YAML/TOML/XML/LML cases, replayed by `tests/scalar_parity.rs` and the `scalar-parity` package in `tests/parity.rs`. Generated codecs match Ruby json 3.3.2 float formatting (`fpconv_dtoa`), Ruby `String#to_f`, format-specific BigDecimal spellings, TOML boolean string serialization and the named TOML decimal/bignum and non-finite float refusals. Promoted 2027-01-01.
 
 [[scalar]]
 == Ruby native scalar casts
@@ -120,16 +120,16 @@ Status:: Open
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/125
 Feature IDs:: type.boolean, type.hash, type.string, type.symbol, type.reference, type.hostname
 Done when:: Replay Ruby native coercion and serialization for these builtins, including hostname object-to-string coercion.
-Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records native coercion, fallback, JSON-text resolution and rejection cases for `type.boolean`, `type.hash`, `type.string`, `type.symbol` and `type.hostname`, replayed through the `builtin-parity` package in `tests/parity.rs`. `type.reference` is classified `ruby-host-only`: it resolves through Ruby `Model::Store` and has no declarative LML spelling. `type.hostname` is promoted to passing under #98 (lazy pattern-facet validation and Ruby oracle vectors verified in `tests/type_helpers_parity.rs`). Remaining: Ruby `to_s` for arbitrary classes and error-location boundaries.
+Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records native coercion, fallback, JSON-text resolution and rejection cases for `type.boolean`, `type.hash`, `type.string`, `type.symbol` and `type.hostname`, replayed through the `builtin-parity` package in `tests/parity.rs`. `tests/fixtures/scalar_parity_corpus.json` adds Ruby cast/serialize vectors, JSON `to_s`/`inspect` coercion, text-node hash normalization and JSON/YAML/TOML/XML/LML cases for `type.boolean`, `type.hash`, `type.string` and `type.symbol`, replayed by `tests/scalar_parity.rs` and the `scalar-parity` package in `tests/parity.rs`; those four rows are promoted under #98 with the Ruby-host boundaries (preserved non-boolean values, non-finite floats, native YAML Symbol spelling, structured Hash pass-through, XML MappingHash complex shapes) named by refusal clauses. `type.hostname` is promoted to passing under #98 (lazy pattern-facet validation and Ruby oracle vectors verified in `tests/type_helpers_parity.rs`). `type.reference` is classified `ruby-host-only`: it resolves through Ruby `Model::Store` and has no declarative LML spelling. Remaining: Ruby `to_s` for arbitrary classes and error-location boundaries.
 
 [[custom-values]]
 == Custom value type parity
 
-Status:: Open
+Status:: Closed
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/126
 Feature IDs:: type.value
 Done when:: Extend portable declarations or trusted bindings and replay supported custom values against the Ruby corpus.
-Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records Ruby ↔ Rust cases for facet-backed custom value types replayed through the `builtin-parity` package in `tests/parity.rs`; `tests/values.rs` and `tests/generator.rs` cover generated newtypes and trusted bindings. Remaining: arbitrary Ruby cast/serialize method overrides require a trusted binding.
+Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records Ruby ↔ Rust cases for facet-backed custom value types replayed through the `builtin-parity` package in `tests/parity.rs`; `tests/values.rs` and `tests/generator.rs` cover generated newtypes and trusted bindings. `tests/fixtures/scalar_parity_corpus.json` records Ruby's `export_bundle` refusal of a custom Value class without `value_declarations` (`unsupported_type`), the exported empty-facet `ShoutyString` and facet-backed `Slug` declarations, and the override cast/serialize behavior; `tests/scalar_parity.rs` verifies empty-facet declarations refuse as `MissingTypeBinding`, facet-backed declarations realize a newtype, and an explicit `TypeBinding` takes precedence. The arbitrary Ruby override boundary is named by clause `type.value.ruby-override`. Promoted 2027-01-01.
 
 [[string-facets]]
 == Runtime string facets

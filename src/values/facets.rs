@@ -18,7 +18,7 @@ use crate::values::lexical;
 use crate::values::{is_exact_decimal, is_exact_integer, render_decimal};
 use num_bigint::BigInt;
 use num_rational::BigRational;
-use num_traits::{One, Zero};
+use num_traits::{FromPrimitive, One, Zero};
 use regex::Regex;
 use std::cmp::Ordering;
 use std::str::FromStr;
@@ -584,6 +584,31 @@ pub fn parse_decimal_extended(text: &str) -> Option<BigRational> {
     if text.is_empty() {
         return None;
     }
+    // Ruby BigDecimal accepts single `_` separators between digits, a
+    // trailing `_` only at the end of an exponent-free integer mantissa
+    // (`1_` -> 1.0, but `1_.5` and `1_e2` are invalid).
+    fn digits(part: &str, allow_trailing: bool) -> Option<String> {
+        let bytes = part.as_bytes();
+        let mut out = String::with_capacity(part.len());
+        for (index, byte) in bytes.iter().enumerate() {
+            if *byte == b'_' {
+                let previous = index > 0 && bytes[index - 1].is_ascii_digit();
+                let next = if index + 1 == bytes.len() {
+                    allow_trailing
+                } else {
+                    bytes[index + 1].is_ascii_digit()
+                };
+                if !previous || !next {
+                    return None;
+                }
+            } else if byte.is_ascii_digit() {
+                out.push(*byte as char);
+            } else {
+                return None;
+            }
+        }
+        Some(out)
+    }
     let (negative, rest) = match text.as_bytes()[0] {
         b'-' => (true, &text[1..]),
         b'+' => (false, &text[1..]),
@@ -596,13 +621,11 @@ pub fn parse_decimal_extended(text: &str) -> Option<BigRational> {
                 Some(b'+') => (false, &exponent[1..]),
                 _ => (false, exponent),
             };
-            if exp_digits.is_empty() || !exp_digits.bytes().all(|b| b.is_ascii_digit()) {
+            let exp_clean = digits(exp_digits, false)?;
+            if exp_clean.is_empty() || exp_clean.len() > 6 {
                 return None;
             }
-            if exp_digits.len() > 6 {
-                return None;
-            }
-            let value = exp_digits.parse::<i64>().ok()?;
+            let value = exp_clean.parse::<i64>().ok()?;
             let signed = if exp_negative { -value } else { value };
             if signed.abs() > 100_000 {
                 return None;
@@ -615,11 +638,10 @@ pub fn parse_decimal_extended(text: &str) -> Option<BigRational> {
         Some((whole, fraction)) => (whole, fraction),
         None => (mantissa, ""),
     };
-    if (whole.is_empty() && fraction.is_empty())
-        || !whole.bytes().all(|b| b.is_ascii_digit())
-        || !fraction.bytes().all(|b| b.is_ascii_digit())
-        || (mantissa.contains('.') && whole.is_empty() && fraction.is_empty())
-    {
+    let has_exponent = rest.contains(['e', 'E']);
+    let whole = digits(whole, fraction.is_empty() && !has_exponent)?;
+    let fraction = digits(fraction, false)?;
+    if whole.is_empty() && fraction.is_empty() {
         return None;
     }
     let digits = format!("{whole}{fraction}");
@@ -642,11 +664,28 @@ pub fn parse_decimal_extended(text: &str) -> Option<BigRational> {
     Some(BigRational::new(numerator, denominator))
 }
 
+/// Ruby `BigDecimal` special values accepted by `BigDecimal(text)`:
+/// `NaN`, `Infinity` (also written `+Infinity`) and `-Infinity`.  Lowercase
+/// spellings, `Inf` and explicit precision suffixes are rejected by Ruby.
+fn ruby_decimal_special(text: &str) -> Option<&'static str> {
+    match text.trim() {
+        "NaN" => Some("NaN"),
+        "Infinity" | "+Infinity" => Some("Infinity"),
+        "-Infinity" => Some("-Infinity"),
+        _ => None,
+    }
+}
+
 /// Ruby `BigDecimal#to_s("F")` spelling: fixed notation with trailing fraction
 /// zeros removed but always at least one fraction digit (`0` -> `"0.0"`,
 /// `1.2300` -> `"1.23"`, `100.00` -> `"100.0"`, `-0.00` -> `"-0.0"`).
+/// Ruby's non-finite `BigDecimal` values keep their `#to_s` spelling
+/// (`NaN`, `Infinity`, `-Infinity`) in both `to_s` and `to_s("F")` forms.
 pub fn decimal_f_spelling(text: &str) -> Option<String> {
     let trimmed = text.trim();
+    if let Some(special) = ruby_decimal_special(trimmed) {
+        return Some(special.to_owned());
+    }
     let negative = trimmed.starts_with('-');
     let value = parse_decimal_extended(trimmed)?;
     if value.is_zero() {
@@ -666,6 +705,9 @@ pub fn decimal_f_spelling(text: &str) -> Option<String> {
 /// zero -> `"0.0"`/`"-0.0"`).
 pub fn ruby_bigdecimal_to_s(text: &str) -> Option<String> {
     let trimmed = text.trim();
+    if let Some(special) = ruby_decimal_special(trimmed) {
+        return Some(special.to_owned());
+    }
     let negative = trimmed.starts_with('-');
     let value = parse_decimal_extended(trimmed)?;
     if value.is_zero() {
@@ -718,93 +760,166 @@ pub fn ruby_float_to_s(value: f64) -> String {
     }
 }
 
-/// Ruby `String#to_f`: parse the leading numeric prefix, 0.0 when there is no
-/// numeric prefix (`"abc".to_f == 0.0`, `" 1.5 ".to_f == 1.5`). Underscores
-/// between digits are ignored (`"1_000.5".to_f == 1000.5`); an underscore not
-/// flanked by digits ends the prefix (`"1__0".to_f == 1.0`).
+/// Ruby `JSON.generate` float spelling (json 3.3.2 `fpconv_dtoa`): shortest
+/// round-trip digits laid out by the generator's `emit_digits` rules.
+///
+/// * Fixed integer form with `.0` when the decimal point sits past the digits
+///   and the scientific exponent is below 15 (`1e14` -> `100000000000000.0`).
+/// * Fixed fractional form when the decimal point is within six places left
+///   of the digits or the scientific exponent is below 10 (`1e-5` -> `0.00001`,
+///   `1e-8` -> `0.00000001`, `0.0001` -> `0.0001`).
+/// * Scientific otherwise, with an explicit sign and no zero padding
+///   (`1e+20`, `1.234567890123456e+15`, `1e-10`).
+///
+/// Non-finite values do not pass the JSON generator's finite check; this helper
+/// reports Ruby's `Float#to_s` spelling for them so callers can build a refusal.
+pub fn ruby_json_float(value: f64) -> String {
+    if !value.is_finite() {
+        return ruby_float_to_s(value);
+    }
+    let negative = value.is_sign_negative();
+    if value == 0.0 {
+        return if negative { "-0.0" } else { "0.0" }.into();
+    }
+    let abs = value.abs();
+    let sci = format!("{:e}", abs);
+    let (mantissa, exponent) = sci
+        .split_once('e')
+        .expect("LowerExp always emits an exponent");
+    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    let ndigits = digits.len() as i32;
+    let decpt: i32 = exponent.parse::<i32>().unwrap_or(0) + 1;
+    let k = decpt - ndigits;
+    let exp_abs = (k + ndigits - 1).abs();
+    let sign = if negative { "-" } else { "" };
+    let body = if k >= 0 && exp_abs < 15 {
+        format!("{digits}{}.0", "0".repeat(k as usize))
+    } else if k < 0 && (k > -7 || exp_abs < 10) {
+        if decpt <= 0 {
+            format!("0.{}{digits}", "0".repeat(decpt.unsigned_abs() as usize))
+        } else {
+            let split = decpt as usize;
+            format!("{}.{}", &digits[..split], &digits[split..])
+        }
+    } else {
+        let keep = (ndigits as usize).min(18 - usize::from(negative));
+        let kept = &digits[..keep];
+        let mut out = String::new();
+        out.push_str(&kept[..1]);
+        if keep > 1 {
+            out.push('.');
+            out.push_str(&kept[1..]);
+        }
+        out.push('e');
+        let e = decpt - 1;
+        out.push(if e < 0 { '-' } else { '+' });
+        out.push_str(&e.abs().to_string());
+        out
+    };
+    format!("{sign}{body}")
+}
+
+/// Ruby `String#to_f`: parse the leading numeric prefix of `text`
+/// (`"abc".to_f == 0.0`, `" 1.5 ".to_f == 1.5`, `"1e400".to_f == Infinity`).
+/// Ruby's `rb_cstr_to_dbl` skips leading ASCII whitespace, accepts `_`
+/// separators between digits (never doubled or trailing), reads `.` fractions
+/// and `e` exponents with the same separator rule, and stops at the first
+/// character outside the grammar (`"1,5".to_f == 1.0`).  Overflow yields
+/// `Infinity`, underflow `0.0`.
 pub fn ruby_string_to_f(text: &str) -> f64 {
-    let trimmed = text.trim_start();
-    let chars: Vec<char> = trimmed.chars().collect();
+    let bytes = text.as_bytes();
     let mut index = 0usize;
-    let mut cleaned = String::new();
-    if index < chars.len() && (chars[index] == '+' || chars[index] == '-') {
-        cleaned.push(chars[index]);
+    while index < bytes.len() && matches!(bytes[index], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
+    {
         index += 1;
     }
-    let mut digits_before = 0usize;
-    let consume_digits = |chars: &[char],
-                          index: &mut usize,
-                          cleaned: &mut String,
-                          allow_underscore: bool|
-     -> usize {
-        let mut count = 0usize;
-        while *index < chars.len() {
-            let c = chars[*index];
-            if c.is_ascii_digit() {
-                cleaned.push(c);
-                count += 1;
-                *index += 1;
-            } else if allow_underscore
-                && c == '_'
-                && count > 0
-                && *index + 1 < chars.len()
-                && chars[*index + 1].is_ascii_digit()
+    let mut out = String::new();
+    let negative = index < bytes.len() && bytes[index] == b'-';
+    if index < bytes.len() && matches!(bytes[index], b'+' | b'-') {
+        if negative {
+            out.push('-');
+        }
+        index += 1;
+    }
+    let mut digits = 0usize;
+    loop {
+        if index < bytes.len() && bytes[index].is_ascii_digit() {
+            out.push(bytes[index] as char);
+            digits += 1;
+            index += 1;
+        } else if index + 1 < bytes.len()
+            && bytes[index] == b'_'
+            && bytes[index + 1].is_ascii_digit()
+            && digits > 0
+        {
+            index += 1;
+        } else {
+            break;
+        }
+    }
+    if index < bytes.len() && bytes[index] == b'.' {
+        let mut probe = index + 1;
+        let mut fraction = String::new();
+        let mut fraction_digits = 0usize;
+        loop {
+            if probe < bytes.len() && bytes[probe].is_ascii_digit() {
+                fraction.push(bytes[probe] as char);
+                fraction_digits += 1;
+                probe += 1;
+            } else if probe + 1 < bytes.len()
+                && bytes[probe] == b'_'
+                && bytes[probe + 1].is_ascii_digit()
+                && fraction_digits > 0
             {
-                *index += 1;
+                probe += 1;
             } else {
                 break;
             }
         }
-        count
-    };
-    digits_before += consume_digits(&chars, &mut index, &mut cleaned, true);
-    let mut digits_after = 0usize;
-    if index < chars.len() && chars[index] == '.' {
-        cleaned.push('.');
-        index += 1;
-        digits_after = consume_digits(&chars, &mut index, &mut cleaned, true);
+        if fraction_digits > 0 {
+            out.push('.');
+            out.push_str(&fraction);
+            digits += fraction_digits;
+            index = probe;
+        }
     }
-    if digits_before == 0 && digits_after == 0 {
+    if digits == 0 {
         return 0.0;
     }
-    let sign_len = usize::from(cleaned.starts_with(['+', '-']));
-    if cleaned[sign_len..].starts_with('.') {
-        cleaned.insert(sign_len, '0');
-    }
-    if cleaned.ends_with('.') {
-        cleaned.push('0');
-    }
-    if index < chars.len() && (chars[index] == 'e' || chars[index] == 'E') {
-        let mut exp_index = index + 1;
-        let mut exp = String::new();
-        if exp_index < chars.len() && (chars[exp_index] == '+' || chars[exp_index] == '-') {
-            exp.push(chars[exp_index]);
-            exp_index += 1;
+    if index < bytes.len() && matches!(bytes[index], b'e' | b'E') {
+        let mut probe = index + 1;
+        let mut exponent = String::new();
+        if probe < bytes.len() && matches!(bytes[probe], b'+' | b'-') {
+            exponent.push(bytes[probe] as char);
+            probe += 1;
         }
-        let mut exp_digits = 0usize;
-        while exp_index < chars.len() {
-            let c = chars[exp_index];
-            if c.is_ascii_digit() {
-                exp.push(c);
-                exp_digits += 1;
-                exp_index += 1;
-            } else if c == '_'
-                && exp_digits > 0
-                && exp_index + 1 < chars.len()
-                && chars[exp_index + 1].is_ascii_digit()
+        let mut exponent_digits = 0usize;
+        loop {
+            if probe < bytes.len() && bytes[probe].is_ascii_digit() {
+                exponent.push(bytes[probe] as char);
+                exponent_digits += 1;
+                probe += 1;
+            } else if probe + 1 < bytes.len()
+                && bytes[probe] == b'_'
+                && bytes[probe + 1].is_ascii_digit()
+                && exponent_digits > 0
             {
-                exp_index += 1;
+                probe += 1;
             } else {
                 break;
             }
         }
-        if exp_digits > 0 {
-            // Keep the exponent only when it is part of a well-formed prefix.
-            cleaned.push('e');
-            cleaned.push_str(&exp);
+        if exponent_digits > 0 {
+            out.push('e');
+            out.push_str(&exponent);
         }
     }
-    cleaned.parse::<f64>().unwrap_or(0.0)
+    if out.starts_with('.') {
+        out.insert(0, '0');
+    } else if out.starts_with("-.") {
+        out.insert(1, '0');
+    }
+    out.parse::<f64>().unwrap_or(0.0)
 }
 
 /// Ruby `Integer` encoding of a stored exact integer string for a Ruby-native
@@ -826,11 +941,41 @@ pub fn ruby_json_text_value(text: &str) -> Option<serde_json::Value> {
     serde_json::from_str::<serde_json::Value>(text).ok()
 }
 
+/// Ruby `Type::Hash.cast` text-node normalization (`normalize_hash` /
+/// `normalize_value` in `type/hash.rb`): an object whose only key is `"text"`
+/// with a string value collapses to that string, recursively through nested
+/// hash values.  Arrays and every other shape pass through verbatim, and the
+/// `"elements"` unwrap belongs to XML `MappingHash` values on the XML lane.
+pub fn ruby_hash_normalize(value: &serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    fn normalize(value: &Value) -> Value {
+        match value {
+            Value::Object(map) => {
+                if map.len() == 1 {
+                    if let Some(Value::String(text)) = map.get("text") {
+                        return Value::String(text.clone());
+                    }
+                }
+                Value::Object(
+                    map.iter()
+                        .map(|(key, item)| (key.clone(), normalize(item)))
+                        .collect(),
+                )
+            }
+            other => other.clone(),
+        }
+    }
+    normalize(value)
+}
+
 /// Ruby `Array#to_h` / object normalization for the builtin `hash` value.
+/// Arrays convert through `Array#to_h` first; both shapes then run the Ruby
+/// text-node normalization (so `{"a" => {"text" => "hi"}}` becomes
+/// `{"a" => "hi"}` and a root `{"text" => "hi"}` becomes the String `"hi"`).
 pub fn ruby_hash_value(value: &serde_json::Value) -> Option<serde_json::Value> {
     use serde_json::Value;
-    match value {
-        Value::Object(_) => Some(value.clone()),
+    let hash = match value {
+        Value::Object(_) => value.clone(),
         Value::Array(items) => {
             let mut map = serde_json::Map::new();
             for item in items {
@@ -846,17 +991,24 @@ pub fn ruby_hash_value(value: &serde_json::Value) -> Option<serde_json::Value> {
                 };
                 map.insert(key, pair[1].clone());
             }
-            Some(Value::Object(map))
+            Value::Object(map)
         }
-        _ => None,
-    }
+        _ => return None,
+    };
+    Some(ruby_hash_normalize(&hash))
 }
 
 /// Ruby `Boolean.cast` for a scalar JSON value.  Values outside the
 /// truthy/falsey lexical sets stay their original type in Ruby and cannot be
-/// represented by a typed Rust `bool`, so they are reported as an error.
-pub fn ruby_boolean_value(value: &serde_json::Value) -> Result<bool, &'static str> {
+/// represented by a typed Rust `bool`, so they are reported as an error
+/// carrying the `type.boolean.host-value` boundary clause.
+pub fn ruby_boolean_value(value: &serde_json::Value) -> Result<bool, String> {
     use serde_json::Value;
+    let boundary = |detail: &str| {
+        format!(
+            "refused clause type.boolean.host-value: {detail}: Ruby Boolean.cast keeps the original value outside the truthy/falsey sets and a typed Rust bool cannot hold it"
+        )
+    };
     match value {
         Value::Bool(flag) => Ok(*flag),
         Value::String(text) => {
@@ -864,15 +1016,21 @@ pub fn ruby_boolean_value(value: &serde_json::Value) -> Result<bool, &'static st
             match lowered.as_str() {
                 "true" | "t" | "yes" | "y" | "1" => Ok(true),
                 "false" | "f" | "no" | "n" | "0" => Ok(false),
-                _ => Err("boolean lexical value is not representable in a typed Rust boolean"),
+                _ => Err(boundary("boolean lexical value is not truthy or falsey")),
             }
         }
-        Value::Number(number) => match number.to_string().as_str() {
-            "1" => Ok(true),
-            "0" => Ok(false),
-            _ => Err("boolean numeric value is not representable in a typed Rust boolean"),
-        },
-        _ => Err("boolean cast requires a scalar value"),
+        Value::Number(number) => {
+            let spelling = number.to_string();
+            if spelling.contains(['.', 'e', 'E']) {
+                return Err(boundary("non-integer numeric value"));
+            }
+            match canonical_integer_text(&spelling).as_deref() {
+                Some("1") => Ok(true),
+                Some("0") => Ok(false),
+                _ => Err(boundary("numeric value is not 0 or 1")),
+            }
+        }
+        _ => Err(boundary("boolean cast requires a scalar value")),
     }
 }
 
@@ -897,33 +1055,50 @@ pub fn ruby_symbol_wire(name: &str) -> String {
 }
 
 /// Ruby `Integer.cast` for a Ruby-native JSON value: booleans become 1/0,
-/// numbers truncate, and strings follow the Ruby grammar (octal leading zero,
-/// float/exponent spelling, whitespace, underscores).  Returns the canonical
-/// decimal spelling or `None` when Ruby's cast returns nil.
-pub fn ruby_integer_text(value: &serde_json::Value) -> Option<String> {
+/// JSON integer literals keep their exact arbitrary-precision value, JSON
+/// float/exponent literals truncate through binary64 (`Integer(Float)`), and
+/// strings follow Ruby's grammar (leading-zero octal, float/exponent spelling
+/// through `Float(value).to_i`, whitespace and underscores).  Returns the
+/// canonical decimal spelling or `None` when Ruby's cast returns nil.
+///
+/// A non-finite `Float(value).to_i` raises `FloatDomainError` in Ruby's
+/// regex-matched string branch (it is outside the `rescue StandardError`
+/// guard); that case returns `Err`.  A non-finite numeric JSON value is
+/// rescued to nil by Ruby's `Integer(value)` branch and returns `Ok(None)`.
+pub fn ruby_integer_native(value: &serde_json::Value) -> Result<Option<String>, String> {
     use serde_json::Value;
     match value {
-        Value::Bool(flag) => Some(if *flag { "1" } else { "0" }.into()),
+        Value::Bool(flag) => Ok(Some(if *flag { "1" } else { "0" }.into())),
         Value::Number(number) => {
             let text = number.to_string();
             if text.contains(['.', 'e', 'E']) {
-                let parsed: f64 = text.parse().ok()?;
+                let parsed: f64 = text
+                    .parse()
+                    .map_err(|_| format!("invalid integer number {text:?}"))?;
                 if !parsed.is_finite() {
-                    return None;
+                    return Ok(None);
                 }
-                Some((parsed.trunc() as i128).to_string())
+                Ok(BigInt::from_f64(parsed).map(|value| value.to_string()))
             } else {
-                Some(canonical_integer_text(&text)?)
+                Ok(canonical_integer_text(&text))
             }
         }
-        Value::String(text) => ruby_integer_cast(text),
-        _ => None,
+        Value::String(text) => ruby_integer_cast_result(text),
+        _ => Ok(None),
     }
 }
 
-/// Ruby `Integer(value, 10)`-style cast for a string.  Returns the canonical
-/// base-10 spelling or `None`.
-pub fn ruby_integer_cast(text: &str) -> Option<String> {
+/// `Option` wrapper of [`ruby_integer_native`]: `None` on both a Ruby nil cast
+/// and the `FloatDomainError` rejection.
+pub fn ruby_integer_text(value: &serde_json::Value) -> Option<String> {
+    ruby_integer_native(value).ok().flatten()
+}
+
+/// Ruby `Integer.cast` for a string, reporting the `FloatDomainError`
+/// rejection separately from a nil cast.  `"1e400"` matches Ruby's
+/// float/exponent regex, so `Float("1e400").to_i` raises instead of returning
+/// nil; invalid grammar (including `"0x10"`, `"1/3"`, `""`) casts to nil.
+pub fn ruby_integer_cast_result(text: &str) -> Result<Option<String>, String> {
     let is_octal = text.len() >= 2
         && text.starts_with('0')
         && text[1..].bytes().all(|b| (b'0'..=b'7').contains(&b));
@@ -932,16 +1107,39 @@ pub fn ruby_integer_cast(text: &str) -> Option<String> {
         for byte in text.bytes() {
             value = value * 8u8 + (byte - b'0');
         }
-        return Some(value.to_string());
+        return Ok(Some(value.to_string()));
     }
     if ruby_float_lexeme(text) {
-        let parsed: f64 = text.parse().ok()?;
+        let parsed: f64 = text
+            .parse()
+            .map_err(|_| format!("invalid integer lexical value {text:?}"))?;
         if !parsed.is_finite() {
-            return None;
+            return Err(format!(
+                "Ruby Integer.cast({text:?}) raises FloatDomainError: Float({text:?}) is non-finite"
+            ));
         }
-        return Some((parsed.trunc() as i128).to_string());
+        return Ok(BigInt::from_f64(parsed).map(|value| value.to_string()));
     }
-    canonical_integer_text(text)
+    Ok(canonical_integer_text(text))
+}
+
+/// Ruby `Integer(value, 10)`-style cast for a string.  Returns the canonical
+/// base-10 spelling or `None` when Ruby's cast returns nil or raises.
+pub fn ruby_integer_cast(text: &str) -> Option<String> {
+    ruby_integer_cast_result(text).ok().flatten()
+}
+
+/// Ruby `PositiveInteger.valid?` / `NonNegativeInteger.valid?`: cast the value
+/// (native JSON/string semantics), require a Ruby `Integer` cast result and
+/// check the domain bound.  `Err` mirrors the `FloatDomainError` raise.
+pub fn ruby_valid_integer_domain(
+    value: &serde_json::Value,
+    positive: bool,
+) -> Result<bool, String> {
+    Ok(match ruby_integer_native(value)? {
+        Some(text) => crate::values::integer_in_range(&text, positive),
+        None => false,
+    })
 }
 
 fn ruby_float_lexeme(text: &str) -> bool {
@@ -1016,20 +1214,33 @@ pub fn canonical_integer_text(text: &str) -> Option<String> {
 }
 
 /// Ruby `Float.cast`-compatible conversion of a Ruby-native JSON value to the
-/// canonical wire spelling.  Numbers keep their binary value; strings follow
-/// `String#to_f` (including the `abc` -> `0.0` fallback).
+/// canonical wire spelling.  A JSON integer literal arrives as Ruby `Integer`
+/// (`Integer#to_f`), so `-0` is Integer `0` and yields `0.0`, while the float
+/// literal `-0.0` keeps its sign; decimal/exponent literals and strings follow
+/// binary64 (`String#to_f`, including the `abc` -> `0.0` fallback).  Returns
+/// `None` when Ruby's cast yields a non-finite value, which has no portable
+/// float wire form.
 pub fn ruby_float_wire_value(value: &serde_json::Value) -> Option<String> {
     use serde_json::Value;
+    let finite = |parsed: f64| {
+        if parsed.is_finite() {
+            Some(crate::values::float_wire(parsed))
+        } else {
+            None
+        }
+    };
     match value {
         Value::Number(number) => {
-            let parsed: f64 = number.to_string().parse().ok()?;
-            if parsed.is_finite() {
-                Some(crate::values::float_wire(parsed))
-            } else {
-                None
+            let spelling = number.to_string();
+            if !spelling.contains(['.', 'e', 'E'])
+                && spelling.starts_with('-')
+                && spelling[1..].bytes().all(|b| b == b'0')
+            {
+                return Some("0.0".into());
             }
+            finite(spelling.parse().ok()?)
         }
-        Value::String(text) => Some(crate::values::float_wire(ruby_string_to_f(text))),
+        Value::String(text) => finite(ruby_string_to_f(text)),
         _ => None,
     }
 }
@@ -1073,7 +1284,9 @@ fn ruby_number_to_s(spelling: &str) -> String {
             .map(ruby_float_to_s)
             .unwrap_or_else(|_| spelling.to_owned())
     } else {
-        spelling.to_owned()
+        // Ruby's JSON parser reads an integer literal as Integer, so `-0`
+        // becomes 0 and prints as "0".
+        canonical_integer_text(spelling).unwrap_or_else(|| spelling.to_owned())
     }
 }
 
@@ -1856,13 +2069,40 @@ pub fn decimal_rational(text: &str) -> Option<BigRational> {
     parse_decimal_extended(text)
 }
 
-/// Parse a Ruby `BigDecimal`-style value from a Ruby-native JSON value: numbers
-/// use their JSON spelling; strings are parsed directly.  Returns the
-/// `BigDecimal#to_s("F")` spelling or `None` when the cast yields nil.
+/// Parse a Ruby `BigDecimal`-style value from a Ruby-native JSON value.
+/// Strings go through `BigDecimal(text)` directly (including its `NaN`,
+/// `Infinity` and `-Infinity` specials).  JSON numbers are already parsed as
+/// Ruby `Integer` or `Float`: an integer literal keeps its exact digits, while
+/// a fractional/exponent literal is a binary64 `Float`, so its `Float#to_s`
+/// spelling is what `BigDecimal(value.to_s)` reads (and overflow becomes
+/// `Infinity`/`-Infinity`).  Returns the `BigDecimal#to_s("F")` spelling or
+/// `None` when the cast yields nil.
 pub fn ruby_decimal_value(value: &serde_json::Value) -> Option<String> {
     use serde_json::Value;
     match value {
-        Value::Number(number) => ruby_decimal_plain(&number.to_string()),
+        Value::Number(number) => {
+            let text = number.to_string();
+            if text.contains(['.', 'e', 'E']) {
+                let parsed: f64 = text.parse().ok()?;
+                if parsed.is_nan() {
+                    return Some("NaN".into());
+                }
+                if parsed.is_infinite() {
+                    return Some(
+                        if parsed.is_sign_negative() {
+                            "-Infinity"
+                        } else {
+                            "Infinity"
+                        }
+                        .into(),
+                    );
+                }
+                ruby_decimal_plain(&ruby_float_to_s(parsed))
+            } else {
+                let canonical = canonical_integer_text(&text)?;
+                ruby_decimal_plain(&canonical)
+            }
+        }
         Value::String(text) => ruby_decimal_plain(text),
         _ => None,
     }

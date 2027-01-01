@@ -27,7 +27,7 @@ pub fn generate(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Sour
             ..Default::default()
         });
     }
-    let mut sources = RustJsonEmitter.generate_json_codecs(&projected, bindings)?;
+    let mut sources = RustJsonEmitter.generate_lml_codecs(&projected, bindings)?;
     let shared = sources
         .remove("json_codecs.rs")
         .expect("JSON key codec source")
@@ -466,6 +466,17 @@ fn lml_quote_scalar(text: &str) -> String {
 fn lml_number_scalar(text: &str, is_float: bool) -> String {
     if !is_float {
         return text.to_owned();
+    }
+    // Ruby's LML formatter expands Float#to_s exponent forms into plain
+    // decimals, but a BigDecimal#to_s spelling (always `0.<digits>e<point>`)
+    // is emitted verbatim because BigDecimal is Numeric and not Float.
+    // serde_json's arbitrary-precision scanner normalises an unsigned exponent
+    // to `e+N`; BigDecimal#to_s writes `eN` without the plus sign.
+    let unsigned = text.strip_prefix('-').unwrap_or(text);
+    if unsigned.starts_with("0.") {
+        if let Some((mantissa, exponent)) = text.split_once(['e', 'E']) {
+            return format!("{mantissa}e{}", exponent.strip_prefix('+').unwrap_or(exponent));
+        }
     }
     let Some((mantissa, exponent)) = text.split_once(['e', 'E']) else {
         return text.to_owned();

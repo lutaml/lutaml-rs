@@ -69,8 +69,11 @@ impl Where<'_> {
 
 // ------------------------------------------------------------------ reading
 
-/// The Ruby hash-element read shape: plain text, nested element-only content,
-/// or the complex shape (attributes, mixed content, repeated keys).
+/// The Ruby hash-element read shape after MappingHash text normalization:
+/// plain text (`<a>1</a>`), nested element content (`<a><b>1</b></a>`), an
+/// empty object (`<a/>` -> `{}`), or the complex shape this reader refuses
+/// (attributes, repeated keys and a text-only hash root whose Ruby shape is a
+/// bare String).
 pub enum HashNode {
     Text(String),
     Nested(Vec<(String, HashNode)>),
@@ -220,62 +223,80 @@ impl Doc {
         out
     }
 
-    /// Ruby's `map_element` onto a `hash` attribute: each child element's
-    /// local name is a key, its text a string value, and an element-only
-    /// child recurses. Attributes, mixed content and repeated keys are the
-    /// complex shape Ruby represents as arrays of text/attribute hashes and
-    /// this portable reader refuses.
+    /// Ruby's `map_element` onto a `hash` attribute after `Type::Hash.cast`
+    /// MappingHash text normalization: each child element's local name is a
+    /// key, its text a string value (`<a>1</a>` -> `"1"`, `<c>  </c>` ->
+    /// `"  "`), an empty child is `{}` (Ruby's empty MappingHash normalizes to
+    /// an empty object) and an element-only child recurses.  Mixed character
+    /// data beside child elements is dropped like Ruby's `normalize_hash`
+    /// (the `elements` wrapper wins over the `text` key).  Attributes, repeated
+    /// keys and a text-only hash root (Ruby stores a bare String, which a typed
+    /// NeutralHash cannot hold and Ruby cannot serialize back) are the complex
+    /// shape this reader refuses by name.
     pub fn element_hash_node(&self, ord: usize) -> HashNode {
-        match self.hash_children(ord, &self.rows[ord]) {
+        let row = &self.rows[ord];
+        if !row.attributes.is_empty() {
+            return HashNode::Complex;
+        }
+        let has_elements = row
+            .content
+            .iter()
+            .any(|k| matches!(k, ContentRow::Element(_)));
+        if !has_elements {
+            let has_text = row
+                .content
+                .iter()
+                .any(|k| matches!(k, ContentRow::Text(_) | ContentRow::CData(_)));
+            return if has_text {
+                HashNode::Complex
+            } else {
+                HashNode::Nested(Vec::new())
+            };
+        }
+        match self.hash_children(row) {
             Ok(entries) => HashNode::Nested(entries),
             Err(()) => HashNode::Complex,
         }
     }
 
-    fn hash_children(&self, ord: usize, row: &ElementRow) -> Result<Vec<(String, HashNode)>, ()> {
+    fn hash_children(&self, row: &ElementRow) -> Result<Vec<(String, HashNode)>, ()> {
         if !row.attributes.is_empty() {
             return Err(());
         }
         let mut entries: Vec<(String, HashNode)> = Vec::new();
-        let mut has_text = false;
         for kid in &row.content {
-            match kid {
-                ContentRow::Text(t) | ContentRow::CData(t) => {
-                    if !t.trim().is_empty() {
-                        has_text = true;
-                    }
-                }
-                ContentRow::Element(child) => {
-                    let crow = &self.rows[*child];
-                    if !crow.attributes.is_empty() {
-                        return Err(());
-                    }
-                    let key = crow.name.local.clone();
-                    if entries.iter().any(|(existing, _)| existing == &key) {
-                        return Err(());
-                    }
-                    let child_has_elements = crow
-                        .content
-                        .iter()
-                        .any(|k| matches!(k, ContentRow::Element(_)));
-                    let text = self.text_of(*child);
-                    let node = if child_has_elements {
-                        if !text.trim().is_empty() {
-                            return Err(());
-                        }
-                        HashNode::Nested(self.hash_children(*child, crow)?)
-                    } else {
-                        HashNode::Text(text)
-                    };
-                    entries.push((key, node));
-                }
-                _ => {}
+            let ContentRow::Element(child) = kid else {
+                // Ruby's normalize_hash returns the `elements` map when one is
+                // present, so mixed text beside child elements is dropped.
+                continue;
+            };
+            let crow = &self.rows[*child];
+            if !crow.attributes.is_empty() {
+                return Err(());
             }
+            let key = crow.name.local.clone();
+            if entries.iter().any(|(existing, _)| existing == &key) {
+                return Err(());
+            }
+            let child_has_elements = crow
+                .content
+                .iter()
+                .any(|k| matches!(k, ContentRow::Element(_)));
+            let node = if child_has_elements {
+                HashNode::Nested(self.hash_children(crow)?)
+            } else {
+                let has_text = crow
+                    .content
+                    .iter()
+                    .any(|k| matches!(k, ContentRow::Text(_) | ContentRow::CData(_)));
+                if has_text {
+                    HashNode::Text(self.text_of(*child))
+                } else {
+                    HashNode::Nested(Vec::new())
+                }
+            };
+            entries.push((key, node));
         }
-        if has_text {
-            return Err(());
-        }
-        let _ = ord;
         Ok(entries)
     }
 
@@ -796,6 +817,7 @@ pub fn scan(doc: &Doc, ord: usize, spec: &ModelSpec, loc: &str) -> ContractResul
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Str,
+    Symbol,
     Temporal,
     Clock,
     Bool,
@@ -804,8 +826,11 @@ pub enum Kind {
     Float,
 }
 
-/// Decodes XML text into the member type. `None` is nil: an empty value of any
-/// kind but `Str`.
+/// Decodes XML text into the member type through Ruby's type casts: an empty
+/// element is the empty string for `Str` (and `Float.cast("") == 0.0` for
+/// `Float`), while `Int`, `Decimal`, `Symbol` and `Temporal` cast nil; Ruby
+/// `Boolean.cast("")` returns the original empty String, which a typed Rust
+/// bool cannot hold and is refused with the boolean host-value clause.
 pub fn decode<T: DeserializeOwned>(
     _doc: &Doc,
     _ord: usize,
@@ -813,7 +838,6 @@ pub fn decode<T: DeserializeOwned>(
     text: &str,
     at: &Where<'_>,
 ) -> ContractResult<Option<T>> {
-    let t = text.trim();
     if matches!(kind, Kind::Temporal | Kind::Clock) {
         // Ruby Date/DateTime/Time casts rescue ArgumentError and return nil;
         // an invalid or empty element is therefore absent, not an error.
@@ -821,20 +845,41 @@ pub fn decode<T: DeserializeOwned>(
     }
     let value = match kind {
         Kind::Str => Value::String(text.into()),
-        _ if t.is_empty() => return Ok(None),
-        Kind::Bool => match t {
-            "true" | "1" => Value::Bool(true),
-            "false" | "0" => Value::Bool(false),
-            _ => return Err(at.fail(ErrorReason::InvalidDocument, "expected true, false, 1 or 0")),
-        },
-        Kind::Int => {
-            let digits = t.strip_prefix(['+', '-']).unwrap_or(t);
-            if digits.is_empty() || !digits.bytes().all(|c| c.is_ascii_digit()) {
-                return Err(at.fail(ErrorReason::InvalidDocument, "expected an exact integer"));
+        Kind::Bool => {
+            if text.is_empty() {
+                return Ok(None);
             }
-            Value::String(t.strip_prefix('+').unwrap_or(t).into())
+            match crate::values::facets::ruby_boolean_value(&Value::String(text.into())) {
+                Ok(flag) => Value::Bool(flag),
+                Err(detail) => return Err(at.fail(ErrorReason::InvalidDocument, detail)),
+            }
         }
-        Kind::Decimal | Kind::Float => Value::String(t.into()),
+        Kind::Int => match crate::values::facets::ruby_integer_cast_result(text) {
+            Ok(Some(canonical)) => Value::String(canonical),
+            Ok(None) => return Ok(None),
+            Err(detail) => return Err(at.fail(ErrorReason::InvalidDocument, detail)),
+        },
+        Kind::Decimal => {
+            match crate::values::facets::ruby_decimal_value(&Value::String(text.into())) {
+                Some(spelling) => Value::String(spelling),
+                None => return Ok(None),
+            }
+        }
+        Kind::Float => {
+            match crate::values::facets::ruby_float_wire_value(&Value::String(text.into())) {
+                Some(wire) => Value::String(wire),
+                None => {
+                    return Err(at.fail(
+                        ErrorReason::InvalidDocument,
+                        "refused clause type.float.non-finite: XML float text has no finite portable wire form",
+                    ))
+                }
+            }
+        }
+        Kind::Symbol => match crate::values::facets::ruby_symbol_name(text) {
+            Some(name) => Value::String(name),
+            None => return Ok(None),
+        },
         Kind::Temporal | Kind::Clock => unreachable!("temporal kinds returned above"),
     };
     serde_json::from_value(value)
@@ -1622,6 +1667,20 @@ pub fn encode<T: Serialize>(x: &T, kind: Kind, id: &str, member: &str) -> Contra
             .strip_suffix("+00:00")
             .map_or_else(|| s.clone(), |prefix| format!("{prefix}Z"))),
         (Kind::Clock | Kind::Str, Value::String(s)) => Ok(s),
+        (Kind::Symbol, Value::String(s)) => Ok(format!(":{s}:")),
+        (Kind::Decimal, Value::String(s)) => crate::values::facets::ruby_bigdecimal_to_s(&s)
+            .ok_or_else(|| bad("invalid decimal value")),
+        (Kind::Float, Value::String(s)) => {
+            let parsed: f64 = s
+                .parse()
+                .ok()
+                .filter(|value: &f64| value.is_finite())
+                .ok_or_else(|| bad("invalid float value"))?;
+            Ok(crate::values::facets::ruby_float_to_s(parsed))
+        }
+        (Kind::Int, Value::String(s)) => {
+            Ok(crate::values::facets::canonical_integer_text(&s).unwrap_or(s))
+        }
         (_, Value::String(s)) => Ok(s),
         (_, Value::Bool(b)) => Ok(b.to_string()),
         (_, Value::Number(n)) => Ok(n.to_string()),

@@ -181,10 +181,16 @@ fn put_path(v:&mut Value,path:&[&str],value:Value,id:&str)->ContractResult<()>{
 fn ruby_number(value: Value, floating: bool, encode: bool, id: &str, field: &str) -> ContractResult<Value> {
     let invalid = |location, detail| failure(ErrorReason::InvalidDocument, id, field, location, detail);
     if encode {
-        return value.as_str()
-            .and_then(|text| text.parse::<serde_json::Number>().ok())
-            .map(Value::Number)
-            .ok_or_else(|| invalid("/output", "invalid numeric value"));
+        let text = value.as_str().ok_or_else(|| invalid("/output", "invalid numeric value"))?;
+        if floating {
+            let float = text.parse::<f64>().ok().filter(|n| n.is_finite())
+                .ok_or_else(|| invalid("/output", "invalid float value"))?;
+            let spelled = lutaml_rs::values::facets::ruby_json_float(float);
+            return serde_json::from_str::<Value>(&spelled)
+                .map_err(|_| invalid("/output", "invalid float spelling"));
+        }
+        return serde_json::from_str::<Value>(text)
+            .map_err(|_| invalid("/output", "invalid numeric value"));
     }
     let Value::Number(number) = value else { return Ok(value) };
     let text = number.to_string();

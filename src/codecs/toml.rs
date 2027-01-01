@@ -257,9 +257,9 @@ fn from_toml(value: Toml, lexical: Option<&Toml>) -> Result<Value, &'static str>
     Ok(match value {
         Toml::String(s) => Value::String(s),
         Toml::Integer(n) => Value::Number(n.into()),
-        Toml::Float(n) => Value::Number(
-            serde_json::Number::from_f64(n).ok_or("non-finite TOML floats are unsupported")?,
-        ),
+        Toml::Float(n) => Value::Number(serde_json::Number::from_f64(n).ok_or(
+            "refused clause type.float.non-finite: non-finite TOML float has no portable wire form",
+        )?),
         Toml::Boolean(b) => Value::Bool(b),
         Toml::Datetime(datetime) => {
             let raw = lexical
@@ -310,7 +310,7 @@ fn to_toml(value: Value) -> Result<Toml, &'static str> {
                         .ok_or("TOML float is outside the finite f64 range")?,
                 )
             } else {
-                return Err("TOML integer is outside the signed 64-bit range");
+                return Err("refused clause type.integer.toml-bignum: TOML integer is outside the signed 64-bit range");
             }
         }
         Value::Bool(b) => Toml::Boolean(b),

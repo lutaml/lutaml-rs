@@ -180,6 +180,20 @@ fn capability_matrices_are_complete_and_lookup_by_alias_and_clause() {
         ("vformat.mapping-dsl", "vformat.mapping-dsl"),
         ("vobject.mapping-dsl", "vobject.mapping-dsl"),
         ("vcard.host-classes", "vcard.host-classes"),
+        ("boolean-host", "type.boolean.host-value"),
+        ("float-non-finite", "type.float.non-finite"),
+        ("object-to-s", "type.string.host-object"),
+        (
+            "structured-passthrough",
+            "type.scalar.structured-passthrough",
+        ),
+        ("fpconv-digit-run", "type.float.fpconv-digit-run"),
+        ("yaml-symbol", "type.symbol.yaml-native"),
+        ("mapping-hash", "type.hash.xml-complex"),
+        ("text-node", "type.hash.root-text"),
+        ("toml-decimal", "type.decimal.toml-emit"),
+        ("toml-bignum", "type.integer.toml-bignum"),
+        ("custom-value-override", "type.value.ruby-override"),
     ] {
         let entry = lookup(query).unwrap_or_else(|| panic!("lookup failed for {query}"));
         assert_eq!(entry.id, expected, "{query}");

@@ -9,7 +9,6 @@ export const OVERRIDES = {
   'person-scalar-duplicate-first-wins': { error: 'invalid_document', attribute: 'name' },
   'person-wrong-root': { error: 'invalid_document' },
   'person-wrong-namespace': { error: 'invalid_document' },
-  'person-bad-integer': { error: 'invalid_document', attribute: 'age' },
   'kennel-poly-unknown-kind': { error: 'unknown_discriminator' },
   // Ruby's LML export rejects a comment in ordered content; the native reader keeps it as a token.
   'para-comment-refused': {
