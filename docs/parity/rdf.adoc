@@ -189,8 +189,11 @@ A bundle with any `mappings.rdf` declaration generates `rdf_codecs.rs`
 Attribute values travel through the identity key-value projection used by the
 generated LML codecs, so Ruby scalar shapes, defaults and collection coercion
 match the Ruby transforms. Member models attach by their declared model type;
-cyclic member mappings are refused by name. `tests/rdf_codecs.rs` compiles and
-runs a generated consumer against the Ruby fixture bytes and graph shapes.
+cyclic member mappings are refused by name. Generated readers retain declared
+attributes only, matching Ruby's attribute build where Turtle's synthetic
+subject IRI `id` is ignored by a model that declares no `id` attribute.
+`tests/rdf_codecs.rs` compiles and runs a generated consumer against the Ruby
+fixture bytes and graph shapes.
 
 == Ruby-generated differential corpus
 

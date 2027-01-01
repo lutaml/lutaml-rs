@@ -7,6 +7,7 @@ use lutaml_rs::contracts::{
     RdfSubjectDeclaration, RDF_MAPPING_VERSION,
 };
 use lutaml_rs::json_options::JsonGeneratorOptions;
+use lutaml_rs::jsonld;
 use lutaml_rs::rdf::{
     self, Context, MemberRule, Namespace, PredicateRule, RdfHostBindings, RdfMapping, RdfModel,
     TermDefinition,
@@ -257,7 +258,7 @@ fn transform_model(name: &str) -> Option<RdfModel> {
     })
 }
 
-fn fixture_transform(fixture: &Value, name: &str) -> &Value {
+fn fixture_transform<'a>(fixture: &'a Value, name: &str) -> &'a Value {
     fixture["transforms"]
         .as_array()
         .unwrap()
@@ -399,14 +400,6 @@ fn case(
     value
 }
 
-fn with_selection(mut value: Value, selection: &[&str]) -> Value {
-    let object = value.as_object_mut().unwrap();
-    for key in selection {
-        object.remove(*key);
-    }
-    value
-}
-
 fn data_actual(data: Value) -> Value {
     json!({"data": data.clone(), "output": data})
 }
@@ -420,23 +413,7 @@ pub(super) fn cases() -> Vec<Value> {
     };
     let mut results = Vec::new();
     let mut record = |case: Value, actual: Value| {
-        let selected = with_selection(
-            case,
-            &[
-                "id",
-                "model_id",
-                "feature_id",
-                "feature_ids",
-                "format",
-                "comparison",
-                "wire_profile",
-                "data_profile",
-                "expected_data",
-                "expected_output",
-                "expected_error",
-            ],
-        );
-        results.push(case_result(&package, &selected, Some(&actual), None));
+        results.push(case_result(&package, &case, Some(&actual), None));
     };
 
     // JSON-LD and YAML-LD transforms; JSON-LD compares Ruby's exact bytes.

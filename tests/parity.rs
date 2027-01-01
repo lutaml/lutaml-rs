@@ -365,6 +365,21 @@ fn xml_comparison_resolves_names_and_preserves_text_order_and_whitespace() {
 // Default features do not include XML. Re-enter only this integration target with XML enabled;
 // generated consumers still use the shared rust-lml helper and its pinned dependencies.
 #[test]
+#[cfg(feature = "xml")]
+fn rdf_supplemental_corpus_cases_pass() {
+    let rows = parity_rdf::cases();
+    assert!(
+        rows.len() >= 40,
+        "expected the RDF fixture cases, got {}",
+        rows.len()
+    );
+    for row in &rows {
+        assert_eq!(row["status"], "passing", "RDF corpus case failed: {row}");
+        assert_eq!(row["executed"], true, "RDF corpus case skipped: {row}");
+    }
+}
+
+#[test]
 #[cfg(not(feature = "xml"))]
 fn replay_corpus() {
     for file in ["report.json", "summary.md"] {
