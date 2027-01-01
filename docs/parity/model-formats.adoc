@@ -184,9 +184,13 @@ Evidence: `src/lml/validate/mod.rs`, `src/portable/mod.rs`,
 |`supported`
 |—
 |DefaultBindings constants and PolymorphicBindings dynamic case tables are
-validated, matched by name and refused when malformed or unused.
-Evidence: `src/portable/bindings.rs`, `src/portable/mod.rs`,
-`tests/portable.rs`, `tests/capability_parity.rs`.
+validated, matched by name and refused when malformed or unused;
+ExecutableDefaultBindings, EvolutionBindings and SerializationHookBindings
+provide the host-callback contracts for callable defaults, executable
+evolution bodies and named serialization hooks, refusing by clause when
+unbound.
+Evidence: `src/portable/bindings.rs`, `src/portable/host.rs`,
+`src/portable/mod.rs`, `tests/portable.rs`, `tests/capability_parity.rs`.
 
 |`model.registers`
 |`supported`
@@ -208,10 +212,16 @@ Evidence: `src/lml/validate/graph.rs`, `src/lml/mod.rs`,
 |`partial`
 |—
 |XML sequence/choice compositor declarations validate and lower into ordered
-XML plan rows; full Ruby Sequence reconstruction and positional enforcement
-remain open.
+XML plan rows; generated XML codecs record child element order and enforce
+Ruby's positional sequence rules (IncorrectSequenceError messages, optional
+members, zero-minimum collections and nested choice bounds) against Ruby
+baseline fixtures. Plan-graph/executor positional validation and
+composite-sequence writing remain open.
 Evidence: `src/contracts.rs`, `src/lml/validate/mapping.rs`,
-`src/portable/plan.rs`, `tests/lml.rs`.
+`src/portable/plan.rs`, `src/xml/reader_emitter.rs`,
+`src/xml/moxml_binding.rs`, `tests/lml.rs`, `tests/sequence_parity.rs`,
+`tests/fixtures/sequence_parity/bundle.json`,
+`tests/fixtures/sequence_parity/cases.json`.
 
 |`model.ordered-content`
 |`supported`
@@ -229,10 +239,11 @@ Evidence: `src/lml/validate/mod.rs`, `src/lml/mod.rs`,
 |`partial`
 |—
 |Absent actions, explicit null vs absent, the Ruby render policy matrix
-(omit/as_nil/as_empty/as_blank with key-value, TOML and XML validation rules),
-default provenance, whole-value custom value types and union member selection
-are represented; XML union rows and plan-graph unions remain open under
-model.union.
+(omit/as_nil/as_empty/as_blank with key-value, TOML and XML validation rules,
+including the XML nil-slot as_empty refusal), default provenance, whole-value
+custom value types and union member selection are represented; the YAML and
+TOML generated codecs replay the Ruby render-policy corpus. XML compiled plan
+rows and plan-graph unions remain open under model.union.
 Evidence: `src/contracts.rs`, `src/plan/mod.rs`, `src/portable/plan.rs`,
 `src/codecs/mod.rs`, `tests/plan_executor.rs`, `tests/portable.rs`,
 `tests/render_policy_matrix.rs`, `tests/value_policy.rs`.
@@ -243,8 +254,11 @@ Evidence: `src/contracts.rs`, `src/plan/mod.rs`, `src/portable/plan.rs`,
 |Hook names travel without bodies; every declared directional hook slot refuses
 by key and name until the consumer installs it. Nested hooked models carry the
 aggregate hook context in generated JSON (`JsonHooks`) and XML (`XmlHooks`)
-codecs; hook bodies remain consumer/Ruby host code.
-Evidence: `src/contracts.rs`, `src/portable/bindings.rs`, `src/plan/mod.rs`,
+codecs; hook bodies remain consumer/Ruby host code. SerializationHookBindings
+is the host-callback table for portable hook execution and refuses an unbound
+hook with clause model.custom-method.
+Evidence: `src/contracts.rs`, `src/portable/bindings.rs`,
+`src/portable/host.rs`, `src/plan/mod.rs`,
 `src/codecs/mod.rs`, `src/xml/emitter.rs`, `tests/portable.rs`,
 `tests/lml.rs`, `tests/json.rs`, `tests/xml_hooks.rs`,
 `tests/fixtures/nested_hooks_bundle.json`,
@@ -281,13 +295,16 @@ Evidence: `src/portable/mod.rs`, `src/portable/plan.rs`, `src/host.rs`,
 |`model.executable-default`
 |Ruby-host-only: Proc, lambda and delegated defaults execute Ruby code and have
 no declarative form (Ruby's v2 exporter refuses them as `lambda_default`).
-Supply constants through DefaultBindings (`model.bindings`). Host bridge
-(#228): an absent Set plan row with no static default consults a registered
-executable-default callback; unhandled calls refuse with
+Supply constants through DefaultBindings (`model.bindings`), or resolve
+callable defaults before validation with ExecutableDefaultBindings; an
+unresolved proc/lambda default refuses by clause model.executable-default. Host
+bridge (#228): an absent Set plan row with no static default consults a
+registered executable-default callback; unhandled calls refuse with
 `model.executable-default`.
 Evidence: `src/lml/validate/defaults.rs`, `src/lml/validate/mod.rs`,
-`src/portable/bindings.rs`, `src/host.rs`, `src/executor/hydrate.rs`,
-`tests/capability_parity.rs`, `tests/host_bridge.rs`.
+`src/portable/bindings.rs`, `src/portable/host.rs`, `src/host.rs`,
+`src/executor/hydrate.rs`, `tests/capability_parity.rs`, `tests/portable.rs`,
+`tests/host_bridge.rs`.
 
 |`model.custom-method`
 |`ruby-host-only`
@@ -297,10 +314,14 @@ and refuse by name; only declared `custom` hook names travel in the portable
 contract (see model.serialization-hooks). Host bridge (#228): the KV plan
 executor dispatches declared hook slots through an installed HostBridge with a
 direction-aware gate; without a handler the hook refuses with
-`model.custom-method`, and XML custom-method rows stay host-refused.
+`model.custom-method`, and XML custom-method rows stay host-refused. Generated
+JSON/XML codecs install bodies through their generated hook traits; portable
+hook execution uses the SerializationHookBindings host-callback table, and an
+unbound hook refuses with clause model.custom-method.
 Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`,
-`src/host.rs`, `src/plan/mod.rs`, `src/executor/hydrate.rs`,
-`src/executor/emit.rs`, `tests/capability_parity.rs`, `tests/host_bridge.rs`.
+`src/portable/host.rs`, `src/host.rs`, `src/plan/mod.rs`,
+`src/executor/hydrate.rs`, `src/executor/emit.rs`, `tests/capability_parity.rs`,
+`tests/portable.rs`, `tests/host_bridge.rs`.
 
 |`model.value-transformer`
 |`ruby-host-only`
@@ -321,9 +342,16 @@ Evidence: `src/lml/validate/mod.rs`, `src/lml/validate/mapping.rs`,
 |—
 |Declarative union type declarations select the first conforming scalar or
 model member in declared order; JSON/YAML/TOML/LML model codecs serialize and
-deserialize union values.
+deserialize union values, and generated XML codecs select scalar or model
+members on element rules (model key coverage, widest fallback and
+nil-on-no-match for scalar fields) against Ruby baseline fixtures. XML compiled
+plan rows, plan-graph unions, XML attribute-position unions and collection nil
+items remain open.
 Evidence: `src/lml/validate/defaults.rs`, `src/generator/mod.rs`,
-`src/codecs/mod.rs`, `tests/parity.rs`.
+`src/codecs/mod.rs`, `src/xml/reader_emitter.rs`, `src/xml/writer_emitter.rs`,
+`src/xml/moxml_binding.rs`, `tests/parity.rs`, `tests/union_parity.rs`,
+`tests/fixtures/union_parity/bundle.json`,
+`tests/fixtures/union_parity/cases.json`.
 
 |`model.consolidation`
 |`refused`
@@ -402,14 +430,16 @@ Evidence: `src/lml/validate/mapping.rs`, `src/portable/plan.rs`,
 |Ruby's v2 exporter resolves from/to value_map declarations into a rule
 `render` policy (nil/empty/default); the portable KV plan and generated JSON
 codecs execute that policy and match Ruby baseline cases. Static `value_map`
-from/to tables also execute on KV plan rows, and runtime override requests
-refuse with the named `kv.runtime_value_map_override` clause. A raw rule-level
-`value_map` key is not part of Ruby's v2 contract and refuses with
-`model.value-map` (a complete from/to map makes Ruby's v2 exporter raise
-KeyError).
+from/to tables also execute on KV plan rows. Runtime state overrides use the
+trusted RuntimeValueMapOverrides table on the Executor during hydration
+(nil/empty/omitted actions, matched to Ruby's from_hash options); without the
+table a runtime override refuses with the named
+`kv.runtime_value_map_override` clause. A raw rule-level `value_map` key is
+not part of Ruby's v2 contract and refuses with `model.value-map` (a complete
+from/to map makes Ruby's v2 exporter raise KeyError).
 Evidence: `src/contracts.rs`, `src/plan/mod.rs`, `src/portable/plan.rs`,
-`src/executor/hydrate.rs`, `src/executor/emit.rs`, `src/codecs/mod.rs`,
-`tests/portable.rs`, `tests/json.rs`,
+`src/executor/mod.rs`, `src/executor/hydrate.rs`, `src/executor/emit.rs`,
+`src/codecs/mod.rs`, `tests/portable.rs`, `tests/json.rs`,
 `tests/fixtures/render_policy_bundle.json`.
 
 |`model.inheritance-merge`
@@ -433,20 +463,25 @@ hash values, wire_drop), evolution chains and the PortableRuntime
 evolve/evolve_json path execute and match Ruby baseline cases; the caller's
 source document is never mutated. Executable `wire_merge with:` blocks and
 `detect_version` blocks are Ruby-host-only and refuse by name (see
-model.evolution-executable).
+model.evolution-executable), or execute through EvolutionBindings host
+callbacks (`evolve_json_with_bindings`).
 Evidence: `src/contracts.rs`, `src/lml/validate/mod.rs`,
 `src/lml/validate/graph.rs`, `src/portable/evolution.rs`,
-`src/portable/plan.rs`, `tests/portable.rs`,
+`src/portable/host.rs`, `src/portable/plan.rs`, `tests/portable.rs`,
 `tests/fixtures/evolution_bundle.json`, `tests/fixtures/evolution_cases.json`.
 
 |`model.evolution-executable`
 |`ruby-host-only`
 |`model.evolution-executable`
 |Ruby-host-only: `wire_merge with:` blocks and `detect_version` blocks execute
-Ruby code; declare static wire steps instead. Host bridge (#228): the
+Ruby code; declare static wire steps instead, or supply host callbacks through
+EvolutionBindings (wire_merge keyed by target model and destination key,
+detect_version resolving an omitted source model). An unbound executable step
+refuses with clause model.evolution-executable. Host bridge (#228): the
 `host.evolution-hook` callback contract dispatches executable evolution steps.
-Evidence: `src/lml/validate/mod.rs`, `src/host.rs`,
-`tests/capability_parity.rs`, `tests/host_bridge.rs`.
+Evidence: `src/lml/validate/mod.rs`, `src/portable/evolution.rs`,
+`src/portable/host.rs`, `src/portable/plan.rs`, `src/host.rs`,
+`tests/capability_parity.rs`, `tests/host_bridge.rs`, `tests/portable.rs`.
 
 |`model.validation-framework`
 |`partial`

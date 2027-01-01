@@ -1,0 +1,634 @@
+{
+  "lml_bundle": 1,
+  "roots": [
+    "SequenceParity::ChoiceDoc@default",
+    "SequenceParity::Doc@default"
+  ],
+  "models": {
+    "SequenceParity::ChoiceDoc@default": {
+      "lml": 2,
+      "model": "SequenceParity::ChoiceDoc",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "title",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": true,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "a",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "b",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "xml": {
+          "root": {
+            "element": "ChoiceDoc"
+          },
+          "sequence": [
+            {
+              "kind": "sequence",
+              "members": [
+                {
+                  "kind": "element",
+                  "name": [
+                    "title"
+                  ],
+                  "to": "title",
+                  "render": {
+                    "nil": "omit",
+                    "empty": "omit",
+                    "default": false
+                  },
+                  "namespace": {
+                    "mode": "inherit"
+                  }
+                },
+                {
+                  "kind": "choice",
+                  "min": 0,
+                  "max": 1,
+                  "members": [
+                    {
+                      "kind": "element",
+                      "name": [
+                        "a"
+                      ],
+                      "to": "a",
+                      "render": {
+                        "nil": "omit",
+                        "empty": "omit",
+                        "default": false
+                      },
+                      "namespace": {
+                        "mode": "inherit"
+                      }
+                    },
+                    {
+                      "kind": "element",
+                      "name": [
+                        "b"
+                      ],
+                      "to": "b",
+                      "render": {
+                        "nil": "omit",
+                        "empty": "omit",
+                        "default": false
+                      },
+                      "namespace": {
+                        "mode": "inherit"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "rules": [
+            {
+              "kind": "element",
+              "name": [
+                "title"
+              ],
+              "to": "title",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              },
+              "namespace": {
+                "mode": "inherit"
+              }
+            },
+            {
+              "kind": "element",
+              "name": [
+                "a"
+              ],
+              "to": "a",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              },
+              "namespace": {
+                "mode": "inherit"
+              }
+            },
+            {
+              "kind": "element",
+              "name": [
+                "b"
+              ],
+              "to": "b",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              },
+              "namespace": {
+                "mode": "inherit"
+              }
+            }
+          ],
+          "namespace": {
+            "mode": "inherit"
+          }
+        },
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "title"
+              ],
+              "to": "title",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "a"
+              ],
+              "to": "a",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "b"
+              ],
+              "to": "b",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "yaml": {
+          "rules": [
+            {
+              "key": [
+                "title"
+              ],
+              "to": "title",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "a"
+              ],
+              "to": "a",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "b"
+              ],
+              "to": "b",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "toml": {
+          "rules": [
+            {
+              "key": [
+                "title"
+              ],
+              "to": "title",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "a"
+              ],
+              "to": "a",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "b"
+              ],
+              "to": "b",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    "SequenceParity::Doc@default": {
+      "lml": 2,
+      "model": "SequenceParity::Doc",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "title",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": true,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "note",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "items",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "meta",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "xml": {
+          "root": {
+            "element": "Doc"
+          },
+          "sequence": [
+            {
+              "kind": "sequence",
+              "members": [
+                {
+                  "kind": "element",
+                  "name": [
+                    "title"
+                  ],
+                  "to": "title",
+                  "render": {
+                    "nil": "omit",
+                    "empty": "omit",
+                    "default": false
+                  },
+                  "namespace": {
+                    "mode": "inherit"
+                  }
+                },
+                {
+                  "kind": "element",
+                  "name": [
+                    "note"
+                  ],
+                  "to": "note",
+                  "render": {
+                    "nil": "omit",
+                    "empty": "omit",
+                    "default": false
+                  },
+                  "namespace": {
+                    "mode": "inherit"
+                  }
+                },
+                {
+                  "kind": "element",
+                  "name": [
+                    "items"
+                  ],
+                  "to": "items",
+                  "render": {
+                    "nil": "omit",
+                    "empty": "omit",
+                    "default": false
+                  },
+                  "namespace": {
+                    "mode": "inherit"
+                  }
+                },
+                {
+                  "kind": "element",
+                  "name": [
+                    "meta"
+                  ],
+                  "to": "meta",
+                  "render": {
+                    "nil": "omit",
+                    "empty": "omit",
+                    "default": false
+                  },
+                  "namespace": {
+                    "mode": "inherit"
+                  }
+                }
+              ]
+            }
+          ],
+          "rules": [
+            {
+              "kind": "element",
+              "name": [
+                "title"
+              ],
+              "to": "title",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              },
+              "namespace": {
+                "mode": "inherit"
+              }
+            },
+            {
+              "kind": "element",
+              "name": [
+                "note"
+              ],
+              "to": "note",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              },
+              "namespace": {
+                "mode": "inherit"
+              }
+            },
+            {
+              "kind": "element",
+              "name": [
+                "items"
+              ],
+              "to": "items",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              },
+              "namespace": {
+                "mode": "inherit"
+              }
+            },
+            {
+              "kind": "element",
+              "name": [
+                "meta"
+              ],
+              "to": "meta",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              },
+              "namespace": {
+                "mode": "inherit"
+              }
+            }
+          ],
+          "namespace": {
+            "mode": "inherit"
+          }
+        },
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "title"
+              ],
+              "to": "title",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "note"
+              ],
+              "to": "note",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "items"
+              ],
+              "to": "items",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "meta"
+              ],
+              "to": "meta",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "yaml": {
+          "rules": [
+            {
+              "key": [
+                "title"
+              ],
+              "to": "title",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "note"
+              ],
+              "to": "note",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "items"
+              ],
+              "to": "items",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "meta"
+              ],
+              "to": "meta",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        },
+        "toml": {
+          "rules": [
+            {
+              "key": [
+                "title"
+              ],
+              "to": "title",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "note"
+              ],
+              "to": "note",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "items"
+              ],
+              "to": "items",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            },
+            {
+              "key": [
+                "meta"
+              ],
+              "to": "meta",
+              "render": {
+                "nil": "omit",
+                "empty": "omit",
+                "default": false
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "value_types": {},
+  "capabilities": [
+    "json",
+    "toml",
+    "xml",
+    "yaml"
+  ]
+}

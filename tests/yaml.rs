@@ -120,3 +120,97 @@ fn sorts_ties_and_missing_last() {
     )
     .unwrap();
 }
+
+/// Generated YAML codec replay of the Ruby render-policy corpus
+/// (`tests/fixtures/render_policy_parity/cases.json`): Psych output matches
+/// Ruby's bytes for the nil, empty and value policy matrix.
+#[test]
+fn generated_yaml_codecs_match_ruby_render_policy_cases() {
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/render_policy_bundle.json")).unwrap();
+    let snapshot = load(&serde_json::to_vec(&schema).unwrap(), InputFormat::Json).unwrap();
+    let artifacts = Artifacts::generate(&snapshot).unwrap();
+    let cases = include_str!("fixtures/render_policy_parity/cases.json");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dir = root.join("target/generated-yaml-render-policy");
+    let src = dir.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    for name in [
+        "models.rs",
+        "parg_bindings.rs",
+        "json_codecs.rs",
+        "yaml_codecs.rs",
+    ] {
+        if let Some(contents) = artifacts.files.get(name) {
+            std::fs::write(src.join(name), contents).unwrap();
+        }
+    }
+    let tests = format!(
+        r##"
+const CASES: &str = {:?};
+#[test]
+fn render_policy_cases_match_ruby() {{
+    use yaml_codecs::*;
+    let cases: serde_json::Value = serde_json::from_str(CASES).unwrap();
+    for case in cases["cases"].as_array().unwrap() {{
+        let id = case["id"].as_str().unwrap();
+        let input = case["yaml_input"].as_str().unwrap();
+        let model = read_ParityRender_yaml(input).unwrap_or_else(|e| panic!("{{id}}: {{e}}"));
+        let out = write_ParityRender_yaml(&model).unwrap();
+        assert_eq!(out, input, "{{id}}: {{out:?}}");
+        let json_model = json_codecs::read_ParityRender_json_ruby(case["input"].as_str().unwrap())
+            .unwrap_or_else(|e| panic!("{{id}} json: {{e}}"));
+        let out = write_ParityRender_yaml(&json_model).unwrap();
+        assert_eq!(out, case["yaml"].as_str().unwrap(), "{{id}} json->yaml: {{out:?}}");
+    }}
+}}
+"##,
+        cases
+    );
+    std::fs::write(
+        src.join("lib.rs"),
+        format!(
+            "pub use lutaml_rs::{{contracts, json_options, values}};\npub mod models;\npub mod json_codecs;\npub mod yaml_codecs;\n{tests}"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        format!(
+            r#"[package]
+name = "generated-yaml-render-policy"
+version = "0.0.0"
+edition = "2021"
+[workspace]
+[dependencies]
+lutaml-rs = {{ path = {}, default-features = false, features = ["xml"] }}
+serde = {{ version = "1.0", features = ["derive"] }}
+serde_json = {{ version = "1.0", features = ["arbitrary_precision", "preserve_order"] }}
+num-bigint = "=0.4.6"
+num-rational = "=0.4.2"
+num-traits = "=0.2.19"
+moxml = "=0.1.19"
+leptris = "=1.10.22"
+yeptris = "=0.6.120"
+teptris = "=0.4.7"
+"#,
+            serde_json::to_string(root.to_str().unwrap()).unwrap()
+        ),
+    )
+    .unwrap();
+    let output = std::process::Command::new(env!("CARGO"))
+        .args(["test", "--offline", "--manifest-path"])
+        .arg(dir.join("Cargo.toml"))
+        .args(["--", "--nocapture", "--test-threads=1"])
+        .env("CARGO_BUILD_JOBS", "1")
+        .env("CARGO_TARGET_DIR", root.join("target/xml-consumer-build"))
+        .output()
+        .unwrap();
+    let log = [output.stdout.as_slice(), output.stderr.as_slice()].concat();
+    std::fs::write(dir.join("test-output.log"), &log).unwrap();
+    assert!(
+        output.status.success(),
+        "yaml render-policy consumer failed:\n{}",
+        String::from_utf8_lossy(&log)
+    );
+}

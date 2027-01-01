@@ -417,6 +417,33 @@ fn rule_declares_when_attribute(rule: &XmlRule) -> bool {
             .is_some_and(|members| members.iter().any(rule_declares_when_attribute))
 }
 
+/// Ruby's XML mapping validator refuses `render_nil: :as_empty` (the
+/// `render_empty: :as_empty` spelling lowers to the natural empty policy and
+/// is accepted). The LML v2 names travel unchanged, so the nil slot's
+/// `as_empty` refuses with the Ruby message.
+fn check_xml_render(
+    id: &str,
+    attribute: &str,
+    render: Option<&RenderPolicy>,
+) -> ContractResult<()> {
+    use crate::contracts::RenderAction as A;
+    let Some(policy) = render else {
+        return Ok(());
+    };
+    let as_empty = matches!(&policy.nil, A::AsEmpty)
+        || matches!(&policy.nil, A::Other(name) if name == "as_empty" || name == "empty");
+    if as_empty {
+        return Err(failure(
+            ErrorReason::UnsupportedMapping,
+            Some(id),
+            Some(attribute),
+            "/mappings",
+            ":as_empty is not supported for XML mappings. Use :as_blank instead to create blank XML elements.",
+        ));
+    }
+    Ok(())
+}
+
 fn compile_xml_rules(
     id: &str,
     model: &ModelDocument,
@@ -524,6 +551,7 @@ fn compile_xml_rules(
             });
             continue;
         }
+        check_xml_render(id, &attribute.name, rule.render.as_ref())?;
         let collection = !matches!(attribute.collection, Collection::Scalar(_));
         if is_attribute {
             if rule_declares_when_attribute(rule) {
@@ -1650,6 +1678,37 @@ impl PortableRuntime {
             input,
         )?;
         self.hydrate(PlanFormat::Json, target_model_id, &evolved)
+    }
+
+    /// Evolve a JSON wire document with host callbacks for the executable
+    /// evolution bodies (`detect_version`, `wire_merge with:`) and emit the
+    /// target model as JSON. Passing `from_model_id` as `None` asks the
+    /// bound `detect_version` callback for the source model.
+    pub fn evolve_json_with_bindings(
+        &self,
+        target_model_id: &str,
+        from_model_id: Option<&str>,
+        input: &str,
+        bindings: &crate::portable::host::EvolutionBindings,
+    ) -> ContractResult<String> {
+        let value = DocValue::parse_json(input).map_err(|error| {
+            failure(
+                ErrorReason::InvalidDocument,
+                Some(target_model_id),
+                None,
+                "/input",
+                error.to_string(),
+            )
+        })?;
+        let evolved = evolution::evolve_value_with_bindings(
+            self.declaration.bundle(),
+            target_model_id,
+            from_model_id,
+            &value,
+            bindings,
+        )?;
+        let document = self.hydrate(PlanFormat::Json, target_model_id, &evolved)?;
+        self.emit_json(&document)
     }
 
     /// Evolve a JSON wire document and emit the target model as JSON.

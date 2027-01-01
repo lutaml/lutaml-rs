@@ -235,3 +235,87 @@ fn sorts_ties_and_missing_last() {
         &TypeBindings::new(),
     );
 }
+
+/// Generated TOML codec replay of the Ruby render-policy corpus
+/// (`tests/fixtures/render_policy_parity/cases.json`): the same ParityRender
+/// model's TOML mapping resolves to nil-omitting policies, so absent and nil
+/// values render nothing and empty strings follow `render_empty: :as_empty`.
+#[test]
+fn generated_toml_codecs_match_ruby_render_policy_cases() {
+    let bundle = include_str!("fixtures/render_policy_bundle.json");
+    let cases = include_str!("fixtures/render_policy_parity/cases.json");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let snapshot = lutaml_rs::lml::load(bundle.as_bytes(), lutaml_rs::InputFormat::Json).unwrap();
+    let artifacts =
+        lutaml_rs::artifacts::Artifacts::generate_with(&snapshot, &TypeBindings::new()).unwrap();
+    let dir = root.join("target/toml-render-policy-consumer");
+    let src = dir.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    for name in [
+        "models.rs",
+        "parg_bindings.rs",
+        "json_codecs.rs",
+        "toml_codecs.rs",
+    ] {
+        if let Some(contents) = artifacts.files.get(name) {
+            std::fs::write(src.join(name), contents).unwrap();
+        }
+    }
+    let tests = format!(
+        r##"
+const CASES: &str = {:?};
+#[cfg(test)]
+mod tests {{
+    use super::CASES;
+    use super::toml_codecs::*;
+    use serde_json::Value;
+    #[test]
+    fn render_policy_cases_match_ruby() {{
+        let cases: Value = serde_json::from_str(CASES).unwrap();
+        for case in cases["cases"].as_array().unwrap() {{
+            let id = case["id"].as_str().unwrap();
+            let input = case["toml_input"].as_str().unwrap();
+            let model = read_ParityRender_toml(input).unwrap_or_else(|e| panic!("{{id}}: {{e}}"));
+            let out = write_ParityRender_toml(&model).unwrap();
+            assert_eq!(out, case["toml"].as_str().unwrap(), "{{id}}: {{out:?}}");
+            let json_model = super::json_codecs::read_ParityRender_json_ruby(case["input"].as_str().unwrap())
+                .unwrap_or_else(|e| panic!("{{id}} json: {{e}}"));
+            let out = write_ParityRender_toml(&json_model).unwrap();
+            assert_eq!(out, case["toml"].as_str().unwrap(), "{{id}} json->toml: {{out:?}}");
+        }}
+    }}
+}}
+"##,
+        cases
+    );
+    std::fs::write(
+        src.join("lib.rs"),
+        format!(
+            "pub use lutaml_rs::{{contracts, json_options, values}};\npub mod models;\npub mod json_codecs;\npub mod toml_codecs;\n{tests}"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        format!(
+            "[package]\nname=\"toml-render-policy-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[workspace]\n[dependencies]\nlutaml-rs={{path={}, default-features=false, features=[\"toml\"]}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\",\"preserve_order\"]}}\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\nmoxml=\"=0.1.19\"\nleptris=\"=1.10.22\"\nyeptris=\"=0.6.120\"\nteptris=\"=0.4.7\"\n",
+            serde_json::to_string(root.to_str().unwrap()).unwrap()
+        ),
+    )
+    .unwrap();
+    let output = std::process::Command::new(env!("CARGO"))
+        .args(["test", "--offline", "--manifest-path"])
+        .arg(dir.join("Cargo.toml"))
+        .args(["--", "--nocapture", "--test-threads=1"])
+        .env("CARGO_BUILD_JOBS", "1")
+        .env("CARGO_TARGET_DIR", root.join("target/xml-consumer-build"))
+        .output()
+        .unwrap();
+    let log = [output.stdout.as_slice(), output.stderr.as_slice()].concat();
+    std::fs::write(dir.join("test-output.log"), &log).unwrap();
+    assert!(
+        output.status.success(),
+        "toml render-policy consumer failed:\n{}",
+        String::from_utf8_lossy(&log)
+    );
+}

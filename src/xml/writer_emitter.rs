@@ -1,7 +1,7 @@
 //! Per-model XML writer generation. Typed values are encoded by generated
 //! code; `rt::assemble` places them (attributes first, then ordered tokens or
 //! mapping order) and never regroups or silently drops a mapped value.
-use super::reader_emitter::{ns_lit, q, Child, Plan, Pol};
+use super::reader_emitter::{ns_lit, q, Child, Plan, Pol, UnionKind};
 use std::fmt::Write;
 
 const EL: &str = "rt::moxml::document::ElementSpec";
@@ -135,6 +135,23 @@ pub(super) fn emit_writer(out: &mut String, p: &Plan) {
                 "rt::Item::Child(rt::hash_element(&WS_{name}.elems[{i}], &x.pairs().iter().map(|(k, v)| (k.clone(), v.ruby_to_s())).collect::<Vec<_>>()))"
             ),
             Child::Model(n) => format!("rt::Item::Child(write_{n}_el(x, {nm}, {ns}, None{ca})?)"),
+            Child::Union(union) => {
+                let mut arms = String::new();
+                for (index, member) in union.members.iter().enumerate() {
+                    let value = match member.kind {
+                        UnionKind::String => format!("{}::Case{index}(v) => rt::Item::Text(v.clone()),", union.union),
+                        UnionKind::Integer | UnionKind::Decimal => format!("{}::Case{index}(v) => rt::Item::Text(v.as_str().to_owned()),", union.union),
+                        UnionKind::Float => format!("{}::Case{index}(v) => rt::Item::Text(v.to_wire()),", union.union),
+                        UnionKind::Boolean => format!("{}::Case{index}(v) => rt::Item::Text(if *v {{ \"true\" }} else {{ \"false\" }}.to_owned()),", union.union),
+                        UnionKind::Model => {
+                            let (target, _) = member.model.as_ref().expect("model member names");
+                            format!("{}::Case{index}(v) => rt::Item::Child(write_{target}_el(v, {nm}, {ns}, None{ca})?),", union.union)
+                        }
+                    };
+                    arms += &value;
+                }
+                format!("match x {{ {arms} }}")
+            }
             Child::Poly { .. } => {
                 format!("rt::Item::Child(write_{name}_{i}_poly(x, {nm}, {ns}{ca})?)")
             }

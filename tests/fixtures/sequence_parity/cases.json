@@ -1,0 +1,91 @@
+{
+  "source": "Ruby baseline sequence positional-order probe (sequence_spec shapes)",
+  "ruby_commit": "e8da9859c01dfe0634dd925493380293795aa9e3",
+  "cases": [
+    {
+      "id": "ok-full",
+      "model": "SequenceParity::Doc@default",
+      "xml": "<Doc><title>t</title><note>n</note><items>i1</items><items>i2</items><meta>m</meta></Doc>",
+      "status": "ok",
+      "expected_output": "<Doc><title>t</title><note>n</note><items>i1</items><items>i2</items><meta>m</meta></Doc>",
+      "check_output": true
+    },
+    {
+      "id": "optional-skip",
+      "model": "SequenceParity::Doc@default",
+      "xml": "<Doc><title>t</title><meta>m</meta></Doc>",
+      "status": "ok",
+      "expected_output": "<Doc><title>t</title><meta>m</meta></Doc>",
+      "check_output": true
+    },
+    {
+      "id": "optional-skip-items",
+      "model": "SequenceParity::Doc@default",
+      "xml": "<Doc><title>t</title><items>i</items><meta>m</meta></Doc>",
+      "status": "ok",
+      "expected_output": "<Doc><title>t</title><items>i</items><meta>m</meta></Doc>",
+      "check_output": true
+    },
+    {
+      "id": "out-of-order",
+      "model": "SequenceParity::Doc@default",
+      "xml": "<Doc><meta>m</meta><title>t</title></Doc>",
+      "status": "error",
+      "error_class": "Lutaml::Model::ValidationError",
+      "error": "Element `meta` does not match the expected sequence order element `title`",
+      "error_messages": [
+        "Element `meta` does not match the expected sequence order element `title`"
+      ]
+    },
+    {
+      "id": "unknown-middle",
+      "model": "SequenceParity::Doc@default",
+      "xml": "<Doc><title>t</title><bogus>x</bogus><meta>m</meta></Doc>",
+      "status": "error",
+      "error_class": "Lutaml::Model::ValidationError",
+      "error": "Element `bogus` does not match the expected sequence order element `meta`",
+      "error_messages": [
+        "Element `bogus` does not match the expected sequence order element `meta`"
+      ]
+    },
+    {
+      "id": "missing-title",
+      "model": "SequenceParity::Doc@default",
+      "xml": "<Doc><note>n</note></Doc>",
+      "status": "error",
+      "error_class": "Lutaml::Model::ValidationError",
+      "error": "Element `note` does not match the expected sequence order element `title`",
+      "error_messages": [
+        "Missing required attribute: title",
+        "Element `note` does not match the expected sequence order element `title`"
+      ]
+    },
+    {
+      "id": "choice-first",
+      "model": "SequenceParity::ChoiceDoc@default",
+      "xml": "<ChoiceDoc><title>t</title><a>x</a></ChoiceDoc>",
+      "status": "ok",
+      "expected_output": "<ChoiceDoc><title>t</title><a>x</a></ChoiceDoc>",
+      "check_output": false
+    },
+    {
+      "id": "choice-second",
+      "model": "SequenceParity::ChoiceDoc@default",
+      "xml": "<ChoiceDoc><title>t</title><b>y</b></ChoiceDoc>",
+      "status": "ok",
+      "expected_output": "<ChoiceDoc><title>t</title><b>y</b></ChoiceDoc>",
+      "check_output": false
+    },
+    {
+      "id": "choice-both",
+      "model": "SequenceParity::ChoiceDoc@default",
+      "xml": "<ChoiceDoc><title>t</title><a>x</a><b>y</b></ChoiceDoc>",
+      "status": "error",
+      "error_class": "Lutaml::Model::ValidationError",
+      "error": "Attributes `[\"a\", \"b\"]` count exceeds the upper bound `1`",
+      "error_messages": [
+        "Attributes `[\"a\", \"b\"]` count exceeds the upper bound `1`"
+      ]
+    }
+  ]
+}

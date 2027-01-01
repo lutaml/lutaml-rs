@@ -154,8 +154,33 @@ pub(super) struct Hooks {
     pub suppress: Option<String>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum UnionKind {
+    String,
+    Integer,
+    Float,
+    Decimal,
+    Boolean,
+    Model,
+}
+
+#[derive(Clone)]
+pub(super) struct UnionMemberPlan {
+    pub kind: UnionKind,
+    /// Rust model type name and its XML element/attribute field names for a
+    /// model member.
+    pub model: Option<(String, Vec<String>)>,
+}
+
+#[derive(Clone)]
+pub(super) struct UnionPlan {
+    pub union: String,
+    pub members: Vec<UnionMemberPlan>,
+}
+
 pub(super) enum Child {
     Scalar(Kind),
+    Union(UnionPlan),
     /// A `hash` attribute mapped to an element: its child elements become
     /// key/value entries (Ruby's `map_element ... to: <hash>` shape).
     Hash,
@@ -213,6 +238,30 @@ pub(super) struct ContentPlan {
     pub kind: Kind,
 }
 
+#[derive(Clone)]
+pub(super) struct SeqMemberPlan {
+    pub name: String,
+    pub attribute: String,
+    pub choice: Option<usize>,
+    pub collection: bool,
+    pub min: u64,
+    pub max: Option<u64>,
+    pub required: bool,
+}
+
+#[derive(Clone)]
+pub(super) struct SeqChoicePlan {
+    pub min: u64,
+    pub max: Option<u64>,
+    pub deferred: bool,
+}
+
+#[derive(Clone)]
+pub(super) struct SeqGroupPlan {
+    pub members: Vec<SeqMemberPlan>,
+    pub choices: Vec<SeqChoicePlan>,
+}
+
 pub(super) struct Plan {
     pub id: String,
     pub name: String,
@@ -233,6 +282,9 @@ pub(super) struct Plan {
     pub any: Option<(String, String)>,
     /// Reasons the writer refuses this mapping by name.
     pub writer_refusals: Vec<String>,
+    /// XML sequence compositors in declaration order (empty when the model
+    /// declares no sequence).
+    pub sequence: Vec<SeqGroupPlan>,
 }
 
 pub(super) fn bundle_has_xml_hooks(bundle: &Bundle) -> bool {
@@ -336,6 +388,17 @@ fn scalar_kind(
 fn policy(id: &str, field: &Field) -> ContractResult<(Pol, Pol)> {
     let default = RenderPolicy::default();
     let p = field.render.as_ref().unwrap_or(&default);
+    // Ruby's XML mapping validator refuses `:as_empty` for render_nil.
+    if matches!(&p.nil, RenderAction::AsEmpty)
+        || matches!(&p.nil, RenderAction::Other(name) if name == "as_empty" || name == "empty")
+    {
+        return Err(refuse(
+            id,
+            ErrorReason::UnsupportedMapping,
+            &field.member,
+            ":as_empty is not supported for XML mappings. Use :as_blank instead to create blank XML elements.",
+        ));
+    }
     if !matches!(p.default, RenderAction::Absent | RenderAction::Boolean(_)) {
         return Err(refuse(
             id,
@@ -419,6 +482,304 @@ fn flat_sequence(mapping: &XmlMapping, ordered: bool, imported_fields: bool) -> 
     ordered || elements.all(|element| remaining.any(|member| member == element))
 }
 
+fn seq_number(value: &NeutralValue) -> Option<u64> {
+    match value {
+        NeutralValue::Unsigned(v) => Some(*v),
+        NeutralValue::Signed(v) => u64::try_from(*v).ok(),
+        _ => None,
+    }
+}
+
+fn seq_choice_bounds(rule: &XmlRule, id: &str, member: &str) -> ContractResult<(u64, Option<u64>)> {
+    let min = match &rule.min {
+        None => 1,
+        Some(value) => seq_number(value).ok_or_else(|| {
+            refuse(
+                id,
+                ErrorReason::UnsupportedMapping,
+                member,
+                "sequence choice minimum is not a non-negative integer",
+            )
+        })?,
+    };
+    let max = match &rule.max {
+        None => Some(1),
+        Some(NeutralValue::Null) => None,
+        Some(value) => Some(seq_number(value).ok_or_else(|| {
+            refuse(
+                id,
+                ErrorReason::UnsupportedMapping,
+                member,
+                "sequence choice maximum is not a non-negative integer",
+            )
+        })?),
+    };
+    Ok((min, max))
+}
+
+fn seq_member(
+    model: &ModelDocument,
+    rule: &XmlRule,
+    choice: Option<usize>,
+) -> Option<SeqMemberPlan> {
+    let name = rule
+        .name
+        .as_ref()
+        .and_then(|names| names.first().cloned())
+        .unwrap_or_else(|| rule.to.clone());
+    if name.is_empty() {
+        return None;
+    }
+    let attribute_name = model.attributes.iter().find(|a| a.name == rule.to);
+    let (collection, min, max) = match attribute_name.map(|a| &a.collection) {
+        Some(Collection::Bounded { min, max, .. }) => (true, *min, *max),
+        _ => (false, 0, None),
+    };
+    let required = attribute_name.is_some_and(|a| a.required);
+    let attribute = if rule.to.is_empty() {
+        name.clone()
+    } else {
+        rule.to.clone()
+    };
+    Some(SeqMemberPlan {
+        name,
+        attribute,
+        choice,
+        collection,
+        min,
+        max,
+        required,
+    })
+}
+
+fn seq_choice_members(
+    model: &ModelDocument,
+    group: &XmlRule,
+    choice: usize,
+    out: &mut Vec<SeqMemberPlan>,
+) {
+    let Some(members) = &group.members else {
+        return;
+    };
+    for member in members {
+        if matches!(member.kind, XmlRuleKind::Sequence | XmlRuleKind::Choice) {
+            // Nested choice members flatten into the enclosing choice's
+            // appearance check (Ruby's flat_attributes sees them together).
+            seq_choice_members(model, member, choice, out);
+        } else if let Some(plan) = seq_member(model, member, Some(choice)) {
+            out.push(plan);
+        }
+    }
+}
+
+/// Ruby's sequence validation routes attributes declared in a model-level
+/// choice through the choice's leading-run consumption instead of the plain
+/// element/collection checks. Bound enforcement stays with generated model
+/// validation (Ruby codecs defer validation), so these choices are marked
+/// deferred and only consume their members.
+fn plan_model_choice(group: &ModelChoiceGroup, plan: &mut SeqGroupPlan) {
+    let choice = plan.choices.len();
+    plan.choices.push(SeqChoicePlan {
+        min: group.min,
+        max: group.max,
+        deferred: true,
+    });
+    for member in &group.members {
+        match member {
+            ModelChoiceMember::Attribute { attribute } => {
+                for entry in plan.members.iter_mut() {
+                    if entry.choice.is_none() && entry.attribute == *attribute {
+                        entry.choice = Some(choice);
+                    }
+                }
+            }
+            ModelChoiceMember::Choice { choice: nested } => {
+                plan_model_choice(nested, plan);
+            }
+        }
+    }
+}
+
+fn sequence_plan(model: &ModelDocument, id: &str) -> ContractResult<Vec<SeqGroupPlan>> {
+    let Some(mapping) = model.mappings.xml.as_ref() else {
+        return Ok(Vec::new());
+    };
+    let mut groups: Vec<&XmlRule> = Vec::new();
+    if let Some(sequence) = &mapping.sequence {
+        groups.extend(sequence.iter());
+    }
+    for rule in &mapping.rules {
+        if matches!(rule.kind, XmlRuleKind::Sequence | XmlRuleKind::Choice) {
+            groups.push(rule);
+        }
+    }
+    let mut plans = Vec::new();
+    for group in groups {
+        let mut plan = SeqGroupPlan {
+            members: Vec::new(),
+            choices: Vec::new(),
+        };
+        match group.kind {
+            XmlRuleKind::Sequence => {
+                if let Some(members) = &group.members {
+                    for member in members {
+                        match member.kind {
+                            XmlRuleKind::Choice => {
+                                let choice = plan.choices.len();
+                                let (min, max) = seq_choice_bounds(member, id, &member.to)?;
+                                plan.choices.push(SeqChoicePlan {
+                                    min,
+                                    max,
+                                    deferred: false,
+                                });
+                                seq_choice_members(model, member, choice, &mut plan.members);
+                            }
+                            XmlRuleKind::Sequence => {
+                                // Nested sequence blocks flatten into the
+                                // outer sequence in declared order.
+                                if let Some(nested) = &member.members {
+                                    for element in nested {
+                                        if let Some(entry) = seq_member(model, element, None) {
+                                            plan.members.push(entry);
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {
+                                if let Some(entry) = seq_member(model, member, None) {
+                                    plan.members.push(entry);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            XmlRuleKind::Choice => {
+                let choice = 0;
+                let (min, max) = seq_choice_bounds(group, id, &group.to)?;
+                plan.choices.push(SeqChoicePlan {
+                    min,
+                    max,
+                    deferred: false,
+                });
+                seq_choice_members(model, group, choice, &mut plan.members);
+            }
+            _ => continue,
+        }
+        if let Some(choices) = &model.choices {
+            for group in &choices.groups {
+                plan_model_choice(group, &mut plan);
+            }
+        }
+        if !plan.members.is_empty() {
+            plans.push(plan);
+        }
+    }
+    Ok(plans)
+}
+
+fn xml_member_names(rules: &[XmlRule], out: &mut Vec<String>) {
+    for rule in rules {
+        if matches!(rule.kind, XmlRuleKind::Sequence | XmlRuleKind::Choice) {
+            if let Some(members) = &rule.members {
+                xml_member_names(members, out);
+            }
+            continue;
+        }
+        let names: Vec<String> = match &rule.name {
+            Some(names) if !names.is_empty() => names.clone(),
+            _ if !rule.to.is_empty() => vec![rule.to.clone()],
+            _ => Vec::new(),
+        };
+        for name in names {
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+    }
+}
+
+fn union_plan(
+    bundle: &Bundle,
+    names: &BTreeMap<String, String>,
+    id: &str,
+    member: &str,
+    ident: &str,
+    attribute: &Attribute,
+) -> ContractResult<Child> {
+    let TypeRef::Union { members } = &attribute.value_type else {
+        unreachable!("caller checks TypeRef::Union");
+    };
+    let union = format!("{}_{}_Union", names[id], ident);
+    let mut planned = Vec::new();
+    for (index, member_type) in members.iter().enumerate() {
+        let (kind, model) = match member_type {
+            TypeRef::Builtin { name } => match name {
+                BuiltinType::String => {
+                    if index + 1 != members.len() {
+                        return Err(refuse(
+                            id,
+                            ErrorReason::InvalidDocument,
+                            member,
+                            "a universal catch-all type must be the last union member",
+                        ));
+                    }
+                    (UnionKind::String, None)
+                }
+                BuiltinType::Integer => (UnionKind::Integer, None),
+                BuiltinType::Float => (UnionKind::Float, None),
+                BuiltinType::Decimal => (UnionKind::Decimal, None),
+                BuiltinType::Boolean => (UnionKind::Boolean, None),
+                _ => {
+                    return Err(refuse(
+                        id,
+                        ErrorReason::UnsupportedType,
+                        member,
+                        "unsupported union member type in the generated XML codec",
+                    ))
+                }
+            },
+            TypeRef::Model { id: target } => {
+                let target_name = names
+                    .get(target)
+                    .cloned()
+                    .ok_or_else(|| refuse(id, ErrorReason::DanglingReference, member, target))?;
+                let mapping = bundle
+                    .models
+                    .get(target)
+                    .and_then(|model| model.mappings.xml.as_ref())
+                    .ok_or_else(|| {
+                        refuse(
+                            id,
+                            ErrorReason::UnsupportedMapping,
+                            member,
+                            &format!("union model member {target} has no xml mapping"),
+                        )
+                    })?;
+                let mut field_names = Vec::new();
+                xml_member_names(&mapping.rules, &mut field_names);
+                if let Some(sequence) = &mapping.sequence {
+                    xml_member_names(sequence, &mut field_names);
+                }
+                (UnionKind::Model, Some((target_name, field_names)))
+            }
+            _ => {
+                return Err(refuse(
+                    id,
+                    ErrorReason::UnsupportedType,
+                    member,
+                    "union members must be scalar builtins or models",
+                ))
+            }
+        };
+        planned.push(UnionMemberPlan { kind, model });
+    }
+    Ok(Child::Union(UnionPlan {
+        union,
+        members: planned,
+    }))
+}
+
 pub(super) fn plan(
     bundle: &Bundle,
     names: &BTreeMap<String, String>,
@@ -455,6 +816,7 @@ pub(super) fn plan(
         hooked: bundle_has_xml_hooks(bundle),
         any: None,
         writer_refusals: Vec::new(),
+        sequence: sequence_plan(model, id)?,
     };
     let mut pos = 0usize;
     for op in &projection.operations {
@@ -652,6 +1014,13 @@ fn field_plan(
                             }
                         }
                     }
+                    None if matches!(attribute.value_type, TypeRef::Union { .. })
+                        && field.discriminator.is_none() =>
+                    {
+                        let union =
+                            union_plan(bundle, names, id, &field.member, &ident, attribute)?;
+                        (union, own.clone())
+                    }
                     None => (
                         Child::Scalar(scalar_kind(bundle, bindings, id, attribute)?),
                         own.clone(),
@@ -706,6 +1075,10 @@ fn nullable(child: &Child) -> bool {
     matches!(child, Child::Scalar(k) if *k != Kind::Str)
 }
 
+fn is_scalar_child(child: &Child) -> bool {
+    matches!(child, Child::Scalar(_) | Child::Union(_))
+}
+
 fn present(expr: &str) -> String {
     format!("match {expr} {{ Some(v) => Presence::Value(v), None => Presence::Null }}")
 }
@@ -751,7 +1124,7 @@ pub(super) fn emit_reader(out: &mut String, p: &Plan) {
                 str_list(&e.accept),
                 e.collection || e.hooks.only,
                 nullable(&e.child),
-                matches!(e.child, Child::Scalar(_)),
+                is_scalar_child(&e.child),
                 e.cdata,
                 e.raise
             )
@@ -767,10 +1140,64 @@ pub(super) fn emit_reader(out: &mut String, p: &Plan) {
     });
     writeln!(
         out,
-        "const RS_{name}: rt::ModelSpec = rt::ModelSpec {{ id: {id}, ordered: {}, mixed: {}, tokens: {}, attrs: &[{attrs}], elems: &[{elems}], content: {content}, any: {} }};",
-        p.ordered, p.mixed, p.tokens, p.any.is_some()
+        "const RS_{name}: rt::ModelSpec = rt::ModelSpec {{ id: {id}, ordered: {}, mixed: {}, tokens: {}, attrs: &[{attrs}], elems: &[{elems}], content: {content}, any: {}, sequence: {} }};",
+        p.ordered, p.mixed, p.tokens, p.any.is_some(), !p.sequence.is_empty()
     )
     .unwrap();
+    if !p.sequence.is_empty() {
+        let groups: Vec<String> = p
+            .sequence
+            .iter()
+            .map(|group| {
+                let members: Vec<String> = group
+                    .members
+                    .iter()
+                    .map(|member| {
+                        let choice = member
+                            .choice
+                            .map_or_else(|| "rt::NO_CHOICE".to_string(), |c| c.to_string());
+                        let max = match member.max {
+                            Some(max) => format!("Some({max})"),
+                            None => "None".to_string(),
+                        };
+                        format!(
+                            "rt::SeqMember {{ name: {}, attribute: {}, choice: {choice}, collection: {}, min: {}, max: {max}, required: {} }}",
+                            q(&member.name),
+                            q(&member.attribute),
+                            member.collection,
+                            member.min,
+                            member.required
+                        )
+                    })
+                    .collect();
+                let choices: Vec<String> = group
+                    .choices
+                    .iter()
+                    .map(|choice| {
+                        let max = match choice.max {
+                            Some(max) => format!("Some({max})"),
+                            None => "None".to_string(),
+                        };
+                        format!(
+                            "rt::SeqChoice {{ min: {}, max: {max}, deferred: {} }}",
+                            choice.min, choice.deferred
+                        )
+                    })
+                    .collect();
+                format!(
+                    "rt::SequenceSpec {{ members: &[{}], choices: &[{}] }}",
+                    members.join(", "),
+                    choices.join(", ")
+                )
+            })
+            .collect();
+        writeln!(
+            out,
+            "const SQ_{name}: &[rt::SequenceSpec] = &[{}];",
+            groups.join(", ")
+        )
+        .unwrap();
+    }
     writeln!(
         out,
         "fn read_{name}_el{g}(doc: &rt::Doc, ord: usize, loc: &str{cp}) -> ContractResult<Box<{name}>> {{\n let s = rt::scan(doc, ord, &RS_{name}, loc)?;\n let mut m = boxed_default::<{name}>();"
@@ -814,6 +1241,11 @@ pub(super) fn emit_reader(out: &mut String, p: &Plan) {
             );
             let (prelude, value, optional) = match &e.child {
                 Child::Scalar(k) => (at.clone(), k.decode("hit.ord", "&text"), true),
+                Child::Union(_) => (
+                    at.clone(),
+                    format!("__lml_xml_read_{name}_{i}_union(doc, hit, &at{ca})?"),
+                    true,
+                ),
                 Child::Hash => (
                     at.clone(),
                     "xml_hash_node(doc.element_hash_node(hit.ord), &at)?".into(),
@@ -894,7 +1326,68 @@ pub(super) fn emit_reader(out: &mut String, p: &Plan) {
             } else {
                 body
             };
-            writeln!(field_helpers, "#[allow(unused_variables)]\n#[inline(never)]\nfn __lml_xml_read_{name}_{i}{g}(m: &mut {name}, doc: &rt::Doc, hit: &rt::ElemHit, _counts: &[usize]{cp}) -> ContractResult<()> {{\n {prelude} {body}\n Ok(())\n}}").unwrap();
+            writeln!(field_helpers, "#[allow(unused_variables)]\n#[inline(never)]\nfn __lml_xml_read_{name}_{i}{g}(m: &mut {name}, doc: &rt::Doc, hit: &rt::ElemHit, _counts: &[usize]{cp}) -> ContractResult<()> {{\n {prelude} {body}\n Ok(()) }}").unwrap();
+            if let Child::Union(union) = &e.child {
+                let mut arms = String::new();
+                for (index, member) in union.members.iter().enumerate() {
+                    let variant = format!("{}::Case{index}", union.union);
+                    match member.kind {
+                        UnionKind::String => {
+                            arms += &format!("if matched.is_none() {{ matched = Some({variant}(text.clone())); }}\n");
+                        }
+                        UnionKind::Integer => {
+                            arms += &format!("if matched.is_none() {{ if let Some(v)=rt::union_scalar_integer(&text) {{ matched = Some({variant}(ExactInteger::parse(&v).map_err(|e| rt::fail(ErrorReason::InvalidDocument, {id}, Some({}), Some({first}), &at.loc, e))?)); }} }}\n", q(&e.member));
+                        }
+                        UnionKind::Float => {
+                            arms += &format!("if matched.is_none() {{ if let Some(f)=rt::union_scalar_float(&text) {{ matched = Some({variant}(PortableFloat::new(f).map_err(|e| rt::fail(ErrorReason::InvalidDocument, {id}, Some({}), Some({first}), &at.loc, e))?)); }} }}\n", q(&e.member));
+                        }
+                        UnionKind::Decimal => {
+                            arms += &format!("if matched.is_none() {{ if let Some(f)=rt::union_scalar_float(&text) {{ let trimmed=text.trim(); if let Ok(v)=ExactDecimal::parse(trimmed) {{ matched=Some({variant}(v)); }} else if let Ok(v)=ExactDecimal::parse(&format!(\"{{f}}\")) {{ matched=Some({variant}(v)); }} }} }}\n");
+                        }
+                        UnionKind::Boolean => {
+                            arms += &format!("if matched.is_none() {{ if let Some(b)=rt::union_scalar_bool(&text) {{ matched = Some({variant}(b)); }} }}\n");
+                        }
+                        UnionKind::Model => {
+                            let (target, field_names) =
+                                member.model.as_ref().expect("model member names");
+                            let names_list = format!(
+                                "&[{}]",
+                                field_names
+                                    .iter()
+                                    .map(|n| q(n))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            );
+                            arms += &format!("if matched.is_none() && rt::union_covers(&keys, {names_list}) {{ matched = Some({variant}(read_{target}_el(doc, hit.ord, &hit.loc{ca})?)); }}\n");
+                        }
+                    }
+                }
+                // Widest model member fallback (earliest declared wins ties).
+                let mut widest = String::from("if matched.is_none() && !keys.is_empty() { let mut best: Option<(usize,u64)>=None;\n");
+                for (index, member) in union.members.iter().enumerate() {
+                    if member.kind == UnionKind::Model {
+                        let (_, field_names) = member.model.as_ref().expect("model member names");
+                        let names_list = format!(
+                            "&[{}]",
+                            field_names
+                                .iter()
+                                .map(|n| q(n))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        );
+                        widest += &format!("{{ let count=rt::union_count(&keys, {names_list}); if count>0 && best.is_none_or(|(_, b)| count>b) {{ best=Some(({index},count)); }} }}\n");
+                    }
+                }
+                widest += "matched = match best {";
+                for (index, member) in union.members.iter().enumerate() {
+                    if member.kind == UnionKind::Model {
+                        let (target, _) = member.model.as_ref().expect("model member names");
+                        widest += &format!("Some(({index},_)) => Some({}::Case{index}(read_{target}_el(doc, hit.ord, &hit.loc{ca})?)), ", union.union);
+                    }
+                }
+                widest += "_ => None }; }\n";
+                writeln!(field_helpers, "#[allow(unused_variables)]\n#[inline(never)]\nfn __lml_xml_read_{name}_{i}_union{g}(doc: &rt::Doc, hit: &rt::ElemHit, at: &rt::Where<'_>{cp}) -> ContractResult<Option<{}>> {{\n let keys=rt::union_keys(doc, hit.ord); let text=doc.text_of(hit.ord); let mut matched: Option<{}>=None;\n{arms}{widest} Ok(matched)\n}}", union.union, union.union).unwrap();
+            }
         }
     }
     for e in p.elems.iter().filter(|e| e.absent_list) {
@@ -934,6 +1427,13 @@ pub(super) fn emit_reader(out: &mut String, p: &Plan) {
         writeln!(
             out,
             " m.__lml_content = Presence::Value(model_tokens(&s.tokens));"
+        )
+        .unwrap();
+    }
+    if !p.sequence.is_empty() {
+        writeln!(
+            out,
+            " if !s.order.is_empty() {{ let at = rt::Where {{ id: {id}, attribute: \"\", rule: \"\", loc }}; rt::check_sequence(&s.order, SQ_{name}, &at)?; }}"
         )
         .unwrap();
     }
