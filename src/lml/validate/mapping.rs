@@ -465,3 +465,411 @@ fn any_attribute_rules(
     }
     Ok(())
 }
+
+// ---- RDF / linked-data mapping wire (`mappings.rdf`) -------------------------
+
+fn rdf_host_binding_refusal(at: &str, detail: &str) -> Box<crate::contracts::ContractError> {
+    failure(
+        ErrorReason::UnsupportedMapping,
+        at,
+        crate::capability::clause_detail(&crate::capability::FORMAT_RDF_HOST_BINDING, detail),
+    )
+}
+
+fn rdf_identifier(value: &str) -> bool {
+    let mut chars = value.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'))
+}
+
+/// Object member check for RDF declarations whose executable Proc forms carry
+/// the named host-binding refusal instead of a generic unknown-key error.
+fn rdf_keys(n: &Node, allowed: &[&str], at: &str, subject: &str) -> ContractResult<()> {
+    object(n, at)?;
+    for (key, _) in object(n, at)? {
+        if allowed.contains(&key.as_str()) {
+            continue;
+        }
+        if matches!(
+            key.as_str(),
+            "proc" | "lambda" | "block" | "callable" | "function"
+        ) {
+            return Err(rdf_host_binding_refusal(
+                &pointer(at, key),
+                &format!("{subject} Proc has no portable form; declare a {{attribute}} template or a named host binding"),
+            ));
+        }
+        return Err(failure(
+            ErrorReason::UnsupportedMapping,
+            &pointer(at, key),
+            format!("unsupported {subject} member {key}"),
+        ));
+    }
+    Ok(())
+}
+
+fn rdf_namespace_reference(
+    n: &Node,
+    prefixes: &std::collections::BTreeMap<String, String>,
+    at: &str,
+    missing: &'static str,
+) -> ContractResult<()> {
+    let namespace = n.get("namespace");
+    let uri = n.get("namespace_uri");
+    match (namespace, uri) {
+        (Some(prefix), None) => {
+            let prefix = string(prefix, &pointer(at, "namespace"))?;
+            if !prefixes.contains_key(prefix) {
+                return Err(failure(
+                    ErrorReason::DanglingReference,
+                    &pointer(at, "namespace"),
+                    format!("namespace prefix {prefix:?} is not declared"),
+                ));
+            }
+            Ok(())
+        }
+        (None, Some(uri)) => {
+            string(uri, &pointer(at, "namespace_uri"))?;
+            Ok(())
+        }
+        (Some(_), Some(_)) => Err(failure(
+            ErrorReason::InvalidDocument,
+            at,
+            "namespace and namespace_uri are mutually exclusive",
+        )),
+        (None, None) => Err(failure(ErrorReason::InvalidDocument, at, missing)),
+    }
+}
+
+fn rdf_subject(n: &Node, names: &BTreeSet<&str>, at: &str) -> ContractResult<()> {
+    rdf_keys(n, &["template", "host"], at, "RDF subject")?;
+    let template = n.get("template");
+    let host = n.get("host");
+    match (template, host) {
+        (Some(template), None) => {
+            let template = string(template, &pointer(at, "template"))?;
+            rdf_template(template, names, &pointer(at, "template"))
+        }
+        (None, Some(host)) => {
+            let host = string(host, &pointer(at, "host"))?;
+            if rdf_identifier(host) {
+                Ok(())
+            } else {
+                Err(invalid(
+                    &pointer(at, "host"),
+                    format!("host binding name {host:?} is not an identifier"),
+                ))
+            }
+        }
+        (Some(_), Some(_)) => Err(failure(
+            ErrorReason::InvalidDocument,
+            at,
+            "subject declares both template and host",
+        )),
+        (None, None) => Err(failure(
+            ErrorReason::InvalidDocument,
+            at,
+            "subject requires template or host",
+        )),
+    }
+}
+
+/// `{attribute}` template: every placeholder names a declared attribute and
+/// braces are balanced. Literal `{`/`}` have no portable escape.
+fn rdf_template(template: &str, names: &BTreeSet<&str>, at: &str) -> ContractResult<()> {
+    let mut rest = template;
+    loop {
+        match (rest.find('{'), rest.find('}')) {
+            (Some(open), Some(close)) if close < open => {
+                return Err(invalid(at, "subject template has an unmatched '}'"))
+            }
+            (Some(open), _) => {
+                let after = &rest[open + 1..];
+                let Some(close) = after.find('}') else {
+                    return Err(invalid(at, "subject template has an unclosed placeholder"));
+                };
+                let attribute = &after[..close];
+                if attribute.is_empty() || attribute.contains(['{', '}']) {
+                    return Err(invalid(at, "subject template placeholder is malformed"));
+                }
+                if !names.contains(attribute) {
+                    return Err(failure(
+                        ErrorReason::DanglingReference,
+                        at,
+                        format!("subject template names unknown attribute {attribute:?}"),
+                    ));
+                }
+                rest = &after[close + 1..];
+            }
+            (None, Some(_)) => return Err(invalid(at, "subject template has an unmatched '}'")),
+            (None, None) => return Ok(()),
+        }
+    }
+}
+
+fn rdf_predicate(
+    n: &Node,
+    names: &BTreeSet<&str>,
+    prefixes: &std::collections::BTreeMap<String, String>,
+    at: &str,
+) -> ContractResult<()> {
+    mapping_keys(
+        n,
+        &[
+            "predicate",
+            "namespace",
+            "namespace_uri",
+            "to",
+            "kind",
+            "lang_tagged",
+            "uri_reference",
+        ],
+        at,
+    )?;
+    string(field(n, "predicate", at)?, &pointer(at, "predicate"))?;
+    let to = string(field(n, "to", at)?, &pointer(at, "to"))?;
+    if !names.contains(to) {
+        return Err(failure(
+            ErrorReason::DanglingReference,
+            &pointer(at, "to"),
+            "mapping target attribute missing",
+        ));
+    }
+    rdf_namespace_reference(n, prefixes, at, "namespace or namespace_uri is required")?;
+    let kind = match n.get("kind").map(|k| string(k, &pointer(at, "kind"))) {
+        Some(Ok("plain")) => Some(crate::contracts::RdfPredicateKind::Plain),
+        Some(Ok("lang_tagged")) => Some(crate::contracts::RdfPredicateKind::LangTagged),
+        Some(Ok("uri_reference")) => Some(crate::contracts::RdfPredicateKind::UriReference),
+        Some(Ok(other)) => {
+            return Err(invalid(
+                &pointer(at, "kind"),
+                format!("unknown RDF predicate kind {other:?}"),
+            ))
+        }
+        Some(Err(error)) => return Err(error),
+        None => None,
+    };
+    for key in ["lang_tagged", "uri_reference"] {
+        if let Some(value) = n.get(key) {
+            boolean(value, &pointer(at, key))?;
+        }
+    }
+    let lang_tagged = n.get("lang_tagged") == Some(&Node::Bool(true));
+    let uri_reference = n.get("uri_reference") == Some(&Node::Bool(true));
+    if lang_tagged && uri_reference {
+        return Err(invalid(
+            at,
+            "lang_tagged and uri_reference are mutually exclusive",
+        ));
+    }
+    let flagged = n.get("lang_tagged").is_some() || n.get("uri_reference").is_some();
+    let flag_kind = if lang_tagged {
+        crate::contracts::RdfPredicateKind::LangTagged
+    } else if uri_reference {
+        crate::contracts::RdfPredicateKind::UriReference
+    } else {
+        crate::contracts::RdfPredicateKind::Plain
+    };
+    if let (Some(kind), true) = (kind, flagged) {
+        if kind != flag_kind {
+            return Err(invalid(
+                at,
+                "predicate kind conflicts with lang_tagged/uri_reference",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn rdf_member(
+    n: &Node,
+    names: &BTreeSet<&str>,
+    prefixes: &std::collections::BTreeMap<String, String>,
+    at: &str,
+) -> ContractResult<()> {
+    rdf_keys(n, &["attr", "link"], at, "RDF member")?;
+    let attr = string(field(n, "attr", at)?, &pointer(at, "attr"))?;
+    if !names.contains(attr) {
+        return Err(failure(
+            ErrorReason::DanglingReference,
+            &pointer(at, "attr"),
+            "member attribute missing",
+        ));
+    }
+    let Some(link) = n.get("link") else {
+        return Ok(());
+    };
+    let loc = pointer(at, "link");
+    match link {
+        Node::String(text) => {
+            if text.is_empty() {
+                Err(invalid(&loc, "member link must not be empty"))
+            } else {
+                Ok(())
+            }
+        }
+        Node::Object(_) => {
+            rdf_keys(
+                link,
+                &["predicate", "namespace", "namespace_uri", "host"],
+                &loc,
+                "RDF member link",
+            )?;
+            let host = link.get("host");
+            let predicate = link.get("predicate");
+            match (host, predicate) {
+                (Some(host), None) => {
+                    if link.get("namespace").is_some() || link.get("namespace_uri").is_some() {
+                        return Err(failure(
+                            ErrorReason::InvalidDocument,
+                            &loc,
+                            "host binding cannot carry a predicate namespace",
+                        ));
+                    }
+                    let host = string(host, &pointer(&loc, "host"))?;
+                    if rdf_identifier(host) {
+                        Ok(())
+                    } else {
+                        Err(invalid(
+                            &pointer(&loc, "host"),
+                            format!("host binding name {host:?} is not an identifier"),
+                        ))
+                    }
+                }
+                (Some(_), Some(_)) => Err(failure(
+                    ErrorReason::InvalidDocument,
+                    &loc,
+                    "predicate_name and link are mutually exclusive",
+                )),
+                (None, Some(predicate)) => {
+                    string(predicate, &pointer(&loc, "predicate"))?;
+                    rdf_namespace_reference(
+                        link,
+                        prefixes,
+                        &loc,
+                        "namespace is required when predicate_name is provided",
+                    )
+                }
+                (None, None) => Err(failure(
+                    ErrorReason::InvalidDocument,
+                    &loc,
+                    "member link requires predicate or host",
+                )),
+            }
+        }
+        _ => Err(invalid(&loc, "member link must be a string or object")),
+    }
+}
+
+fn rdf_context(n: &Node, at: &str) -> ContractResult<()> {
+    mapping_keys(n, &["vocab", "language", "base", "terms"], at)?;
+    for key in ["vocab", "language", "base"] {
+        if let Some(value) = n.get(key) {
+            string(value, &pointer(at, key))?;
+        }
+    }
+    if let Some(terms) = n.get("terms") {
+        for (i, term) in array(terms, &pointer(at, "terms"))?.iter().enumerate() {
+            let loc = format!("{at}/terms/{i}");
+            mapping_keys(
+                term,
+                &["name", "id", "type", "container", "language", "reverse"],
+                &loc,
+            )?;
+            string(field(term, "name", &loc)?, &pointer(&loc, "name"))?;
+            for key in ["id", "type", "container", "language"] {
+                if let Some(value) = term.get(key) {
+                    let value = string(value, &pointer(&loc, key))?;
+                    if key == "container" && value.starts_with('@') {
+                        return Err(invalid(
+                            &pointer(&loc, key),
+                            "container is a bare term-container token (language, set, list, index, id, type, graph, none, direction)",
+                        ));
+                    }
+                }
+            }
+            if let Some(value) = term.get("reverse") {
+                boolean(value, &pointer(&loc, "reverse"))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn rdf(n: &Node, names: &BTreeSet<&str>, at: &str) -> ContractResult<()> {
+    mapping_keys(
+        n,
+        &[
+            "version",
+            "namespaces",
+            "subject",
+            "types",
+            "predicates",
+            "members",
+            "context",
+        ],
+        at,
+    )?;
+    if field(n, "version", at)?.integer() != Some(1) {
+        return Err(failure(
+            ErrorReason::UnsupportedVersion,
+            &pointer(at, "version"),
+            "unsupported RDF mapping version",
+        ));
+    }
+    let mut prefixes = std::collections::BTreeMap::new();
+    if let Some(namespaces) = n.get("namespaces") {
+        for (i, item) in array(namespaces, &pointer(at, "namespaces"))?
+            .iter()
+            .enumerate()
+        {
+            let loc = format!("{at}/namespaces/{i}");
+            mapping_keys(item, &["prefix", "uri"], &loc)?;
+            let prefix = string(field(item, "prefix", &loc)?, &pointer(&loc, "prefix"))?;
+            if !rdf_identifier(prefix) {
+                return Err(invalid(
+                    &pointer(&loc, "prefix"),
+                    format!("namespace prefix {prefix:?} is not an identifier"),
+                ));
+            }
+            let uri = string(field(item, "uri", &loc)?, &pointer(&loc, "uri"))?;
+            if let Some(existing) = prefixes.get(prefix) {
+                if existing != uri {
+                    return Err(invalid(
+                        &pointer(&loc, "prefix"),
+                        format!("Prefix '{prefix}' conflicts: {existing} vs {uri}"),
+                    ));
+                }
+            } else {
+                prefixes.insert(prefix.to_owned(), uri.to_owned());
+            }
+        }
+    }
+    if let Some(subject) = n.get("subject") {
+        rdf_subject(subject, names, &pointer(at, "subject"))?;
+    }
+    if let Some(types) = n.get("types") {
+        for (i, value) in array(types, &pointer(at, "types"))?.iter().enumerate() {
+            string(value, &pointer(&pointer(at, "types"), &i.to_string()))?;
+        }
+    }
+    if let Some(predicates) = n.get("predicates") {
+        for (i, item) in array(predicates, &pointer(at, "predicates"))?
+            .iter()
+            .enumerate()
+        {
+            rdf_predicate(item, names, &prefixes, &format!("{at}/predicates/{i}"))?;
+        }
+    }
+    if let Some(members) = n.get("members") {
+        for (i, item) in array(members, &pointer(at, "members"))?.iter().enumerate() {
+            rdf_member(item, names, &prefixes, &format!("{at}/members/{i}"))?;
+        }
+    }
+    if let Some(context) = n.get("context") {
+        rdf_context(context, &pointer(at, "context"))?;
+    }
+    Ok(())
+}

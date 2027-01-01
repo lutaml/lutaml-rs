@@ -81,6 +81,16 @@ impl Artifacts {
             module.push_str("pub mod yaml_codecs;\n");
             capabilities.extend(["yaml".into(), "yamls".into()]);
         }
+        if bundle.models.values().any(|m| m.mappings.rdf.is_some()) {
+            files.extend(crate::codecs::rdf::generate(&bundle, bindings)?);
+            module.push_str("pub mod rdf_codecs;\n");
+            capabilities.extend([
+                "rdf".into(),
+                "jsonld".into(),
+                "yamlld".into(),
+                "turtle".into(),
+            ]);
+        }
         files.insert("mod.rs".into(), module);
         let manifest = Manifest {
             manifest: 1,
@@ -95,6 +105,7 @@ impl Artifacts {
                         include_bytes!("../codecs/mod.rs").as_slice(),
                         include_bytes!("../codecs/runtime.rs.txt").as_slice(),
                         include_bytes!("../codecs/lml.rs").as_slice(),
+                        include_bytes!("../codecs/rdf.rs").as_slice(),
                         #[cfg(feature = "toml")]
                         include_bytes!("../codecs/toml.rs").as_slice(),
                         #[cfg(feature = "yaml")]

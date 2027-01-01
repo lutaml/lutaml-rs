@@ -9,6 +9,9 @@ mod parity_builtins;
 #[path = "support/parity_collections.rs"]
 mod parity_collections;
 #[cfg(feature = "xml")]
+#[path = "support/parity_rdf.rs"]
+mod parity_rdf;
+#[cfg(feature = "xml")]
 #[allow(dead_code)]
 mod support;
 
@@ -768,6 +771,7 @@ fn replay_corpus() {
         &packages[1],
         &feature_inventory(),
     ));
+    results.extend(parity_rdf::cases());
     let revision = std::process::Command::new("git")
         .current_dir(root())
         .args(["rev-parse", "HEAD"])

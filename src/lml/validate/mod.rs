@@ -52,7 +52,7 @@ mod graph;
 mod mapping;
 use defaults::{attribute, validate_member, value_type};
 use graph::{bundle, discriminator, validate_refs};
-use mapping::{hook_directions, key_mapping, xml};
+use mapping::{hook_directions, key_mapping, rdf as rdf_mapping, xml};
 fn invalid(at: &str, detail: impl Into<String>) -> Box<crate::contracts::ContractError> {
     failure(ErrorReason::InvalidDocument, at, detail)
 }
@@ -401,6 +401,18 @@ fn model(n: &Node, id: Option<&str>, at: &str) -> ContractResult<()> {
             "xml" => xml(mapping, &names, &hashes, &loc),
             // toml validates like json/yaml; the typed view refuses it by name.
             "json" | "yaml" | "toml" => key_mapping(mapping, &names, &loc),
+            // One portable RDF declaration serves every RDF format, mirroring
+            // Ruby's `rdf do ... end` DSL which registers the same mapping for
+            // jsonld, yamlld and turtle.
+            "rdf" => rdf_mapping(mapping, &names, &loc),
+            "jsonld" | "yamlld" | "turtle" => Err(failure(
+                ErrorReason::UnsupportedFormat,
+                &loc,
+                format!(
+                    "format {format} RDF mappings are declared once under mappings.rdf \
+                     (jsonld, yamlld and turtle share one RDF declaration)"
+                ),
+            )),
             // Ruby's LML v2 exporter collapses a derived format mapping into
             // its json/yaml twin when identical and refuses it otherwise
             // ("format hash has no portable form"); the v2 wire has no slot.

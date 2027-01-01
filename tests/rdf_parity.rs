@@ -1,13 +1,18 @@
 //! Ruby-generated RDF/JSON-LD/YAML-LD/Turtle oracle
 //! (`tests/fixtures/rdf_parity/generate.rb`).
 
+use lutaml_rs::contracts::{
+    RdfContextDeclaration, RdfMappingDeclaration, RdfMemberDeclaration, RdfMemberLinkDeclaration,
+    RdfMemberLinkSpec, RdfNamespaceDeclaration, RdfPredicateDeclaration, RdfPredicateKind,
+    RdfSubjectDeclaration, RDF_MAPPING_VERSION,
+};
 use lutaml_rs::json_options::JsonGeneratorOptions;
 use lutaml_rs::jsonld;
 use lutaml_rs::rdf::{
-    self, MemberRule, Namespace, NamespaceSet, PredicateRule, RdfMapping, RdfModel, XSD_BOOLEAN,
-    XSD_INTEGER,
+    self, Context, MemberRule, Namespace, NamespaceSet, PredicateRule, RdfHostBindings, RdfMapping,
+    RdfModel, TermDefinition, XSD_BOOLEAN, XSD_DOUBLE, XSD_INTEGER,
 };
-use lutaml_rs::turtle::{self, Graph, Term};
+use lutaml_rs::turtle::{self, Graph, Term, XSD_DECIMAL};
 use serde_json::{json, Value};
 
 const FIXTURE: &str = include_str!("fixtures/rdf_parity/cases.json");
@@ -75,7 +80,7 @@ fn graph_child_model() -> RdfModel {
 
 fn transform_model(name: &str) -> Option<RdfModel> {
     Some(match name {
-        "basic" | "basic_nil" => model(
+        "basic" | "basic_nil" | "empty_string" => model(
             &["skos", "ex"],
             Some("http://example.org/{name}"),
             &["skos:Concept"],
@@ -103,7 +108,7 @@ fn transform_model(name: &str) -> Option<RdfModel> {
             ],
             vec![],
         ),
-        "collection" => model(
+        "collection" | "empty_collection" => model(
             &["skos"],
             Some("http://example.org/1"),
             &["skos:Concept"],
@@ -201,6 +206,40 @@ fn transform_model(name: &str) -> Option<RdfModel> {
             vec![(MemberRule::new("items"), graph_child_model())],
         )
         .collection("items"),
+        "float" => model(
+            &["ex"],
+            Some("http://example.org/1"),
+            &["ex:Thing"],
+            vec![PredicateRule::new("price", EX, "price")],
+            vec![],
+        ),
+        "subject_scalars" => model(
+            &["ex"],
+            Some("http://example.org/{code}/{count}/{active}/{note}"),
+            &["ex:Thing"],
+            vec![PredicateRule::new("notation", EX, "code")],
+            vec![],
+        ),
+        "member_no_subject" => {
+            let child = model(
+                &["skos"],
+                None,
+                &["skos:Concept"],
+                vec![PredicateRule::new("prefLabel", SKOS, "label")],
+                vec![],
+            );
+            model(
+                &["skos", "ex"],
+                Some("http://example.org/group/{name}"),
+                &["skos:Collection"],
+                vec![PredicateRule::new("prefLabel", SKOS, "name")],
+                vec![(
+                    MemberRule::new("children").with_predicate("member", SKOS),
+                    child,
+                )],
+            )
+            .collection("children")
+        }
         "recursive" => {
             let leaf = model(
                 &["ex"],
@@ -342,8 +381,30 @@ fn normalize_literal(term: &Term) -> Term {
                 | Some("http://www.w3.org/1999/02/22-rdf-syntax-ns#langString") => None,
                 other => other.map(str::to_owned),
             };
+            // Numeric literal value spaces: Ruby's RDF writer spells an
+            // xsd:double as `1.25e1` while our deterministic writer emits a
+            // typed `"12.5"^^xsd:double`; RDF equality compares the value.
+            let value = if language.is_some() {
+                value.clone()
+            } else {
+                match datatype.as_deref() {
+                    Some(XSD_INTEGER) => value
+                        .parse::<i64>()
+                        .map(|number| number.to_string())
+                        .unwrap_or_else(|_| value.clone()),
+                    Some(XSD_DOUBLE) | Some(XSD_DECIMAL) => value
+                        .parse::<f64>()
+                        .map(|number| format!("{:016x}", number.to_bits()))
+                        .unwrap_or_else(|_| value.clone()),
+                    Some("http://www.w3.org/2001/XMLSchema#float") => value
+                        .parse::<f32>()
+                        .map(|number| format!("{:08x}", number.to_bits()))
+                        .unwrap_or_else(|_| value.clone()),
+                    _ => value.clone(),
+                }
+            };
             Term::Literal {
-                value: value.clone(),
+                value,
                 datatype: if language.is_some() { None } else { datatype },
                 language: language.clone(),
             }
@@ -460,6 +521,12 @@ fn linked_data_transforms_match_ruby() {
                 case["jsonld"],
                 "{name}: JSON-LD bytes"
             );
+            // Ruby's compact JSON-LD bytes are reproduced exactly.
+            assert_eq!(
+                output,
+                case["jsonld_output"].as_str().unwrap(),
+                "{name}: JSON-LD byte parity"
+            );
             let from = jsonld::from_jsonld(case["jsonld_output"].as_str().unwrap(), &model)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             if let Some(mismatch) = object_attrs(&case["from_jsonld"], &from) {
@@ -484,6 +551,20 @@ fn linked_data_transforms_match_ruby() {
                     case["yamlld"],
                     "{name}: YAML-LD data"
                 );
+                // The yeptris/Psych-compatible block emitter reproduces Ruby
+                // Psych's YAML-LD bytes exactly.
+                #[cfg(feature = "yaml")]
+                assert_eq!(
+                    yaml,
+                    case["yamlld_output"].as_str().unwrap(),
+                    "{name}: YAML-LD byte parity"
+                );
+                #[cfg(not(feature = "yaml"))]
+                {
+                    // Without the yaml feature the serde_yaml fallback keeps
+                    // the same data model; its bytes are a documented boundary.
+                    let _ = &case["yamlld_output"];
+                }
                 let from_yaml =
                     lutaml_rs::yamlld::from_yamlld(case["yamlld_output"].as_str().unwrap(), &model)
                         .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -601,4 +682,631 @@ fn from_cases_match_ruby() {
     // Sanity-check the literal datatype constants used by the transform.
     assert_eq!(XSD_INTEGER, "http://www.w3.org/2001/XMLSchema#integer");
     assert_eq!(XSD_BOOLEAN, "http://www.w3.org/2001/XMLSchema#boolean");
+}
+
+// ---- Term transforms, wire declaration conversion and host boundaries ------
+
+fn fixture_transform_attrs(fixture: &Value, name: &str) -> Value {
+    fixture["transforms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["name"] == name)
+        .unwrap_or_else(|| panic!("missing transform fixture {name}"))["attrs"]
+        .clone()
+}
+
+fn skos_namespace() -> RdfNamespaceDeclaration {
+    RdfNamespaceDeclaration {
+        prefix: "skos".into(),
+        uri: SKOS.into(),
+    }
+}
+
+fn ex_namespace() -> RdfNamespaceDeclaration {
+    RdfNamespaceDeclaration {
+        prefix: "ex".into(),
+        uri: EX.into(),
+    }
+}
+
+#[test]
+fn context_and_term_definitions_match_ruby() {
+    let fixture = fixture();
+    for case in fixture["context_cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let mut context = Context::new();
+        match name {
+            "empty" => {}
+            "full" => {
+                context.prefix(&Namespace::new(SKOS, "skos"));
+                context.set_vocab("http://example.org/ns/");
+                context.set_language("en");
+                context.set_base("http://example.org/");
+                context.term(TermDefinition::new("name").id("http://example.org/name"));
+                context.term(
+                    TermDefinition::new("date")
+                        .id("http://example.org/date")
+                        .term_type("xsd:date"),
+                );
+                context.term(
+                    TermDefinition::new("labels")
+                        .id("http://example.org/labels")
+                        .container("language"),
+                );
+                context.term(
+                    TermDefinition::new("title")
+                        .id("http://example.org/title")
+                        .language("en"),
+                );
+                context.term(
+                    TermDefinition::new("parent")
+                        .id("http://example.org/parent")
+                        .reverse(true),
+                );
+            }
+            "replacement" => {
+                context.prefix(&Namespace::new(SKOS, "skos"));
+                context.term(TermDefinition::new("name").id("http://example.org/name"));
+                context.term(
+                    TermDefinition::new("name")
+                        .id("http://example.org/renamed")
+                        .term_type("xsd:string"),
+                );
+            }
+            other => panic!("unknown context fixture {other}"),
+        }
+        assert_eq!(
+            Value::Object(context.to_hash()),
+            case["to_hash"],
+            "{name}: Context#to_hash"
+        );
+        for (term, expected) in case["resolve"].as_object().unwrap() {
+            let actual = context
+                .resolve(term)
+                .map(Value::String)
+                .unwrap_or(Value::Null);
+            assert_eq!(&actual, expected, "{name}: resolve {term}");
+        }
+    }
+    for case in fixture["term_definition_cases"].as_array().unwrap() {
+        let spec = &case["this"];
+        let mut definition = TermDefinition::new(spec["name"].as_str().unwrap());
+        if let Some(id) = spec.get("id").and_then(Value::as_str) {
+            definition = definition.id(id);
+        }
+        if let Some(term_type) = spec.get("type").and_then(Value::as_str) {
+            definition = definition.term_type(term_type);
+        }
+        if let Some(container) = spec.get("container").and_then(Value::as_str) {
+            definition = definition.container(container);
+        }
+        if let Some(language) = spec.get("language").and_then(Value::as_str) {
+            definition = definition.language(language);
+        }
+        if spec
+            .get("reverse")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            definition = definition.reverse(true);
+        }
+        assert_eq!(
+            Value::Object(definition.to_context_hash()),
+            case["to_context_hash"],
+            "{}: TermDefinition#to_context_hash",
+            spec["name"]
+        );
+    }
+}
+
+fn declaration_with_predicate(predicate: RdfPredicateDeclaration) -> RdfMappingDeclaration {
+    RdfMappingDeclaration {
+        version: RDF_MAPPING_VERSION,
+        namespaces: vec![skos_namespace()],
+        subject: None,
+        types: Vec::new(),
+        predicates: vec![predicate],
+        members: Vec::new(),
+        context: None,
+    }
+}
+
+#[test]
+fn mapping_construction_errors_match_ruby() {
+    let fixture = fixture();
+    let errors: std::collections::BTreeMap<String, String> = fixture["mapping_error_cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|case| {
+            (
+                case["name"].as_str().unwrap().to_owned(),
+                case["error"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let ruby_message = |name: &str| {
+        errors[name]
+            .split_once(": ")
+            .map(|(_, message)| message.to_owned())
+            .unwrap()
+    };
+
+    let both = declaration_with_predicate(RdfPredicateDeclaration {
+        predicate: "related".into(),
+        namespace: Some("skos".into()),
+        namespace_uri: None,
+        to: "related".into(),
+        kind: None,
+        lang_tagged: Some(true),
+        uri_reference: Some(true),
+    });
+    assert_eq!(
+        RdfMapping::from_declaration(&both).unwrap_err().to_string(),
+        ruby_message("lang_tagged_and_uri_reference")
+    );
+
+    let missing_name = declaration_with_predicate(RdfPredicateDeclaration {
+        predicate: String::new(),
+        namespace: Some("skos".into()),
+        namespace_uri: None,
+        to: "name".into(),
+        kind: None,
+        lang_tagged: None,
+        uri_reference: None,
+    });
+    assert_eq!(
+        RdfMapping::from_declaration(&missing_name)
+            .unwrap_err()
+            .to_string(),
+        ruby_message("predicate_missing_name")
+    );
+
+    let missing_namespace = declaration_with_predicate(RdfPredicateDeclaration {
+        predicate: "name".into(),
+        namespace: None,
+        namespace_uri: None,
+        to: "name".into(),
+        kind: None,
+        lang_tagged: None,
+        uri_reference: None,
+    });
+    assert_eq!(
+        RdfMapping::from_declaration(&missing_namespace)
+            .unwrap_err()
+            .to_string(),
+        ruby_message("predicate_missing_namespace")
+    );
+
+    let missing_to = declaration_with_predicate(RdfPredicateDeclaration {
+        predicate: "name".into(),
+        namespace: Some("skos".into()),
+        namespace_uri: None,
+        to: String::new(),
+        kind: None,
+        lang_tagged: None,
+        uri_reference: None,
+    });
+    assert_eq!(
+        RdfMapping::from_declaration(&missing_to)
+            .unwrap_err()
+            .to_string(),
+        ruby_message("predicate_missing_to")
+    );
+
+    let member_without_namespace = RdfMappingDeclaration {
+        version: RDF_MAPPING_VERSION,
+        namespaces: vec![skos_namespace()],
+        subject: None,
+        types: Vec::new(),
+        predicates: Vec::new(),
+        members: vec![RdfMemberDeclaration {
+            attr: "items".into(),
+            link: Some(RdfMemberLinkDeclaration::Spec(RdfMemberLinkSpec {
+                predicate: Some("member".into()),
+                ..Default::default()
+            })),
+        }],
+        context: None,
+    };
+    assert_eq!(
+        RdfMapping::from_declaration(&member_without_namespace)
+            .unwrap_err()
+            .to_string(),
+        ruby_message("member_predicate_without_namespace")
+    );
+
+    let member_with_both = RdfMappingDeclaration {
+        version: RDF_MAPPING_VERSION,
+        namespaces: vec![skos_namespace()],
+        subject: None,
+        types: Vec::new(),
+        predicates: Vec::new(),
+        members: vec![RdfMemberDeclaration {
+            attr: "items".into(),
+            link: Some(RdfMemberLinkDeclaration::Spec(RdfMemberLinkSpec {
+                predicate: Some("member".into()),
+                host: Some("link".into()),
+                ..Default::default()
+            })),
+        }],
+        context: None,
+    };
+    assert_eq!(
+        RdfMapping::from_declaration(&member_with_both)
+            .unwrap_err()
+            .to_string(),
+        ruby_message("member_predicate_and_link")
+    );
+
+    // The remaining Ruby constructors (class-typed namespace checks and the
+    // old key-value map_element refusal) have no wire declaration form; the
+    // fixture records the Ruby messages and the wire validator refuses the
+    // analogous malformed shapes (declared namespace prefixes, unknown keys).
+    assert!(errors["map_element"].contains("RDF mappings use `predicate`"));
+}
+
+#[test]
+fn explicit_context_merge_matches_ruby() {
+    let fixture = fixture();
+    let case = &fixture["context_merge_cases"];
+    let base_declaration = |context: Option<RdfContextDeclaration>| RdfMappingDeclaration {
+        version: RDF_MAPPING_VERSION,
+        namespaces: vec![skos_namespace(), ex_namespace()],
+        subject: Some(RdfSubjectDeclaration {
+            template: Some("http://example.org/{name}".into()),
+            host: None,
+        }),
+        types: vec!["skos:Concept".into()],
+        predicates: vec![
+            RdfPredicateDeclaration {
+                predicate: "name".into(),
+                namespace: Some("ex".into()),
+                namespace_uri: None,
+                to: "name".into(),
+                kind: Some(RdfPredicateKind::Plain),
+                lang_tagged: None,
+                uri_reference: None,
+            },
+            RdfPredicateDeclaration {
+                predicate: "description".into(),
+                namespace: Some("ex".into()),
+                namespace_uri: None,
+                to: "description".into(),
+                kind: Some(RdfPredicateKind::Plain),
+                lang_tagged: None,
+                uri_reference: None,
+            },
+        ],
+        members: Vec::new(),
+        context,
+    };
+    let derived = RdfModel::from_declaration(&base_declaration(None)).unwrap();
+    assert_eq!(
+        Value::Object(derived.mapping.jsonld_context().to_hash()),
+        case["derived"],
+        "derived context"
+    );
+    let explicit: RdfContextDeclaration = serde_json::from_value(case["explicit"].clone()).unwrap();
+    let merged = RdfModel::from_declaration(&base_declaration(Some(explicit))).unwrap();
+    assert_eq!(
+        Value::Object(merged.mapping.jsonld_context().to_hash()),
+        case["context"],
+        "explicit context merge"
+    );
+    let document = rdf::model_to_data(&case["attrs"], &merged).unwrap();
+    assert_eq!(document["@context"], case["context"]);
+    // The explicit term keeps the derived predicate term's position while
+    // replacing its definition with the complex term object.
+    let merged_context = merged.mapping.jsonld_context().to_hash();
+    let keys: Vec<&String> = merged_context.keys().collect();
+    let position = |key: &str| keys.iter().position(|name| name.as_str() == key).unwrap();
+    assert!(position("description") < position("date"));
+    assert!(position("name") < position("description"));
+}
+
+#[test]
+fn host_bindings_match_ruby_and_refuse_unbound() {
+    let fixture = fixture();
+    let cases = &fixture["host_cases"];
+
+    // Ruby `subject { |m| "http://example.org/" + m.code.reverse }`.
+    let subject_model = model(
+        &["ex"],
+        None,
+        &["ex:Thing"],
+        vec![PredicateRule::new("notation", EX, "code")],
+        vec![],
+    );
+    let mut subject_model = subject_model;
+    subject_model.mapping.subject_host = Some("subject".into());
+    let subject_bindings = RdfHostBindings::new().subject("subject", |instance| {
+        let code: String = instance["code"].as_str().unwrap().chars().rev().collect();
+        format!("http://example.org/{code}")
+    });
+    let subject_case = &cases["subject"];
+    let attrs = subject_case["attrs"].clone();
+    let data = rdf::model_to_data_with_bindings(&attrs, &subject_model, &subject_bindings)
+        .expect("host subject binding");
+    assert_eq!(data, subject_case["jsonld"]);
+    assert_eq!(
+        jsonld::to_jsonld_with_bindings(
+            &attrs,
+            &subject_model,
+            &subject_bindings,
+            &JsonGeneratorOptions::default()
+        )
+        .unwrap(),
+        subject_case["jsonld_output"].as_str().unwrap()
+    );
+    let turtle =
+        turtle::model_to_turtle_with_bindings(&attrs, &subject_model, &subject_bindings).unwrap();
+    let parsed = turtle::parse_strict(&turtle).unwrap();
+    assert!(graphs_equivalent(
+        &triples_from_fixture(&subject_case["turtle_graph"]),
+        &triples_from_graph(&parsed)
+    ));
+
+    let unbound = rdf::model_to_data(&attrs, &subject_model).unwrap_err();
+    assert_eq!(unbound.refusal_clause(), Some("format.rdf.host-binding"));
+    assert!(unbound
+        .to_string()
+        .contains("refused clause format.rdf.host-binding:"));
+    assert_eq!(unbound.reason(), lutaml_rs::ErrorReason::UnsupportedMapping);
+    let jsonld_error =
+        jsonld::to_jsonld(&attrs, &subject_model, &JsonGeneratorOptions::default()).unwrap_err();
+    assert_eq!(
+        jsonld_error.refusal_clause(),
+        Some("format.rdf.host-binding")
+    );
+    let turtle_error = turtle::model_to_turtle(&attrs, &subject_model).unwrap_err();
+    assert_eq!(
+        turtle_error.refusal_clause(),
+        Some("format.rdf.host-binding")
+    );
+
+    // Ruby `members :children, link: ->(m) { "skos:#{m.kind}" }`.
+    let child = model(
+        &["skos", "ex"],
+        Some("http://example.org/item/{cid}"),
+        &["skos:Concept"],
+        vec![PredicateRule::new("prefLabel", SKOS, "cid")],
+        vec![],
+    );
+    let link_model = model(
+        &["skos", "ex"],
+        Some("http://example.org/group/{name}"),
+        &["skos:Collection"],
+        vec![PredicateRule::new("prefLabel", SKOS, "name")],
+        vec![(MemberRule::new("children").with_link_host("link"), child)],
+    )
+    .collection("children");
+    let link_bindings = RdfHostBindings::new().member_link("link", |member| {
+        format!("skos:{}", member["kind"].as_str().unwrap())
+    });
+    let link_case = &cases["member_link"];
+    let attrs = link_case["attrs"].clone();
+    let data = rdf::model_to_data_with_bindings(&attrs, &link_model, &link_bindings).unwrap();
+    assert_eq!(data, link_case["jsonld"]);
+    assert_eq!(
+        jsonld::to_jsonld_with_bindings(
+            &attrs,
+            &link_model,
+            &link_bindings,
+            &JsonGeneratorOptions::default()
+        )
+        .unwrap(),
+        link_case["jsonld_output"].as_str().unwrap()
+    );
+    let turtle =
+        turtle::model_to_turtle_with_bindings(&attrs, &link_model, &link_bindings).unwrap();
+    let parsed = turtle::parse_strict(&turtle).unwrap();
+    assert!(graphs_equivalent(
+        &triples_from_fixture(&link_case["turtle_graph"]),
+        &triples_from_graph(&parsed)
+    ));
+    // JSON-LD member references use the member key and child subjects; Ruby's
+    // LinkedDataTransform never resolves the linking predicate for JSON-LD, so
+    // an unbound link binding still renders the same graph.
+    let unbound_jsonld =
+        rdf::model_to_data(&attrs, &link_model).expect("JSON-LD never resolves member links");
+    assert_eq!(unbound_jsonld, link_case["jsonld"]);
+    // Turtle resolves the linking predicate through the host binding and
+    // refuses when it is unbound.
+    let unbound_turtle = turtle::model_to_turtle(&attrs, &link_model).unwrap_err();
+    assert_eq!(
+        unbound_turtle.refusal_clause(),
+        Some("format.rdf.host-binding")
+    );
+}
+
+#[test]
+fn host_option_boundaries_match_ruby() {
+    let fixture = fixture();
+    let options = &fixture["host_option_cases"];
+    let basic_model = transform_model("basic").unwrap();
+    let basic_attrs = fixture_transform_attrs(&fixture, "basic");
+    let jsonld_options = &options["jsonld"];
+
+    assert_eq!(
+        jsonld::to_jsonld(&basic_attrs, &basic_model, &JsonGeneratorOptions::default()).unwrap(),
+        jsonld_options["default"].as_str().unwrap(),
+        "compact default bytes"
+    );
+    assert_eq!(
+        jsonld::to_jsonld(&basic_attrs, &basic_model, &JsonGeneratorOptions::pretty()).unwrap(),
+        jsonld_options["pretty"].as_str().unwrap(),
+        "pretty bytes"
+    );
+    let state = JsonGeneratorOptions {
+        indent: Some("  ".into()),
+        object_nl: Some("\n".into()),
+        space: Some(" ".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        jsonld::to_jsonld(&basic_attrs, &basic_model, &state).unwrap(),
+        jsonld_options["state"].as_str().unwrap(),
+        "JSON::State bytes"
+    );
+    assert_eq!(
+        jsonld::to_jsonld(&basic_attrs, &basic_model, &JsonGeneratorOptions::default()).unwrap(),
+        jsonld_options["compact_state"].as_str().unwrap(),
+        "default JSON::State bytes"
+    );
+    let members_model = transform_model("members").unwrap();
+    let members_attrs = fixture_transform_attrs(&fixture, "members");
+    assert_eq!(
+        jsonld::to_jsonld(
+            &members_attrs,
+            &members_model,
+            &JsonGeneratorOptions::pretty()
+        )
+        .unwrap(),
+        jsonld_options["members_pretty"].as_str().unwrap(),
+        "members pretty bytes"
+    );
+    assert_eq!(
+        jsonld::to_jsonld(&members_attrs, &members_model, &state).unwrap(),
+        jsonld_options["members_state"].as_str().unwrap(),
+        "members JSON::State bytes"
+    );
+
+    // YAML-LD Psych representation options are a named host boundary.
+    let yamlld_options = &options["yamlld"];
+    let default_yaml = lutaml_rs::yamlld::to_yamlld(&basic_attrs, &basic_model).unwrap();
+    #[cfg(feature = "yaml")]
+    assert_eq!(
+        default_yaml,
+        yamlld_options["default"].as_str().unwrap(),
+        "default Psych YAML-LD bytes"
+    );
+    assert_eq!(
+        lutaml_rs::yamlld::parse(&default_yaml).unwrap(),
+        jsonld::parse(jsonld_options["default"].as_str().unwrap()).unwrap()
+    );
+    assert_ne!(
+        yamlld_options["default"], yamlld_options["indentation4"],
+        "Ruby Psych indentation option changes its bytes"
+    );
+    let indent4 = lutaml_rs::yamlld::YamlLdOptions {
+        indentation: 4,
+        ..Default::default()
+    };
+    let error = lutaml_rs::yamlld::to_yamlld_with_options(&basic_attrs, &basic_model, &indent4)
+        .unwrap_err();
+    assert_eq!(
+        error.refusal_clause(),
+        Some("format.yamlld.representation-options")
+    );
+    assert!(error.to_string().contains("refused clause"));
+    assert_eq!(
+        lutaml_rs::yamlld::to_yamlld_with_options(
+            &basic_attrs,
+            &basic_model,
+            &lutaml_rs::yamlld::YamlLdOptions::default()
+        )
+        .unwrap(),
+        default_yaml
+    );
+    let adapter =
+        lutaml_rs::yamlld::Adapter::new(rdf::model_to_data(&basic_attrs, &basic_model).unwrap());
+    assert_eq!(adapter.to_yamlld().unwrap(), default_yaml);
+    assert_eq!(
+        adapter
+            .to_yamlld_with_options(&indent4)
+            .unwrap_err()
+            .refusal_clause(),
+        Some("format.yamlld.representation-options")
+    );
+
+    // Ruby's Turtle adapter accepts and ignores parse/write options.
+    let adapter_case = &options["turtle_adapter"];
+    let sample = fixture["turtle_parse_cases"]["valid"]["input"]
+        .as_str()
+        .unwrap();
+    let graph = turtle::Adapter::parse(sample);
+    assert_eq!(
+        graph.len() as u64,
+        adapter_case["parse_default_count"].as_u64().unwrap()
+    );
+    assert_eq!(
+        graph.len() as u64,
+        adapter_case["parse_options_count"].as_u64().unwrap()
+    );
+    assert_eq!(
+        adapter_case["write_default"], adapter_case["write_options"],
+        "Ruby ignores Turtle adapter options"
+    );
+    assert_eq!(
+        turtle::Adapter::to_turtle(&graph),
+        turtle::to_turtle(&turtle::parse_strict(sample).unwrap())
+    );
+
+    // YAML-LD safe loading: disallowed Ruby object tags and malformed YAML
+    // refuse (Ruby: Psych::DisallowedClass / Psych::SyntaxError).
+    for (name, case) in options["yamlld_parse_cases"].as_object().unwrap() {
+        let input = case["input"].as_str().unwrap();
+        assert!(
+            lutaml_rs::yamlld::parse(input).is_err(),
+            "YAML-LD {name} must refuse"
+        );
+        let ruby_error = case["error"].as_str().unwrap();
+        assert!(
+            ruby_error.starts_with("Psych::"),
+            "{name}: unexpected Ruby error {ruby_error}"
+        );
+    }
+    for (name, case) in options["jsonld_parse_cases"].as_object().unwrap() {
+        let input = case["input"].as_str().unwrap();
+        assert!(jsonld::parse(input).is_err(), "JSON-LD {name} must refuse");
+        assert!(case["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("JSON::ParserError"));
+    }
+}
+
+#[test]
+fn turtle_writer_bytes_are_deterministic_and_boundary_is_documented() {
+    let fixture = fixture();
+    // Ruby's RDF::Turtle writer sorts prefixes and predicates, escapes `/` in
+    // prefixed names and canonicalizes xsd:double literals (`1.25e1`). The
+    // Rust writer is deterministic declaration-order output; the named tests
+    // below pin that output and prove graph equivalence with the Ruby bytes.
+    for (name, expected_turtle) in [
+        (
+            "basic",
+            "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n@prefix ex: <http://example.org/> .\n\nex:test a skos:Concept ;\n  ex:name \"test\" ;\n  ex:description \"A test concept\" .\n",
+        ),
+        (
+            "float",
+            "@prefix ex: <http://example.org/> .\n\nex:1 a ex:Thing ;\n  ex:price \"12.5\"^^<http://www.w3.org/2001/XMLSchema#double> .\n",
+        ),
+    ] {
+        let case = fixture["transforms"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["name"] == name)
+            .unwrap_or_else(|| panic!("missing transform {name}"));
+        let model = transform_model(name).unwrap();
+        let output = turtle::model_to_turtle(&case["attrs"], &model).unwrap();
+        assert_eq!(output, expected_turtle, "{name}: deterministic Rust bytes");
+        let ruby_output = case["turtle_output"].as_str().unwrap();
+        assert_ne!(
+            output, ruby_output,
+            "{name}: expected a documented RDF::Turtle formatting boundary"
+        );
+        let expected = triples_from_fixture(&case["turtle_graph"]);
+        assert!(graphs_equivalent(
+            &expected,
+            &triples_from_graph(&turtle::parse_strict(&output).unwrap())
+        ));
+        assert!(graphs_equivalent(
+            &expected,
+            &triples_from_graph(&turtle::parse_strict(ruby_output).unwrap())
+        ));
+    }
 }

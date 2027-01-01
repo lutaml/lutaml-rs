@@ -73,6 +73,10 @@ Engine parity capability records:
   (#226).
 * `model-formats.adoc` — model/validation and format capability matrices with
   stable named refusal clauses (#72, #73).
+* `rdf.adoc` — the portable RDF/linked-data mapping contract, LML v2
+  `mappings.rdf` wire, trusted host-binding contract, Context/TermDefinition
+  transforms, deterministic writer boundaries and the Ruby-generated RDF
+  differential corpus (#224).
 
 Each record is a separate rendering of the engine's runtime capabilities and
 refusal catalogue; reviewed inventory updates still follow the c3 contract

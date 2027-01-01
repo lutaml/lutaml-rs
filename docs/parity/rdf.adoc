@@ -1,0 +1,269 @@
+= RDF and linked-data format parity
+
+This record covers the RDF and linked-data rows of
+`docs/parity/inventory.yaml`: `format.rdf`, `format.jsonld`, `format.yamlld`
+and `format.turtle`. It is a separate rendering of the engine's runtime
+capability records (`crate::capability`) and the Ruby-generated differential
+fixture in `tests/fixtures/rdf_parity/`.
+
+== Portable RDF mapping contract (LML v2 `mappings.rdf`)
+
+Ruby's `rdf do ... end` DSL registers one `Lutaml::Rdf::Mapping` for every RDF
+format (`:jsonld`, `:yamlld`, `:turtle`). Ruby's LML v2 validator and exporter
+currently accept only `xml/json/yaml/toml` and record `unsupported_format`
+refusals for RDF mappings. Rust defines the portable wire as one declaration
+served by every RDF format:
+
+[source,yaml]
+----
+models:
+  Concept@default:
+    lml: 2
+    model: Concept
+    register: default
+    attributes:
+      - {name: name, type: {kind: builtin, name: string}}
+      - {name: code, type: {kind: builtin, name: string}}
+      - {name: children, type: {kind: model, id: Child@default},
+         collection: {min: 0, max: null}}
+    mappings:
+      rdf:
+        version: 1
+        namespaces:
+          - {prefix: skos, uri: "http://www.w3.org/2004/02/skos/core#"}
+          - {prefix: ex, uri: "http://example.org/"}
+        subject:
+          template: "http://example.org/concept/{name}"
+          # or a named trusted host binding:
+          # host: subject_binding
+        types: ["skos:Concept"]
+        predicates:
+          - {predicate: prefLabel, namespace: skos, to: name}
+          - {predicate: notation, namespace: skos, to: code, kind: lang_tagged}
+          - {predicate: related, namespace_uri: "http://www.w3.org/2004/02/skos/core#",
+             to: related, uri_reference: true}
+        members:
+          - {attr: children, link: {predicate: member, namespace: skos}}
+          - {attr: others, link: "skos:member"}
+          - {attr: more, link: {host: member_link_binding}}
+          - {attr: tags}
+        context:
+          vocab: "http://example.org/ns/"
+          language: en
+          base: "http://example.org/"
+          terms:
+            - {name: date, id: "http://example.org/date", type: xsd:date,
+               container: language, language: en, reverse: true}
+----
+
+The declaration is validated by `src/lml/validate/mapping.rs` and typed as
+`contracts::RdfMappingDeclaration`; the bundle must advertise the `rdf`
+capability. Per-format keys (`jsonld`, `yamlld`, `turtle`) are refused with a
+named message pointing at `mappings.rdf`.
+
+=== Rules and refusals
+
+[cols="2,4",options="header"]
+|===
+|Wire field |Rules
+
+|`version`
+|Required, must be `1` (`UnsupportedVersion` otherwise).
+
+|`namespaces`
+|Ordered `{prefix, uri}` pairs; prefixes are identifiers; a duplicate prefix
+with a different URI refuses with `Prefix '<prefix>' conflicts`.
+
+|`subject`
+|Exactly one of `template` or `host`. A `{attribute}` template names declared
+attributes with balanced braces and interpolates Ruby `to_s` semantics (nil is
+empty, integers/booleans stringify, collections use Ruby inspect). `host`
+names a trusted binding. Executable Proc forms (`proc`, `lambda`, `block`,
+`callable`, `function`) refuse with clause `format.rdf.host-binding`.
+
+|`types`
+|Array of compact IRIs or full URIs; compact IRIs resolve through `namespaces`
+at Turtle/type-URI emission and remain compact in JSON-LD `@type`.
+
+|`predicates`
+|`predicate` and `to` (declared attribute) are required. The namespace is a
+declared prefix (`namespace`) or `namespace_uri`; both or neither refuse.
+`kind` is `plain` (default), `lang_tagged` or `uri_reference`; the Ruby boolean
+spellings `lang_tagged: true` / `uri_reference: true` are accepted when they
+agree. Both flags refuse with Ruby's
+`lang_tagged and uri_reference are mutually exclusive` message.
+
+|`members`
+|`attr` names a declared attribute. An absent `link` contributes member
+resources without a linking triple. A string `link` is a compact/full IRI; an
+object carries `{predicate, namespace|namespace_uri}` or `{host}`. Ruby's
+`namespace is required when predicate_name is provided` and
+`predicate_name and link are mutually exclusive` messages are preserved.
+Executable link Proc forms refuse with `format.rdf.host-binding`.
+
+|`context`
+|Optional explicit `Context`/`TermDefinition` transforms: `vocab`,
+`language`, `base` and ordered `terms` (`name`, `id`, `type`, `container`,
+`language`, `reverse`). A `container` is a bare token (`language`, `set`,
+`list`, `index`, `id`, `type`, `graph`, `none`, `direction`) rendered with a
+leading `@`. Explicit context entries are applied over the derived mapping
+context: `@vocab`/`@language`/`@base` first in `Context#to_hash`, then prefixes
+and terms in first-insertion order, with replacement keeping the original
+position (Ruby Hash semantics).
+|===
+
+=== Trusted host-binding contract
+
+Ruby subject blocks and dynamic `link:` Procs execute Ruby code. The portable
+wire names the binding instead (`subject: {host: name}`,
+`link: {host: name}`). An embedder registers trusted Rust resolvers in
+`rdf::RdfHostBindings` (`subject(name, closure)` and
+`member_link(name, closure)`); generated codecs expose `_with_bindings`
+variants. Resolving a name with no installed binding refuses with the
+structured `refused clause format.rdf.host-binding:` marker, surfaced as
+`RdfError::HostBinding` / `JsonLdError::refusal_clause()` and
+`ErrorReason::UnsupportedMapping`.
+
+== Dictionary and term transforms
+
+`rdf::Context` and `rdf::TermDefinition` mirror `Lutaml::Rdf::Context` and
+`Lutaml::Rdf::TermDefinition`: prefixes, `@vocab`, `@language`, `@base`, term
+definitions (`@id`, `@type`, `@container`, `@language`, `@reverse`),
+simple-mapping rendering (`name => id` only when `id` is set and no other
+field is present) and `resolve` (compact IRI, then term id, then `@vocab`).
+`RdfMapping::jsonld_context` derives the mapping context exactly as
+`LinkedDataTransform#build_context_from_mapping` does and then applies the
+explicit `context` declaration over it.
+
+== Deterministic writer boundaries
+
+[cols="1,4",options="header"]
+|===
+|Writer |Boundary
+
+|JSON-LD
+|Compact output bytes are byte-identical to Ruby's
+`Lutaml::JsonLd::Adapter#to_jsonld` for every fixture transform (matched by
+`tests/rdf_parity.rs::linked_data_transforms_match_ruby`). Generator options
+use `json_options::JsonGeneratorOptions`; `pretty: true` and `JSON::State`
+indentation/newline settings are byte-identical to Ruby
+(`host_option_boundaries_match_ruby`). Ruby JSON adapter engine selection stays
+host-only (`format.engine-selection`).
+
+|YAML-LD
+|With the `yaml` feature the Psych-compatible block emitter reproduces Ruby
+`YAML.dump` bytes byte-for-byte for the fixture (`tests/rdf_parity.rs` with
+`--features yaml`). Generator-only builds use the serde_yaml fallback with the
+same data model (documented boundary). Ruby Psych representation options
+(`indentation`, `line_width`, `canonical`, `header`) are host-only and refuse
+with the named `format.yamlld.representation-options` clause via
+`yamlld::generate_with_options` / `to_yamlld_with_options` /
+`YamlLdOptions`.
+
+|Turtle
+|The Rust writer emits deterministic declaration-order bytes (pinned by
+`tests/rdf_parity.rs::turtle_writer_bytes_are_deterministic_and_boundary_is_documented`).
+Ruby's `RDF::Turtle` writer sorts prefixes and predicates, escapes `/` in
+prefixed names and canonicalizes `xsd:double` spellings (`1.25e1`); the
+fixture verifies graph equivalence (including numeric literal value spaces)
+and attribute round trips against the Ruby bytes. Ruby's Turtle adapter accepts
+and ignores parse/write options; the Rust adapter exposes no options and the
+fixture records Ruby's ignored-option results.
+
+|Parser
+|JSON-LD parse errors refuse (`JSON::ParserError` in Ruby); YAML-LD uses strict
+safe loading (disallowed Ruby object tags and malformed YAML refuse, matching
+`Psych::DisallowedClass`/`Psych::SyntaxError`); Turtle parsing is lenient for
+`from_turtle` (invalid text yields an empty graph like Ruby's
+`Turtle::Adapter.parse`) and `turtle::parse_strict` exposes the named parse
+error.
+|===
+
+== Generated codecs
+
+A bundle with any `mappings.rdf` declaration generates `rdf_codecs.rs`
+(`src/codecs/rdf.rs`) with `read_<Model>_jsonld`, `write_<Model>_jsonld`,
+`read_<Model>_yamlld`, `write_<Model>_yamlld`, `read_<Model>_turtle` and
+`write_<Model>_turtle`, each with `_with_bindings` variants, plus
+`write_<Model>_jsonld_with_options` and `write_<Model>_yamlld_with_options`.
+Attribute values travel through the identity key-value projection used by the
+generated LML codecs, so Ruby scalar shapes, defaults and collection coercion
+match the Ruby transforms. Member models attach by their declared model type;
+cyclic member mappings are refused by name. `tests/rdf_codecs.rs` compiles and
+runs a generated consumer against the Ruby fixture bytes and graph shapes.
+
+== Ruby-generated differential corpus
+
+`tests/fixtures/rdf_parity/generate.rb` generates
+`tests/fixtures/rdf_parity/cases.json` from the Ruby reference checkout
+(`Lutaml::Rdf`, `Lutaml::JsonLd`, `Lutaml::YamlLd`, `Lutaml::Turtle`). It
+covers: namespaces/IRI expansion and compaction, literals (language/datatype
+tags, Turtle escaping, JSON-LD terms), every transform model (plain,
+lang-tagged, URI references, multiple types, language maps, members, dynamic
+links, recursive graphs, empty collections, empty strings, floats, scalar
+subject interpolation, missing-subject members), context and term-definition
+transforms, constructor errors, explicit-context merge, host-binding cases,
+and host-option boundary cases (JSON-LD pretty/state bytes, YAML-LD indent
+option, Turtle adapter ignored options, YAML-LD/JSON-LD parse errors).
+
+Replay:
+
+[source,sh]
+----
+cargo test --locked --test rdf_parity --test rdf_wire --test rdf_codecs
+cargo test --locked --features xml,toml,yaml --test rdf_parity --test capability_parity
+----
+
+== Promotion evidence
+
+Verified 2027-01-01 against the inventory baseline Ruby
+`e8da9859c01dfe0634dd925493380293795aa9e3` and Rust
+`80d2be65160c79274f6f166a4c799389e4e3ba1c`. The fixture generator records
+Ruby `f58b3e3ce87f1a995807e5d66524782d39651053`; the RDF, JSON-LD, YAML-LD and
+Turtle library sources are byte-identical between that commit and the baseline
+(`git diff f58b3e3c e8da9859 -- lib/lutaml/rdf lib/lutaml/turtle
+lib/lutaml/jsonld lib/lutaml/yamlld lib/lutaml/*.rb` is empty).
+
+[cols="1,3",options="header"]
+|===
+|Row |Evidence
+
+|`format.rdf`
+|Cases: `context_cases`, `term_definition_cases`, `mapping_error_cases`,
+`context_merge_cases`, `host_cases`, `namespace_cases`, `literal_cases`, all
+`transforms`, `from_cases`, `turtle_parse_cases`.
+Fixtures: `tests/fixtures/rdf_parity/cases.json`,
+`tests/fixtures/rdf_parity/generate.rb`.
+Tests: `tests/rdf_parity.rs`, `tests/rdf_wire.rs`, `tests/rdf_codecs.rs`.
+
+|`format.jsonld`
+|Cases: every `transforms[].jsonld_output` (byte parity),
+`host_option_cases.jsonld` (`default`, `pretty`, `state`, `compact_state`,
+`members_pretty`, `members_state`), `host_cases`.
+Fixtures/tests: as above plus `src/jsonld/mod.rs`, `src/codecs/rdf.rs`.
+
+|`format.yamlld`
+|Cases: every `transforms[].yamlld_output` (Psych byte parity with the `yaml`
+feature), `host_option_cases.yamlld` (`default`, `indentation4` refusal),
+`host_option_cases.yamlld_parse_cases`.
+Fixtures/tests: as above plus `src/yamlld/mod.rs`, `src/capability.rs`
+(`format.yamlld.representation-options`).
+
+|`format.turtle`
+|Cases: every `transforms[].turtle_graph`/`turtle_read`, `host_cases`,
+`host_option_cases.turtle_adapter`, `turtle_parse_cases`,
+`turtle_writer_bytes_are_deterministic_and_boundary_is_documented`.
+Fixtures/tests: as above plus `src/turtle/mod.rs`, `src/codecs/rdf.rs`.
+|===
+
+=== Promotion status
+
+The Rust implementation, LML v2 wire, generated codecs and Ruby-generated
+differential corpus are complete for the declared portable scope, with the
+host-only boundaries named above. The rows remain `partial` because the pinned
+Ruby LML v2 exporter/validator still records `unsupported_format` refusals for
+RDF mappings in `tests/fixtures/lutaml_corpus/parity/index.json`, so the c3
+corpus report cannot yet promote these rows to `passing` (`promotion_policy`
+requires no exporter refusal). Promoting the rows requires the Ruby exporter to
+project the `mappings.rdf` wire and the parity corpus to carry matched RDF
+cases; that is Ruby-side work outside this repository.
