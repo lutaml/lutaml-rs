@@ -1435,8 +1435,8 @@ features:
       baselines:
         ruby: "e8da9859c01dfe0634dd925493380293795aa9e3"
         rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
-      corpus_revision: "6046a0ba07f1784715c99f84c8aed505e8683bfb"
-      ruby_exporter: "lutaml/lutaml feat/lml-rdf-mapping-wire 6046a0ba07f1784715c99f84c8aed505e8683bfb"
+      corpus_revision: "57a55fe057679af653c35e02a7a8dd7f31119a8b"
+      ruby_exporter: "lutaml/lutaml main 57a55fe057679af653c35e02a7a8dd7f31119a8b"
       corpus_cases:
         - "parity/rdf-concept-jsonld"
         - "parity/rdf-typed-jsonld"
@@ -1477,8 +1477,8 @@ features:
       baselines:
         ruby: "e8da9859c01dfe0634dd925493380293795aa9e3"
         rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
-      corpus_revision: "6046a0ba07f1784715c99f84c8aed505e8683bfb"
-      ruby_exporter: "lutaml/lutaml feat/lml-rdf-mapping-wire 6046a0ba07f1784715c99f84c8aed505e8683bfb"
+      corpus_revision: "57a55fe057679af653c35e02a7a8dd7f31119a8b"
+      ruby_exporter: "lutaml/lutaml main 57a55fe057679af653c35e02a7a8dd7f31119a8b"
       corpus_cases:
         - "parity/rdf-concept-yamlld"
         - "parity/rdf-typed-yamlld"
@@ -1516,8 +1516,8 @@ features:
       baselines:
         ruby: "e8da9859c01dfe0634dd925493380293795aa9e3"
         rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
-      corpus_revision: "6046a0ba07f1784715c99f84c8aed505e8683bfb"
-      ruby_exporter: "lutaml/lutaml feat/lml-rdf-mapping-wire 6046a0ba07f1784715c99f84c8aed505e8683bfb"
+      corpus_revision: "57a55fe057679af653c35e02a7a8dd7f31119a8b"
+      ruby_exporter: "lutaml/lutaml main 57a55fe057679af653c35e02a7a8dd7f31119a8b"
       corpus_cases:
         - "parity/rdf-concept-jsonld"
         - "parity/rdf-concept-yamlld"
@@ -1566,8 +1566,8 @@ features:
       baselines:
         ruby: "e8da9859c01dfe0634dd925493380293795aa9e3"
         rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"
-      corpus_revision: "6046a0ba07f1784715c99f84c8aed505e8683bfb"
-      ruby_exporter: "lutaml/lutaml feat/lml-rdf-mapping-wire 6046a0ba07f1784715c99f84c8aed505e8683bfb"
+      corpus_revision: "57a55fe057679af653c35e02a7a8dd7f31119a8b"
+      ruby_exporter: "lutaml/lutaml main 57a55fe057679af653c35e02a7a8dd7f31119a8b"
       corpus_cases:
         - "parity/rdf-concept-turtle"
         - "parity/rdf-typed-turtle"

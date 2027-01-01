@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/lutaml/lutaml",
-  "revision": "6046a0ba07f1784715c99f84c8aed505e8683bfb",
+  "revision": "57a55fe057679af653c35e02a7a8dd7f31119a8b",
   "path": "spec/fixtures/lml_conformance",
   "inventory_revision": "41ca3dbdb1b1f60e97c20629071abc9f78aa6f9b",
   "manifests": {
