@@ -677,7 +677,7 @@ impl<'a> RubyTurtleWriter<'a> {
                 top.push(triple.subject.clone());
             }
         }
-        top.sort_by(|a, b| term_to_s(a).cmp(&term_to_s(b)));
+        top.sort_by_key(term_to_s);
         for subject in top {
             if seen.insert(subject.clone()) {
                 ordered.push(subject);
