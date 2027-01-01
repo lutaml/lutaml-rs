@@ -28,6 +28,7 @@ fn fixture() -> Value {
     serde_json::from_str(FIXTURE).unwrap()
 }
 
+#[cfg(all(feature = "yaml", feature = "toml"))]
 fn q(value: &str) -> String {
     format!("{value:?}")
 }

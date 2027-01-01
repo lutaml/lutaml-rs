@@ -1021,7 +1021,7 @@ fn apply_when_attribute(element: &mut ElementSpec, rule: &WElem) {
         }
         element
             .attributes
-            .push(Attribute::new(QName::local(name), *expected));
+            .push(Attribute::new(QName::local(name), expected));
     }
 }
 
