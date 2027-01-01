@@ -13,6 +13,15 @@
 //! The engine library is linked through the vendored libleptris inside the
 //! `moxml` dependency on native targets, and directly by the `leptris` feature
 //! when enabled.
+//!
+//! # Temporary shim
+//!
+//! The `leptris_sax_parser_*` declarations are a temporary shim: as of
+//! `leptris-rs` 1.10.22 the crate exposes only the one-shot `sax::parse`
+//! entry point. The safe incremental chunk-feed SAX API is requested in
+//! leptris/leptris-rs#218; once that lands and is released, this shim should
+//! be removed in favor of the `leptris` crate API (the serializer FFI remains
+//! until the streaming writer in moxml-rs#129 / leptris-rs#215).
 
 #![allow(dead_code)]
 
@@ -359,6 +368,8 @@ impl LeptrisSaxHandler {
     }
 }
 
+// Temporary shim (leptris/leptris-rs#218): use the safe leptris-rs
+// incremental SAX API once it is released.
 extern "C" {
     pub(crate) fn leptris_sax_parser_create(
         handler: *mut LeptrisSaxHandler,

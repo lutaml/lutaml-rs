@@ -416,9 +416,11 @@ live memory stays at 389,880 bytes at 13 MiB input on the debug build.
   recorder feed exists in the C engine and can be bound later without changing
   the stream API.
 * The XML reader calls the libleptris chunk-feed SAX entry points directly
-  because `leptris-rs` 1.10.22 does not wrap `leptris_sax_parser_*` yet (the
-  same pattern as the yeptris stream iterator in `stream::yamls`); wrapping
-  them in `leptris-rs` would let the reader use only safe binding calls.
+  as a temporary shim because `leptris-rs` 1.10.22 does not wrap
+  `leptris_sax_parser_*` yet (the same pattern as the yeptris stream iterator
+  in `stream::yamls`). The safe incremental SAX API is requested in
+  leptris/leptris-rs#218; once it lands and is released, the shim in
+  `src/xml/engine.rs` should be replaced by the safe binding calls.
 * Wrapper-framed XML emission is refused (`stream.xml.wrapper-emit`) because
   the engine serializer emits one complete tree at a time and has no
   incremental push writer yet; the engine capabilities are tracked in
