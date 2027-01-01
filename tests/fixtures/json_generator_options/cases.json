@@ -1,6 +1,7 @@
 {
   "generator": "tests/fixtures/json_generator_options/generate.rb",
-  "ruby_commit": "f58b3e3ce87f1a995807e5d66524782d39651053",
+  "ruby_commit": "a64cc7af35484f3cb5dfad0d992c33fd1469aec0",
+  "ruby_json_version": "3.3.2",
   "data": {
     "main": "{\"b\":\"café <x>/y\",\"a\":[1,true,null,1.5],\"nested\":{\"z\":\"<>&\",\"a\":\"line\\nbreak\"},\"empty_obj\":{},\"empty_arr\":[],\"script\":\"a/b</script><!--x--><script>t</script>\",\"unicode\":\"é<>&/\\u2028\\u2029\\u0001\\b\\f\"}\n",
     "floats": "{\"one\":1.0,\"big\":1e21,\"small\":1e-7,\"tiny\":1e-9,\"negzero\":-0.0,\"frac\":0.125,\"int\":42,\"huge\":9007199254740993}\n",
@@ -55,7 +56,7 @@
       "options": {
         "indent": "  "
       },
-      "output": "{  \"b\":\"café <x>/y\",  \"a\":[    1,    true,    null,    1.5],  \"nested\":{    \"z\":\"<>&\",    \"a\":\"line\\nbreak\"},  \"empty_obj\":{},  \"empty_arr\":[],  \"script\":\"a/b</script><!--x--><script>t</script>\",  \"unicode\":\"é<>&/  \\u0001\\b\\f\"}"
+      "output": "{\"b\":\"café <x>/y\",\"a\":[1,true,null,1.5],\"nested\":{\"z\":\"<>&\",\"a\":\"line\\nbreak\"},\"empty_obj\":{},\"empty_arr\":[],\"script\":\"a/b</script><!--x--><script>t</script>\",\"unicode\":\"é<>&/  \\u0001\\b\\f\"}"
     },
     {
       "name": "space_only",
@@ -176,6 +177,47 @@
       "output": "{\"b\":\"café <x>/y\",\"a\":[1,true,null,1.5],\"nested\":{\"z\":\"<>&\",\"a\":\"line\\nbreak\"},\"empty_obj\":{},\"empty_arr\":[],\"script\":\"a/b</script><!--x--><script>t</script>\",\"unicode\":\"é<>&/  \\u0001\\b\\f\"}"
     },
     {
+      "name": "depth_pretty",
+      "data": "main",
+      "options": {
+        "pretty": true,
+        "depth": 2
+      },
+      "output": "{\n      \"b\": \"café <x>/y\",\n      \"a\": [\n        1,\n        true,\n        null,\n        1.5\n      ],\n      \"nested\": {\n        \"z\": \"<>&\",\n        \"a\": \"line\\nbreak\"\n      },\n      \"empty_obj\": {},\n      \"empty_arr\": [],\n      \"script\": \"a/b</script><!--x--><script>t</script>\",\n      \"unicode\": \"é<>&/  \\u0001\\b\\f\"\n    }"
+    },
+    {
+      "name": "depth_custom_format",
+      "data": "main",
+      "options": {
+        "indent": "  ",
+        "object_nl": "|",
+        "array_nl": "#",
+        "space": " ",
+        "space_before": "^",
+        "depth": 1
+      },
+      "output": "{|    \"b\"^: \"café <x>/y\",|    \"a\"^: [#      1,#      true,#      null,#      1.5#    ],|    \"nested\"^: {|      \"z\"^: \"<>&\",|      \"a\"^: \"line\\nbreak\"|    },|    \"empty_obj\"^: {},|    \"empty_arr\"^: [],|    \"script\"^: \"a/b</script><!--x--><script>t</script>\",|    \"unicode\"^: \"é<>&/  \\u0001\\b\\f\"|  }"
+    },
+    {
+      "name": "depth_max_nesting",
+      "data": "deep",
+      "options": {
+        "depth": 2,
+        "max_nesting": 3
+      },
+      "error_class": "JSON::NestingError",
+      "error": "nesting of 4 is too deep. Did you try to serialize objects with circular references?"
+    },
+    {
+      "name": "depth_max_nesting_ok",
+      "data": "deep",
+      "options": {
+        "depth": 2,
+        "max_nesting": 6
+      },
+      "output": "{\"a\":{\"b\":{\"c\":[1,2,3]}}}"
+    },
+    {
       "name": "buffer_initial_length",
       "data": "main",
       "options": {
@@ -222,8 +264,35 @@
       "options": {
         "max_nesting": -1
       },
+      "error_class": "ArgumentError",
+      "error": "max_nesting must be >= 0 (got -1)"
+    },
+    {
+      "name": "max_nesting_true",
+      "data": "deep",
+      "options": {
+        "max_nesting": true
+      },
+      "error_class": "TypeError",
+      "error": "no implicit conversion of true into Integer"
+    },
+    {
+      "name": "max_nesting_string",
+      "data": "deep",
+      "options": {
+        "max_nesting": "2"
+      },
+      "error_class": "TypeError",
+      "error": "no implicit conversion of String into Integer"
+    },
+    {
+      "name": "max_nesting_float",
+      "data": "deep",
+      "options": {
+        "max_nesting": 2.0
+      },
       "error_class": "JSON::NestingError",
-      "error": "nesting of 1 is too deep. Did you try to serialize objects with circular references?"
+      "error": "nesting of 3 is too deep. Did you try to serialize objects with circular references?"
     },
     {
       "name": "rfc8785",

@@ -907,7 +907,7 @@ serde_json = {{ version = "=1.0.157", features = ["arbitrary_precision", "preser
 num-bigint = {{ version = "=0.4.6", features = ["serde"] }}
 num-rational = {{ version = "=0.4.2", features = ["serde", "num-bigint"] }}
 num-traits = "=0.2.19"
-yeptris = "=0.6.120"
+yeptris = "=0.6.131"
 moxml = {{ version = "=0.1.19", default-features = false }}
 leptris = {{ version = "=1.10.29", default-features = false }}
 teptris = {{ version = "=0.4.12", default-features = false }}

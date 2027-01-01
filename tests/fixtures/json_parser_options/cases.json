@@ -1,6 +1,6 @@
 {
   "generator": "json-parser-options-v1",
-  "ruby_commit": "e8da9859c01dfe0634dd925493380293795aa9e3",
+  "ruby_commit": "a64cc7af35484f3cb5dfad0d992c33fd1469aec0",
   "ruby_json_version": "3.3.2",
   "bundle": {
     "lml_bundle": 1,
@@ -218,6 +218,94 @@
         "a",
         "b"
       ]
+    },
+    {
+      "id": "max-nesting-ok",
+      "input": "[[1]]",
+      "options": {
+        "max_nesting": 2
+      },
+      "status": "ok",
+      "output": "[[1]]",
+      "keys": null
+    },
+    {
+      "id": "max-nesting-one",
+      "input": "[[1]]",
+      "options": {
+        "max_nesting": 1
+      },
+      "status": "error",
+      "error_class": "JSON::NestingError",
+      "error": "nesting of 2 is too deep"
+    },
+    {
+      "id": "max-nesting-deep",
+      "input": "[[[1]]]",
+      "options": {
+        "max_nesting": 2
+      },
+      "status": "error",
+      "error_class": "JSON::NestingError",
+      "error": "nesting of 3 is too deep"
+    },
+    {
+      "id": "max-nesting-zero",
+      "input": "[[[1]]]",
+      "options": {
+        "max_nesting": 0
+      },
+      "status": "ok",
+      "output": "[[[1]]]",
+      "keys": null
+    },
+    {
+      "id": "max-nesting-false",
+      "input": "[[[1]]]",
+      "options": {
+        "max_nesting": false
+      },
+      "status": "ok",
+      "output": "[[[1]]]",
+      "keys": null
+    },
+    {
+      "id": "max-nesting-negative",
+      "input": "[1]",
+      "options": {
+        "max_nesting": -1
+      },
+      "status": "error",
+      "error_class": "ArgumentError",
+      "error": "max_nesting must be >= 0 (got -1)"
+    },
+    {
+      "id": "allow-nan-default",
+      "input": "[NaN]",
+      "options": {},
+      "status": "error",
+      "error_class": "JSON::ParserError",
+      "error": "unexpected token 'NaN]' at line 1 column 2"
+    },
+    {
+      "id": "allow-nan-true",
+      "input": "[NaN,Infinity,-Infinity]",
+      "options": {
+        "allow_nan": true
+      },
+      "status": "ok",
+      "output": "[NaN,Infinity,-Infinity]",
+      "keys": null
+    },
+    {
+      "id": "allow-nan-false",
+      "input": "[NaN]",
+      "options": {
+        "allow_nan": false
+      },
+      "status": "error",
+      "error_class": "JSON::ParserError",
+      "error": "unexpected token 'NaN]' at line 1 column 2"
     }
   ],
   "model_cases": [

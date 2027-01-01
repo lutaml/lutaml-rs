@@ -241,6 +241,58 @@ them. To refresh after an intentional performance change:
 5. Review the ledger diff together with the source change and commit it in an
    owner-approved PR.
 
+## JSON option benchmark (`json-option-bench`)
+
+`src/bin/json-option-bench.rs` prices the Ruby-compatible JSON option paths
+(`JsonParserOptions::parse`, `parse_neutral`, and `JsonGeneratorOptions::generate`
+for default, pretty, ascii/script-safe and sorted options) over
+`bench/fixtures/expressir_kv.json` (325,203 bytes). Every workload records
+min-of-N wall time, median wall time, allocation count, allocation bytes, peak
+live bytes and an FNV-64 output digest; the digest and output size are checked
+between the verification pass and the counted pass.
+
+Built with default features the option paths run on the host implementation;
+built with `yaml` plus `yeptris/vendored` (or `YEPTRIS_LIB_PATH`) generation
+rides yeptris 0.6.131 `json::GenerateOptions` and `JsonParserOptions::parse`
+rides `json::ParseOptions`:
+
+```sh
+cargo build --locked --release --bin json-option-bench
+./target/release/json-option-bench --iterations 15 --warmup 3
+cargo build --locked --release --features "yaml,yeptris/vendored" --bin json-option-bench
+./target/release/json-option-bench --iterations 15 --warmup 3
+```
+
+`parse_neutral` stays on the host exact parser in both builds — the neutral
+store keeps lexical number spellings and arbitrary-precision integers that the
+engine's typed `Value` cannot carry — so it is the control row. On the engine
+build the generation rows use fewer allocations and lower wall time because
+the engine writer avoids the host writer's per-string `Vec<char>` and
+copy-on-append growth; the one-pass owned `yeptris::Value` conversion costs
+higher allocation bytes and peak live bytes on those rows. The serde parse
+rows convert the engine tree into `serde_json::Value` by move and lower
+allocation bytes and peak live bytes as well.
+
+Representative release comparison (macOS arm64, `rustc 1.85.0`, iterations 15,
+warmup 3; `origin/main` host implementation vs this branch with
+`--features "yaml,yeptris/vendored"`; every row's output digest is identical):
+
+| workload | min ns (before → after) | alloc_count (before → after) | alloc_bytes (before → after) | peak_live (before → after) |
+| --- | --- | --- | --- | --- |
+| `parse.options.strict` | 1,871,917 → 1,580,375 | 37,674 → 26,652 | 3,535,624 → 2,046,288 | 3,438,240 → 1,220,616 |
+| `parse.options.allow_duplicate_key` | 1,795,583 → 1,519,416 | 37,674 → 26,652 | 3,535,624 → 2,046,288 | 3,438,240 → 1,220,616 |
+| `parse.options.neutral` (control, host in both) | 878,500 → 856,666 | 16,718 → 16,718 | 1,424,680 → 1,424,680 | 1,346,024 → 1,346,024 |
+| `generate.options.default` | 899,709 → 818,792 | 25,826 → 21,352 | 1,228,840 → 2,095,292 | 131,472 → 1,599,292 |
+| `generate.options.pretty` | 1,115,375 → 1,038,042 | 25,832 → 21,362 | 2,015,277 → 2,881,734 | 524,693 → 1,992,518 |
+| `generate.options.ascii_script_safe` | 923,500 → 815,125 | 25,826 → 21,352 | 1,228,840 → 2,095,292 | 131,472 → 1,599,292 |
+| `generate.options.sort_keys` | 935,959 → 779,041 | 25,826 → 21,352 | 1,228,840 → 2,095,292 | 131,472 → 1,599,292 |
+
+The default-feature host build also improves the serde parse rows after the
+move-based conversion (27,086 allocations and 1,404,000 ns for
+`parse.options.strict`), while its generation rows are unchanged. The same
+option bytes and digests are asserted by `tests/json_generator_options.rs` and
+`tests/json_parser_options.rs` against the Ruby 3.3.2 fixtures.
+
 ## Remaining gaps
 
 - Python/Ruby/WASM bindings, WASM bundle size, binding overhead and Python

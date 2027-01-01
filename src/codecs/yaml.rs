@@ -4,7 +4,7 @@ use crate::contracts::*;
 use std::{collections::BTreeMap, fmt::Write};
 
 /// Emits YAML and YAMLS functions for the same static types as the JSON codec.
-/// The consuming crate needs `yeptris = "=0.6.120"` and the `lutaml-rs/yaml` feature.
+/// The consuming crate needs `yeptris = "=0.6.131"` and the `lutaml-rs/yaml` feature.
 pub fn generate(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<SourceMap> {
     let mut projected = bundle.clone();
     for (id, model) in &mut projected.models {

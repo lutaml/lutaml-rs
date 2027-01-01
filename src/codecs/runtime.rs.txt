@@ -111,10 +111,37 @@ fn ordered_maps(id:&str)->ContractResult<()>{
  let mut m=Map::new(); m.insert("b".into(),Value::Null); m.insert("a".into(),Value::Null);
  if m.keys().next().map(String::as_str)==Some("b"){Ok(())}else{Err(failure(ErrorReason::InvalidDocument,id,"","/input","hash attributes need serde_json with the preserve_order feature"))}
 }
-fn parse_json(input:&str,id:&str,ruby:bool)->ContractResult<Value>{
- parse_json_options(input,id,ruby,false)
+// Ruby's `JSON.parse` nesting cap: `max_nesting` bounds container nesting
+// (`0` disables the check); opening the cap's next container fails with
+// Ruby's message. Runs before serde so the Ruby boundary wins over
+// serde_json's own recursion limit.
+#[allow(dead_code)]
+fn json_nesting_bound(input:&str,max_nesting:i64)->Result<(),String>{
+ let b=input.as_bytes();let mut i=0usize;let mut depth=0i64;let mut in_str=false;let mut esc=false;
+ while i<b.len(){
+  let c=b[i];
+  if in_str{
+   if esc{esc=false;}else if c==b'\\'{esc=true;}else if c==b'"'{in_str=false;}
+   i+=1;continue;
+  }
+  match c{
+   b'"'=>in_str=true,
+   b'{'|b'['=>{depth+=1;if max_nesting>0&&depth>max_nesting{return Err(format!("nesting of {depth} is too deep"));}}
+   b'}'|b']'=>depth=depth.saturating_sub(1),
+   _=>{}
+  }
+  i+=1;
+ }
+ Ok(())
 }
-fn parse_json_options(input:&str,id:&str,ruby:bool,allow_duplicate_key:bool)->ContractResult<Value>{
+fn parse_json(input:&str,id:&str,ruby:bool)->ContractResult<Value>{
+ parse_json_options(input,id,ruby,false,Some(100))
+}
+fn parse_json_options(input:&str,id:&str,ruby:bool,allow_duplicate_key:bool,max_nesting:Option<i64>)->ContractResult<Value>{
+ if let Some(limit)=max_nesting{
+  if limit<0{return Err(failure(ErrorReason::InvalidDocument,id,"","/input",format!("max_nesting must be >= 0 (got {limit})")));}
+  if let Err(detail)=json_nesting_bound(input,limit){return Err(failure(ErrorReason::InvalidDocument,id,"","/input",detail));}
+ }
  // Reject duplicate keys before mapping aliases. serde_json::Value alone would
  // silently keep only the last key, erasing an observable input ambiguity.
  // Ruby json 3.x does the same unless JSON.parse is called with

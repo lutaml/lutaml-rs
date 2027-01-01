@@ -1,6 +1,6 @@
 {
   "generator": "calendar-json-options-v1",
-  "ruby_commit": "e8da9859c01dfe0634dd925493380293795aa9e3",
+  "ruby_commit": "a64cc7af35484f3cb5dfad0d992c33fd1469aec0",
   "bundle": {
     "lml_bundle": 1,
     "roots": [
