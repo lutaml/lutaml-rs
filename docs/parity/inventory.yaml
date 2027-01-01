@@ -1746,7 +1746,7 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/156"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/156"
-    scope: "Generated XML codecs, moxml binding, XML plan rows and the leptris lane exist. Ruby to_xml document options (declaration, encoding, standalone, doctype, omit_doctype, indentation, line endings) are implemented and byte-verified against Ruby in tests/fixtures/xml_document_options. Mapping options with Rust tests and Ruby corpus/oracle coverage: namespaces, mixed content, ordered content/tokens, CDATA, attributes/content, map_all_attributes (any_attribute). The portable XML wire also carries raw element rules (raw: element|content), map_all raw remainders, processing_instructions target mappings, namespace-class schema_location and form-default metadata, and the XmlDocumentState document-state contract, replayed against the Ruby-generated tests/fixtures/xml_parity fixture. Boundaries: parsed PUBLIC/SYSTEM DOCTYPE and external entity declarations refuse with clause xml.external-doctype-state pending a Rust 1.85-compatible moxml-rs external-reference release (moxml/moxml-rs#124); raw fragments with undeclared prefixes refuse with xml.raw-unbound-prefix; the neutral XML plan lane refuses the new metadata with xml.plan-lane; Ruby's LML v2 exporter does not yet project the new raw/processing_instructions/namespace-metadata fields; ancestor-scoped raw prefix capture follows moxml-rs subtree serialization (xml.raw-ancestor-prefix); Ruby prefix/use_prefix default-namespace override heuristics remain host-side."
+    scope: "Generated XML codecs, moxml binding, XML plan rows and the leptris lane exist. Ruby to_xml document options (declaration, encoding, standalone, doctype, omit_doctype, indentation, line endings) are implemented and byte-verified against Ruby in tests/fixtures/xml_document_options. Mapping options with Rust tests and Ruby corpus/oracle coverage: namespaces, mixed content, ordered content/tokens, CDATA, attributes/content, map_all_attributes (any_attribute). The portable XML wire also carries raw element rules (raw: element|content), map_all raw remainders, processing_instructions target mappings, namespace-class schema_location and form-default metadata, and the XmlDocumentState document-state contract, replayed against the Ruby-generated tests/fixtures/xml_parity fixture. Boundaries: parsed PUBLIC/SYSTEM DOCTYPE and external entity declarations refuse with clause xml.external-doctype-state pending a Rust 1.85-compatible moxml-rs external-reference release (moxml/moxml-rs#124); raw fragments with undeclared prefixes refuse with xml.raw-unbound-prefix; the neutral XML plan lane refuses the new metadata with xml.plan-lane; Ruby's LML v2 exporter does not yet project the new raw/processing_instructions/namespace-metadata fields; ancestor-scoped raw prefix capture follows moxml-rs subtree serialization (xml.raw-ancestor-prefix); Ruby prefix/use_prefix default-namespace override heuristics refuse with clause xml.prefix-override."
     rust_evidence: ["src/xml/reader_emitter.rs", "src/xml/writer_emitter.rs", "src/xml/moxml_binding.rs", "src/xml/projection.rs", "src/lml/validate/mapping.rs", "tests/xml_runtime.rs", "tests/xml_options_unit.rs", "tests/xml_cdata_oracle.rs", "tests/xml_parity.rs", "tests/xml_wire.rs", "tests/fixtures/xml_document_options/cases.json", "tests/fixtures/xml_document_options/generate.rb", "tests/fixtures/xml_parity/cases.json", "tests/fixtures/xml_parity/generate.rb"]
     ruby_directory: "lib/lutaml/xml"
 
@@ -2009,35 +2009,86 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/156"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/156"
-    scope: "Namespace URI/prefix, default namespace, qualification, prefix placement and inherit/unqualified/uri modes are implemented and covered by Rust tests, the preservation namespace corpus cases and the Ruby xml oracle. Namespace-class metadata travels in the portable wire: namespaces carry schema_location (root xsi:schemaLocation with xmlns:xsi), element_form_default (unqualified inherited elements, including xmlns="" under a default-namespace root) and attribute_form_default (qualified inherited attributes with the namespace prefix); parsed root xsi:schemaLocation is preserved in XmlDocumentState. Verified by the Ruby-generated tests/fixtures/xml_parity fixture. Ruby's prefix/use_prefix default-namespace override heuristics remain host-side; the Ruby LML v2 exporter does not yet project the metadata fields."
+    scope: "Namespace URI/prefix, default namespace, qualification, prefix placement and inherit/unqualified/uri modes are implemented and covered by Rust tests, the preservation namespace corpus cases and the Ruby xml oracle. Namespace-class metadata travels in the portable wire: namespaces carry schema_location (root xsi:schemaLocation with xmlns:xsi), element_form_default (unqualified inherited elements, including xmlns='' under a default-namespace root) and attribute_form_default (qualified inherited attributes with the namespace prefix); parsed root xsi:schemaLocation is preserved in XmlDocumentState. Verified by the Ruby-generated tests/fixtures/xml_parity fixture. Ruby's prefix/use_prefix default-namespace override heuristics refuse with clause xml.prefix-override; the Ruby LML v2 exporter does not yet project the metadata fields."
     rust_evidence: ["src/xml/moxml_binding.rs", "src/portable/mod.rs", "src/xml/projection.rs", "src/xml/reader_emitter.rs", "src/xml/writer_emitter.rs", "src/lml/validate/mapping.rs", "tests/xml_runtime.rs", "tests/portable.rs", "tests/xml_parity.rs", "tests/xml_wire.rs", "tests/fixtures/xml_oracle.json", "tests/fixtures/xml_parity/cases.json", "tests/fixtures/xml_parity/generate.rb"]
 
   - id: "xml.mixed"
     area: "xml"
     ruby_sources: ["lib/lutaml/xml/mapping.rb", "spec/lutaml/model/mixed_content_spec.rb"]
-    status: "partial"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/156"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/156"
-    scope: "Mixed text and element content, ordered token validation and emission are implemented and covered by Rust tests, the preservation mixed-order corpus cases and the Ruby xml oracle. Ruby imperative element_order callbacks remain refused as model.imperative-element-order; mapping combinations outside the LML v2 wire remain host-side."
-    rust_evidence: ["src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/xml/writer_emitter.rs", "tests/xml_runtime.rs", "tests/lml.rs", "tests/fixtures/xml_oracle.json"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Mixed text and element content, ordered token validation and emission are implemented and covered by Rust tests, the preservation mixed-order corpus cases, the Ruby xml oracle and the Ruby-generated xml_parity mixed/raw-collection cases (including raw element rules inside mixed content with text token preservation). Ruby imperative element_order callbacks remain refused as model.imperative-element-order; ordered when_attribute interleaving is refused by the named clause model.when-attribute in projection."
+    rust_evidence: ["src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/xml/writer_emitter.rs", "tests/xml_runtime.rs", "tests/lml.rs", "tests/xml_parity.rs", "tests/support/xml_parity.rs", "tests/support/parity_xml.rs", "tests/fixtures/xml_oracle.json", "tests/fixtures/xml_parity/cases.json", "tests/fixtures/xml_parity/generate.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["preservation/mixed-order-tree", "preservation/mixed-order-bytes", "xml-parity/mixed/raw-collection", "xml-parity/mixed/raw-collection#write-0", "xml-parity/mixed/raw-collection-text", "xml-parity/mixed/raw-collection-text#write-0"]
+      fixtures: ["tests/fixtures/lutaml_corpus/preservation/index.json", "tests/fixtures/lutaml_corpus/preservation/schema.json", "tests/fixtures/xml_parity/cases.json"]
+      ruby_fixture: "spec/lutaml/model/mixed_content_spec.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/xml_runtime.rs", "tests/xml_parity.rs", "tests/support/xml_parity.rs", "tests/support/parity_xml.rs", "tests/parity.rs"]
+      test_cases:
+        - "tests/xml_runtime.rs::writer_emits_namespaces_nil_policies_mixed_ordered_and_cdata"
+        - "tests/xml_parity.rs::xml_parity_fixture_matches_ruby"
+        - "tests/support/parity_xml.rs::cases (xml-parity/mixed/*)"
+        - "tests/parity.rs::replay_corpus (preservation/mixed-order-*, xml-parity/mixed/*)"
+      commands:
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test xml_parity"
+        - "cargo test --locked --features xml --test xml_runtime"
 
   - id: "xml.ordered"
     area: "xml"
     ruby_sources: ["lib/lutaml/xml/mapping.rb", "spec/lutaml/model/ordered_content_spec.rb"]
-    status: "partial"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/156"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/156"
-    scope: "Ordered instance tokens, attribute/element/content replay and comment/processing-instruction token preservation are implemented and covered by Rust tests, the preservation ordered corpus cases and the Ruby xml oracle. Imperative callbacks are refused by name; Ruby mapping options outside the LML v2 wire remain host-side."
-    rust_evidence: ["src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/xml/writer_emitter.rs", "tests/xml_runtime.rs", "tests/xml_projection.rs", "tests/fixtures/xml_oracle.json"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Ordered instance tokens, attribute/element/content replay and comment/processing-instruction token preservation are implemented and covered by Rust tests, the preservation ordered corpus cases, the Ruby xml oracle and the Ruby-generated xml_parity mixed/raw-collection cases. Imperative callbacks are refused by name (model.imperative-element-order); ordered when_attribute interleaving is refused by the named clause model.when-attribute."
+    rust_evidence: ["src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/xml/writer_emitter.rs", "tests/xml_runtime.rs", "tests/xml_projection.rs", "tests/xml_parity.rs", "tests/support/xml_parity.rs", "tests/support/parity_xml.rs", "tests/fixtures/xml_oracle.json", "tests/fixtures/xml_parity/cases.json", "tests/fixtures/xml_parity/generate.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["preservation/ordered-tree", "preservation/ordered-bytes", "preservation/mixed-order-tree", "preservation/mixed-order-bytes", "xml-parity/mixed/raw-collection", "xml-parity/mixed/raw-collection#write-0", "xml-parity/mixed/raw-collection-text", "xml-parity/mixed/raw-collection-text#write-0"]
+      fixtures: ["tests/fixtures/lutaml_corpus/preservation/index.json", "tests/fixtures/lutaml_corpus/preservation/schema.json", "tests/fixtures/xml_parity/cases.json"]
+      ruby_fixture: "spec/lutaml/model/ordered_content_spec.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/xml_runtime.rs", "tests/xml_projection.rs", "tests/xml_parity.rs", "tests/support/xml_parity.rs", "tests/support/parity_xml.rs", "tests/parity.rs"]
+      test_cases:
+        - "tests/xml_runtime.rs::ordered_content_keeps_comments_and_processing_instructions"
+        - "tests/xml_runtime.rs::ordered_content_keeps_input_attribute_order"
+        - "tests/xml_runtime.rs::ordered_content_tells_same_named_elements_apart_by_namespace"
+        - "tests/xml_projection.rs::exact_instance_order_and_literal_text_are_preserved"
+        - "tests/parity.rs::replay_corpus (preservation/ordered-*, xml-parity/mixed/*)"
+      commands:
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test xml_parity"
+        - "cargo test --locked --features xml --test xml_runtime"
+        - "cargo test --locked --features xml --test xml_projection"
 
   - id: "xml.cdata"
     area: "xml"
     ruby_sources: ["lib/lutaml/xml/mapping.rb", "spec/lutaml/model/map_content_spec.rb"]
-    status: "partial"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/156"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/156"
-    scope: "CDATA text/element/content mapping and lexical boundaries (adjacent sections, mixed plain/CDATA text, terminator splitting) are implemented and covered by Rust tests, the preservation cdata corpus case and the Ruby cdata oracle. Broader Ruby option combinations outside the LML v2 wire remain host-side."
-    rust_evidence: ["src/xml/moxml_binding.rs", "tests/xml_cdata.rs", "tests/xml_cdata_oracle.rs", "tests/xml_runtime.rs", "tests/fixtures/cdata/oracle.json"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "CDATA text/element/content mapping and lexical boundaries (adjacent sections, mixed plain/CDATA text, terminator splitting) are implemented and covered by Rust tests, the preservation cdata corpus case, the Ruby cdata oracle and the Ruby-generated xml_parity cdata cases, including declaration, indentation and line-ending option combinations."
+    rust_evidence: ["src/xml/moxml_binding.rs", "tests/xml_cdata.rs", "tests/xml_cdata_gaps.rs", "tests/xml_cdata_oracle.rs", "tests/xml_runtime.rs", "tests/xml_parity.rs", "tests/support/xml_parity.rs", "tests/support/parity_xml.rs", "tests/fixtures/cdata/oracle.json", "tests/fixtures/xml_parity/cases.json", "tests/fixtures/xml_parity/generate.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["preservation/cdata-bytes", "xml-parity/cdata/element", "xml-parity/cdata/element#write-0", "xml-parity/cdata/element#write-1", "xml-parity/cdata/element#write-2", "xml-parity/cdata/element#write-3", "xml-parity/cdata/element-entities", "xml-parity/cdata/write-element", "xml-parity/cdata/write-terminator", "xml-parity/cdata/write-declaration"]
+      fixtures: ["tests/fixtures/lutaml_corpus/preservation/index.json", "tests/fixtures/lutaml_corpus/preservation/schema.json", "tests/fixtures/cdata/oracle.json", "tests/fixtures/xml_parity/cases.json"]
+      ruby_fixture: "spec/lutaml/model/map_content_spec.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/xml_cdata.rs", "tests/xml_cdata_gaps.rs", "tests/xml_cdata_oracle.rs", "tests/xml_runtime.rs", "tests/xml_parity.rs", "tests/support/xml_parity.rs", "tests/support/parity_xml.rs", "tests/parity.rs"]
+      test_cases:
+        - "tests/xml_cdata.rs::scalar_cdata_matrix"
+        - "tests/xml_cdata_gaps.rs::cdata_read_gaps_match_the_source"
+        - "tests/xml_cdata_oracle.rs::the_shared_ruby_answer_set_is_the_acceptance_table"
+        - "tests/xml_runtime.rs::writer_emits_namespaces_nil_policies_mixed_ordered_and_cdata"
+        - "tests/parity.rs::replay_corpus (preservation/cdata-bytes, xml-parity/cdata/*)"
+      commands:
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test xml_parity"
+        - "cargo test --locked --features xml --test xml_cdata --test xml_cdata_gaps --test xml_cdata_oracle"
 
   - id: "xml.processing-instructions"
     area: "xml"
@@ -2063,7 +2114,7 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/156"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/156"
-    scope: "Ruby to_xml document options implemented and byte-verified against Ruby (tests/fixtures/xml_document_options, tests/fixtures/xml_parity): declaration true/false/version/preserve, encoding including declaration forcing, standalone yes/no/text/preserve, doctype name/public/system, omit_doctype, indentation including compact 0 and line endings on the declaration/doctype/document-residue path. Parsed document state round-trips through the XmlDocumentState contract and generated read_*_xml_with_document / write_*_xml_with_document functions: declaration version/encoding/standalone, minimal DOCTYPE (Ruby's extractor ignores internal subsets), prolog/epilog comments and processing instructions (epilog emission follows Ruby's builder ordering), and root xsi:schemaLocation; a parsed DOCTYPE wins over the doctype option as in Ruby. Boundaries: PUBLIC/SYSTEM DOCTYPE and external entity declarations refuse with clause xml.external-doctype-state pending moxml-rs external-reference parsing compatible with the Rust 1.85 floor (moxml/moxml-rs#124); Ruby prefix/use_prefix default-namespace override heuristics remain host-side; non-UTF-8 output byte transcoding is not performed; root/no_root type-only models refuse as in Ruby and attributes/content and map_all_attributes travel as XML rules/any_attribute."
+    scope: "Ruby to_xml document options implemented and byte-verified against Ruby (tests/fixtures/xml_document_options, tests/fixtures/xml_parity): declaration true/false/version/preserve, encoding including declaration forcing, standalone yes/no/text/preserve, doctype name/public/system, omit_doctype, indentation including compact 0 and line endings on the declaration/doctype/document-residue path. Parsed document state round-trips through the XmlDocumentState contract and generated read_*_xml_with_document / write_*_xml_with_document functions: declaration version/encoding/standalone, minimal DOCTYPE (Ruby's extractor ignores internal subsets), prolog/epilog comments and processing instructions (epilog emission follows Ruby's builder ordering), and root xsi:schemaLocation; a parsed DOCTYPE wins over the doctype option as in Ruby. Boundaries: PUBLIC/SYSTEM DOCTYPE and external entity declarations refuse with clause xml.external-doctype-state pending moxml-rs external-reference parsing compatible with the Rust 1.85 floor (moxml/moxml-rs#124); Ruby prefix/use_prefix default-namespace override heuristics refuse with clause xml.prefix-override; non-UTF-8 output byte transcoding is not performed; root/no_root type-only models refuse as in Ruby and attributes/content and map_all_attributes travel as XML rules/any_attribute."
     rust_evidence: ["src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "src/xml/writer_emitter.rs", "tests/xml_runtime.rs", "tests/xml_options_unit.rs", "tests/xml_parity.rs", "tests/xml_wire.rs", "tests/fixtures/xml_document_options/cases.json", "tests/fixtures/xml_document_options/generate.rb", "tests/fixtures/xml_parity/cases.json", "tests/fixtures/xml_parity/generate.rb"]
 
   - id: "adapters.engine-selection"

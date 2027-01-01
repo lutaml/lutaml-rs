@@ -719,7 +719,8 @@ parsed declaration/encoding/standalone, minimal DOCTYPE, prolog/epilog residue
 and root `xsi:schemaLocation`. Parsed PUBLIC/SYSTEM DOCTYPE and external
 entity declarations await moxml-rs external-reference parsing in a
 Rust 1.85-compatible release (`xml.external-doctype-state`; moxml/moxml-rs#124); raw fragments
-with undeclared prefixes refuse with `xml.raw-unbound-prefix`, and the
+with undeclared prefixes refuse with `xml.raw-unbound-prefix`, Ruby
+prefix/use_prefix override options refuse with `xml.prefix-override`, and the
 neutral XML plan lane refuses the new metadata with `xml.plan-lane`.
 Evidence: `src/plan/xml.rs`, `src/executor/xml.rs`,
 `src/lanes/leptris_lane.rs`, `src/xml/mod.rs`, `src/xml/moxml_binding.rs`,
@@ -1061,8 +1062,8 @@ parsed DOCTYPE wins over the doctype option as in Ruby. Boundaries:
 PUBLIC/SYSTEM DOCTYPE and external entity declarations await moxml-rs
 external-reference parsing compatible with the Rust 1.85 floor
 (`xml.external-doctype-state`), Ruby's prefix/use_prefix default-namespace
-override heuristics remain host-side, and non-UTF-8 output byte transcoding is
-not performed; root/no_root type-only models refuse as in Ruby and
+override heuristics refuse with `xml.prefix-override`, and non-UTF-8 output byte
+transcoding is not performed; root/no_root type-only models refuse as in Ruby and
 map_all_attributes travels as any_attribute.
 Evidence: `src/xml/moxml_binding.rs`, `src/xml/reader_emitter.rs`,
 `src/xml/writer_emitter.rs`, `tests/xml_runtime.rs`, `tests/xml_options_unit.rs`,

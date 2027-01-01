@@ -16,9 +16,17 @@ pub(super) fn namespace(n: &Node, at: &str) -> ContractResult<()> {
 fn namespace_with(n: &Node, at: &str, metadata: bool) -> ContractResult<()> {
     let mut allowed = vec!["mode", "uri", "prefix"];
     if metadata {
-        allowed.extend(["schema_location", "element_form_default", "attribute_form_default"]);
+        allowed.extend([
+            "schema_location",
+            "element_form_default",
+            "attribute_form_default",
+        ]);
     } else {
-        for key in ["schema_location", "element_form_default", "attribute_form_default"] {
+        for key in [
+            "schema_location",
+            "element_form_default",
+            "attribute_form_default",
+        ] {
             if n.get(key).is_some() {
                 return Err(failure(
                     ErrorReason::UnsupportedMapping,
@@ -42,15 +50,23 @@ fn namespace_with(n: &Node, at: &str, metadata: bool) -> ContractResult<()> {
     }
     if metadata {
         if let Some(v) = n.get("schema_location") {
-            let location = &pointer(at, "schema_location");
-            if !string(v, location)?.is_empty() {
-                // Non-empty schema location hint.
-            } else {
-                return Err(failure(
-                    ErrorReason::UnsupportedMapping,
-                    location,
-                    "schema_location must not be empty",
-                ));
+            let location = pointer(at, "schema_location");
+            match v.string() {
+                Some("") => {
+                    return Err(failure(
+                        ErrorReason::UnsupportedMapping,
+                        &location,
+                        "schema_location must not be empty",
+                    ))
+                }
+                Some(_) => {}
+                None => {
+                    return Err(failure(
+                        ErrorReason::UnsupportedMapping,
+                        &location,
+                        "schema_location must be a non-empty string",
+                    ))
+                }
             }
         }
         for key in ["element_form_default", "attribute_form_default"] {
@@ -528,7 +544,10 @@ pub(super) fn xml(
     )?;
     flags(n, at, true)?;
     if let Some(pis) = n.get("processing_instructions") {
-        for (i, item) in array(pis, &pointer(at, "processing_instructions"))?.iter().enumerate() {
+        for (i, item) in array(pis, &pointer(at, "processing_instructions"))?
+            .iter()
+            .enumerate()
+        {
             let loc = format!("{at}/processing_instructions/{i}");
             mapping_keys(item, &["target", "to"], &loc)?;
             let target = text(item, "target", &loc)?;

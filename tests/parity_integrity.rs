@@ -179,6 +179,25 @@ fn passing_rows_record_verifiable_promotion_evidence() {
     for case in when_attribute["cases"].as_array().unwrap() {
         corpus.insert(format!("when-attribute/{}", case["id"].as_str().unwrap()));
     }
+    let xml_fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/xml_parity/cases.json")).unwrap();
+    for case in xml_fixture["cases"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap();
+        corpus.insert(format!("xml-parity/{id}"));
+        for index in 0..case
+            .get("write")
+            .and_then(|writes| writes.as_array())
+            .map_or(0, Vec::len)
+        {
+            corpus.insert(format!("xml-parity/{id}#write-{index}"));
+        }
+    }
+    for write_entry in xml_fixture["writes"].as_array().unwrap() {
+        corpus.insert(format!(
+            "xml-parity/{}",
+            write_entry["id"].as_str().unwrap()
+        ));
+    }
     for id in [
         "collection-sorting/descending-id",
         "polymorphic-kennel/tagged",

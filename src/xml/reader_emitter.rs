@@ -926,8 +926,7 @@ pub(super) fn plan(
                     "raw mapping target must be a scalar string attribute",
                 ));
             }
-            let (nil, empty) =
-                render_policies(id, &raw_mapping.to, raw_mapping.render.as_ref())?;
+            let (nil, empty) = render_policies(id, &raw_mapping.to, raw_mapping.render.as_ref())?;
             if nil != Pol::Omit || empty != Pol::Omit {
                 writer_refusals.push(format!(
                     "raw mapping {}: render policies other than omit are not implemented",

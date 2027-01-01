@@ -177,6 +177,29 @@ class PiMulti
   end
 end
 
+class MixedRaw
+  include Lutaml::Model::Serialize
+  attribute :name, :string
+  attribute :fragments, :string, collection: true
+
+  xml do
+    element "container"
+    mixed_content
+    map_element "name", to: :name
+    map_element "fragment", to: :fragments, raw: :element
+  end
+end
+
+class CdataEl
+  include Lutaml::Model::Serialize
+  attribute :v, :string
+
+  xml do
+    element "p"
+    map_element "v", to: :v, cdata: true
+  end
+end
+
 class NsModel
   include Lutaml::Model::Serialize
   attribute :id, :string
@@ -252,6 +275,8 @@ MODELS = {
   "PiHash" => PiHash,
   "PiArray" => PiArray,
   "PiMulti" => PiMulti,
+  "MixedRaw" => MixedRaw,
+  "CdataEl" => CdataEl,
   "NsModel" => NsModel,
   "NsAttrUnqual" => NsAttrUnqual,
   "NsElemUnqual" => NsElemUnqual,
@@ -271,6 +296,8 @@ MODEL_TYPES = {
   "PiHash" => { "title" => :string, "pi_settings" => :hash },
   "PiArray" => { "title" => :string, "rfc_pis" => :string_list },
   "PiMulti" => { "title" => :string, "rfc_pis" => :hash, "xml_pis" => :hash },
+  "MixedRaw" => { "name" => :string, "fragments" => :string_list },
+  "CdataEl" => { "v" => :string },
   "NsModel" => { "id" => :string, "child" => :string },
   "NsAttrUnqual" => { "id" => :string, "child" => :string },
   "NsElemUnqual" => { "id" => :string, "child" => :string },
@@ -427,6 +454,8 @@ DOC = ["format.xml", "xml.document-options"].freeze
 RAW = ["format.xml"].freeze
 PI = ["format.xml", "xml.processing-instructions"].freeze
 NS = ["format.xml", "xml.namespaces"].freeze
+CDATA = ["format.xml", "xml.cdata"].freeze
+MIXED = ["format.xml", "xml.mixed", "xml.ordered"].freeze
 
 SIMPLE_BODY = "<simple><name>Test</name><value>42</value></simple>"
 SIMPLE_INPUTS = {
@@ -821,6 +850,64 @@ add_write(
   features: PI,
   data: { "title" => "T", "pi_settings" => { "strict" => "yes" } },
   options: { "declaration" => true },
+)
+
+# -- Mixed content with raw element rules ------------------------------------
+
+add_case(
+  id: "mixed/raw-collection",
+  model: "MixedRaw",
+  features: MIXED,
+  input: '<container><name>multi</name><fragment id="1">first</fragment><fragment id="2"><nested>second</nested></fragment></container>',
+  write_options: [{}],
+)
+add_case(
+  id: "mixed/raw-collection-text",
+  model: "MixedRaw",
+  features: MIXED,
+  input: '<container>before<name>x</name><fragment id="1">first</fragment>after</container>',
+  write_options: [{}],
+)
+
+# -- CDATA options ------------------------------------------------------------
+
+add_case(
+  id: "cdata/element",
+  model: "CdataEl",
+  features: CDATA,
+  input: "<p><v><![CDATA[a]]></v></p>",
+  write_options: [
+    {},
+    { "declaration" => true },
+    { "indent" => 4, "declaration" => true, "line_ending" => "\r\n" },
+    { "indent" => 0 },
+  ],
+)
+add_case(
+  id: "cdata/element-entities",
+  model: "CdataEl",
+  features: CDATA,
+  input: "<p><v><![CDATA[a & b < c]]></v></p>",
+  write_options: [{}],
+)
+add_write(
+  id: "cdata/write-element",
+  model: "CdataEl",
+  features: CDATA,
+  data: { "v" => "a & b < c" },
+)
+add_write(
+  id: "cdata/write-terminator",
+  model: "CdataEl",
+  features: CDATA,
+  data: { "v" => "a]]>b" },
+)
+add_write(
+  id: "cdata/write-declaration",
+  model: "CdataEl",
+  features: CDATA,
+  data: { "v" => "a & b" },
+  options: { "declaration" => true, "indent" => 4 },
 )
 
 # -- Namespace-class metadata -------------------------------------------------

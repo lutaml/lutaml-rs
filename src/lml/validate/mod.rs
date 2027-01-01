@@ -414,7 +414,14 @@ fn model(n: &Node, id: Option<&str>, at: &str) -> ContractResult<()> {
     for (format, mapping) in mappings.object().unwrap() {
         let loc = pointer(&pointer(at, "mappings"), format);
         let result = match format.as_str() {
-            "xml" => xml(mapping, &names, &hashes, &scalar_strings, &collection_strings, &loc),
+            "xml" => xml(
+                mapping,
+                &names,
+                &hashes,
+                &scalar_strings,
+                &collection_strings,
+                &loc,
+            ),
             // toml validates like json/yaml; the typed view refuses it by name.
             // hash/jsonl/yamls are separate derived-format mappings (Ruby's
             // `hsh`/`jsonl`/`yamls` DSLs) with the same key-value contract;

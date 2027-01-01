@@ -1656,6 +1656,107 @@
       ]
     },
     {
+      "id": "mixed/raw-collection",
+      "feature_ids": [
+        "format.xml",
+        "xml.mixed",
+        "xml.ordered"
+      ],
+      "model": "MixedRaw",
+      "input": "<container><name>multi</name><fragment id=\"1\">first</fragment><fragment id=\"2\"><nested>second</nested></fragment></container>",
+      "read": {
+        "name": "multi",
+        "fragments": [
+          "<fragment id=\"1\">first</fragment>",
+          "<fragment id=\"2\"><nested>second</nested></fragment>"
+        ]
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<container>\n  <name>multi</name>\n  <fragment id=\"1\">first</fragment>\n  <fragment id=\"2\">\n    <nested>second</nested>\n  </fragment>\n</container>"
+        }
+      ]
+    },
+    {
+      "id": "mixed/raw-collection-text",
+      "feature_ids": [
+        "format.xml",
+        "xml.mixed",
+        "xml.ordered"
+      ],
+      "model": "MixedRaw",
+      "input": "<container>before<name>x</name><fragment id=\"1\">first</fragment>after</container>",
+      "read": {
+        "name": "x",
+        "fragments": [
+          "<fragment id=\"1\">first</fragment>"
+        ]
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<container>before<name>x</name><fragment id=\"1\">first</fragment>after</container>"
+        }
+      ]
+    },
+    {
+      "id": "cdata/element",
+      "feature_ids": [
+        "format.xml",
+        "xml.cdata"
+      ],
+      "model": "CdataEl",
+      "input": "<p><v><![CDATA[a]]></v></p>",
+      "read": {
+        "v": "a"
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<p>\n  <v><![CDATA[a]]></v>\n</p>"
+        },
+        {
+          "options": {
+            "declaration": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<p>\n  <v><![CDATA[a]]></v>\n</p>\n"
+        },
+        {
+          "options": {
+            "indent": 4,
+            "declaration": true,
+            "line_ending": "\r\n"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<p>\r\n    <v><![CDATA[a]]></v>\r\n</p>\r\n"
+        },
+        {
+          "options": {
+            "indent": 0
+          },
+          "output": "<p><v><![CDATA[a]]></v></p>"
+        }
+      ]
+    },
+    {
+      "id": "cdata/element-entities",
+      "feature_ids": [
+        "format.xml",
+        "xml.cdata"
+      ],
+      "model": "CdataEl",
+      "input": "<p><v><![CDATA[a & b < c]]></v></p>",
+      "read": {
+        "v": "a & b < c"
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<p>\n  <v><![CDATA[a & b < c]]></v>\n</p>"
+        }
+      ]
+    },
+    {
       "id": "namespace/read-write-NsModel",
       "feature_ids": [
         "format.xml",
@@ -2104,6 +2205,48 @@
         "declaration": true
       },
       "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<?rfc strict=\"yes\"?>\n<rfc>\n  <title>T</title>\n</rfc>\n"
+    },
+    {
+      "id": "cdata/write-element",
+      "feature_ids": [
+        "format.xml",
+        "xml.cdata"
+      ],
+      "model": "CdataEl",
+      "data": {
+        "v": "a & b < c"
+      },
+      "options": {},
+      "output": "<p>\n  <v><![CDATA[a & b < c]]></v>\n</p>"
+    },
+    {
+      "id": "cdata/write-terminator",
+      "feature_ids": [
+        "format.xml",
+        "xml.cdata"
+      ],
+      "model": "CdataEl",
+      "data": {
+        "v": "a]]>b"
+      },
+      "options": {},
+      "output": "<p>\n  <v><![CDATA[a]]]]><![CDATA[>b]]></v>\n</p>"
+    },
+    {
+      "id": "cdata/write-declaration",
+      "feature_ids": [
+        "format.xml",
+        "xml.cdata"
+      ],
+      "model": "CdataEl",
+      "data": {
+        "v": "a & b"
+      },
+      "options": {
+        "declaration": true,
+        "indent": 4
+      },
+      "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<p>\n    <v><![CDATA[a & b]]></v>\n</p>\n"
     },
     {
       "id": "namespace/write-NsModel",

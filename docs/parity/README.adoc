@@ -19,7 +19,7 @@ directory: 40 type files and 19 format directories remain covered.
 |Status |Count |Rows
 
 |passing
-|52
+|55
 |`collections`, `collections.sorting`, `register`, `namespace`,
 `type-substitution`, `render-default`, `when-attribute`, `format.jsonld`,
 `format.rdf`, `format.turtle`, `format.yamlld`, `type.base64-binary`,
@@ -35,11 +35,12 @@ directory: 40 type files and 19 format directories remain covered.
 `type.date-time-with-timezone`, `type.date-with-timezone`, `type.time`,
 `type.time-without-date`, `type.duration`, `type.day-time-duration`,
 `type.year-month-duration`, `type.g-day`, `type.g-month`, `type.g-month-day`,
-`type.g-year`, `type.g-year-month`) — each carries recorded `promotion_evidence`
-under the criteria below.
+`type.g-year`, `type.g-year-month`), and the three XML content rows
+(`xml.cdata`, `xml.mixed`, `xml.ordered`) — each carries recorded
+`promotion_evidence` under the criteria below.
 
 |partial
-|47
+|44
 |Each names its open remainder and maps to a specific tracking issue in
 `tracking_issue`; builtin and restriction rows also link the open
 `builtin-follow-ups.adoc` card from `open_task`.
@@ -58,16 +59,18 @@ under the criteria below.
 denominator; `transforms.ruby-proc` has no tracking issue.
 |===
 
-Total: 115 features. The 47 partial rows are mapped to the specific
+Total: 115 features. The 44 partial rows are mapped to the specific
 capability issues #124–#136 and #138–#160; #113–#115 were promoted with the
 temporal and duration rows, #116–#123 by the 2027-01-01 builtin type-helper
 reconciliation, `restriction.white-space`, `restriction.total-digits` and
 `restriction.fraction-digits` by the 2027-01-01 validation/restrictions
-reconciliation (each under #98), #217 (`when-attribute`) is now passing under
-#98, and #124 and #126 by the native scalar reconciliation, while #125 retains
-its Ruby-host `type.reference` and host-boundary remainder; #106 is a consumer
-integration request (external `model_schema.json` lowering) and has no
-inventory row. See
+reconciliation (each under #98), `format.jsonld`, `format.yamlld`,
+`format.rdf` and `format.turtle` by the 2027-01-01 RDF reconciliation,
+`xml.cdata`, `xml.mixed` and `xml.ordered` by the XML reconciliation, #217
+(`when-attribute`) is now passing under #98, and #124 and #126 by the native
+scalar reconciliation, while #125 retains its Ruby-host `type.reference` and
+host-boundary remainder; #106 is a consumer integration request (external
+`model_schema.json` lowering) and has no inventory row. See
 <<tracking-issue-map>> for the issue-to-feature mapping.
 
 `model-formats.adoc` carries the Rust engine's runtime capability matrices and
@@ -213,6 +216,16 @@ particular, schema YAML input is not a generated YAML model codec, and neutral
 Hash storage is not proof of Ruby Hash-format parity. Unimplemented formats'
 scopes include their mapping, parse, emission and option behavior; JSON
 generator options and XML document/content options are tracked separately.
+
+The 2027-01-01 XML reconciliation promotes `xml.cdata` (preservation
+`cdata-bytes`, the Ruby cdata oracle and xml_parity option cases), `xml.mixed`
+(preservation mixed-order cases plus xml_parity raw-in-mixed cases) and
+`xml.ordered` (preservation ordered/mixed-order cases plus xml_parity
+raw-in-mixed cases). XML rows that depend on portable wire fields the Ruby
+LML v2 exporter does not yet project (namespace metadata,
+processing-instruction mappings) or on the moxml-rs external-reference engine
+feature for PUBLIC/SYSTEM DOCTYPE parsing (`moxml/moxml-rs#124`) remain
+`partial` with their declared boundaries.
 
 == Promotion criteria: partial -> passing
 
@@ -404,9 +417,10 @@ temporal/duration rows `type.date`, `type.date-time`,
 `type.date-time-with-timezone`, `type.date-with-timezone`, `type.time`,
 `type.time-without-date`, `type.duration`, `type.day-time-duration`,
 `type.year-month-duration`, `type.g-day`, `type.g-month`, `type.g-month-day`,
-`type.g-year`, `type.g-year-month`, `restriction.white-space`,
+`type.g-year`, `type.g-year-month`), `restriction.white-space`,
 `restriction.total-digits`, `restriction.fraction-digits`, `format.jsonld`,
-`format.yamlld`, `format.rdf` and `format.turtle`) for regression tracking;
+`format.yamlld`, `format.rdf`, `format.turtle`, and the XML content rows
+`xml.cdata`, `xml.mixed`, `xml.ordered`) for regression tracking;
 `type.uninitialized-class-guard`, `library.native-bridge`
 |Umbrella for the full parity program.
 
@@ -591,8 +605,8 @@ generated codecs (`passing`), `model-formats.adoc`.
 |`model-formats.adoc`
 
 |#156
-|`format.xml`, `xml.namespaces`, `xml.mixed`, `xml.ordered`, `xml.cdata`,
-`xml.processing-instructions`, `xml.document-options`
+|`format.xml`, `xml.namespaces`, `xml.processing-instructions`,
+`xml.document-options`
 |`model-formats.adoc`
 
 |#157

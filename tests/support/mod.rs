@@ -4,6 +4,10 @@ use lutaml_rs::artifacts::Artifacts;
 use lutaml_rs::contracts::InputFormat;
 use lutaml_rs::lml::load;
 
+#[cfg(feature = "xml")]
+#[allow(dead_code)]
+pub mod xml_parity;
+
 pub struct Run {
     pub stdout: String,
 }

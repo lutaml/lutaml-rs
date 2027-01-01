@@ -677,7 +677,10 @@ fn doctype_internal_subsets_parse_and_external_references_are_refused() {
     // A DOCTYPE with an internal general-entity subset is accepted and its
     // entity expanded (Ruby's default lane); the DOCTYPE itself is not model
     // state (Ruby's extractor ignores internal subsets).
-    let internal = read(plain, r#"<!DOCTYPE plain [<!ENTITY e "x">]><plain><v>&e;</v></plain>"#);
+    let internal = read(
+        plain,
+        r#"<!DOCTYPE plain [<!ENTITY e "x">]><plain><v>&e;</v></plain>"#,
+    );
     assert_eq!(ok(&internal)["v"], json!("x"));
     // External entity declarations and external DTD subsets remain refused by
     // the pinned engine and are never resolved.

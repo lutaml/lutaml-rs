@@ -1,9 +1,11 @@
 //! XML portable wire contracts: raw rules, processing-instruction mappings,
 //! namespace-class metadata, document-state serialization and the named
 //! refusal boundaries around them.
+#![cfg(feature = "xml")]
 use lutaml_rs::contracts::*;
 use lutaml_rs::lml;
 use lutaml_rs::portable::PortableDeclaration;
+use lutaml_rs::xml::moxml_binding::XmlDocumentState;
 use serde_json::{json, Value};
 
 fn attr(name: &str, ty: &str, collection: bool) -> Value {
@@ -52,10 +54,7 @@ fn raw_rule_wire_deserializes_bool_and_string_modes() {
     }))
     .unwrap();
     assert_eq!(absent.raw, None);
-    assert_eq!(
-        serde_json::to_value(&raw).unwrap()["raw"],
-        json!("element")
-    );
+    assert_eq!(serde_json::to_value(&raw).unwrap()["raw"], json!("element"));
     let error = serde_json::from_value::<XmlRule>(json!({
         "kind": "element", "name": ["svg"], "to": "svg_data", "raw": "outer"
     }))
@@ -144,7 +143,10 @@ fn invalid_raw_pi_and_namespace_metadata_declarations_refuse() {
             ])),
         ),
     ));
-    assert!(error.detail.as_deref().unwrap().contains("raw applies"), "{error:?}");
+    assert!(
+        error.detail.as_deref().unwrap().contains("raw applies"),
+        "{error:?}"
+    );
     // raw combined with custom hooks.
     let error = load_error(&bundle(
         "Raw@default",
@@ -157,7 +159,14 @@ fn invalid_raw_pi_and_namespace_metadata_declarations_refuse() {
             ])),
         ),
     ));
-    assert!(error.detail.as_deref().unwrap().contains("raw cannot be combined"), "{error:?}");
+    assert!(
+        error
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains("raw cannot be combined"),
+        "{error:?}"
+    );
     // raw rule on a non-string attribute.
     let error = load_error(&bundle(
         "Raw@default",
@@ -169,49 +178,61 @@ fn invalid_raw_pi_and_namespace_metadata_declarations_refuse() {
             ])),
         ),
     ));
-    assert!(error.detail.as_deref().unwrap().contains("raw"), "{error:?}");
+    assert!(
+        error.detail.as_deref().unwrap().contains("raw"),
+        "{error:?}"
+    );
     // map_all target must be a scalar string.
     let error = load_error(&bundle(
         "Raw@default",
-        model(
-            "Raw",
-            vec![attr("n", "integer", false)],
-            {
-                let mut xml = base_xml(json!([]));
-                xml["raw"] = json!({"to": "n"});
-                xml
-            },
-        ),
+        model("Raw", vec![attr("n", "integer", false)], {
+            let mut xml = base_xml(json!([]));
+            xml["raw"] = json!({"to": "n"});
+            xml
+        }),
     ));
-    assert!(error.detail.as_deref().unwrap().contains("raw mapping target"), "{error:?}");
+    assert!(
+        error
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains("raw mapping target"),
+        "{error:?}"
+    );
     // processing instruction target cannot be xml.
     let error = load_error(&bundle(
         "Pi@default",
-        model(
-            "Pi",
-            vec![attr("settings", "hash", false)],
-            {
-                let mut xml = base_xml(json!([]));
-                xml["processing_instructions"] = json!([{"target": "xml", "to": "settings"}]);
-                xml
-            },
-        ),
+        model("Pi", vec![attr("settings", "hash", false)], {
+            let mut xml = base_xml(json!([]));
+            xml["processing_instructions"] = json!([{"target": "xml", "to": "settings"}]);
+            xml
+        }),
     ));
-    assert!(error.detail.as_deref().unwrap().contains("processing instruction"), "{error:?}");
+    assert!(
+        error
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains("processing instruction"),
+        "{error:?}"
+    );
     // processing instruction target must be a hash or a string collection.
     let error = load_error(&bundle(
         "Pi@default",
-        model(
-            "Pi",
-            vec![attr("settings", "string", false)],
-            {
-                let mut xml = base_xml(json!([]));
-                xml["processing_instructions"] = json!([{"target": "rfc", "to": "settings"}]);
-                xml
-            },
-        ),
+        model("Pi", vec![attr("settings", "string", false)], {
+            let mut xml = base_xml(json!([]));
+            xml["processing_instructions"] = json!([{"target": "rfc", "to": "settings"}]);
+            xml
+        }),
     ));
-    assert!(error.detail.as_deref().unwrap().contains("processing instruction"), "{error:?}");
+    assert!(
+        error
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains("processing instruction"),
+        "{error:?}"
+    );
     // namespace metadata is mapping-level only.
     let error = load_error(&bundle(
         "Ns@default",
@@ -225,7 +246,14 @@ fn invalid_raw_pi_and_namespace_metadata_declarations_refuse() {
             ])),
         ),
     ));
-    assert!(error.detail.as_deref().unwrap().contains("mapping namespace only"), "{error:?}");
+    assert!(
+        error
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains("mapping namespace only"),
+        "{error:?}"
+    );
     // empty schema_location and invalid form default.
     for (namespace, expected) in [
         (
@@ -239,11 +267,11 @@ fn invalid_raw_pi_and_namespace_metadata_declarations_refuse() {
     ] {
         let mut xml = base_xml(json!([]));
         xml["namespace"] = namespace;
-        let error = load_error(&bundle(
-            "Ns@default",
-            model("Ns", vec![], xml),
-        ));
-        assert!(error.detail.as_deref().unwrap().contains(expected), "{error:?}");
+        let error = load_error(&bundle("Ns@default", model("Ns", vec![], xml)));
+        assert!(
+            error.detail.as_deref().unwrap().contains(expected),
+            "{error:?}"
+        );
     }
     // Key-value mappings reject namespace metadata too.
     let error = load_error(&json!({
@@ -257,16 +285,25 @@ fn invalid_raw_pi_and_namespace_metadata_declarations_refuse() {
         }},
         "value_types": {}, "capabilities": ["json"]
     }));
-    assert!(error.detail.as_deref().unwrap().contains("mapping namespace only"), "{error:?}");
+    assert!(
+        error
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains("mapping namespace only"),
+        "{error:?}"
+    );
 }
 
 #[test]
 fn neutral_plan_lane_refuses_new_xml_metadata_by_name() {
     for edit in [
         |xml: &mut Value| xml["rules"][0]["raw"] = json!("element"),
-        |xml: &mut Value| xml["processing_instructions"] = json!([{"target": "rfc", "to": "s"}]),
+        |xml: &mut Value| xml["processing_instructions"] = json!([{"target": "rfc", "to": "h"}]),
         |xml: &mut Value| xml["raw"] = json!({"to": "s"}),
-        |xml: &mut Value| xml["namespace"] = json!({"mode": "uri", "uri": "urn:x", "schema_location": "x.xsd"}),
+        |xml: &mut Value| {
+            xml["namespace"] = json!({"mode": "uri", "uri": "urn:x", "schema_location": "x.xsd"})
+        },
     ] {
         let mut xml = base_xml(json!([{"kind": "element", "name": ["a"], "to": "s"}]));
         edit(&mut xml);
@@ -279,8 +316,7 @@ fn neutral_plan_lane_refuses_new_xml_metadata_by_name() {
             ),
         );
         let snapshot = load_ok(&document);
-        let declaration =
-            PortableDeclaration::from_bundle(snapshot.bundle().unwrap()).unwrap();
+        let declaration = PortableDeclaration::from_bundle(&snapshot.bundle().unwrap()).unwrap();
         let error = declaration
             .plan_graph(lutaml_rs::plan::PlanFormat::Xml)
             .unwrap_err();
@@ -315,27 +351,50 @@ fn document_state_round_trips_through_the_public_contract() {
 #[test]
 fn pseudo_attribute_parser_matches_ruby_split_semantics() {
     use lutaml_rs::xml::moxml_binding::parse_pseudo_attributes as parse;
-    assert_eq!(parse("strict=\"yes\""), vec![("strict".into(), "yes".into())]);
     assert_eq!(
-        parse("toc=\"yes\" oxy-markup=\"no\""),
-        vec![("toc".into(), "yes".into()), ("oxy-markup".into(), "no".into())]
-    );
-    assert_eq!(
-        parse("strict='yes'"),
+        parse("strict=\"yes\""),
         vec![("strict".into(), "yes".into())]
     );
+    assert_eq!(
+        parse("toc=\"yes\" oxy-markup=\"no\""),
+        vec![
+            ("toc".into(), "yes".into()),
+            ("oxy-markup".into(), "no".into())
+        ]
+    );
+    assert_eq!(parse("strict='yes'"), vec![("strict".into(), "yes".into())]);
     assert_eq!(parse("data"), Vec::<(String, String)>::new());
     assert_eq!(
         parse("a=\"1\"b=\"2\""),
         vec![("a".into(), "1".into()), ("b".into(), "2".into())]
     );
-    assert_eq!(
-        parse("a=\"1\" a=\"2\""),
-        vec![("a".into(), "2".into())]
-    );
+    assert_eq!(parse("a=\"1\" a=\"2\""), vec![("a".into(), "2".into())]);
     assert_eq!(parse(" a=\"1\" "), vec![("a".into(), "1".into())]);
-    assert_eq!(
-        parse("a=\"1\" x = \"2\""),
-        vec![("a".into(), "1".into())]
-    );
+    assert_eq!(parse("a=\"1\" x = \"2\""), vec![("a".into(), "1".into())]);
+}
+
+#[test]
+fn prefix_override_options_refuse_with_a_named_clause() {
+    use lutaml_rs::xml::moxml_binding::moxml::document::{
+        Document, ElementSpec, QName, SerializeOptions,
+    };
+    use lutaml_rs::xml::moxml_binding::{to_xml_with_options, XmlSerializeOptions};
+    let _ = (Document::parse, SerializeOptions::default);
+    let root = ElementSpec::new(QName::local("doc"));
+    for options in [
+        json!({"prefix": false}),
+        json!({"prefix": "ex"}),
+        json!({"prefix": "default"}),
+        json!({"use_prefix": false}),
+    ] {
+        let options: XmlSerializeOptions = serde_json::from_value(options).unwrap();
+        let error = to_xml_with_options("Doc@default", root.clone(), &options).unwrap_err();
+        assert_eq!(
+            error.refusal_clause(),
+            Some("xml.prefix-override"),
+            "{error:?}"
+        );
+    }
+    let ok: XmlSerializeOptions = serde_json::from_value(json!({"prefix": true})).unwrap();
+    assert!(to_xml_with_options("Doc@default", root, &ok).is_ok());
 }

@@ -104,7 +104,7 @@ Tests:: `tests/xml_kv_parity.rs`, `tests/serialization_lanes.rs`, and `tests/pla
 | `Xml::Namespace` `schema_location`, `element_form_default`, `attribute_form_default`
 | `Namespace::Uri` metadata fields, projection form-default resolution, `apply_root_schema_location`, `XmlDocumentState::schema_location`
 | parity
-| Namespace-class `schema_location` emits root `xsi:schemaLocation` with `xmlns:xsi`; `attribute_form_default: qualified` places inherited attributes in the namespace with its prefix; `element_form_default: unqualified` leaves inherited local elements unqualified (including `xmlns=""` under a default-namespace root); parsed root `xsi:schemaLocation` is preserved and re-emitted. Ruby's `prefix:`/`use_prefix` default-namespace override heuristics remain host-side.
+| Namespace-class `schema_location` emits root `xsi:schemaLocation` with `xmlns:xsi`; `attribute_form_default: qualified` places inherited attributes in the namespace with its prefix; `element_form_default: unqualified` leaves inherited local elements unqualified (including `xmlns=""` under a default-namespace root); parsed root `xsi:schemaLocation` is preserved and re-emitted. Ruby's `prefix:`/`use_prefix` default-namespace override heuristics refuse with clause xml.prefix-override.
 
 | XML document state and option combinations
 | parsed `xml_declaration`, `doctype`, document residue, `to_xml` options
@@ -152,6 +152,10 @@ XML:
 * `xml.plan-lane` — raw rules, `map_all`, `processing_instructions` and
   namespace `schema_location` metadata execute on the generated XML codecs and
   the document-state API; the neutral XML plan lane has no row for them.
+* `xml.prefix-override` — Ruby `to_xml(prefix: false/'custom'/:default)` and
+  `use_prefix: false` default-namespace/custom-prefix override heuristics are
+  not ported; the portable wire's explicit namespace mode and prefix are
+  authoritative.
 
 * `xml.collection_cb_row`, `xml.child_deferred_row`, `xml.custom_method_row`,
   `xml.polymorphic_row`, `xml.wildcard_any_row` — row kinds that require Ruby
@@ -223,6 +227,6 @@ Key-value:
   it; fragments that declare their own namespaces or use no prefix are
   byte-identical.
 * Ruby `to_xml(prefix: false/'custom'/:default)` namespace-format override
-  heuristics remain host-side; the portable wire's explicit namespace
-  mode/prefix is authoritative (fixture namespace cases record Ruby
-  `prefix: true`/`prefix: false` modes matching the wire).
+  heuristics refuse with clause `xml.prefix-override`; the portable wire's
+  explicit namespace mode/prefix is authoritative (fixture namespace cases
+  record Ruby `prefix: true`/`prefix: false` modes matching the wire).

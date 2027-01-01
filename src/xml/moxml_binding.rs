@@ -9,12 +9,12 @@
 //! Faces used: `Document::parse_with` (policy), `element_rows`, `ElementSpec`,
 //! `Document::build`, `to_xml`. The reference engine is pure Rust; the binding
 //! is engine-agnostic because it only touches `moxml::document`.
-use crate::contracts::{ContentToken, ContractError, ContractResult, ErrorReason, TextSource};
 pub use crate::contracts::XmlRawMode;
+use crate::contracts::{ContentToken, ContractError, ContractResult, ErrorReason, TextSource};
 pub use moxml;
 use moxml::document::{
-    Attribute, ContentRow, ContentSpec, Document, ElementRow, ElementSpec, NodeId, NodeKind,
-    NamespaceDecl, ParserPolicy, QName, SerializeOptions,
+    Attribute, ContentRow, ContentSpec, Document, ElementRow, ElementSpec, NamespaceDecl, NodeId,
+    NodeKind, ParserPolicy, QName, SerializeOptions,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -1767,10 +1767,9 @@ pub fn parse_raw_fragment(
             {
                 continue
             }
-            Some(prefix) => wrapper.push_str(&format!(
-                " xmlns:{prefix}=\"{}\"",
-                escape_wrapper_attr(uri)
-            )),
+            Some(prefix) => {
+                wrapper.push_str(&format!(" xmlns:{prefix}=\"{}\"", escape_wrapper_attr(uri)))
+            }
             None => {
                 if uri.is_empty() {
                     continue;
@@ -1856,12 +1855,7 @@ fn append_raw_all(
     Ok(())
 }
 
-fn write_elem(
-    spec: &WSpec,
-    el: &mut ElementSpec,
-    rule: &WElem,
-    item: Item,
-) -> ContractResult<()> {
+fn write_elem(spec: &WSpec, el: &mut ElementSpec, rule: &WElem, item: Item) -> ContractResult<()> {
     match item {
         Item::Child(mut child) => {
             apply_when_attribute(&mut child, rule);
@@ -1896,9 +1890,9 @@ fn write_elem(
             if let Some(namespace) = &rule.ns {
                 push_context(&mut context, namespace.prefix, namespace.uri);
             }
-            wrapper.content.extend(raw_fragment_content(
-                spec, rule, &markup, &context,
-            )?);
+            wrapper
+                .content
+                .extend(raw_fragment_content(spec, rule, &markup, &context)?);
             el.content.push(ContentSpec::Element(wrapper));
         }
     }
@@ -2269,6 +2263,45 @@ pub struct XmlDoctypeOptions {
     pub system_id: Option<String>,
 }
 
+/// Ruby `to_xml(prefix: ...)` selector. Only `true` (the portable wire's
+/// explicit prefix mode) is accepted; the default-namespace and custom-prefix
+/// override heuristics refuse with clause `xml.prefix-override`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum XmlPrefixOption {
+    True,
+    False,
+    Default,
+    Text(String),
+}
+
+impl Serialize for XmlPrefixOption {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::True => serializer.serialize_bool(true),
+            Self::False => serializer.serialize_bool(false),
+            Self::Default => serializer.serialize_str("default"),
+            Self::Text(text) => serializer.serialize_str(text),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for XmlPrefixOption {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            Bool(bool),
+            Text(String),
+        }
+        Ok(match Wire::deserialize(deserializer)? {
+            Wire::Bool(true) => Self::True,
+            Wire::Bool(false) => Self::False,
+            Wire::Text(text) if text == "default" => Self::Default,
+            Wire::Text(text) => Self::Text(text),
+        })
+    }
+}
+
 /// Ruby XML document serialization options (`to_xml` keyword arguments).
 /// `document` carries parsed document state (declaration, DOCTYPE, prolog and
 /// epilog residue, root schemaLocation) so a parsed model can round-trip the
@@ -2288,6 +2321,14 @@ pub struct XmlSerializeOptions {
     pub line_ending: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub document: Option<XmlDocumentState>,
+    /// Ruby `prefix:` option; only `true` is ported (refusal clause
+    /// `xml.prefix-override` for other values).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<XmlPrefixOption>,
+    /// Ruby `use_prefix:` alias; `Some(false)` refuses with
+    /// `xml.prefix-override`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub use_prefix: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2468,22 +2509,12 @@ pub fn apply_root_schema_location(
     let from_state = state.is_some();
     let (prefix, namespace, value) = match state {
         Some(state) => (
-            state
-                .prefix
-                .clone()
-                .or_else(|| Some("xsi".to_owned())),
-            state
-                .namespace
-                .clone()
-                .or_else(|| Some(XSI.to_owned())),
+            state.prefix.clone().or_else(|| Some("xsi".to_owned())),
+            state.namespace.clone().or_else(|| Some(XSI.to_owned())),
             state.value.as_str(),
         ),
         None => match metadata {
-            Some(value) => (
-                Some("xsi".to_owned()),
-                Some(XSI.to_owned()),
-                value,
-            ),
+            Some(value) => (Some("xsi".to_owned()), Some(XSI.to_owned()), value),
             None => return,
         },
     };
@@ -2529,7 +2560,10 @@ pub fn apply_root_schema_location(
     }
 }
 
-fn push_residue_prolog(document: &mut Document, entry: &XmlResidue) -> Result<(), moxml::document::Error> {
+fn push_residue_prolog(
+    document: &mut Document,
+    entry: &XmlResidue,
+) -> Result<(), moxml::document::Error> {
     match entry {
         XmlResidue::Comment { text } => {
             document.add_prolog_comment(text)?;
@@ -2541,7 +2575,10 @@ fn push_residue_prolog(document: &mut Document, entry: &XmlResidue) -> Result<()
     Ok(())
 }
 
-fn push_residue_epilog(document: &mut Document, entry: &XmlResidue) -> Result<(), moxml::document::Error> {
+fn push_residue_epilog(
+    document: &mut Document,
+    entry: &XmlResidue,
+) -> Result<(), moxml::document::Error> {
     match entry {
         XmlResidue::Comment { text } => {
             document.add_epilog_comment(text)?;
@@ -2589,6 +2626,24 @@ pub fn to_xml_document_with_options(
             e.to_string(),
         )
     };
+    let prefix_refused = options
+        .prefix
+        .as_ref()
+        .is_some_and(|prefix| !matches!(prefix, XmlPrefixOption::True))
+        || options.use_prefix == Some(false);
+    if prefix_refused {
+        return Err(fail(
+            ErrorReason::UnsupportedMapping,
+            id,
+            None,
+            None,
+            "/output",
+            crate::capability::clause_detail(
+                &crate::capability::XML_PREFIX_OVERRIDE,
+                "Ruby prefix/use_prefix default-namespace and custom-prefix override heuristics are not ported",
+            ),
+        ));
+    }
     let state = options.document.as_ref();
     let declaration = options.resolve_declaration(state.and_then(|s| s.declaration.as_ref()));
     let doctype = options.resolve_doctype(state.and_then(|s| s.doctype.as_ref()));
