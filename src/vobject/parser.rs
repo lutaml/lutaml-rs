@@ -278,10 +278,11 @@ pub fn parse(data: &str) -> Result<Vec<Component>, VObjectError> {
 }
 
 fn strip_component_marker<'a>(line: &'a str, marker: &str) -> Option<&'a str> {
-    if line.len() < marker.len() || !line[..marker.len()].eq_ignore_ascii_case(marker) {
+    let head = line.get(..marker.len())?;
+    if !head.eq_ignore_ascii_case(marker) {
         return None;
     }
-    let rest = &line[marker.len()..];
+    let rest = line.get(marker.len()..)?;
     (!rest.is_empty() && rest.chars().all(is_token_char)).then_some(rest)
 }
 

@@ -616,8 +616,10 @@ impl Lens {
                 Ok(())
             }
             Some(index) => {
-                let out_of_bounds = index < 0 || (index as usize) > items.len();
-                if out_of_bounds {
+                let position = usize::try_from(index)
+                    .ok()
+                    .filter(|position| *position <= items.len());
+                let Some(position) = position else {
                     return Err(LensError::new(
                         LensErrorKind::Write,
                         format!(
@@ -626,8 +628,8 @@ impl Lens {
                             items.len()
                         ),
                     ));
-                }
-                items.insert(index as usize, value);
+                };
+                items.insert(position, value);
                 Ok(())
             }
         }
@@ -714,9 +716,7 @@ impl<'a> View<'a> {
     /// Deletes the element at `index` of the collection addressed by this
     /// view (`View#delete_at`).
     pub fn delete_at(&mut self, index: i64) -> Result<Value, LensError> {
-        let mut sub = self
-            .at(&index.to_string())
-            .map_err(|error| LensError::new(LensErrorKind::Write, error.to_string()))?;
+        let mut sub = self.at(&index.to_string())?;
         sub.delete()
     }
 

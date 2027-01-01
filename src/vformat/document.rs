@@ -116,14 +116,18 @@ fn push_group<T>(groups: &mut Vec<(String, Vec<T>)>, key: String, value: T) {
 }
 
 fn starts_with_marker(line: &str, marker: &str) -> bool {
-    line.len() >= marker.len() && line[..marker.len()].eq_ignore_ascii_case(marker)
+    line.get(..marker.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(marker))
 }
 
 fn strip_marker<'a>(line: &'a str, marker: &str) -> Option<&'a str> {
-    if !starts_with_marker(line, marker) {
+    let rest = line.get(marker.len()..)?;
+    if !line
+        .get(..marker.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(marker))
+    {
         return None;
     }
-    let rest = &line[marker.len()..];
     (!rest.is_empty()
         && rest
             .chars()

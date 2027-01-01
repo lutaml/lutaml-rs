@@ -490,3 +490,18 @@ fn vcard_spec_cases_match_ruby() {
         }
     }
 }
+
+#[test]
+fn multibyte_content_lines_are_not_split_at_ascii_marker_boundaries() {
+    // A content line whose byte offset 6 falls inside a multibyte character
+    // must not be sliced when testing for BEGIN:/END: markers.
+    let input = "BEGIN:VCARD\r\nNOTE:éééééé\r\nEND:VCARD\r\n";
+    let document = parse(input).unwrap();
+    assert_eq!(serialize(&document).unwrap(), input);
+
+    let input = "FN:éééééé\r\n";
+    let objects = parse_objects(input).unwrap();
+    assert_eq!(serialize_objects(&objects).unwrap(), input);
+    let objects = parse_objects("NOTE:éééééé\r\n").unwrap();
+    assert_eq!(serialize_objects(&objects).unwrap(), "NOTE:éééééé\r\n");
+}

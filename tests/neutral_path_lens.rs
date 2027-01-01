@@ -128,7 +128,11 @@ fn lens_view_fixture_matches_ruby() {
                     .as_ref()
                     .err()
                     .unwrap_or_else(|| panic!("{context}: expected error, got {outcome:?}"));
-                assert_eq!(error_kind(error), expected["kind"].as_str().unwrap(), "{context}");
+                assert_eq!(
+                    error_kind(error),
+                    expected["kind"].as_str().unwrap(),
+                    "{context}"
+                );
                 assert_eq!(
                     error.message(),
                     expected["message"].as_str().unwrap(),

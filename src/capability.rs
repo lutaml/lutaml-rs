@@ -1596,7 +1596,7 @@ pub static LIBRARY_CAPABILITIES: &[CapabilityEntry] = &[
         status: CapabilityStatus::RubyHostOnly,
         clause: Some(&PATH_MODEL_EXTENSION),
         evidence: &["src/graph/lens.rs", "src/graph/query.rs"],
-        scope: "Ruby-host-only: Lutaml::Path::ModelExtensions#at and Lens/View attribute reads and writes over live Lutaml::Serializable instances. The portable PathLens/PathView cover the same rules over neutral Value documents.",
+        scope: "Ruby-host-only: Lutaml::Path::ModelExtensions#at and Lens/View attribute reads and writes over live Lutaml::Serializable instances, plus ComparableModel StructuralDiff model-valued patch entries rehydrated by the host. The portable PathLens/PathView cover the same rules over neutral Value documents.",
         aliases: &["model-extension", "serializable-at"],
     },
     CapabilityEntry {

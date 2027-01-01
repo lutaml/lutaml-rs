@@ -32,14 +32,14 @@ fn bundle() -> String {
     json!({
         "lml_bundle": 1,
         "roots": [
-            "Widget@default",
-            "Detail@default",
             "Container@default",
+            "Detail@default",
+            "IndexedItem@default",
             "Item@default",
+            "ItemCollection@default",
             "ItemContainer@default",
             "MappedWidget@default",
-            "IndexedItem@default",
-            "ItemCollection@default"
+            "Widget@default"
         ],
         "capabilities": ["json"],
         "value_types": {},
