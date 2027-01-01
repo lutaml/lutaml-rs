@@ -112,6 +112,7 @@ pub const RESERVED_NAMES: &[&str] = &[
     "LutamlGDay",
     "LutamlIdRefs",
     "LutamlNmTokens",
+    "__lml_temporal",
     // Imported by the generated files.
     "Serialize",
     "Deserialize",
@@ -2497,7 +2498,7 @@ fn scalar_codecs() {
         "date":"2019-12-02+08:00","date_with_timezone":"2024-01-01Z",
         "date_time":"2018-04-15T10:30:00.500Z",
         "date_time_with_timezone":"2024-01-01T12:00:00Z",
-        "time":"12:00:00Z","time_without_date":"12:34:56.789",
+        "time":"2024-01-01T12:00:00Z","time_without_date":"12:34:56.789",
         "duration":"P1Y2M3DT4H5M6S","day_time_duration":"P1DT2H",
         "year_month_duration":"-P9M",
         "g_year":"2026Z","g_year_month":"0942-01Z","g_month":"--11",
@@ -2510,7 +2511,7 @@ fn scalar_codecs() {
     assert_eq!(back["date_with_timezone"], "2024-01-01T00:00:00+00:00");
     assert_eq!(back["date_time"], "2018-04-15T10:30:00.500+00:00");
     assert_eq!(back["date_time_with_timezone"], "2024-01-01T12:00:00+00:00");
-    assert_eq!(back["time"], "12:00:00Z");
+    assert_eq!(back["time"], "2024-01-01T12:00:00Z");
     assert_eq!(back["time_without_date"], "12:34:56");
     assert_eq!(back["token"], "token_1");
     for (field, bad) in [

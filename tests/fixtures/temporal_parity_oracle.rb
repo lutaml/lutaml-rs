@@ -183,7 +183,7 @@ KLASS = Class.new(Lutaml::Model::Serializable) do
     ATTRS.each { |a| map_element a.to_s, to: a }
   end
   yaml { ATTRS.each { |a| map a.to_s, to: a } }
-  toml { ATTRS.each { |a| map a.to_s, to: a } }
+  toml { ATTRS.sort.each { |a| map a.to_s, to: a } }
   lml { ATTRS.each { |a| map a, to: a } }
 end
 
@@ -524,6 +524,7 @@ end
 
 render = { "nil" => "omit", "empty" => "omit", "default" => false }
 json_rules = ATTRS.map { |attr| { "key" => [attr.to_s], "to" => attr.to_s, "render" => render } }
+toml_rules = ATTRS.sort.map { |attr| { "key" => [attr.to_s], "to" => attr.to_s, "render" => render } }
 xml_rules = ATTRS.map do |attr|
   {
     "kind" => "element",
@@ -547,7 +548,7 @@ bundle = {
         "json" => { "rules" => json_rules },
         "xml" => { "root" => { "element" => "doc" }, "rules" => xml_rules },
         "yaml" => { "rules" => json_rules },
-        "toml" => { "rules" => json_rules },
+        "toml" => { "rules" => toml_rules },
       },
     },
   },

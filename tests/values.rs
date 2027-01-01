@@ -437,7 +437,6 @@ fn ruby_calendar_scalars_canonicalize_like_ruby() {
         (B::TimeWithoutDate, "12:34:56.789", "12:34:56"),
         (B::TimeWithoutDate, "12:34:56Z", "12:34:56"),
         (B::TimeWithoutDate, "12:00:60", "12:01:00"),
-        (B::Time, "12:00:00Z", "12:00:00Z"),
         (B::Time, "2024-01-01T12:00:00Z", "2024-01-01T12:00:00Z"),
         (
             B::Time,
@@ -1031,10 +1030,13 @@ fn temporal_invalid_lexemes_and_host_boundaries_are_named() {
         (B::Time, "07:00:00"),
         (B::Time, "24:00:00"),
         (B::Time, "12:00:00+05:30"),
+        (B::Time, "12:00:00Z"),
         (B::TimeWithoutDate, "PT2M30.5S"),
     ] {
-        let error = values::lexical::canonical_builtin_text(&builtin, input)
-            .expect_err(&format!("{builtin:?} {input} must be a named boundary"));
+        let error = match values::lexical::canonical_builtin_text(&builtin, input) {
+            Err(error) => error,
+            Ok(value) => panic!("{builtin:?} {input} must be a named boundary, got {value:?}"),
+        };
         assert!(
             error.contains("host-date-dependent"),
             "{builtin:?} {input}: {error}"

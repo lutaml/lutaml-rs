@@ -127,6 +127,37 @@ pub(super) fn finish(
         ""
     };
     for (id, name) in names {
+        let mut projection = String::new();
+        for attribute in &bundle.models[id].attributes {
+            let helper = match &attribute.value_type {
+                TypeRef::Builtin { name }
+                    if matches!(
+                        name,
+                        BuiltinType::DateWithTimezone
+                            | BuiltinType::DateTime
+                            | BuiltinType::DateTimeWithTimezone
+                            | BuiltinType::Time
+                    ) =>
+                {
+                    "ruby_yaml_datetime_text"
+                }
+                _ => continue,
+            };
+            let key = q(&attribute.name);
+            let call = format!("lutaml_rs::values::lexical::{helper}(text)");
+            match attribute.collection {
+                Collection::Scalar(_) => writeln!(
+                    projection,
+                    "    if let Some(Value::String(text)) = wire.get_mut({key}) {{ if let Some(projected) = {call} {{ *text = projected; }} }}"
+                )
+                .unwrap(),
+                Collection::Bounded { .. } => writeln!(
+                    projection,
+                    "    if let Some(Value::Array(items)) = wire.get_mut({key}) {{ for item in items {{ if let Value::String(text) = item {{ if let Some(projected) = {call} {{ *text = projected; }} }} }} }}"
+                )
+                .unwrap(),
+            }
+        }
         let id = q(id);
         writeln!(
             out,
@@ -149,7 +180,7 @@ pub fn write_{name}_yaml(model: &{name}) -> ContractResult<String> {{
     {sort_write}model.validate_shape().map_err(|e| yaml_error(failure(ErrorReason::InvalidDocument, e.model_id, e.attribute, "/output", e.reason)))?;
     let data = serde_json::to_value(model).map_err(|e| yaml_failure({id}, "/output", e))?;
     let wire = encode_{name}(data, true).map_err(yaml_error)?;
-    yaml_psych_dump(&wire).map_err(|e| yaml_failure({id}, "/output", e))
+{projection}    yaml_psych_dump(&wire).map_err(|e| yaml_failure({id}, "/output", e))
 }}
 #[allow(non_snake_case)]
 pub fn read_{name}_yamls(input: &str, mut warn: impl FnMut(&ContractError)) -> ContractResult<Vec<{name}>> {{

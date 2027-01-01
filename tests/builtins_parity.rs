@@ -291,7 +291,11 @@ fn recorded_temporal_ruby_vectors_match_rust() {
                         serde_json::json!(rust.minutes),
                         serde_json::json!(rust.seconds),
                     ];
-                    assert_eq!(&actual, expected.as_slice(), "{type_name} {input:?}");
+                    assert_eq!(
+                        actual.as_slice(),
+                        expected.as_slice(),
+                        "{type_name} {input:?}"
+                    );
                 }
             }
         }
@@ -310,8 +314,10 @@ fn host_date_dependent_temporal_lexemes_are_named_rejections() {
         let input = boundary["input"].as_str().unwrap();
         for type_name in boundary["types"].as_array().unwrap() {
             let builtin = builtin(type_name.as_str().unwrap());
-            let error = values::lexical::canonical_builtin_text(&builtin, input)
-                .expect_err(&format!("{type_name} {input:?} must be rejected"));
+            let error = match values::lexical::canonical_builtin_text(&builtin, input) {
+                Err(error) => error,
+                Ok(value) => panic!("{type_name} {input:?} must be rejected, got {value:?}"),
+            };
             assert!(
                 error.contains("host-date-dependent"),
                 "{type_name} {input:?}: expected the named host-date boundary, got {error:?}"
@@ -359,4 +365,14 @@ fn format_representation_boundaries_are_recorded_for_time_without_date() {
         values::lexical::ruby_time_lml_text("2024-01-01T12:00:00+05:30").as_deref(),
         Some("2024-01-01 12:00:00 +0530")
     );
+    // Psych writes DateTime/Time scalars at second resolution.
+    assert_eq!(
+        values::lexical::ruby_yaml_datetime_text("2018-04-15T10:30:00.500+00:00").as_deref(),
+        Some("2018-04-15T10:30:00+00:00")
+    );
+    assert_eq!(
+        values::lexical::ruby_yaml_datetime_text("2024-01-01T12:00:00.500000Z").as_deref(),
+        Some("2024-01-01T12:00:00Z")
+    );
+    assert!(values::lexical::ruby_yaml_datetime_text("not a time").is_none());
 }

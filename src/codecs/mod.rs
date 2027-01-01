@@ -2059,7 +2059,6 @@ pub(crate) fn generate_toml_codecs(
         if bundle.models[&id].mappings.toml.is_none() {
             continue;
         }
-        let id = q(&id);
         let mut projections = String::new();
         for attribute in &bundle.models[&id].attributes {
             let helper = match &attribute.value_type {
@@ -2078,8 +2077,9 @@ pub(crate) fn generate_toml_codecs(
             )
             .unwrap();
         }
+        let id = q(&id);
         let projection = if projections.is_empty() {
-            "let wire = projected.unwrap_or(wire);".to_string()
+            String::new()
         } else {
             format!(
                 "let projected = serde_json::from_str::<serde_json::Value>(&wire).ok().and_then(|value| {{\n        let serde_json::Value::Object(mut map) = value else {{ return None; }};\n{projections}        serde_json::to_string(&serde_json::Value::Object(map)).ok()\n    }});\n    let wire = projected.unwrap_or(wire);"

@@ -36,6 +36,7 @@ pub fn generate(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Sour
             "const RUBY_JSON_TEXT: bool = false;",
             1,
         );
+    debug_assert!(shared.contains("const RUBY_JSON_TEXT: bool = false;"));
     let names = crate::generator::model_names(&projected)?;
     finish(&projected, &names, shared).map_err(lml_error)
 }
@@ -122,8 +123,7 @@ fn finish(
         }
         let mut lml_time_projection = String::new();
         if !time_fields.is_empty() {
-            lml_time_projection
-                .push_str("if let Some(Value::Object(map)) = wire.as_object_mut() {\n");
+            lml_time_projection.push_str("if let Some(map) = wire.as_object_mut() {\n");
             for (field, kind) in &time_fields {
                 let key = format!("{field:?}");
                 let helper = if *kind == 1 {

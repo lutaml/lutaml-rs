@@ -579,7 +579,7 @@ fn integer_boolean_and_temporal_casts_are_exact() {
         ),
         (BuiltinType::DateTimeWithTimezone, "2024-01-01T12:00:00"),
         (BuiltinType::TimeWithoutDate, "12:00:00"),
-        (BuiltinType::Time, "12:00:00Z"),
+        (BuiltinType::Time, "2024-01-01T12:00:00Z"),
         (BuiltinType::Duration, "P1Y2M3DT4H5M6S"),
         (BuiltinType::Duration, "P"),
         (BuiltinType::DayTimeDuration, "P1DT2H"),
@@ -1513,7 +1513,7 @@ fn scalar_cast_covers_every_builtin_type() {
         (Hostname, "example.com", "example.com"),
         (Ip, "192.0.2.1", "192.0.2.1"),
         (Date, "2024-02-29", "2024-02-29"),
-        (Time, "12:34:56Z", "12:34:56Z"),
+        (Time, "2024-02-29T12:34:56Z", "2024-02-29T12:34:56Z"),
         (DateTime, "2024-02-29T12:34:56", "2024-02-29T12:34:56+00:00"),
         (
             DateTime,
@@ -1611,6 +1611,7 @@ fn scalar_cast_covers_every_builtin_type() {
     );
 
     let invalid: &[(BuiltinType, &str)] = &[
+        (Time, "12:34:56Z"),
         (Symbol, ""),
         (Email, "missing-at"),
         (Hostname, ""),

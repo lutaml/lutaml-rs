@@ -952,9 +952,7 @@ fn match_time_zone(chars: &[char], pos: usize) -> Option<usize> {
     // Alteration 1: (?:gmt|utc?)?[-+]\d+(?:[,.:]\d+(?::\d+)?)?
     {
         let mut p = pos;
-        if starts_ci(chars, p, "gmt") {
-            p += 3;
-        } else if starts_ci(chars, p, "utc") {
+        if starts_ci(chars, p, "gmt") || starts_ci(chars, p, "utc") {
             p += 3;
         } else if starts_ci(chars, p, "ut") {
             p += 2;
@@ -2032,12 +2030,11 @@ fn parse_iso22(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
             && buf[start + 1].eq_ignore_ascii_case(&'w')
             && buf[start + 2] == '-'
             && is_digit(buf[start + 3])
+            && word_boundary(buf, start + 4)
         {
-            if word_boundary(buf, start + 4) {
-                frags.cwday = Some(parse_i64_digits(&buf[start + 3].to_string()));
-                replace_span(buf, start, start + 4);
-                return true;
-            }
+            frags.cwday = Some(parse_i64_digits(&buf[start + 3].to_string()));
+            replace_span(buf, start, start + 4);
+            return true;
         }
     }
     false
@@ -2115,15 +2112,17 @@ fn match_iso25_precheck(chars: &[char]) -> bool {
             let mut ok = false;
             for width in [2usize, 4] {
                 let end = pos + width;
-                if end <= n && chars[pos..end].iter().all(|c| is_digit(*c)) {
-                    if end < n && chars[end] == '-' {
-                        let dend = end + 4;
-                        if dend <= n
-                            && chars[end + 1..dend].iter().all(|c| is_digit(*c))
-                            && word_boundary(chars, dend)
-                        {
-                            ok = true;
-                        }
+                if end <= n
+                    && chars[pos..end].iter().all(|c| is_digit(*c))
+                    && end < n
+                    && chars[end] == '-'
+                {
+                    let dend = end + 4;
+                    if dend <= n
+                        && chars[end + 1..dend].iter().all(|c| is_digit(*c))
+                        && word_boundary(chars, dend)
+                    {
+                        ok = true;
                     }
                 }
                 if ok {
@@ -2141,12 +2140,13 @@ fn match_iso25_precheck(chars: &[char]) -> bool {
 fn match_iso26_precheck(chars: &[char]) -> bool {
     let n = chars.len();
     for start in 0..n {
-        if is_digit(chars[start]) && start + 5 <= n && chars[start + 1] == '-' {
-            if chars[start + 2..start + 5].iter().all(|c| is_digit(*c))
-                && word_boundary(chars, start + 5)
-            {
-                return true;
-            }
+        if is_digit(chars[start])
+            && start + 5 <= n
+            && chars[start + 1] == '-'
+            && chars[start + 2..start + 5].iter().all(|c| is_digit(*c))
+            && word_boundary(chars, start + 5)
+        {
+            return true;
         }
     }
     false
@@ -2400,7 +2400,12 @@ fn match_ddd_at(chars: &[char], start: usize) -> Option<DddMatch> {
                         let before: Vec<char> = inner[..=colon].to_vec();
                         zone = Some(after);
                         let mut normalized = String::from("+");
-                        normalized.push_str(&before.iter().collect::<String>().trim_start_matches('+').trim_start_matches('-').to_string());
+                        normalized.push_str(
+                            before
+                                .iter()
+                                .collect::<String>()
+                                .trim_start_matches(['+', '-']),
+                        );
                         zone_offset = date_zone_to_diff(&normalized);
                     } else {
                         let content: String = inner.iter().collect();
@@ -2617,7 +2622,7 @@ fn parse_bc(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
     false
 }
 
-fn parse_frag(buf: &mut Vec<char>, frags: &mut Frags) -> bool {
+fn parse_frag(buf: &[char], frags: &mut Frags) -> bool {
     let mut start = 0;
     while start < buf.len() && is_space(buf[start]) {
         start += 1;
@@ -2674,12 +2679,10 @@ fn str_end_with_word(chars: &[char], length: usize, word: &str) -> Option<usize>
     if !is_ruby_isspace(chars[length - n - 1]) {
         return None;
     }
-    let mut index = 0;
-    for expected in word.chars() {
-        if !chars[length - n + index].eq_ignore_ascii_case(&expected) {
+    for (offset, expected) in word.chars().enumerate() {
+        if !chars[length - n + offset].eq_ignore_ascii_case(&expected) {
             return None;
         }
-        index += 1;
     }
     let mut consumed = n;
     while length > consumed && is_ruby_isspace(chars[length - consumed - 1]) {
@@ -2936,7 +2939,7 @@ fn time_zone_offset(zone: &str) -> Option<i64> {
         "MDT" => Some(-6 * 3600),
         "PST" => Some(-8 * 3600),
         "PDT" => Some(-7 * 3600),
-        "A" => Some(1 * 3600),
+        "A" => Some(3600),
         "B" => Some(2 * 3600),
         "C" => Some(3 * 3600),
         "D" => Some(4 * 3600),
@@ -2948,7 +2951,7 @@ fn time_zone_offset(zone: &str) -> Option<i64> {
         "K" => Some(10 * 3600),
         "L" => Some(11 * 3600),
         "M" => Some(12 * 3600),
-        "N" => Some(-1 * 3600),
+        "N" => Some(-3600),
         "O" => Some(-2 * 3600),
         "P" => Some(-3 * 3600),
         "Q" => Some(-4 * 3600),
@@ -2996,11 +2999,7 @@ fn date_parse(text: &str) -> Frags {
     {
         let flags = class_flags(&buf);
         if flags.alpha && flags.digit {
-            if parse_eu(&mut buf, &mut frags) {
-                done = true;
-            } else if parse_us(&mut buf, &mut frags) {
-                done = true;
-            }
+            done = parse_eu(&mut buf, &mut frags) || parse_us(&mut buf, &mut frags);
         }
     }
     if !done {
@@ -3072,7 +3071,7 @@ fn date_parse(text: &str) -> Frags {
     {
         let flags = class_flags(&buf);
         if flags.digit {
-            parse_frag(&mut buf, &mut frags);
+            parse_frag(&buf, &mut frags);
         }
     }
     post_process_frags(frags)
@@ -3116,10 +3115,10 @@ fn dt_offset_seconds(frags: &Frags) -> i64 {
         Some((num, den)) if den != 0 => (num / den) as i64,
         _ => 0,
     };
-    if raw < -86400 || raw > 86400 {
-        0
-    } else {
+    if (-86400..=86400).contains(&raw) {
         raw
+    } else {
+        0
     }
 }
 
@@ -3507,7 +3506,7 @@ fn valid_date_frags(frags: &Frags) -> Option<Ymd> {
         }
     }
     if let (Some(year), Some(mon), Some(mday)) = (&frags.year, frags.mon, frags.mday) {
-        if mon >= 1 && mon <= 12 && mday >= 1 && mday <= 31 {
+        if (1..=12).contains(&mon) && (1..=31).contains(&mday) {
             let date = Ymd::new(year.clone(), mon as u32, mday as u32);
             if date.valid() {
                 return Some(date);
@@ -3556,7 +3555,7 @@ fn valid_date_frags(frags: &Frags) -> Option<Ymd> {
 fn build_date(frags: &Frags) -> Result<(Ymd, bool), CastFailure> {
     if frags.yday.is_none() {
         if let (Some(year), Some(mon), Some(day)) = (&frags.year, frags.mon, frags.mday) {
-            if mon >= 1 && mon <= 12 && day >= 1 && day <= 31 {
+            if (1..=12).contains(&mon) && (1..=31).contains(&day) {
                 let date = Ymd::new(year.clone(), mon as u32, day as u32);
                 if date.valid() {
                     return Ok((date, false));
@@ -3612,7 +3611,7 @@ fn valid_time_parts(hour: i64, min: i64, sec: i64) -> Option<(i64, i64, i64, boo
 fn build_datetime(frags: &Frags) -> Result<(BuiltDateTime, bool), CastFailure> {
     if frags.yday.is_none() {
         if let (Some(year), Some(mon), Some(day)) = (&frags.year, frags.mon, frags.mday) {
-            if !(mon >= 1 && mon <= 12 && day >= 1 && day <= 31) {
+            if !((1..=12).contains(&mon) && (1..=31).contains(&day)) {
                 return Err(CastFailure::Nil);
             }
             let mut date = Ymd::new(year.clone(), mon as u32, day as u32);
@@ -4544,7 +4543,7 @@ fn take_ascii_digits(text: &str) -> (&str, &str) {
     (&text[..index], &text[index..])
 }
 
-fn strip_digits_marker<'a>(text: &'a str, marker: char) -> Option<&'a str> {
+fn strip_digits_marker(text: &str, marker: char) -> Option<&str> {
     let (digits, after) = take_ascii_digits(text);
     if digits.is_empty() {
         return None;
@@ -4723,9 +4722,7 @@ pub fn duration_components(text: &str) -> Option<DurationComponents> {
             } else {
                 seconds = digits.parse::<f64>().ok();
             }
-            let Some(tail) = after.strip_prefix('S') else {
-                return None;
-            };
+            let tail = after.strip_prefix('S')?;
             if !tail.is_empty() {
                 return None;
             }

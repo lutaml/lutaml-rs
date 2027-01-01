@@ -177,6 +177,13 @@ fn valid_hms_text(text: &str) -> bool {
         && bytes[7].is_ascii_digit()
 }
 
+/// Psych serializes DateTime and Time scalars at second resolution, dropping
+/// fractional seconds from the canonical wire form.
+pub fn ruby_yaml_datetime_text(canonical: &str) -> Option<String> {
+    let (date, hms, _fraction, zone) = split_time_wire(canonical)?;
+    Some(format!("{date}T{hms}{zone}"))
+}
+
 /// LML `to_lml` writes the neutral Ruby Time object of a time_without_date.
 pub fn ruby_time_without_date_lml_text(text: &str) -> Option<String> {
     if !valid_hms_text(text) {

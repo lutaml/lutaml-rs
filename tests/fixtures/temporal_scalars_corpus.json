@@ -21,7 +21,7 @@
     "lib/lutaml/model/type/duration.rb": "sha256:794a92da40062d22781d4b0adc3c631685c8b539965f00670ec9b747ebe04809",
     "lib/lutaml/model/type/day_time_duration.rb": "sha256:49443be2cde9a8d6be7354bdd5f30fc241b5d58fa03f0f7fd28595313b25665d",
     "lib/lutaml/model/type/year_month_duration.rb": "sha256:feff3e612781e3ad738927481208a12861b0bd4e177e86ac3217c62c2923e4fd",
-    "tests/fixtures/temporal_parity_oracle.rb": "sha256:b980280a4b66f09d532bf737ef5e502710ce26a93765e7931f96f511d658adae"
+    "tests/fixtures/temporal_parity_oracle.rb": "sha256:72891012add998f2ae6b604e9d243c9674c57d47553f9e30090925715ea8172e"
   },
   "bundle": {
     "lml_bundle": 1,
@@ -766,17 +766,6 @@
               },
               {
                 "key": [
-                  "date_with_timezone"
-                ],
-                "to": "date_with_timezone",
-                "render": {
-                  "nil": "omit",
-                  "empty": "omit",
-                  "default": false
-                }
-              },
-              {
-                "key": [
                   "date_time"
                 ],
                 "to": "date_time",
@@ -799,9 +788,9 @@
               },
               {
                 "key": [
-                  "time"
+                  "date_with_timezone"
                 ],
-                "to": "time",
+                "to": "date_with_timezone",
                 "render": {
                   "nil": "omit",
                   "empty": "omit",
@@ -810,9 +799,9 @@
               },
               {
                 "key": [
-                  "time_without_date"
+                  "day_time_duration"
                 ],
-                "to": "time_without_date",
+                "to": "day_time_duration",
                 "render": {
                   "nil": "omit",
                   "empty": "omit",
@@ -821,9 +810,9 @@
               },
               {
                 "key": [
-                  "g_year"
+                  "duration"
                 ],
-                "to": "g_year",
+                "to": "duration",
                 "render": {
                   "nil": "omit",
                   "empty": "omit",
@@ -832,9 +821,9 @@
               },
               {
                 "key": [
-                  "g_year_month"
+                  "g_day"
                 ],
-                "to": "g_year_month",
+                "to": "g_day",
                 "render": {
                   "nil": "omit",
                   "empty": "omit",
@@ -865,9 +854,9 @@
               },
               {
                 "key": [
-                  "g_day"
+                  "g_year"
                 ],
-                "to": "g_day",
+                "to": "g_year",
                 "render": {
                   "nil": "omit",
                   "empty": "omit",
@@ -876,9 +865,9 @@
               },
               {
                 "key": [
-                  "duration"
+                  "g_year_month"
                 ],
-                "to": "duration",
+                "to": "g_year_month",
                 "render": {
                   "nil": "omit",
                   "empty": "omit",
@@ -887,9 +876,20 @@
               },
               {
                 "key": [
-                  "day_time_duration"
+                  "time"
                 ],
-                "to": "day_time_duration",
+                "to": "time",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "time_without_date"
+                ],
+                "to": "time_without_date",
                 "render": {
                   "nil": "omit",
                   "empty": "omit",
@@ -3082,7 +3082,7 @@
         "day_time_duration": "P1DT2H",
         "year_month_duration": "-P9M"
       },
-      "expected_output": "date = '2024-01-01'\ndate_with_timezone = '2019-09-28T00:00:00+00:00'\ndate_time = '2024-01-01T12:00:00+00:00'\ndate_time_with_timezone = '2024-01-01T12:00:00+08:00'\ntime = '12:00:00.000'\ntime_without_date = '12:34:56.000'\ng_year = '0942'\ng_year_month = '0942-01Z'\ng_month = '--11+05:30'\ng_month_day = '--11-24'\ng_day = '---24Z'\nduration = 'P1Y2M3DT4H5M6S'\nday_time_duration = 'P1DT2H'\nyear_month_duration = '-P9M'\n",
+      "expected_output": "date = '2024-01-01'\ndate_time = '2024-01-01T12:00:00+00:00'\ndate_time_with_timezone = '2024-01-01T12:00:00+08:00'\ndate_with_timezone = '2019-09-28T00:00:00+00:00'\nday_time_duration = 'P1DT2H'\nduration = 'P1Y2M3DT4H5M6S'\ng_day = '---24Z'\ng_month = '--11+05:30'\ng_month_day = '--11-24'\ng_year = '0942'\ng_year_month = '0942-01Z'\ntime = '12:00:00.000'\ntime_without_date = '12:34:56.000'\nyear_month_duration = '-P9M'\n",
       "expected_error": null
     },
     {
@@ -3125,7 +3125,7 @@
         "day_time_duration": "-P1DT2H",
         "year_month_duration": "P10M"
       },
-      "expected_output": "date = '2019-12-02T00:00:00+08:00'\ndate_with_timezone = '2019-12-02T00:00:00+08:00'\ndate_time = '2018-04-15T10:30:00.500+00:00'\ndate_time_with_timezone = '2024-01-01T12:00:00-05:30'\ntime = '12:00:00.000'\ntime_without_date = '09:05:03.000'\ng_year = '2026+05:30'\ng_year_month = '-2026-11'\ng_month = '--11+05:30'\ng_month_day = '--11-24Z'\ng_day = '---24+05:30'\nduration = 'PT4H5M6.5S'\nday_time_duration = '-P1DT2H'\nyear_month_duration = 'P10M'\n",
+      "expected_output": "date = '2019-12-02T00:00:00+08:00'\ndate_time = '2018-04-15T10:30:00.500+00:00'\ndate_time_with_timezone = '2024-01-01T12:00:00-05:30'\ndate_with_timezone = '2019-12-02T00:00:00+08:00'\nday_time_duration = '-P1DT2H'\nduration = 'PT4H5M6.5S'\ng_day = '---24+05:30'\ng_month = '--11+05:30'\ng_month_day = '--11-24Z'\ng_year = '2026+05:30'\ng_year_month = '-2026-11'\ntime = '12:00:00.000'\ntime_without_date = '09:05:03.000'\nyear_month_duration = 'P10M'\n",
       "expected_error": null
     },
     {
