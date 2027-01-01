@@ -603,20 +603,6 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
             Compositor::Choice { .. } => Operation::Choice(lowered),
         });
     }
-    let ordered_with_partitions = (mapping.ordered == Some(true)
-        || mapping.mixed_content == Some(true)
-        || mapping.root.as_ref().is_some_and(|root| root.mixed == Some(true)))
-        && operations.iter().any(|operation| {
-            matches!(operation, Operation::Field(field) if !field.when_attribute.is_empty())
-        });
-    if ordered_with_partitions {
-        return Err(error(
-            id,
-            ErrorReason::UnsupportedMapping,
-            &format!("{path}/rules"),
-            &when_attribute_refusal("ordered when_attribute interleaving has no portable codec"),
-        ));
-    }
     if let Some(order) = &model.ordered_content {
         if attributes.contains_key("__lml_content") {
             return Err(error(

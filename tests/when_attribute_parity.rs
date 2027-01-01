@@ -271,7 +271,24 @@ fn validation_accepts_and_refuses_when_attribute_shapes() {
     assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
     assert_eq!(error.refusal_clause(), Some("model.when-attribute"));
 
-    // Key-value rules cannot combine when_attribute with keyed descriptors.
+    // Key-value keyed (child_mappings/root_mappings) partitions are accepted.
+    let declaration = PortableDeclaration::load(
+        serde_json::to_vec(&fixture["bundle"]).unwrap().as_slice(),
+        lutaml_rs::InputFormat::Json,
+    )
+    .unwrap();
+    let graph = declaration.plan_graph(PlanFormat::Json).unwrap();
+    let keyed = graph
+        .plan("WhenAttrParity::KeyedChildHolder@default")
+        .unwrap()
+        .kv_rows()
+        .unwrap();
+    assert!(keyed.len() == 2);
+    assert!(keyed.iter().all(|row| {
+        matches!(row, lutaml_rs::plan::KvRow::ChildMap { .. }) && row.is_partition()
+    }));
+
+    // Keyed and item rules cannot partition the same wire key together.
     let mut bundle = base.clone();
     bundle["models"][model]["mappings"]["json"]["rules"][0]["child_mappings"] =
         json!({"text": "key"});
@@ -286,7 +303,7 @@ fn validation_accepts_and_refuses_when_attribute_shapes() {
     assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
     assert_eq!(error.refusal_clause(), Some("model.when-attribute"));
 
-    // Ordered XML mappings with when_attribute refuse at plan lowering.
+    // Ordered XML mappings with when_attribute lower into an ordered plan.
     let mut bundle = base.clone();
     bundle["models"][model]["mappings"]["xml"]["ordered"] = json!(true);
     let declaration = PortableDeclaration::load(
@@ -294,9 +311,14 @@ fn validation_accepts_and_refuses_when_attribute_shapes() {
         lutaml_rs::InputFormat::Json,
     )
     .unwrap();
-    let error = declaration.plan_graph(PlanFormat::Xml).unwrap_err();
-    assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
-    assert_eq!(error.refusal_clause(), Some("model.when-attribute"));
+    let graph = declaration.plan_graph(PlanFormat::Xml).unwrap();
+    let plan = graph.plan(model).unwrap();
+    assert_eq!(plan.ordered, Some(true));
+    assert!(plan
+        .xml_rows()
+        .unwrap()
+        .iter()
+        .all(|row| row.is_partition()));
 }
 
 fn rough_neutral(value: &DocValue) -> Value {
@@ -599,7 +621,7 @@ fn plan_executor_matches_ruby_when_attribute_fixtures() {
             }
         }
     }
-    assert_eq!(executed, 16, "expected XML, JSON and Hash cases to run");
+    assert_eq!(executed, 28, "expected XML, JSON and Hash cases to run");
 }
 
 #[cfg(all(feature = "yaml", feature = "toml"))]
@@ -734,6 +756,7 @@ use serde_json::{{json, Value}};
 
 fn normalize_data(model: &str, value: Value) -> Value {{
     let mut value = value;
+    if let Some(obj) = value.as_object_mut() {{ obj.remove("__lml_content"); }}
     let Some(obj) = value.as_object_mut() else {{ return value }};
     match model {{
         {normalize_arms}
@@ -837,7 +860,7 @@ fn generated_codecs_match_ruby_when_attribute_fixtures() {{
         }}
         executed += 1;
     }}
-    assert_eq!(executed, 22, "all fixture cases must execute");
+    assert_eq!(executed, 34, "all fixture cases must execute");
 }}
 "#
     )

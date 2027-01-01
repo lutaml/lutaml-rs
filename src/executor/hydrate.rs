@@ -297,13 +297,29 @@ fn advance_frame<'p, 'a>(
         // its keyed map; the wire key is not looked up.
         let filtered = if let Some(gid) = frame.partition_group_of.get(index).copied().flatten() {
             if !frame.partition_values.contains_key(&index) {
-                if let Some(source) = frame.document.child(&wire) {
+                let source = if let Some(source) = frame.document.child(&wire) {
+                    Some(source)
+                } else if row.is_root_map() {
+                    Some(frame.document.clone())
+                } else {
+                    None
+                };
+                if let Some(source) = source {
                     let rows = frame.rows;
                     let group = frame.partition_groups[gid].clone();
                     let value = source.value();
-                    let occurrences: Vec<&Value> = match value {
-                        Value::Array(items) => items.iter().collect(),
-                        other => vec![other],
+                    let occurrences: Vec<&Value> = if group.keyed {
+                        match value {
+                            Value::Object(entries) => {
+                                entries.entries().iter().map(|(_, item)| item).collect()
+                            }
+                            other => vec![other],
+                        }
+                    } else {
+                        match value {
+                            Value::Array(items) => items.iter().collect(),
+                            other => vec![other],
+                        }
                     };
                     if group.raise && !group.has_plain {
                         let tested = partition_tested_names(rows, &group);
@@ -324,33 +340,38 @@ fn advance_frame<'p, 'a>(
                     let mut computed = Vec::with_capacity(group.rows.len());
                     for &ri in &group.rows {
                         let sibling = &rows[ri];
+                        let matches = |item: &Value| {
+                            if sibling.is_partition() {
+                                kv_item_matches_when(item, sibling.when_attribute())
+                            } else {
+                                !group.rows.iter().any(|&si| {
+                                    let candidate = &rows[si];
+                                    candidate.is_partition()
+                                        && kv_item_matches_when(item, candidate.when_attribute())
+                                })
+                            }
+                        };
                         let filtered = if value.is_null() {
                             Value::Null
+                        } else if group.keyed {
+                            match value {
+                                Value::Object(entries) => {
+                                    let mut out = ObjectMap::new();
+                                    for (key, item) in entries.entries() {
+                                        if matches(item) {
+                                            out.insert(key.clone(), item.clone());
+                                        }
+                                    }
+                                    Value::Object(out)
+                                }
+                                other => other.clone(),
+                            }
                         } else {
-                            let selected: Vec<Value> = if sibling.is_partition() {
-                                occurrences
-                                    .iter()
-                                    .filter(|item| {
-                                        kv_item_matches_when(item, sibling.when_attribute())
-                                    })
-                                    .map(|item| (*item).clone())
-                                    .collect()
-                            } else {
-                                occurrences
-                                    .iter()
-                                    .filter(|item| {
-                                        !group.rows.iter().any(|&si| {
-                                            let candidate = &rows[si];
-                                            candidate.is_partition()
-                                                && kv_item_matches_when(
-                                                    item,
-                                                    candidate.when_attribute(),
-                                                )
-                                        })
-                                    })
-                                    .map(|item| (*item).clone())
-                                    .collect()
-                            };
+                            let selected: Vec<Value> = occurrences
+                                .iter()
+                                .filter(|item| matches(item))
+                                .map(|item| (*item).clone())
+                                .collect();
                             if matches!(value, Value::Array(_)) {
                                 Value::Array(selected)
                             } else if let Some(first) = selected.into_iter().next() {

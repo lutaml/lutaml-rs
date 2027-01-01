@@ -260,6 +260,7 @@ fn element_row(attribute: &AttrSchema, wire: &str) -> XmlRow {
                 collection: attribute.collection,
                 attribute_row: false,
                 when_attribute: Default::default(),
+                discriminator: None,
                 unmatched: Default::default(),
             }
         }
@@ -283,6 +284,7 @@ fn element_row(attribute: &AttrSchema, wire: &str) -> XmlRow {
                 collection: attribute.collection,
                 attribute_row: false,
                 when_attribute: Default::default(),
+                discriminator: None,
                 unmatched: Default::default(),
             }
         }
@@ -308,6 +310,7 @@ fn content_row(attribute: &AttrSchema) -> XmlRow {
         collection: attribute.collection,
         attribute_row: false,
         when_attribute: Default::default(),
+        discriminator: None,
         unmatched: Default::default(),
     }
 }

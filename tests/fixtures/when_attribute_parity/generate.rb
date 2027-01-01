@@ -208,7 +208,354 @@ module WhenAttrParity
     end
   end
 
-  ROOTS = [Component, Requirement, Strict, Grouped, Complement].freeze
+
+  class OrderedRequirement < Lutaml::Model::Serializable
+    attribute :guidance, Component, collection: true
+    attribute :purpose, Component, collection: true
+    attribute :test_method, Component, collection: true
+
+    xml do
+      element "requirement"
+      ordered
+      map_element "component", to: :guidance,
+                               when_attribute: { "type" => "guidance" }
+      map_element "component", to: :purpose,
+                               when_attribute: { "type" => "purpose" }
+      map_element "component", to: :test_method,
+                               when_attribute: { "type" => "test-method" }
+    end
+
+    json do
+      map "component", to: :guidance, when_attribute: { "type" => "guidance" }
+      map "component", to: :purpose, when_attribute: { "type" => "purpose" }
+      map "component", to: :test_method, when_attribute: { "type" => "test-method" }
+    end
+
+    yaml do
+      map "component", to: :guidance, when_attribute: { "type" => "guidance" }
+      map "component", to: :purpose, when_attribute: { "type" => "purpose" }
+      map "component", to: :test_method, when_attribute: { "type" => "test-method" }
+    end
+
+    toml do
+      map "component", to: :guidance, when_attribute: { "type" => "guidance" }
+      map "component", to: :purpose, when_attribute: { "type" => "purpose" }
+      map "component", to: :test_method, when_attribute: { "type" => "test-method" }
+    end
+
+    hsh do
+      map "component", to: :guidance, when_attribute: { "type" => "guidance" }
+      map "component", to: :purpose, when_attribute: { "type" => "purpose" }
+      map "component", to: :test_method, when_attribute: { "type" => "test-method" }
+    end
+  end
+
+  class OrderedComplement < Lutaml::Model::Serializable
+    attribute :special, Component, collection: true
+    attribute :plain, Component, collection: true
+
+    xml do
+      element "holder"
+      ordered
+      map_element "item", to: :special, when_attribute: { "kind" => "special" }
+      map_element "item", to: :plain
+    end
+
+    json do
+      map "item", to: :special, when_attribute: { "kind" => "special" }
+      map "item", to: :plain
+    end
+
+    yaml do
+      map "item", to: :special, when_attribute: { "kind" => "special" }
+      map "item", to: :plain
+    end
+
+    toml do
+      map "item", to: :special, when_attribute: { "kind" => "special" }
+      map "item", to: :plain
+    end
+
+    hsh do
+      map "item", to: :special, when_attribute: { "kind" => "special" }
+      map "item", to: :plain
+    end
+  end
+
+  class AxisComp < Lutaml::Model::Serializable
+    attribute :type, :string
+    attribute :text, :string
+
+    xml do
+      element "component"
+      map_attribute "type", to: :type
+      map_element "text", to: :text
+    end
+
+    json do
+      map "text", to: :text
+    end
+
+    yaml do
+      map "text", to: :text
+    end
+
+    toml do
+      map "text", to: :text
+    end
+
+    hsh do
+      map "text", to: :text
+    end
+  end
+
+  class AxisGuidance < AxisComp
+    attribute :extra, :string
+
+    xml do
+      map_element "extra", to: :extra
+    end
+
+    json do
+      map "extra", to: :extra
+      map "type", to: :type
+    end
+
+    yaml do
+      map "extra", to: :extra
+      map "type", to: :type
+    end
+
+    toml do
+      map "extra", to: :extra
+      map "type", to: :type
+    end
+
+    hsh do
+      map "extra", to: :extra
+      map "type", to: :type
+    end
+  end
+
+  class AxisPurpose < AxisComp
+    attribute :note, :string
+
+    xml do
+      map_element "note", to: :note
+    end
+
+    json do
+      map "note", to: :note
+      map "type", to: :type
+    end
+
+    yaml do
+      map "note", to: :note
+      map "type", to: :type
+    end
+
+    toml do
+      map "note", to: :note
+      map "type", to: :type
+    end
+
+    hsh do
+      map "note", to: :note
+      map "type", to: :type
+    end
+  end
+
+  class PolyHolder < Lutaml::Model::Serializable
+    attribute :guidance, AxisComp, collection: true
+    attribute :purpose, AxisComp, collection: true
+
+    xml do
+      element "req"
+      map_element "component", to: :guidance,
+                               when_attribute: { "type" => "guidance" },
+                               polymorphic: {
+                                 attribute: "type",
+                                 class_map: { "guidance" => "WhenAttrParity::AxisGuidance" },
+                               }
+      map_element "component", to: :purpose,
+                               when_attribute: { "type" => "purpose" },
+                               polymorphic: {
+                                 attribute: "type",
+                                 class_map: { "purpose" => "WhenAttrParity::AxisPurpose" },
+                               }
+    end
+
+    json do
+      map "component", to: :guidance, when_attribute: { "type" => "guidance" },
+                       polymorphic: {
+                         attribute: "type",
+                         class_map: { "guidance" => "WhenAttrParity::AxisGuidance" },
+                       }
+      map "component", to: :purpose, when_attribute: { "type" => "purpose" },
+                       polymorphic: {
+                         attribute: "type",
+                         class_map: { "purpose" => "WhenAttrParity::AxisPurpose" },
+                       }
+    end
+
+    yaml do
+      map "component", to: :guidance, when_attribute: { "type" => "guidance" },
+                       polymorphic: {
+                         attribute: "type",
+                         class_map: { "guidance" => "WhenAttrParity::AxisGuidance" },
+                       }
+      map "component", to: :purpose, when_attribute: { "type" => "purpose" },
+                       polymorphic: {
+                         attribute: "type",
+                         class_map: { "purpose" => "WhenAttrParity::AxisPurpose" },
+                       }
+    end
+
+    toml do
+      map "component", to: :guidance, when_attribute: { "type" => "guidance" },
+                       polymorphic: {
+                         attribute: "type",
+                         class_map: { "guidance" => "WhenAttrParity::AxisGuidance" },
+                       }
+      map "component", to: :purpose, when_attribute: { "type" => "purpose" },
+                       polymorphic: {
+                         attribute: "type",
+                         class_map: { "purpose" => "WhenAttrParity::AxisPurpose" },
+                       }
+    end
+
+    hsh do
+      map "component", to: :guidance, when_attribute: { "type" => "guidance" },
+                       polymorphic: {
+                         attribute: "type",
+                         class_map: { "guidance" => "WhenAttrParity::AxisGuidance" },
+                       }
+      map "component", to: :purpose, when_attribute: { "type" => "purpose" },
+                       polymorphic: {
+                         attribute: "type",
+                         class_map: { "purpose" => "WhenAttrParity::AxisPurpose" },
+                       }
+    end
+  end
+
+
+  class Entry < Lutaml::Model::Serializable
+    attribute :id, :string
+    attribute :text, :string
+
+    json do
+      map "id", to: :id
+      map "text", to: :text
+    end
+
+    yaml do
+      map "id", to: :id
+      map "text", to: :text
+    end
+
+    toml do
+      map "id", to: :id
+      map "text", to: :text
+    end
+
+    hsh do
+      map "id", to: :id
+      map "text", to: :text
+    end
+  end
+
+  class KeyedChildHolder < Lutaml::Model::Serializable
+    attribute :guidance, Entry, collection: true
+    attribute :purpose, Entry, collection: true
+
+    json do
+      map "component", to: :guidance, when_attribute: { "type" => "guidance" },
+                       child_mappings: { id: :key, text: :text }
+      map "component", to: :purpose, when_attribute: { "type" => "purpose" },
+                       child_mappings: { id: :key, text: :text }
+    end
+
+    yaml do
+      map "component", to: :guidance, when_attribute: { "type" => "guidance" },
+                       child_mappings: { id: :key, text: :text }
+      map "component", to: :purpose, when_attribute: { "type" => "purpose" },
+                       child_mappings: { id: :key, text: :text }
+    end
+
+    toml do
+      map "component", to: :guidance, when_attribute: { "type" => "guidance" },
+                       child_mappings: { id: :key, text: :text }
+      map "component", to: :purpose, when_attribute: { "type" => "purpose" },
+                       child_mappings: { id: :key, text: :text }
+    end
+
+    hsh do
+      map "component", to: :guidance, when_attribute: { "type" => "guidance" },
+                       child_mappings: { id: :key, text: :text }
+      map "component", to: :purpose, when_attribute: { "type" => "purpose" },
+                       child_mappings: { id: :key, text: :text }
+    end
+  end
+
+  class KeyedChildComplement < Lutaml::Model::Serializable
+    attribute :special, Entry, collection: true
+    attribute :plain, Entry, collection: true
+
+    json do
+      map "component", to: :special, when_attribute: { "type" => "special" },
+                       child_mappings: { id: :key, text: :text }
+      map "component", to: :plain,
+                       child_mappings: { id: :key, text: :text }
+    end
+
+    hsh do
+      map "component", to: :special, when_attribute: { "type" => "special" },
+                       child_mappings: { id: :key, text: :text }
+      map "component", to: :plain,
+                       child_mappings: { id: :key, text: :text }
+    end
+  end
+
+  class KeyedChildStrict < Lutaml::Model::Serializable
+    attribute :guidance, Entry, collection: true
+
+    json do
+      map "component", to: :guidance, when_attribute: { "type" => "guidance" },
+                       unmatched: :raise,
+                       child_mappings: { id: :key, text: :text }
+    end
+
+    hsh do
+      map "component", to: :guidance, when_attribute: { "type" => "guidance" },
+                       unmatched: :raise,
+                       child_mappings: { id: :key, text: :text }
+    end
+  end
+
+  class KeyedRootHolder < Lutaml::Model::Serializable
+    attribute :entries, Entry, collection: true
+
+    key_value do
+      map to: :entries, root_mappings: { id: :key, text: :text },
+                        when_attribute: { "type" => "guidance" }
+    end
+  end
+
+  class KeyedRootStrict < Lutaml::Model::Serializable
+    attribute :entries, Entry, collection: true
+
+    key_value do
+      map to: :entries, root_mappings: { id: :key, text: :text },
+                        when_attribute: { "type" => "guidance" },
+                        unmatched: :raise
+    end
+  end
+
+  ROOTS = [Component, Requirement, Strict, Grouped, Complement,
+           OrderedRequirement, OrderedComplement,
+           AxisComp, AxisGuidance, AxisPurpose, PolyHolder,
+           Entry, KeyedChildHolder, KeyedChildComplement, KeyedChildStrict,
+           KeyedRootHolder, KeyedRootStrict].freeze
 
   module_function
 
@@ -419,6 +766,79 @@ module WhenAttrParity
       case_entry("hash-partition", Requirement, "hash", requirement.to_json, "data"),
       case_entry("hash-complement", Complement, "hash", complement.to_json, "data"),
       case_entry("hash-strict-raise", Strict, "hash", strict_unknown.to_json, "data"),
+      case_entry("xml-ordered-partition", OrderedRequirement, "xml",
+                 "<requirement>" \
+                 '<component type="guidance"><text>g1</text></component>' \
+                 '<component type="purpose"><text>p1</text></component>' \
+                 '<component type="guidance"><text>g2</text></component>' \
+                 '<component type="test-method"><text>t1</text></component>' \
+                 "</requirement>", "xml_tree"),
+      case_entry("xml-ordered-drop-unknown", OrderedRequirement, "xml",
+                 "<requirement>" \
+                 '<component type="guidance"><text>g1</text></component>' \
+                 '<component type="unknown"><text>x</text></component>' \
+                 '<component type="purpose"><text>p1</text></component>' \
+                 "</requirement>", "xml_tree"),
+      case_entry("xml-ordered-complement", OrderedComplement, "xml",
+                 "<holder>" \
+                 "<item><text>a</text></item>" \
+                 '<item kind="special"><text>b</text></item>' \
+                 "<item><text>x</text></item>" \
+                 "</holder>", "xml_tree"),
+      case_entry("xml-poly-partition", PolyHolder, "xml",
+                 '<req><component type="guidance"><text>g1</text><extra>e1</extra></component>' \
+                 '<component type="purpose"><text>p1</text><note>n1</note></component>' \
+                 '<component type="guidance"><text>g2</text><extra>e2</extra></component></req>',
+                 "xml_tree"),
+      case_entry("json-poly-partition", PolyHolder, "json",
+                 {
+                   "component" => [
+                     { "type" => "guidance", "text" => "g1", "extra" => "e1" },
+                     { "type" => "purpose", "text" => "p1", "note" => "n1" },
+                     { "type" => "guidance", "text" => "g2", "extra" => "e2" },
+                   ],
+                 }.to_json, "bytes"),
+      case_entry("hash-poly-partition", PolyHolder, "hash",
+                 {
+                   "component" => [
+                     { "type" => "guidance", "text" => "g1", "extra" => "e1" },
+                     { "type" => "purpose", "text" => "p1", "note" => "n1" },
+                   ],
+                 }.to_json, "data"),
+      case_entry("json-keyed-child-partition", KeyedChildHolder, "json",
+                 {
+                   "component" => {
+                     "g1" => { "type" => "guidance", "text" => "G1" },
+                     "p1" => { "type" => "purpose", "text" => "P1" },
+                     "u1" => { "type" => "other", "text" => "U1" },
+                   },
+                 }.to_json, "bytes"),
+      case_entry("hash-keyed-child-partition", KeyedChildHolder, "hash",
+                 {
+                   "component" => {
+                     "g1" => { "type" => "guidance", "text" => "G1" },
+                     "p1" => { "type" => "purpose", "text" => "P1" },
+                   },
+                 }.to_json, "data"),
+      case_entry("json-keyed-child-complement", KeyedChildComplement, "json",
+                 {
+                   "component" => {
+                     "s1" => { "type" => "special", "text" => "S1" },
+                     "u1" => { "type" => "other", "text" => "U1" },
+                   },
+                 }.to_json, "bytes"),
+      case_entry("json-keyed-child-strict-raise", KeyedChildStrict, "json",
+                 {
+                   "component" => {
+                     "g1" => { "type" => "guidance", "text" => "G1" },
+                     "p1" => { "type" => "purpose", "text" => "P1" },
+                   },
+                 }.to_json, "bytes"),
+      case_entry("json-keyed-root-partition", KeyedRootHolder, "json",
+                 '{"g1":{"type":"guidance","text":"G1"}}', "bytes"),
+      case_entry("json-keyed-root-strict-raise", KeyedRootStrict, "json",
+                 '{"g1":{"type":"guidance","text":"G1"},"p1":{"type":"purpose","text":"P1"}}',
+                 "bytes"),
     ]
     entries
   end

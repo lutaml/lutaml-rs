@@ -2496,7 +2496,7 @@ fn compile_kv_graph(
                     // a child node from a literal.
                 } else {
                     absent_action = AbsentAction::Set;
-                    default = Some(literal_to_neutral(literal));
+                    default = Some(Box::new(literal_to_neutral(literal)));
                 }
             }
             if Some(index) == keyed_target {
@@ -2552,6 +2552,8 @@ fn compile_kv_graph(
                     root: false,
                     custom: None,
                     value_map: None,
+                    when_attribute: Default::default(),
+                    unmatched: Default::default(),
                 });
                 continue;
             }

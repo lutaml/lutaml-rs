@@ -106,6 +106,7 @@ fn capability_matrices_are_complete_and_lookup_by_alias_and_clause() {
     assert!(execution_capabilities().len() >= 3);
     assert!(library_capabilities().len() >= 20);
     for (query, expected_status) in [
+        ("when_attribute", CapabilityStatus::Supported),
         ("path.lens", CapabilityStatus::Supported),
         ("path.model-extension", CapabilityStatus::RubyHostOnly),
         ("store.protocol", CapabilityStatus::Supported),
@@ -970,7 +971,6 @@ fn model_semantics_host_only_and_partial_classifications_are_explicit() {
 
     // Implemented declarative subsets: partial without a refusal clause.
     for (query, id) in [
-        ("when_attribute", "model.when-attribute"),
         ("value-map", "model.value-map"),
         ("validation-framework", "model.validation-framework"),
         ("inheritance", "model.inheritance-merge"),

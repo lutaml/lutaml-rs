@@ -611,13 +611,19 @@ fn compile_xml_rules(
             continue;
         }
         if rule.discriminator.is_some() || rule.polymorphic_map.is_some() {
+            let base_plan = match &attribute.value_type {
+                TypeRef::Model { id } => Some(id.clone()),
+                _ => None,
+            };
             rows.push(XmlRow {
                 kind: XmlRowKind::Polymorphic,
                 attribute: Some(attribute.name.clone()),
                 spelling: names,
                 ns,
+                plan: base_plan,
                 collection,
                 cdata: rule.cdata,
+                discriminator: rule.discriminator.clone().map(Box::new),
                 when_attribute: boxed_when_attribute(rule.when_attribute()),
                 unmatched: rule.unmatched,
                 ..XmlRow::default()
@@ -753,22 +759,15 @@ fn compile_xml_model(id: &str, model: &ModelDocument) -> ContractResult<Plan> {
     };
     let mut rows = Vec::new();
     let mut order_names = Vec::new();
-    let ordered_mapping = mapping.ordered == Some(true)
-        || mapping.mixed_content == Some(true)
-        || mapping.root.as_ref().and_then(|root| root.mixed) == Some(true)
-        || mapping.sequence.is_some();
-    if ordered_mapping
-        && (mapping.rules.iter().any(rule_declares_when_attribute)
-            || mapping
-                .sequence
-                .as_deref()
-                .is_some_and(|groups| groups.iter().any(rule_declares_when_attribute)))
-    {
+    if mapping.sequence.as_deref().is_some_and(|groups| {
+        groups.iter().any(rule_declares_when_attribute)
+            || mapping.rules.iter().any(rule_declares_when_attribute)
+    }) {
         return Err(when_attribute_refusal(
             id,
             "",
             "/mappings/xml",
-            "ordered when_attribute interleaving has no portable plan",
+            "sequence when_attribute interleaving has no portable plan",
         ));
     }
     compile_xml_rules(
@@ -995,7 +994,7 @@ fn keyed_row(spec: KeyedRowSpec<'_>) -> ContractResult<KvRow> {
                 ));
             }
             absent_action = crate::plan::AbsentAction::Set;
-            default = Some(value);
+            default = Some(Box::new(value));
         }
     }
     Ok(KvRow::ChildMap {
@@ -1019,6 +1018,8 @@ fn keyed_row(spec: KeyedRowSpec<'_>) -> ContractResult<KvRow> {
         render_empty,
         custom: rule.custom.clone(),
         value_map: None,
+        when_attribute: boxed_when_attribute(rule.when_attribute()),
+        unmatched: rule.unmatched,
     })
 }
 
@@ -1217,18 +1218,6 @@ fn compile_model(
             "root mapping cannot be combined with other mappings",
         ));
     }
-    if (mapping_keyed.is_some() || has_rule_root)
-        && rules
-            .iter()
-            .any(|rule| rule.is_partition() || !rule.unmatched.is_drop())
-    {
-        return Err(when_attribute_refusal(
-            id,
-            "",
-            "/mappings",
-            "when_attribute cannot be combined with keyed/child mappings",
-        ));
-    }
     let mut rows = Vec::with_capacity(rules.len());
     let mut hook_only_rows = Vec::new();
     for (index, rule) in rules.iter().enumerate() {
@@ -1323,12 +1312,17 @@ fn compile_model(
             None
         };
         if let Some(descriptor) = descriptor {
-            if rule.is_partition() || !rule.unmatched.is_drop() {
+            if (rule.is_partition() || !rule.unmatched.is_drop())
+                && matches!(attribute.value_type, TypeRef::Model { .. })
+                && !matches!(attribute.collection, Collection::Scalar(_))
+                && descriptor.root
+                && rules.len() > 1
+            {
                 return Err(when_attribute_refusal(
                     id,
                     &attribute.name,
                     "/mappings",
-                    "when_attribute cannot be combined with keyed/child mappings",
+                    "root mapping cannot be combined with other mappings",
                 ));
             }
             rows.push(keyed_row(KeyedRowSpec {
@@ -1368,7 +1362,7 @@ fn compile_model(
                     ));
                 }
                 absent_action = crate::plan::AbsentAction::Set;
-                default = Some(value);
+                default = Some(Box::new(value));
             }
         }
         let scalar_members = {
@@ -1487,6 +1481,31 @@ fn compile_model(
                     "union attributes have no compiled KV plan row",
                 ))
             }
+        }
+    }
+    // A keyed/child-mapping partition and an item partition cannot share one
+    // wire key: their occurrences and emitted values have different shapes.
+    for row in &rows {
+        if !row.is_partition() {
+            continue;
+        }
+        let Some(wire) = row.wire() else { continue };
+        let keyed = rows
+            .iter()
+            .any(|other| other.wire() == Some(wire) && matches!(other, KvRow::ChildMap { .. }));
+        let item = rows.iter().any(|other| {
+            other.wire() == Some(wire)
+                && matches!(other, KvRow::Scalar { .. } | KvRow::Model { .. })
+        });
+        if keyed && item {
+            return Err(when_attribute_refusal(
+                id,
+                "",
+                "/mappings",
+                format!(
+                    "when_attribute cannot mix keyed/child-mapping rules with item rules on wire key {wire}"
+                ),
+            ));
         }
     }
     Ok(Plan::kv(

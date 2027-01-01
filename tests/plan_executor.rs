@@ -669,7 +669,7 @@ fn absent_vs_nil_and_absent_actions_are_distinct() {
         {
             let mut row = scalar_row("d", "with_default", BuiltinType::Integer, false);
             if let KvRow::Scalar { default, .. } = &mut row {
-                *default = Some(Value::String("7".into()));
+                *default = Some(Box::new(Value::String("7".into())));
             }
             row
         },
@@ -1040,10 +1040,10 @@ fn refusal_gates_signal_unsupported_shapes() {
     let map_rows = vec![{
         let mut row = scalar_row("x", "x", BuiltinType::String, false);
         if let KvRow::Scalar { value_map, .. } = &mut row {
-            *value_map = Some(BTreeMap::from([(
+            *value_map = Some(Box::new(BTreeMap::from([(
                 "nil".into(),
                 Value::String("nil".into()),
-            )]));
+            )])));
         }
         row
     }];
@@ -1112,6 +1112,8 @@ fn child_map_rows_hydrate_and_emit() {
             render_empty: RenderNil::Omit,
             custom: None,
             value_map: None,
+            when_attribute: Default::default(),
+            unmatched: Default::default(),
         },
     ];
     let mut graph = PlanGraph::new();
@@ -1329,6 +1331,7 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         attribute_row: false,
 
         when_attribute: Default::default(),
+        discriminator: None,
         unmatched: Default::default(),
     };
     let wildcard = XmlRow {
@@ -1346,6 +1349,7 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         attribute_row: false,
 
         when_attribute: Default::default(),
+        discriminator: None,
         unmatched: Default::default(),
     };
     let ordered = XmlRow {
@@ -1363,6 +1367,7 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         attribute_row: false,
 
         when_attribute: Default::default(),
+        discriminator: None,
         unmatched: Default::default(),
     };
     let custom = XmlRow {
@@ -1383,6 +1388,7 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         attribute_row: false,
 
         when_attribute: Default::default(),
+        discriminator: None,
         unmatched: Default::default(),
     };
     let mut bad = PlanGraph::new();
@@ -1471,6 +1477,7 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         attribute_row: false,
 
         when_attribute: Default::default(),
+        discriminator: None,
         unmatched: Default::default(),
     };
     let polymorphic = XmlRow {
@@ -1488,6 +1495,7 @@ fn xml_row_vocabulary_parses_classifies_and_gates() {
         attribute_row: false,
 
         when_attribute: Default::default(),
+        discriminator: None,
         unmatched: Default::default(),
     };
     let mut more = PlanGraph::new();
@@ -1893,6 +1901,8 @@ fn emission_applies_render_empty_on_scalar_model_and_child_map_rows() {
             render_empty: RenderNil::Omit,
             custom: None,
             value_map: None,
+            when_attribute: Default::default(),
+            unmatched: Default::default(),
         },
     ];
     let mut as_nil_map = match rows[5].clone() {
@@ -1913,6 +1923,8 @@ fn emission_applies_render_empty_on_scalar_model_and_child_map_rows() {
             render_empty: _,
             custom,
             value_map,
+            when_attribute,
+            unmatched,
         } => KvRow::ChildMap {
             wire,
             attribute,
@@ -1930,6 +1942,8 @@ fn emission_applies_render_empty_on_scalar_model_and_child_map_rows() {
             render_empty: RenderNil::AsEmpty,
             custom,
             value_map,
+            when_attribute,
+            unmatched,
         },
         other => other,
     };
@@ -2428,10 +2442,10 @@ fn delta_put_refuses_unsupported_plan_shapes_with_named_clauses() {
     let map_row = {
         let mut row = scalar_row("x", "x", BuiltinType::String, false);
         if let KvRow::Scalar { value_map, .. } = &mut row {
-            *value_map = Some(BTreeMap::from([(
+            *value_map = Some(Box::new(BTreeMap::from([(
                 "nil".into(),
                 Value::String("nil".into()),
-            )]));
+            )])));
         }
         row
     };
@@ -2480,6 +2494,8 @@ fn delta_put_refuses_unsupported_plan_shapes_with_named_clauses() {
                 render_empty: RenderNil::Omit,
                 custom: None,
                 value_map: None,
+                when_attribute: Default::default(),
+                unmatched: Default::default(),
             }],
             None,
         ),
@@ -2548,7 +2564,7 @@ fn polymorphic_scalar_graph() -> PlanGraph {
             } = &mut row
             {
                 *absent_action = AbsentAction::Set;
-                *default = Some(Value::string("TextElement"));
+                *default = Some(Box::new(Value::string("TextElement")));
             }
             row
         },
@@ -2811,7 +2827,7 @@ fn polymorphic_scalar_members_delta_put_matches_full_emission() {
                     } = &mut row
                     {
                         *absent_action = AbsentAction::Set;
-                        *default = Some(Value::string("TextElement"));
+                        *default = Some(Box::new(Value::string("TextElement")));
                     }
                     row
                 },

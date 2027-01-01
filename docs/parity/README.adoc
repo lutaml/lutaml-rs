@@ -19,13 +19,14 @@ directory: 40 type files and 19 format directories remain covered.
 |Status |Count |Rows
 
 |passing
-|41
+|42
 |`collections`, `collections.sorting`, `register`, `namespace`,
-`type-substitution`, `render-default`, `type.base64-binary`, `type.hex-binary`,
-`type.uri`, `type.uri-reference`, `type.qname`, `type.uuid`, `type.id-refs`,
-`type.nm-tokens`, `type.token`, `type.email-address`, `type.hostname`,
-`type.ip-v4-address`, `type.ip-v6-address`, `type.metaschema-pattern`, the
-fourteen temporal and duration rows (`type.date`, `type.date-time`,
+`type-substitution`, `render-default`, `when-attribute`, `type.base64-binary`,
+`type.hex-binary`, `type.uri`, `type.uri-reference`, `type.qname`, `type.uuid`,
+`type.id-refs`, `type.nm-tokens`, `type.token`, `type.email-address`,
+`type.hostname`, `type.ip-v4-address`, `type.ip-v6-address`,
+`type.metaschema-pattern`, the fourteen temporal and duration rows
+(`type.date`, `type.date-time`,
 `type.date-time-with-timezone`, `type.date-with-timezone`, `type.time`,
 `type.time-without-date`, `type.duration`, `type.day-time-duration`,
 `type.year-month-duration`, `type.g-day`, `type.g-month`, `type.g-month-day`,
@@ -35,7 +36,7 @@ fourteen temporal and duration rows (`type.date`, `type.date-time`,
 recorded `promotion_evidence` under the criteria below.
 
 |partial
-|58
+|57
 |Each names its open remainder and maps to a specific tracking issue in
 `tracking_issue`; builtin and restriction rows also link the open
 `builtin-follow-ups.adoc` card from `open_task`.
@@ -54,14 +55,15 @@ recorded `promotion_evidence` under the criteria below.
 denominator; `transforms.ruby-proc` has no tracking issue.
 |===
 
-Total: 115 features. The 58 partial rows are mapped to the specific
-capability issues #124–#136, #138–#160 and #217; #113–#115 were promoted with
-the temporal and duration rows, #116–#123 by the 2027-01-01 builtin
-type-helper reconciliation, and `restriction.white-space`,
-`restriction.total-digits` and `restriction.fraction-digits` by the 2027-01-01
-validation/restrictions reconciliation (each under #98), while #125 retains
-its remaining native scalar rows; #106 is a consumer integration request
-(external `model_schema.json` lowering) and has no inventory row. See
+Total: 115 features. The 57 partial rows are mapped to the specific
+capability issues #124–#136 and #138–#160; #113–#115 were promoted with the
+temporal and duration rows, #116–#123 by the 2027-01-01 builtin type-helper
+reconciliation, `restriction.white-space`, `restriction.total-digits` and
+`restriction.fraction-digits` by the 2027-01-01 validation/restrictions
+reconciliation (each under #98), and #217 (`when-attribute`) is now passing
+under #98, while #125 retains its remaining native scalar rows; #106 is a
+consumer integration request (external `model_schema.json` lowering) and has
+no inventory row. See
 <<tracking-issue-map>> for the issue-to-feature mapping.
 
 `model-formats.adoc` carries the Rust engine's runtime capability matrices and
@@ -476,9 +478,9 @@ not a parity-inventory feature.
 
 |#131
 |`when-attribute`
-|`when_attribute` per-rule LML spelling, plan executor and generated codecs
-(`partial`; ordered/keyed combinations refuse; tracked by #217),
-`model-formats.adoc`.
+|`when_attribute` per-rule LML spelling, ordered XML interleaving, keyed
+child/root mappings, polymorphic-axis composition, plan executors and
+generated codecs (`passing`), `model-formats.adoc`.
 
 |#132
 |`value-map`, `transforms`

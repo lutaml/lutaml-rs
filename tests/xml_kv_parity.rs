@@ -595,10 +595,10 @@ fn kv_refusal_clauses_are_named_and_exact() {
     // kv.value_map_unsupported
     let mut bad_map = kv_scalar("x", "x", ScalarType::Builtin(BuiltinType::String));
     if let KvRow::Scalar { value_map, .. } = &mut bad_map {
-        *value_map = Some(std::collections::BTreeMap::from([(
+        *value_map = Some(Box::new(std::collections::BTreeMap::from([(
             "nil".to_string(),
             Value::string("bogus"),
-        )]));
+        )])));
     }
     let graph = kv_graph(vec![bad_map], None);
     let refusals = graph.plan("p").unwrap().refusals(&TypeBindings::new());
@@ -623,19 +623,19 @@ fn kv_refusal_clauses_are_named_and_exact() {
         render_empty: RenderNil::Omit,
         custom: None,
         render_default: false,
-        value_map: Some(std::collections::BTreeMap::from([(
+        value_map: Some(Box::new(std::collections::BTreeMap::from([(
             "nil".to_string(),
             Value::string("omitted"),
-        )])),
+        )]))),
 
         when_attribute: Default::default(),
         unmatched: Default::default(),
     };
     if let KvRow::Model { value_map, .. } = &mut model_row {
-        *value_map = Some(std::collections::BTreeMap::from([(
+        *value_map = Some(Box::new(std::collections::BTreeMap::from([(
             "nil".to_string(),
             Value::string("omitted"),
-        )]));
+        )])));
     }
     let graph = kv_graph(vec![model_row], None);
     let refusals = graph.plan("p").unwrap().refusals(&TypeBindings::new());
@@ -697,6 +697,8 @@ fn kv_refusal_clauses_are_named_and_exact() {
         render_empty: RenderNil::Omit,
         custom: None,
         value_map: None,
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     };
     let graph = kv_graph(vec![child_map(false, Some("p".into()), "Child")], None);
     let refusals = graph.plan("p").unwrap().refusals(&TypeBindings::new());
@@ -720,7 +722,7 @@ fn kv_refusal_clauses_are_named_and_exact() {
     }
     let mut default_row = kv_scalar("z", "z", ScalarType::Builtin(BuiltinType::String));
     if let KvRow::Scalar { default, .. } = &mut default_row {
-        *default = Some(Value::Null);
+        *default = Some(Box::new(Value::Null));
     }
     let mut toml = PlanGraph::new();
     toml.insert(

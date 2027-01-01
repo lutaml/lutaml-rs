@@ -426,7 +426,7 @@ Evidence: `src/lml/validate/mod.rs`, `src/host.rs`,
 `tests/capability_parity.rs`, `tests/host_bridge.rs`.
 
 |`model.when-attribute`
-|`partial`
+|`supported`
 |—
 |Expanded per-rule `when_attribute`/`unmatched` declarations on XML element and
 key-value rules: validation, plan lowering, the native plan executor and
@@ -434,11 +434,16 @@ generated JSON/YAML/TOML/Hash/XML codecs partition occurrences, claim the
 unclaimed complement for a plain rule sharing the wire name, re-emit the
 discriminator pairs unless the value's own mapping writes them, and refuse
 unclaimed occurrences under `unmatched: raise` with UnknownDiscriminator.
-Ordered when_attribute interleaving and keyed/child-mapping combinations
-refuse by name (`model.when-attribute`).
+Ordered XML mappings preserve per-instance interleaving through
+`__lml_content` tokens; key-value `child_mappings`/`root_mappings` rules
+partition their keyed entry values; polymorphic class dispatch composes on the
+same XML or key-value rule. Attribute/content placements, custom hook
+combinations and mixed keyed/item partitions on one wire key refuse by name
+(`model.when-attribute`).
 Evidence: `src/lml/validate/mapping.rs`, `src/portable/plan.rs`,
 `src/executor/xml.rs`, `src/codecs/mod.rs`, `src/xml/projection.rs`,
-`tests/when_attribute_parity.rs`.
+`src/xml/moxml_binding.rs`, `tests/when_attribute_parity.rs`,
+`tests/support/parity_when_attribute.rs`.
 
 |`model.value-map`
 |`partial`
@@ -1029,8 +1034,10 @@ wrapper-framed XML emission refuse with named clauses
   custom hooks), `value_map`, runtime registers/namespace bindings and
   unsupported rule keys.
 * `when_attribute` portable declarations (per-rule, grouped expansion,
-  unmatched drop/raise, plain complement) replay through
-  `tests/when_attribute_parity.rs` and the checked-in Ruby fixture
+  unmatched drop/raise, plain complement, ordered XML interleaving,
+  keyed child/root mappings and polymorphic-axis composition) replay through
+  `tests/when_attribute_parity.rs`, the supplemental corpus package in
+  `tests/parity.rs`, and the checked-in Ruby fixture
   `tests/fixtures/when_attribute_parity/cases.json`.
 * Round trips for XML/JSON/YAML/YAMLS/JSONL/TOML/Hash and the narrowed
   `format.custom-adapter` clause for unbound custom declarations;

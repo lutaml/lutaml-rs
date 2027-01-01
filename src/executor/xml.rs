@@ -637,6 +637,19 @@ fn partition_participant(row: &XmlRow) -> bool {
         && row.cdata != Some(true)
 }
 
+/// The child plan for a wire discriminator tag; an uncovered tag is Ruby's
+/// `UnknownDiscriminator` diagnostic.
+fn discard_unknown_discriminator(
+    target: Option<String>,
+    tag: &str,
+    plan_id: &str,
+) -> Result<String, ExecutionError> {
+    target.ok_or_else(|| ExecutionError::UnknownDiscriminator {
+        plan_id: plan_id.to_owned(),
+        detail: format!("unknown discriminator value {tag:?}"),
+    })
+}
+
 /// Discriminator siblings of a row: partition rows that share one of the
 /// row's wire names.
 fn partition_siblings<'a>(rows: &[&'a XmlRow], names: &[String]) -> Vec<&'a XmlRow> {
@@ -649,6 +662,39 @@ fn partition_siblings<'a>(rows: &[&'a XmlRow], names: &[String]) -> Vec<&'a XmlR
                     .names()
                     .iter()
                     .any(|name| names.iter().any(|own| own == name))
+        })
+        .collect()
+}
+
+/// Child elements one row claims, with their position in the element's content.
+/// Partition rows keep only their matching occurrences; a plain rule sharing a
+/// partitioned name keeps the unclaimed complement.
+fn partition_row_matches<'a>(
+    row: &XmlRow,
+    children: &[(usize, &'a XmlElement)],
+    partition_rows: &[&XmlRow],
+) -> Vec<(usize, &'a XmlElement)> {
+    let names = row.names();
+    let all: Vec<(usize, &'a XmlElement)> = children
+        .iter()
+        .filter(|(_, child)| name_matches(&child.name, &names, row.ns.as_ref()))
+        .map(|(index, child)| (*index, *child))
+        .collect();
+    if row.is_partition() {
+        return all
+            .into_iter()
+            .filter(|(_, child)| row_matches_partition(row, child))
+            .collect();
+    }
+    let siblings = partition_siblings(partition_rows, &names);
+    if siblings.is_empty() {
+        return all;
+    }
+    all.into_iter()
+        .filter(|(_, child)| {
+            !siblings
+                .iter()
+                .any(|sibling| row_matches_partition(sibling, child))
         })
         .collect()
 }
@@ -871,64 +917,61 @@ fn hydrate_element(
         .iter()
         .filter(|row| partition_participant(row))
         .collect();
+    let children: Vec<(usize, &XmlElement)> = element
+        .content
+        .iter()
+        .enumerate()
+        .filter_map(|(index, node)| match node {
+            XmlNode::Element(child) => Some((index, child)),
+            _ => None,
+        })
+        .collect();
     for row in rows.iter().filter(|row| {
         !row.is_attribute() && !row.kind.is_content() && row.kind != XmlRowKind::Spelling
     }) {
         let attribute = row.attribute.clone().unwrap_or_default();
         let names = row.names();
-        let all_matches: Vec<&XmlElement> = element
-            .child_elements()
-            .filter(|child| name_matches(&child.name, &names, row.ns.as_ref()))
+        let all_matches: Vec<&XmlElement> = children
+            .iter()
+            .filter(|(_, child)| name_matches(&child.name, &names, row.ns.as_ref()))
+            .map(|(_, child)| *child)
             .collect();
         let siblings = partition_siblings(&partition_rows, &names);
-        let matches: Vec<&XmlElement> = if row.is_partition() {
-            if row.unmatched.is_raise() {
-                let has_plain = partition_rows.iter().any(|candidate| {
-                    !candidate.is_partition()
-                        && candidate
-                            .names()
-                            .iter()
-                            .any(|name| names.iter().any(|own| own == name))
-                });
-                if !has_plain {
-                    let mut tested: Vec<String> = Vec::new();
-                    for sibling in &siblings {
-                        for name in sibling.when_attribute().keys() {
-                            if !tested.contains(name) {
-                                tested.push(name.clone());
-                            }
-                        }
-                    }
-                    let label = names.first().cloned().unwrap_or_else(|| attribute.clone());
-                    for child in &all_matches {
-                        if !siblings
-                            .iter()
-                            .any(|sibling| row_matches_partition(sibling, child))
-                        {
-                            return Err(ExecutionError::UnknownDiscriminator {
-                                plan_id: plan_id.to_owned(),
-                                detail: xml_unmatched_detail(&label, child, &tested),
-                            });
+        if row.is_partition() && row.unmatched.is_raise() {
+            let has_plain = partition_rows.iter().any(|candidate| {
+                !candidate.is_partition()
+                    && candidate
+                        .names()
+                        .iter()
+                        .any(|name| names.iter().any(|own| own == name))
+            });
+            if !has_plain {
+                let mut tested: Vec<String> = Vec::new();
+                for sibling in &siblings {
+                    for name in sibling.when_attribute().keys() {
+                        if !tested.contains(name) {
+                            tested.push(name.clone());
                         }
                     }
                 }
-            }
-            all_matches
-                .into_iter()
-                .filter(|child| row_matches_partition(row, child))
-                .collect()
-        } else if siblings.is_empty() {
-            all_matches
-        } else {
-            all_matches
-                .into_iter()
-                .filter(|child| {
-                    !siblings
+                let label = names.first().cloned().unwrap_or_else(|| attribute.clone());
+                for child in &all_matches {
+                    if !siblings
                         .iter()
                         .any(|sibling| row_matches_partition(sibling, child))
-                })
-                .collect()
-        };
+                    {
+                        return Err(ExecutionError::UnknownDiscriminator {
+                            plan_id: plan_id.to_owned(),
+                            detail: xml_unmatched_detail(&label, child, &tested),
+                        });
+                    }
+                }
+            }
+        }
+        let matches: Vec<&XmlElement> = partition_row_matches(row, &children, &partition_rows)
+            .into_iter()
+            .map(|(_, child)| child)
+            .collect();
         match row.kind {
             XmlRowKind::Scalar => {
                 if matches.is_empty() {
@@ -1031,6 +1074,56 @@ fn hydrate_element(
                 };
                 set_field(&mut fields, &attribute, FieldValue::Value(value));
             }
+            XmlRowKind::Polymorphic => {
+                if matches.is_empty() {
+                    if !has_field(&fields, &attribute) {
+                        set_field(&mut fields, &attribute, FieldValue::Absent);
+                    }
+                    continue;
+                }
+                let Some(discriminator) = row.discriminator.as_ref() else {
+                    return Err(ExecutionError::UnsupportedRow {
+                        plan_id: plan_id.to_owned(),
+                        detail: format!(
+                            "polymorphic row {attribute} carries no discriminator cases"
+                        ),
+                    });
+                };
+                let mut values = Vec::with_capacity(matches.len());
+                for child in &matches {
+                    let tag = xml_attribute_text(child, &discriminator.attribute);
+                    let child_plan = match tag {
+                        Some(tag) => discard_unknown_discriminator(
+                            discriminator.cases.get(tag).cloned(),
+                            tag,
+                            plan_id,
+                        )?,
+                        None if discriminator.strict => {
+                            return Err(ExecutionError::UnknownDiscriminator {
+                                plan_id: plan_id.to_owned(),
+                                detail: format!("unknown discriminator value {:?}", ""),
+                            })
+                        }
+                        None => row
+                            .plan
+                            .clone()
+                            .ok_or_else(|| ExecutionError::UnsupportedRow {
+                                plan_id: plan_id.to_owned(),
+                                detail: format!(
+                                    "polymorphic row {attribute} has no base plan for an absent tag"
+                                ),
+                            })?,
+                    };
+                    let child_id = hydrate_element(executor, graph, &child_plan, child, arena)?;
+                    values.push(HydratedValue::Model(child_id));
+                }
+                let value = if !row.collection && values.len() == 1 {
+                    values.pop().expect("one value")
+                } else {
+                    HydratedValue::Array(values)
+                };
+                set_field(&mut fields, &attribute, FieldValue::Value(value));
+            }
             XmlRowKind::Raw => {
                 if matches.is_empty() {
                     if !has_field(&fields, &attribute) {
@@ -1053,7 +1146,6 @@ fn hydrate_element(
             XmlRowKind::CollectionCb
             | XmlRowKind::ChildDeferred
             | XmlRowKind::CustomMethod
-            | XmlRowKind::Polymorphic
             | XmlRowKind::WildcardAny => {
                 return Err(ExecutionError::Refusal(Refusal::UnsupportedShape {
                     plan: plan_id.to_owned(),
@@ -1069,8 +1161,8 @@ fn hydrate_element(
         }
     }
 
-    let content_order = if plan.mixed_content == Some(true) {
-        mixed_content_order(element, rows)
+    let content_order = if plan.mixed_content == Some(true) || plan.ordered == Some(true) {
+        instance_content_order(element, rows, plan.mixed_content == Some(true))
     } else {
         Vec::new()
     };
@@ -1089,37 +1181,47 @@ fn hydrate_element(
     Ok(node_id)
 }
 
-/// Record the document order of an element's direct content for mixed-content
-/// emission: child elements map to `(attribute, item index)` and direct text
-/// runs map to the content attribute's run index.
-fn mixed_content_order(element: &XmlElement, rows: &[XmlRow]) -> Vec<ContentToken> {
+/// Record the document order of an element's direct content for ordered and
+/// mixed-content emission: child elements map to `(attribute, item index)`
+/// (partition-aware, so same-name `when_attribute` rules keep their own item
+/// indexes) and direct text runs map to the content attribute's run index when
+/// a content rule exists.
+fn instance_content_order(element: &XmlElement, rows: &[XmlRow], mixed: bool) -> Vec<ContentToken> {
     let mut assignments: Vec<Option<(String, u64)>> = vec![None; element.content.len()];
+    let children: Vec<(usize, &XmlElement)> = element
+        .content
+        .iter()
+        .enumerate()
+        .filter_map(|(index, node)| match node {
+            XmlNode::Element(child) => Some((index, child)),
+            _ => None,
+        })
+        .collect();
+    let partition_rows: Vec<&XmlRow> = rows
+        .iter()
+        .filter(|row| partition_participant(row))
+        .collect();
     for row in rows.iter().filter(|row| {
         !row.is_attribute() && !row.kind.is_content() && row.kind != XmlRowKind::Spelling
     }) {
         let attribute = row.attribute.clone().unwrap_or_default();
-        let names = row.names();
-        let matched: Vec<usize> = element
-            .content
-            .iter()
-            .enumerate()
-            .filter_map(|(index, node)| match node {
-                XmlNode::Element(child) if name_matches(&child.name, &names, row.ns.as_ref()) => {
-                    Some(index)
-                }
-                _ => None,
-            })
-            .collect();
-        for (item_index, content_index) in matched.into_iter().enumerate() {
+        let matched = partition_row_matches(row, &children, &partition_rows);
+        for (item_index, (content_index, _)) in matched.into_iter().enumerate() {
             if assignments[content_index].is_none() {
                 assignments[content_index] = Some((attribute.clone(), item_index as u64));
             }
         }
     }
-    let content_attribute = rows
+    let content_row = rows
         .iter()
-        .find(|row| row.kind == XmlRowKind::Content && !row.is_attribute())
-        .and_then(|row| row.attribute.clone());
+        .find(|row| row.kind.is_content() && !row.is_attribute());
+    let content_attribute = content_row.and_then(|row| row.attribute.clone());
+    let content_collection = content_row.is_some_and(|row| row.collection);
+    let text_nodes = element
+        .content
+        .iter()
+        .filter(|node| matches!(node, XmlNode::Text(_)))
+        .count();
     let mut tokens = Vec::new();
     let mut text_index = 0u64;
     for (index, node) in element.content.iter().enumerate() {
@@ -1132,18 +1234,56 @@ fn mixed_content_order(element: &XmlElement, rows: &[XmlRow]) -> Vec<ContentToke
                     });
                 }
             }
-            XmlNode::Text(_) => {
+            XmlNode::Text(text) => {
+                if !mixed && text.trim().is_empty() {
+                    continue;
+                }
                 if let Some(attribute) = &content_attribute {
-                    tokens.push(ContentToken::Text {
-                        source: TextSource::Member {
+                    let mapped = content_collection || (text_nodes == 1 && text_index == 0);
+                    let source = if mapped {
+                        TextSource::Member {
                             attribute: attribute.clone(),
                             index: text_index,
+                        }
+                    } else {
+                        TextSource::Literal {
+                            literal: text.clone(),
+                        }
+                    };
+                    tokens.push(ContentToken::Text { source });
+                    text_index += 1;
+                } else if mixed {
+                    tokens.push(ContentToken::Text {
+                        source: TextSource::Literal {
+                            literal: text.clone(),
                         },
                     });
-                    text_index += 1;
                 }
             }
-            _ => {}
+            XmlNode::CData(text) => {
+                if content_attribute.is_some() || mixed {
+                    tokens.push(ContentToken::Cdata {
+                        source: TextSource::Literal {
+                            literal: text.clone(),
+                        },
+                    });
+                }
+            }
+            XmlNode::Comment(text) => {
+                if mixed {
+                    tokens.push(ContentToken::Comment {
+                        literal: text.clone(),
+                    });
+                }
+            }
+            XmlNode::ProcessingInstruction { target, data } => {
+                if mixed {
+                    tokens.push(ContentToken::ProcessingInstruction {
+                        target: target.clone(),
+                        data: data.clone(),
+                    });
+                }
+            }
         }
     }
     tokens
@@ -1397,7 +1537,7 @@ fn emit_element(
                     );
                 }
             }
-            XmlRowKind::Nested | XmlRowKind::OrderedDeferred => {
+            XmlRowKind::Nested | XmlRowKind::OrderedDeferred | XmlRowKind::Polymorphic => {
                 let child_ids: Vec<NodeId> = match value {
                     HydratedValue::Model(id) => vec![*id],
                     HydratedValue::Array(items) => items
@@ -1482,7 +1622,6 @@ fn emit_element(
             XmlRowKind::CollectionCb
             | XmlRowKind::ChildDeferred
             | XmlRowKind::CustomMethod
-            | XmlRowKind::Polymorphic
             | XmlRowKind::WildcardAny => {
                 return Err(ExecutionError::Refusal(Refusal::UnsupportedShape {
                     plan: node.plan_id.clone(),
@@ -1552,6 +1691,26 @@ fn emit_element(
     if !content_order.is_empty() {
         let mut ordered = Vec::new();
         for token in &content_order {
+            let literal = match token {
+                ContentToken::Text {
+                    source: TextSource::Literal { literal },
+                } => Some(XmlNode::Text(literal.clone())),
+                ContentToken::Cdata {
+                    source: TextSource::Literal { literal },
+                } => Some(XmlNode::CData(literal.clone())),
+                ContentToken::Comment { literal } => Some(XmlNode::Comment(literal.clone())),
+                ContentToken::ProcessingInstruction { target, data } => {
+                    Some(XmlNode::ProcessingInstruction {
+                        target: target.clone(),
+                        data: data.clone(),
+                    })
+                }
+                _ => None,
+            };
+            if let Some(node) = literal {
+                ordered.push((None, node));
+                continue;
+            }
             let lookup = match token {
                 ContentToken::Element { attribute, index } => {
                     Some((attribute.as_str(), *index as usize))
