@@ -122,17 +122,17 @@ fn bundle() -> Vec<u8> {
 const TAIL: &str = r##"
 use rdf_codecs::*;
 use models::*;
-use serde_json::json;
+use serde_json::{json, Value};
 
 fn presence(text: &str) -> Presence<String> {
     Presence::Value(text.to_owned())
 }
 
-fn child(cid: &str, label: &str) -> Child {
+fn child(cid: &str, label: &str) -> Box<Child> {
     let mut value = Child::default();
     value.cid = presence(cid);
     value.label = presence(label);
-    value
+    Box::new(value)
 }
 
 #[test]

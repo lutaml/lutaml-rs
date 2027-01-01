@@ -210,6 +210,12 @@ fn rdf_model_{name}() -> lutaml_rs::rdf::RdfModel {{
         )
         .unwrap();
         let model = &bundle.models[id];
+        let declared = model
+            .attributes
+            .iter()
+            .map(|attribute| q(&attribute.name))
+            .collect::<Vec<_>>()
+            .join(", ");
         for attribute in &model.attributes {
             if matches!(attribute.collection, Collection::Bounded { .. }) {
                 writeln!(out, "    model = model.collection({});", q(&attribute.name)).unwrap();
@@ -229,7 +235,8 @@ fn rdf_model_{name}() -> lutaml_rs::rdf::RdfModel {{
             out,
             r#"
 #[allow(non_snake_case)]
-fn rdf_read_{name}(attrs: Value) -> ContractResult<{name}> {{
+fn rdf_read_{name}(mut attrs: Value) -> ContractResult<{name}> {{
+    rdf_retain_declared(&mut attrs, &[{declared}]);
     let data = decode_{name}(attrs, true).map_err(rdf_codec_error)?;
     let mut model: {name} = serde_json::from_value(data).map_err(|e| rdf_failure({id_q}, "/input", e))?;
     model.apply_defaults().map_err(|e| rdf_codec_error(failure(ErrorReason::InvalidDocument, e.model_id, e.attribute, "/input", e.reason)))?;
@@ -305,7 +312,7 @@ pub fn read_{name}_turtle(input: &str) -> ContractResult<{name}> {{
 pub fn read_{name}_turtle_with_bindings(input: &str, bindings: &lutaml_rs::rdf::RdfHostBindings) -> ContractResult<{name}> {{
     let graph = lutaml_rs::turtle::parse(input);
     let attrs = lutaml_rs::turtle::data_to_model_with_bindings(&graph, &rdf_model_{name}(), bindings)
-        .map_err(|e| e.to_contract_error({id_q}, "/input"))?;
+        .map_err(|e| e.to_contract_error("turtle", {id_q}, "/input"))?;
     rdf_read_{name}(attrs)
 }}
 #[allow(non_snake_case)]
@@ -316,7 +323,7 @@ pub fn write_{name}_turtle(model: &{name}) -> ContractResult<String> {{
 pub fn write_{name}_turtle_with_bindings(model: &{name}, bindings: &lutaml_rs::rdf::RdfHostBindings) -> ContractResult<String> {{
     let attrs = rdf_write_{name}(model)?;
     lutaml_rs::turtle::model_to_turtle_with_bindings(&attrs, &rdf_model_{name}(), bindings)
-        .map_err(|e| e.to_contract_error({id_q}, "/output"))
+        .map_err(|e| e.to_contract_error("turtle", {id_q}, "/output"))
 }}
 "#
         )
@@ -354,6 +361,11 @@ pub fn write_{name}_turtle_with_bindings(model: &{name}, bindings: &lutaml_rs::r
 }
 
 const RUNTIME: &str = r#"
+fn rdf_retain_declared(attrs: &mut Value, declared: &[&str]) {
+    if let Value::Object(map) = attrs {
+        map.retain(|key, _| declared.contains(&key.as_str()));
+    }
+}
 fn rdf_codec_error(mut error: Box<ContractError>) -> Box<ContractError> {
     if error.format.as_deref().is_none_or(|format| format == "json") {
         error.format = Some("rdf".into());

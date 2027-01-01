@@ -835,15 +835,17 @@ pub(super) fn rdf(n: &Node, names: &BTreeSet<&str>, at: &str) -> ContractResult<
                 ));
             }
             let uri = string(field(item, "uri", &loc)?, &pointer(&loc, "uri"))?;
-            if let Some(existing) = prefixes.get(prefix) {
-                if existing != uri {
+            match prefixes.get(prefix) {
+                Some(existing) if existing != uri => {
                     return Err(invalid(
                         &pointer(&loc, "prefix"),
                         format!("Prefix '{prefix}' conflicts: {existing} vs {uri}"),
                     ));
                 }
-            } else {
-                prefixes.insert(prefix.to_owned(), uri.to_owned());
+                Some(_) => {}
+                None => {
+                    prefixes.insert(prefix.to_owned(), uri.to_owned());
+                }
             }
         }
     }

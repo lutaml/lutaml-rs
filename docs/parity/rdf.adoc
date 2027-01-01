@@ -206,12 +206,18 @@ transforms, constructor errors, explicit-context merge, host-binding cases,
 and host-option boundary cases (JSON-LD pretty/state bytes, YAML-LD indent
 option, Turtle adapter ignored options, YAML-LD/JSON-LD parse errors).
 
+The same fixture is replayed by `tests/parity.rs` as the `rdf-parity`
+supplemental package (`tests/support/parity_rdf.rs`), producing named passing
+cases tagged `format.jsonld`, `format.yamlld`, `format.turtle` and `format.rdf`
+in the c3 report.
+
 Replay:
 
 [source,sh]
 ----
 cargo test --locked --test rdf_parity --test rdf_wire --test rdf_codecs
-cargo test --locked --features xml,toml,yaml --test rdf_parity --test capability_parity
+cargo test --locked --features xml,toml,yaml --test rdf_parity --test rdf_wire --test rdf_codecs --test capability_parity
+cargo test --locked --features xml,toml,yaml --test parity -- replay_corpus
 ----
 
 == Promotion evidence
