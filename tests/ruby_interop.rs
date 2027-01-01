@@ -63,6 +63,16 @@ fn rust_reads_ruby_portable_output() {
         include_str!("../src/values/facets.rs"),
     )
     .unwrap();
+    std::fs::write(
+        dir.join("src/values/binary.rs"),
+        include_str!("../src/values/binary.rs"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/values/qname.rs"),
+        include_str!("../src/values/qname.rs"),
+    )
+    .unwrap();
     let mut tail =
         String::from("#[cfg(test)] mod t { use super::json_codecs::*; #[test] fn interop() {\n");
     for o in &outputs {
@@ -84,5 +94,5 @@ fn rust_reads_ruby_portable_output() {
         String::from_utf8_lossy(&r.stderr)
     );
     assert!(r.status.success(), "{out}");
-    assert!(out.contains("14 passed"), "{out}");
+    assert!(out.contains("20 passed"), "{out}");
 }

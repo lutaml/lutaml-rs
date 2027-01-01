@@ -29,6 +29,385 @@ pub fn valid_uri_reference(text: &str) -> bool {
     valid_trimmed_text(text)
 }
 
+/// Ruby `Lutaml::Model::Type::Uri.valid_uri?`: `URI.parse(value.to_s)` with
+/// Ruby's default RFC 3986 parser succeeds.
+///
+/// The parser requires ASCII-only input and the RFC 3986 URI / relative-ref
+/// grammar, including bracketed IPv6/IPvFuture hosts and `%HH` escapes in
+/// every component except the query (which excludes only `#`), matching
+/// Ruby's parser regex. Ruby then constructs the scheme's URI class:
+/// non-opaque queries reject `%` followed by two non-hex bytes after removing
+/// tabs and newlines (`URI::Generic#query=`, e.g. `?%gg`); `URI::FTP` rejects
+/// an opaque path; `URI::LDAP`/`URI::LDAPS` reject opaque paths and any
+/// fragment. For the `mailto` scheme Ruby constructs a `URI::MailTo`, which
+/// raises `URI::InvalidComponentError` for opaque parts that fail its
+/// address-list pattern (`"mailto:x"`, `"mailto:"`); Rust has no exception to
+/// escape from a predicate, so those inputs return `false` (named
+/// `component_error` vectors in the helper fixture).
+pub fn valid_uri(text: &str) -> bool {
+    if !text.is_ascii() {
+        return false;
+    }
+    match split_rfc3986_scheme(text) {
+        Some((scheme, rest)) => {
+            let Some(layout) = parse_rfc3986_reference(rest, true) else {
+                return false;
+            };
+            if layout.path_rootless.is_none()
+                && layout
+                    .query
+                    .is_some_and(|query| !valid_query_percent_escapes(query))
+            {
+                return false;
+            }
+            if scheme.eq_ignore_ascii_case("ftp") {
+                return layout.path_rootless.is_none();
+            }
+            if scheme.eq_ignore_ascii_case("ldap") || scheme.eq_ignore_ascii_case("ldaps") {
+                return !layout.has_fragment && layout.path_rootless.is_none();
+            }
+            if scheme.eq_ignore_ascii_case("mailto") {
+                return valid_mailto_layout(layout);
+            }
+            true
+        }
+        None => parse_rfc3986_reference(text, false)
+            .is_some_and(|layout| layout.query.is_none_or(valid_query_percent_escapes)),
+    }
+}
+
+/// Ruby `URI::Generic#query=` rejects `/%\H\H/` after deleting `\t`, `\r`
+/// and `\n` from the query (non-opaque URIs only; opaque URIs fold the query
+/// into the opaque part, where no check runs).
+fn valid_query_percent_escapes(query: &str) -> bool {
+    let cleaned: Vec<u8> = query
+        .bytes()
+        .filter(|byte| !matches!(byte, b'\t' | b'\r' | b'\n'))
+        .collect();
+    let mut index = 0;
+    while index < cleaned.len() {
+        if cleaned[index] == b'%'
+            && index + 2 < cleaned.len()
+            && !cleaned[index + 1].is_ascii_hexdigit()
+            && !cleaned[index + 2].is_ascii_hexdigit()
+        {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+struct Rfc3986Layout<'a> {
+    path_rootless: Option<&'a str>,
+    query: Option<&'a str>,
+    has_fragment: bool,
+}
+
+fn split_rfc3986_scheme(text: &str) -> Option<(&str, &str)> {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() || !bytes[0].is_ascii_alphabetic() {
+        return None;
+    }
+    let mut index = 1;
+    while index < bytes.len()
+        && (bytes[index].is_ascii_alphanumeric() || matches!(bytes[index], b'+' | b'-' | b'.'))
+    {
+        index += 1;
+    }
+    (index < bytes.len() && bytes[index] == b':').then(|| (&text[..index], &text[index + 1..]))
+}
+
+/// Characters allowed literally in Ruby's RFC 3986 parser `SEG` class (the
+/// `pchar` set plus `/`); `%HH` escapes are handled by
+/// [`valid_rfc3986_text`].
+fn is_rfc3986_segment(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric()
+        || matches!(
+            byte,
+            b'!' | b'$'
+                | b'&'
+                | b'\''
+                | b'('
+                | b')'
+                | b'*'
+                | b'+'
+                | b','
+                | b'-'
+                | b'.'
+                | b':'
+                | b';'
+                | b'='
+                | b'@'
+                | b'_'
+                | b'~'
+                | b'/'
+        )
+}
+
+fn is_rfc3986_segment_nc(byte: u8) -> bool {
+    is_rfc3986_segment(byte) && !matches!(byte, b':' | b'/')
+}
+
+fn is_rfc3986_fragment(byte: u8) -> bool {
+    is_rfc3986_segment(byte) || byte == b'?'
+}
+
+fn is_rfc3986_userinfo(byte: u8) -> bool {
+    is_rfc3986_segment(byte) && !matches!(byte, b'/' | b'@')
+}
+
+fn is_rfc3986_reg_name(byte: u8) -> bool {
+    is_rfc3986_segment(byte) && !matches!(byte, b':' | b'/' | b'@')
+}
+
+/// Ruby's `(?:%\h\h|[...])*` component: literal characters plus `%HH`.
+fn valid_rfc3986_text(text: &str, allowed: fn(u8) -> bool) -> bool {
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte == b'%' {
+            if index + 2 >= bytes.len()
+                || !bytes[index + 1].is_ascii_hexdigit()
+                || !bytes[index + 2].is_ascii_hexdigit()
+            {
+                return false;
+            }
+            index += 3;
+        } else if allowed(byte) {
+            index += 1;
+        } else {
+            return false;
+        }
+    }
+    true
+}
+
+fn parse_rfc3986_reference(text: &str, has_scheme: bool) -> Option<Rfc3986Layout<'_>> {
+    let (body, fragment) = match text.split_once('#') {
+        Some((body, fragment)) => (body, Some(fragment)),
+        None => (text, None),
+    };
+    let has_fragment = fragment.is_some();
+    if fragment.is_some_and(|fragment| !valid_rfc3986_text(fragment, is_rfc3986_fragment)) {
+        return None;
+    }
+    let (hier, query) = match body.split_once('?') {
+        Some((hier, query)) => (hier, Some(query)),
+        None => (body, None),
+    };
+    // Ruby's query group is `[^#]*`; the `#` split already delimited it, so
+    // any remaining characters (including spaces and newlines) are allowed.
+    let mut path_rootless = None;
+    if let Some(rest) = hier.strip_prefix("//") {
+        let (authority, path) = match rest.find('/') {
+            Some(index) => (&rest[..index], &rest[index..]),
+            None => (rest, ""),
+        };
+        if !valid_rfc3986_authority(authority) {
+            return None;
+        }
+        if !valid_rfc3986_text(path, is_rfc3986_segment) {
+            return None;
+        }
+    } else if let Some(rest) = hier.strip_prefix('/') {
+        // path-absolute: "/" or "/" followed by a non-"/" segment.
+        if !rest.is_empty()
+            && (rest.starts_with('/') || !valid_rfc3986_text(hier, is_rfc3986_segment))
+        {
+            return None;
+        }
+    } else if has_scheme {
+        // path-rootless or path-empty.
+        if !hier.is_empty() {
+            if !valid_rfc3986_text(hier, is_rfc3986_segment) {
+                return None;
+            }
+            path_rootless = Some(hier);
+        }
+    } else if !hier.is_empty() {
+        // path-noscheme or path-empty: the first segment has no colon.
+        let (first, rest) = match hier.find('/') {
+            Some(index) => (&hier[..index], &hier[index..]),
+            None => (hier, ""),
+        };
+        if first.is_empty()
+            || !valid_rfc3986_text(first, is_rfc3986_segment_nc)
+            || !valid_rfc3986_text(rest, is_rfc3986_segment)
+        {
+            return None;
+        }
+    }
+    Some(Rfc3986Layout {
+        path_rootless,
+        query,
+        has_fragment,
+    })
+}
+
+fn valid_rfc3986_authority(authority: &str) -> bool {
+    let (userinfo, hostport) = match authority.rsplit_once('@') {
+        Some((userinfo, hostport)) => (Some(userinfo), hostport),
+        None => (None, authority),
+    };
+    if userinfo.is_some_and(|userinfo| !valid_rfc3986_text(userinfo, is_rfc3986_userinfo)) {
+        return false;
+    }
+    if hostport.contains('@') {
+        return false;
+    }
+    if let Some(rest) = hostport.strip_prefix('[') {
+        let Some((literal, tail)) = rest.split_once(']') else {
+            return false;
+        };
+        let literal_ok = match literal.strip_prefix('v') {
+            Some(version_tail) => valid_rfc3986_ipvfuture(version_tail),
+            None => valid_rfc3986_ipv6(literal),
+        };
+        if !literal_ok {
+            return false;
+        }
+        if tail.is_empty() {
+            return true;
+        }
+        return tail
+            .strip_prefix(':')
+            .is_some_and(|port| port.bytes().all(|byte| byte.is_ascii_digit()));
+    }
+    let (host, port) = match hostport.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (hostport, None),
+    };
+    if port
+        .is_some_and(|port| port.contains(':') || !port.bytes().all(|byte| byte.is_ascii_digit()))
+    {
+        return false;
+    }
+    valid_rfc3986_text(host, is_rfc3986_reg_name)
+}
+
+fn valid_rfc3986_ipvfuture(text: &str) -> bool {
+    let Some((version, tail)) = text.split_once('.') else {
+        return false;
+    };
+    !version.is_empty()
+        && version.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && !tail.is_empty()
+        && tail.bytes().all(is_rfc3986_userinfo)
+}
+
+fn is_rfc3986_h16(text: &str) -> bool {
+    !text.is_empty() && text.len() <= 4 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn is_rfc3986_ipv4(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('.').collect();
+    if parts.len() != 4 {
+        return false;
+    }
+    parts.iter().all(|part| {
+        let bytes = part.as_bytes();
+        if bytes.is_empty() || bytes.len() > 3 || !bytes.iter().all(|byte| byte.is_ascii_digit()) {
+            return false;
+        }
+        if bytes.len() > 1 && bytes[0] == b'0' {
+            return false;
+        }
+        matches!(part.parse::<u16>(), Ok(value) if value <= 255)
+    })
+}
+
+/// Count IPv6 16-bit groups on one side of `::`; a trailing embedded IPv4
+/// address counts as two groups when allowed.
+fn ipv6_group_count(side: &str, allow_ipv4: bool) -> Option<usize> {
+    if side.is_empty() {
+        return Some(0);
+    }
+    let parts: Vec<&str> = side.split(':').collect();
+    let mut count = 0;
+    for (index, part) in parts.iter().enumerate() {
+        let last = index + 1 == parts.len();
+        if allow_ipv4 && last && part.contains('.') {
+            if !is_rfc3986_ipv4(part) {
+                return None;
+            }
+            count += 2;
+        } else if is_rfc3986_h16(part) {
+            count += 1;
+        } else {
+            return None;
+        }
+    }
+    Some(count)
+}
+
+/// RFC 3986 `IPv6address` as Ruby's URI parser accepts it (no zone
+/// identifiers; `::` compresses at least one group; embedded IPv4 counts as
+/// two groups).
+fn valid_rfc3986_ipv6(text: &str) -> bool {
+    if text.is_empty() || !text.is_ascii() {
+        return false;
+    }
+    match text.split_once("::") {
+        Some((left, right)) => {
+            if right.contains("::") {
+                return false;
+            }
+            let (Some(left_count), Some(right_count)) =
+                (ipv6_group_count(left, false), ipv6_group_count(right, true))
+            else {
+                return false;
+            };
+            left_count + right_count <= 7
+        }
+        None => ipv6_group_count(text, true) == Some(8),
+    }
+}
+
+fn valid_mailto_layout(layout: Rfc3986Layout<'_>) -> bool {
+    // `RFC3986_Parser#split` returns the path-rootless part as the opaque
+    // component (appending `?query`), or `?query` alone for authority/path
+    // forms; `URI::MailTo#initialize` then splits at the first `?`.
+    let to = match (layout.path_rootless, layout.query) {
+        (Some(path), _) => path,
+        (None, Some(_)) => "",
+        (None, None) => return false,
+    };
+    valid_mailto_to(to)
+}
+
+/// Ruby `URI::MailTo` address-list check:
+/// `\A(?:[^@,;]+@[^@,;]+(?:\z|[,;]))*\z`.
+fn valid_mailto_to(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        let start = index;
+        while index < bytes.len() && !matches!(bytes[index], b'@' | b',' | b';') {
+            index += 1;
+        }
+        if index == start || index >= bytes.len() || bytes[index] != b'@' {
+            return false;
+        }
+        index += 1;
+        let start = index;
+        while index < bytes.len() && !matches!(bytes[index], b'@' | b',' | b';') {
+            index += 1;
+        }
+        if index == start {
+            return false;
+        }
+        if index < bytes.len() && !matches!(bytes[index], b',' | b';') {
+            return false;
+        }
+        if index < bytes.len() {
+            index += 1;
+        }
+    }
+    true
+}
+
 fn cast_detail(error: temporal::CastFailure) -> String {
     error.detail().to_string()
 }
@@ -578,6 +957,10 @@ pub fn canonical_builtin_text(builtin: &BuiltinType, text: &str) -> Result<Strin
         | BuiltinType::Base64Binary
         | BuiltinType::HexBinary
         | BuiltinType::Qname
+        | BuiltinType::Hostname
+        | BuiltinType::Token
+        | BuiltinType::IdRefs
+        | BuiltinType::NmTokens
         | BuiltinType::GYear
         | BuiltinType::GYearMonth
         | BuiltinType::GMonth
@@ -588,13 +971,6 @@ pub fn canonical_builtin_text(builtin: &BuiltinType, text: &str) -> Result<Strin
             // (and generated validation for the pattern-facet types).
             Ok(text.to_owned())
         }
-        BuiltinType::Token => {
-            if valid_token(text) {
-                Ok(text.to_owned())
-            } else {
-                Err(failure("invalid token"))
-            }
-        }
         BuiltinType::Email => {
             if valid_email(text) {
                 Ok(text.to_owned())
@@ -602,32 +978,11 @@ pub fn canonical_builtin_text(builtin: &BuiltinType, text: &str) -> Result<Strin
                 Err(failure("invalid email address"))
             }
         }
-        BuiltinType::Hostname => {
-            if valid_hostname(text) {
-                Ok(text.to_owned())
-            } else {
-                Err(failure("invalid hostname"))
-            }
-        }
         BuiltinType::Ip => {
             if valid_ip(text) {
                 Ok(text.to_owned())
             } else {
                 Err(failure("invalid IP address"))
-            }
-        }
-        BuiltinType::IdRefs => {
-            if valid_idrefs(text) {
-                Ok(text.to_owned())
-            } else {
-                Err(failure("invalid IDREFS"))
-            }
-        }
-        BuiltinType::NmTokens => {
-            if valid_nmtokens(text) {
-                Ok(text.to_owned())
-            } else {
-                Err(failure("invalid NMTOKENS"))
             }
         }
         _ => Err(failure("not a lexical string builtin")),

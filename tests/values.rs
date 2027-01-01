@@ -524,6 +524,10 @@ fn ruby_duration_g_day_and_list_scalars_match_ruby() {
         (B::GMonth, "--00"),
         (B::GMonthDay, "--11-32"),
         (B::GDay, "---00"),
+        (B::IdRefs, "1a"),
+        (B::IdRefs, " a1"),
+        (B::NmTokens, "a,b"),
+        (B::NmTokens, ""),
     ];
     for (builtin, input) in echoed {
         assert_eq!(
@@ -541,18 +545,12 @@ fn ruby_duration_g_day_and_list_scalars_match_ruby() {
     assert!(!values::lexical::valid_g_month("--13"));
     assert!(!values::lexical::valid_g_month_day("--11-32"));
     assert!(!values::lexical::valid_g_day("---00"));
-    let invalid: &[(B, &str)] = &[
-        (B::IdRefs, "1a"),
-        (B::IdRefs, " a1"),
-        (B::NmTokens, "a,b"),
-        (B::NmTokens, ""),
-    ];
-    for (builtin, input) in invalid {
-        assert!(
-            values::lexical::canonical_builtin_text(builtin, input).is_err(),
-            "{builtin:?} {input}"
-        );
-    }
+    // Ruby IdRefs/NmTokens cast verbatim and declare no pattern facet; the
+    // valid? predicates carry the XML Schema member rules.
+    assert!(!values::lexical::valid_idrefs("1a"));
+    assert!(!values::lexical::valid_idrefs(" a1"));
+    assert!(!values::lexical::valid_nmtokens("a,b"));
+    assert!(!values::lexical::valid_nmtokens(""));
 }
 
 #[test]
@@ -594,6 +592,10 @@ fn ruby_pattern_scalars_match_ruby() {
         (B::Uuid, "123e4567-e89b-12d3-a456-426614174000"),
         (B::Base64Binary, "abc"),
         (B::HexBinary, "abc"),
+        (B::Token, "1token"),
+        (B::Token, "a b"),
+        (B::Hostname, " host"),
+        (B::Hostname, "a\nb"),
     ] {
         assert_eq!(
             values::lexical::canonical_builtin_text(&builtin, input).unwrap(),
@@ -614,17 +616,134 @@ fn ruby_pattern_scalars_match_ruby() {
     ));
     assert!(!values::lexical::valid_base64("abc"));
     assert!(!values::lexical::valid_hex("abc"));
-    for (builtin, input) in [
-        (B::Token, "1token"),
-        (B::Token, "a b"),
-        (B::Hostname, " host"),
-        (B::Hostname, "a\nb"),
+    assert!(!values::lexical::valid_token("1token"));
+    assert!(!values::lexical::valid_token("a b"));
+    assert!(!values::lexical::valid_hostname(" host"));
+    assert!(!values::lexical::valid_hostname("a\nb"));
+}
+
+/// #117: Ruby `Uri.valid_uri?` (URI.parse with the RFC 3986 parser).
+#[test]
+fn ruby_uri_parser_acceptance_matches_valid_uri() {
+    use values::lexical::valid_uri;
+    for ok in [
+        "https://example.com/path",
+        "http://example.com",
+        "ftp://ftp.example.com/file.txt",
+        "file:///path/to/file.xml",
+        "mailto:user@example.com",
+        "https://example.com/path?param=value&other=123",
+        "https://example.com/path#section",
+        "https://example.com/path%20with%20spaces",
+        "/relative/path",
+        "urn:isbn:0451450523",
+        "",
+        "a:b",
+        "//host/path",
+        "///path",
+        "http://[::1]:80/",
+        "http://[v1.x]:80/",
+        "http://user:pass@example.com:8080/path?query=value#fragment",
+        "http:///path",
+        "mailto:?subject=x",
+        // Opaque URIs fold the query into the opaque part; non-opaque queries
+        // accept a percent sign unless it is followed by two non-hex bytes.
+        "urn:x?%!!",
+        "foo:bar?%!!",
+        "mailto:a@b?%!!",
+        "a?%2g",
+        "ftp:/x",
     ] {
-        assert!(
-            values::lexical::canonical_builtin_text(&builtin, input).is_err(),
-            "{builtin:?} {input}"
-        );
+        assert!(valid_uri(ok), "{ok:?}");
     }
+    for bad in [
+        "http://[invalid",
+        "http://example.com/path with spaces",
+        "http://exa\tmple.com",
+        "a b",
+        " no ",
+        "a\nb",
+        "http://example.com/<x>",
+        "http://example.com/x|y",
+        "http://example.com/%zz",
+        "http://example.com/%2",
+        "://x",
+        "http://[v.x]/",
+        "http://[V1.x]/",
+        "http://[]/",
+        "http://[1.2.3.4]/",
+        "http://example.com:abc",
+        "1http://x",
+        "http://exämple.com",
+        // Ruby's URI::MailTo raises InvalidComponentError for these; the Rust
+        // predicate reports them as not valid.
+        "mailto:",
+        "mailto:x",
+        "mailto://x",
+        // URI::Generic#query= rejects %\H\H outside opaque URIs; URI::FTP and
+        // URI::LDAP/URI::LDAPS reject opaque paths, and LDAP rejects fragments.
+        "a?%gg",
+        "a?%%!",
+        "http://h?%!!",
+        "ftp:x",
+        "FTP:x",
+        "ldap:x",
+        "ldap://host/x#f",
+        "ldap://host/x#",
+        "ldaps:x",
+    ] {
+        assert!(!valid_uri(bad), "{bad:?}");
+    }
+}
+
+/// #116: Ruby `Base64Binary.encode/decode` and `HexBinary.encode/decode`.
+#[test]
+fn binary_codec_helpers_match_ruby() {
+    use values::binary::{base64_decode, base64_encode, hex_decode, hex_encode};
+    assert_eq!(base64_encode(b"Hello"), "SGVsbG8=");
+    assert_eq!(base64_encode(b""), "");
+    assert_eq!(base64_encode(&[0x00, 0x01, 0xff]), "AAH/");
+    assert_eq!(base64_decode("SGVsbG8=").unwrap(), b"Hello".to_vec());
+    assert_eq!(base64_decode("").unwrap(), Vec::<u8>::new());
+    assert_eq!(base64_decode("AB==").unwrap_err(), "invalid base64");
+    assert_eq!(base64_decode("abc").unwrap_err(), "invalid base64");
+    assert_eq!(base64_decode("SGVsbG8=\n").unwrap_err(), "invalid base64");
+
+    assert_eq!(hex_encode(b"Hello"), "48656c6c6f");
+    assert_eq!(hex_encode(&[0x00, 0x01, 0xff]), "0001ff");
+    assert_eq!(hex_decode("48656C6C6F"), b"Hello".to_vec());
+    assert_eq!(hex_decode("abc"), vec![0xab, 0xc0]);
+    assert_eq!(hex_decode("zz"), vec![0x33]);
+    assert_eq!(hex_decode("0x41"), vec![0x01, 0x41]);
+}
+
+/// #118: Ruby `QName` accessors (`prefix`, `local_name`, `from_parts`).
+#[test]
+fn qname_accessors_match_ruby() {
+    use values::qname::QName;
+    let qname = QName::parse("xs:string");
+    assert_eq!(qname.prefix(), Some("xs"));
+    assert_eq!(qname.local_name(), Some("string"));
+    assert_eq!(qname.namespace_uri(), None);
+    assert_eq!(qname.value(), Some("xs:string"));
+
+    let multi = QName::parse("prefix:local:name");
+    assert_eq!(multi.prefix(), Some("prefix"));
+    assert_eq!(multi.local_name(), Some("local:name"));
+
+    let unprefixed = QName::parse("elementName");
+    assert_eq!(unprefixed.prefix(), None);
+    assert_eq!(unprefixed.local_name(), Some("elementName"));
+
+    let empty = QName::parse("");
+    assert_eq!(empty.prefix(), None);
+    assert_eq!(empty.local_name(), None);
+
+    let parts = QName::from_parts("element", Some("ex"), Some("https://example.com"));
+    assert_eq!(parts.prefix(), Some("ex"));
+    assert_eq!(parts.local_name(), Some("element"));
+    assert_eq!(parts.namespace_uri(), Some("https://example.com"));
+    assert_eq!(parts.to_string(), "ex:element");
 }
 
 /// #122: identifier list tokenization matches Ruby's IDREF/NMTOKEN patterns,

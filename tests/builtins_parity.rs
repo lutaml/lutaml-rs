@@ -64,6 +64,7 @@ fn ruby_valid(type_name: &str, text: &str) -> Option<bool> {
         "g_year_month" => lexical::valid_g_year_month(text),
         "day_time_duration" => lexical::valid_day_time_duration(text),
         "year_month_duration" => lexical::valid_year_month_duration(text),
+        "uri" => lexical::valid_uri(text),
         "uri_reference" => lexical::valid_uri_reference(text),
         "email_address" => lexical::valid_email_address(text),
         "ip_v4_address" => lexical::valid_ipv4(text),
@@ -135,7 +136,10 @@ fn recorded_ruby_lexical_verdicts_and_serialization_match_rust() {
                     "{type_name} {input:?}: Ruby serialized differs from Rust canonical text"
                 );
             }
-            if let Some(ruby_verdict) = vector["valid"].as_bool() {
+            let ruby_verdict = vector["valid"]
+                .as_bool()
+                .or_else(|| vector["uri_valid"].as_bool());
+            if let Some(ruby_verdict) = ruby_verdict {
                 let rust_valid = ruby_valid(type_name.as_str(), input)
                     .unwrap_or_else(|| panic!("{type_name}: no Rust valid? predicate recorded"));
                 assert_eq!(
@@ -377,4 +381,16 @@ fn format_representation_boundaries_are_recorded_for_time_without_date() {
         Some("2024-01-01T12:00:00Z")
     );
     assert!(values::lexical::ruby_second_resolution_datetime_text("not a time").is_none());
+}
+
+#[test]
+fn ruby_uri_valid_verdicts_match_the_recorded_vectors() {
+    let fixture = fixture();
+    let vectors = fixture["oracle"]["uri"]["vectors"].as_array().unwrap();
+    assert!(
+        vectors.iter().all(|v| v["uri_valid"].is_boolean()),
+        "every uri vector carries a Ruby Uri.valid_uri? verdict"
+    );
+    assert!(vectors.iter().any(|v| v["uri_valid"] == true));
+    assert!(vectors.iter().any(|v| v["uri_valid"] == false));
 }

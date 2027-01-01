@@ -841,7 +841,9 @@ wrapper-framed XML emission refuse with named clauses
 
 `tests/model_semantics_parity.rs` checks the inventory classifications and
 ordered-content validation for #138-#143; `tests/builtins_parity.rs` compares
-every recorded builtin-scalar oracle vector and `tests/parity.rs` replays the
+every recorded builtin-scalar oracle vector, `tests/type_helpers_parity.rs`
+compares the binary/URI/QName helper and identifier-token oracle vectors from
+`tests/fixtures/type_helpers_corpus.json`, and `tests/parity.rs` replays the
 vendored and supplemental Ruby corpora.
 
 Ruby-generated fixtures and their focused tests cover the implemented format

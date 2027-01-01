@@ -1562,6 +1562,10 @@ fn scalar_cast_covers_every_builtin_type() {
         assert_eq!(cast.as_text(), Some(*expected), "{builtin:?} {input}");
     }
     for (builtin, input) in [
+        (Hostname, ""),
+        (Token, "a b"),
+        (IdRefs, "1a"),
+        (NmTokens, "a,b"),
         (Uri, "has space"),
         (Qname, "1:local"),
         (Base64Binary, "abc"),
@@ -1614,7 +1618,6 @@ fn scalar_cast_covers_every_builtin_type() {
         (Time, "12:34:56Z"),
         (Symbol, ""),
         (Email, "missing-at"),
-        (Hostname, ""),
         (Ip, "999.1.1.1"),
         (Date, "2023-02-29"),
         (TimeWithoutDate, "24:00:00"),

@@ -36,11 +36,32 @@ features:
   - id: "type.base64-binary"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/base64_binary.rb", "spec/lutaml/model/type/base64_binary_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#binary"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/116"
-    scope: "The wire representation is the encoded text string whose Ruby cast/serialize is verbatim (invalid encodings, padding variants and empty omitted render included); generated models now match that permissive wire and keep valid_* (RFC 4648 padded alphabet / even hex digits) predicates. Recorded JSON/XML builtin-scalars cases pass for encoded bytes, padding and invalid data, and tests/builtins_parity.rs matches every recorded cast verdict. Remaining: Ruby encode/decode helper methods and strict_decode64 rejection are not exposed as Rust helpers; promotion_evidence has not been recorded yet."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated LutamlBase64Binary echoes the wire text verbatim like Ruby Base64Binary.cast/serialize (invalid encodings, padding variants and the empty value included) and keeps the valid_base64 RFC 4648 padded-alphabet predicate. Rust helpers values::binary::base64_encode/base64_decode and generated LutamlBase64Binary::encode/decode mirror Ruby Base64Binary.encode (Base64.strict_encode64) and decode (Base64.strict_decode64), including strict rejection of malformed or non-canonical base64 such as 'abc', 'SGVsbG8', 'AB==' and 'A===' and of whitespace or foreign characters. Recorded JSON/XML builtin-scalars wire cases and tests/builtins_parity.rs match every recorded Ruby cast/serialize verdict; tests/fixtures/type_helpers_corpus.json records the Ruby encode/decode vectors checked by tests/type_helpers_parity.rs. Boundary: Ruby's nil-returning encode(nil)/decode(nil) map to caller-side Option handling because the Rust helpers take byte slices and text."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/binary.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/type_helpers_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/fixtures/type_helpers_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["builtin-scalars/base64_binary-sgvsbg8-json", "builtin-scalars/base64_binary-sgvsbg8-xml", "builtin-scalars/base64_binary-abc-json", "builtin-scalars/base64_binary-abc-xml", "builtin-scalars/base64_binary-a-json", "builtin-scalars/base64_binary-a-xml", "builtin-scalars/base64_binary-empty-json", "builtin-scalars/base64_binary-empty-xml"]
+      fixtures: ["tests/fixtures/builtin_scalars_corpus.json", "tests/fixtures/type_helpers_corpus.json", "tests/fixtures/type_helpers_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/base64_binary.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/values.rs", "tests/builtins_parity.rs", "tests/type_helpers_parity.rs", "tests/parity.rs"]
+      test_cases:
+        - "tests/values.rs::binary_codec_helpers_match_ruby"
+        - "tests/values.rs::ruby_pattern_scalars_match_ruby"
+        - "tests/builtins_parity.rs::recorded_ruby_lexical_verdicts_and_serialization_match_rust"
+        - "tests/type_helpers_parity.rs::fixture_pins_the_recorded_ruby_baseline"
+        - "tests/type_helpers_parity.rs::binary_encode_and_decode_helpers_match_ruby"
+        - "tests/type_helpers_parity.rs::generated_scalars_expose_helpers_and_match_validation_timing"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test values"
+        - "cargo test --locked --features xml --test builtins_parity"
+        - "cargo test --locked --features xml --test type_helpers_parity"
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test parity_integrity"
 
   - id: "type.boolean"
     area: "types"
@@ -183,11 +204,27 @@ features:
   - id: "type.email-address"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/email_address.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#email"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/119"
-    scope: "Generated models echo the wire text like Ruby cast/serialize; valid_email_address mirrors the Ruby .+@.+ pattern and generated validate/validate_shape rejects non-conforming values like Ruby's pattern facet. Recorded valid/invalid JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded cast and valid? verdict. Remaining: promotion_evidence has not been recorded yet."
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated models echo the wire text like Ruby cast/serialize; valid_email_address mirrors the Ruby .+@.+ pattern and generated validate/validate_shape rejects non-conforming values like Ruby's pattern facet. Recorded valid JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded cast and valid? verdict, including the invalid oracle vectors ('@b', 'a@', 'mailbox.example.com', 'a@b\\n'); the generated validate/validate_shape rejection of invalid addresses is covered by the generator scalar-codec test."
     rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["builtin-scalars/email_address-mailbox-example-com-json", "builtin-scalars/email_address-mailbox-example-com-xml", "builtin-scalars/email_address-a-b-json", "builtin-scalars/email_address-a-b-xml", "builtin-scalars/email_address-a-b-c-json", "builtin-scalars/email_address-a-b-c-xml", "builtin-scalars/email_address-a-b-1-json"]
+      fixtures: ["tests/fixtures/builtin_scalars_corpus.json"]
+      ruby_fixture: "lib/lutaml/model/type/email_address.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/values.rs", "tests/builtins_parity.rs", "tests/parity.rs"]
+      test_cases:
+        - "tests/values.rs::ruby_pattern_scalars_match_ruby"
+        - "tests/builtins_parity.rs::recorded_ruby_lexical_verdicts_and_serialization_match_rust"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test values"
+        - "cargo test --locked --features xml --test builtins_parity"
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test parity_integrity"
 
   - id: "type.float"
     area: "types"
@@ -310,29 +347,89 @@ features:
   - id: "type.hex-binary"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/hex_binary.rb", "spec/lutaml/model/type/hex_binary_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#binary"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/116"
-    scope: "The wire representation is the encoded text string whose Ruby cast/serialize is verbatim (invalid encodings, padding variants and empty omitted render included); generated models now match that permissive wire and keep valid_* (RFC 4648 padded alphabet / even hex digits) predicates. Recorded JSON/XML builtin-scalars cases pass for encoded bytes, padding and invalid data, and tests/builtins_parity.rs matches every recorded cast verdict. Remaining: Ruby encode/decode helper methods and strict_decode64 rejection are not exposed as Rust helpers; promotion_evidence has not been recorded yet."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated LutamlHexBinary echoes the wire text verbatim like Ruby HexBinary.cast/serialize (invalid encodings, mixed case and the empty value included) and keeps the valid_hex even-length hexadecimal predicate. Rust helpers values::binary::hex_encode/hex_decode and generated LutamlHexBinary::encode/decode mirror Ruby HexBinary.encode (String#unpack1('H*') lowercase) and decode (Array#pack('H*'): odd-length high-nibble padding and MRI's non-hex nibble table, never raising, e.g. 'abc' -> 0xAB 0xC0, 'zz' -> 0x33, '0x41' -> 0x01 0x41). Recorded JSON/XML builtin-scalars wire cases and tests/builtins_parity.rs match every recorded Ruby cast/serialize verdict; tests/fixtures/type_helpers_corpus.json records the Ruby encode/decode vectors checked by tests/type_helpers_parity.rs. Boundary: Ruby's nil-returning encode(nil)/decode(nil) map to caller-side Option handling because the Rust helpers take byte slices and text."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/binary.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/type_helpers_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/fixtures/type_helpers_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["builtin-scalars/hex_binary-48656c6c6f-json", "builtin-scalars/hex_binary-48656c6c6f-xml", "builtin-scalars/hex_binary-abc-json", "builtin-scalars/hex_binary-abc-xml", "builtin-scalars/hex_binary-zz-json", "builtin-scalars/hex_binary-zz-xml", "builtin-scalars/hex_binary-000102ff-json", "builtin-scalars/hex_binary-000102ff-xml"]
+      fixtures: ["tests/fixtures/builtin_scalars_corpus.json", "tests/fixtures/type_helpers_corpus.json", "tests/fixtures/type_helpers_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/hex_binary.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/values.rs", "tests/builtins_parity.rs", "tests/type_helpers_parity.rs", "tests/parity.rs"]
+      test_cases:
+        - "tests/values.rs::binary_codec_helpers_match_ruby"
+        - "tests/values.rs::ruby_pattern_scalars_match_ruby"
+        - "tests/builtins_parity.rs::recorded_ruby_lexical_verdicts_and_serialization_match_rust"
+        - "tests/type_helpers_parity.rs::fixture_pins_the_recorded_ruby_baseline"
+        - "tests/type_helpers_parity.rs::binary_encode_and_decode_helpers_match_ruby"
+        - "tests/type_helpers_parity.rs::generated_scalars_expose_helpers_and_match_validation_timing"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test values"
+        - "cargo test --locked --features xml --test builtins_parity"
+        - "cargo test --locked --features xml --test type_helpers_parity"
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test parity_integrity"
 
   - id: "type.hostname"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/hostname.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#scalar"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/125"
-    scope: "Generated hostname enforces Ruby's Metaschema trimmed-text pattern through model validation; the Ruby-native codec coerces scalar/container inputs with Ruby to_s and resolves JSON-text serialization for wrapped string values (lutaml#1394), with recorded c3 cases covering object coercion, Unicode acceptance, JSON-text resolution and outer-whitespace rejection. Ruby object-to_s for arbitrary classes and lazy-vs-eager error locations remain host/timing boundaries."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated hostname echoes the wire text like Ruby Hostname.cast/serialize and enforces Ruby's Metaschema trimmed-text pattern through generated validate/validate_shape like Ruby's pattern facet; the Ruby-native codec coerces scalar/container inputs with Ruby to_s and resolves JSON-text serialization for wrapped string values (lutaml#1394). Recorded c3 cases cover object coercion, Unicode acceptance, JSON-text resolution and outer-whitespace rejection, and tests/fixtures/type_helpers_corpus.json records Ruby cast/valid?/model-validate outcomes checked by tests/type_helpers_parity.rs. Boundary: Ruby object-to_s for arbitrary classes remains a Ruby-host behavior; the generated codec reports invalid values as invalid_document at /input while Ruby reports model-level PatternNotMatchedError."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/type_helpers_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "tests/fixtures/type_helpers_corpus.json"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["builtin-parity/scalars-native-coercion", "builtin-parity/scalars-native-fallbacks", "builtin-parity/scalars-unicode-token-hostname", "builtin-parity/scalars-json-text-resolution", "builtin-parity/scalars-hostname-outer-space-invalid"]
+      fixtures: ["tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "tests/fixtures/type_helpers_corpus.json", "tests/fixtures/type_helpers_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/hostname.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/values.rs", "tests/type_helpers_parity.rs", "tests/parity.rs"]
+      test_cases:
+        - "tests/values.rs::ruby_pattern_scalars_match_ruby"
+        - "tests/type_helpers_parity.rs::fixture_pins_the_recorded_ruby_baseline"
+        - "tests/type_helpers_parity.rs::identifier_token_cast_valid_and_validation_match_ruby"
+        - "tests/type_helpers_parity.rs::generated_scalars_expose_helpers_and_match_validation_timing"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test values"
+        - "cargo test --locked --features xml --test builtins_parity"
+        - "cargo test --locked --features xml --test type_helpers_parity"
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test parity_integrity"
 
   - id: "type.id-refs"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/id_refs.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#identifier-lists"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/122"
-    scope: "Declared in the contract and LML vocabulary as a space-separated list; generated LutamlIdRefs validates XML Schema IDREF members with Ruby's ASCII whitespace separators, preserves the authored spelling and exposes the tokenized members. Recorded Ruby ↔ Rust JSON cases cover mixed whitespace and valid forms; tests/values.rs pins Ruby valid? vectors for invalid members. Ruby IdRefs.cast does not validate model values, so the generated newtype rejects an invalid list at cast (documented rejection-policy difference); XML LIST schema lowering remains separate."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Declared in the contract and LML vocabulary as a space-separated list; generated LutamlIdRefs echoes the wire text verbatim like Ruby IdRefs.cast (Ruby declares no pattern facet, so invalid lists are accepted at cast and model validate reports nothing), preserves the authored spelling and exposes the tokenized members through members(). valid_idrefs and tokenize_idrefs mirror Ruby's IDREF PATTERN ([a-zA-Z_][\\w.-]* members separated by Ruby's ASCII \\s, rejecting leading or trailing whitespace and Unicode or other separators); tests/values.rs and tests/fixtures/type_helpers_corpus.json pin the Ruby valid? vectors for valid and invalid members. Recorded Ruby JSON cases cover mixed whitespace, valid forms and invalid members and whitespace (scalars-list-whitespace, scalars-list-mixed-whitespace, scalars-list-invalid-members, scalars-list-invalid-whitespace). Boundary: XML Schema LIST schema emission is not implemented in this crate (the LML tooling capability refuses XSD schema output as schema/unsupported_xsd) and is not part of the generated codec surface."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/type_helpers_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "tests/fixtures/type_helpers_corpus.json"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["builtin-parity/scalars-native-coercion", "builtin-parity/scalars-list-whitespace", "builtin-parity/scalars-list-mixed-whitespace", "builtin-parity/scalars-list-invalid-members", "builtin-parity/scalars-list-invalid-whitespace"]
+      fixtures: ["tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "tests/fixtures/type_helpers_corpus.json", "tests/fixtures/type_helpers_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/id_refs.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/values.rs", "tests/type_helpers_parity.rs", "tests/parity.rs"]
+      test_cases:
+        - "tests/values.rs::ruby_duration_g_day_and_list_scalars_match_ruby"
+        - "tests/values.rs::identifier_list_tokenization_matches_ruby"
+        - "tests/type_helpers_parity.rs::fixture_pins_the_recorded_ruby_baseline"
+        - "tests/type_helpers_parity.rs::identifier_token_cast_valid_and_validation_match_ruby"
+        - "tests/type_helpers_parity.rs::generated_scalars_expose_helpers_and_match_validation_timing"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test values"
+        - "cargo test --locked --features xml --test builtins_parity"
+        - "cargo test --locked --features xml --test type_helpers_parity"
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test parity_integrity"
 
   - id: "type.integer"
     area: "types"
@@ -346,38 +443,111 @@ features:
   - id: "type.ip-v4-address"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/ip_v4_address.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#ip"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/120"
-    scope: "Generated models echo the wire text like Ruby cast/serialize; valid_ipv4 mirrors the Ruby OCTET pattern (dotted quad, no leading zeros) over recorded accepted and rejected lexemes. Ruby IpV4Address declares no pattern facet so model validate reports nothing and Rust matches. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion_evidence has not been recorded yet."
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated models echo the wire text like Ruby cast/serialize; valid_ipv4 mirrors the Ruby OCTET pattern (dotted quad, no leading zeros) over recorded accepted and rejected lexemes. Ruby IpV4Address declares valid? but no pattern facet, so model validate reports nothing and Rust matches. Recorded valid/invalid JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded valid? verdict."
     rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["builtin-scalars/ip_v4_address-192-168-0-1-json", "builtin-scalars/ip_v4_address-192-168-0-1-xml", "builtin-scalars/ip_v4_address-256-0-0-1-json", "builtin-scalars/ip_v4_address-256-0-0-1-xml", "builtin-scalars/ip_v4_address-01-2-3-4-json", "builtin-scalars/ip_v4_address-01-2-3-4-xml", "builtin-scalars/ip_v4_address-example-com-json"]
+      fixtures: ["tests/fixtures/builtin_scalars_corpus.json"]
+      ruby_fixture: "lib/lutaml/model/type/ip_v4_address.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/values.rs", "tests/builtins_parity.rs", "tests/parity.rs"]
+      test_cases:
+        - "tests/values.rs::ruby_pattern_scalars_match_ruby"
+        - "tests/builtins_parity.rs::recorded_ruby_lexical_verdicts_and_serialization_match_rust"
+        - "tests/builtins_parity.rs::ruby_ip_patterns_match_the_recorded_vectors"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test values"
+        - "cargo test --locked --features xml --test builtins_parity"
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test parity_integrity"
 
   - id: "type.ip-v6-address"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/ip_v6_address.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#ip"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/120"
-    scope: "Generated models echo the wire text like Ruby cast/serialize; valid_ipv6 mirrors the full Ruby GROUPS pattern, including embedded IPv4 forms, the fe80 link-local zone alternative (fe80:%eth0 and fe80:::1%eth0 accepted; fe80:1::2%eth0 rejected) and malformed colon sequences. Generated validate/validate_shape rejects non-conforming values like Ruby's pattern facet. Recorded valid/invalid JSON/XML builtin-scalars cases pass. Remaining: promotion_evidence has not been recorded yet."
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated models echo the wire text like Ruby cast/serialize; valid_ipv6 mirrors the full Ruby GROUPS pattern, including embedded IPv4 forms, the fe80 link-local zone alternative (fe80:%eth0 and fe80:::1%eth0 accepted; fe80:1::2%eth0 rejected) and malformed colon sequences. Generated validate/validate_shape rejects non-conforming values like Ruby's pattern facet. Recorded valid/invalid JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded valid? verdict."
     rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["builtin-scalars/ip_v6_address-2001-db8-2-1-json", "builtin-scalars/ip_v6_address-2001-db8-2-1-xml", "builtin-scalars/ip_v6_address-fe80-1-eth0-json", "builtin-scalars/ip_v6_address-fe80-1-eth0-xml", "builtin-scalars/ip_v6_address-fe80-1-eth0-1-json", "builtin-scalars/ip_v6_address-fe80-1-eth0-2-json", "builtin-scalars/ip_v6_address-ffff-192-168-0-1-json"]
+      fixtures: ["tests/fixtures/builtin_scalars_corpus.json"]
+      ruby_fixture: "lib/lutaml/model/type/ip_v6_address.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/values.rs", "tests/builtins_parity.rs", "tests/parity.rs"]
+      test_cases:
+        - "tests/values.rs::ruby_pattern_scalars_match_ruby"
+        - "tests/builtins_parity.rs::recorded_ruby_lexical_verdicts_and_serialization_match_rust"
+        - "tests/builtins_parity.rs::ruby_ip_patterns_match_the_recorded_vectors"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test values"
+        - "cargo test --locked --features xml --test builtins_parity"
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test parity_integrity"
 
   - id: "type.metaschema-pattern"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/metaschema_pattern.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#tokens"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/123"
-    scope: "Ruby MetaschemaPattern is a mixin supplying pattern-backed cast/valid?/serialize to NIST metaschema string types, not a standalone value type; it has no standalone portable declaration. Its behavior is realized through the shared values::facets pattern runtime, the concrete token/hostname codecs and generated named-value pattern facets, with recorded Ruby ↔ Rust cases tagged to the shared pattern behavior. The concrete type rows carry the permanent surface."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Ruby MetaschemaPattern is a mixin supplying pattern-backed cast/valid?/serialize to NIST metaschema string types, not a standalone value type; it has no standalone portable declaration. Its behavior is realized through the shared values::facets pattern runtime, the concrete token, hostname, email-address, uri-reference, ip-v6 and uuid codecs and generated validate_shape pattern facets, with recorded Ruby cases tagged to the shared pattern behavior (scalars-unicode-token-hostname, scalars-json-text-resolution, scalars-token-combining-invalid, scalars-token-leading-digit-invalid, scalars-hostname-outer-space-invalid) and tests/fixtures/type_helpers_corpus.json recording Ruby PatternNotMatchedError outcomes checked by tests/type_helpers_parity.rs. The concrete type rows carry the permanent surface."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/type_helpers_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "tests/fixtures/type_helpers_corpus.json"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["builtin-parity/scalars-unicode-token-hostname", "builtin-parity/scalars-json-text-resolution", "builtin-parity/scalars-token-combining-invalid", "builtin-parity/scalars-token-leading-digit-invalid", "builtin-parity/scalars-hostname-outer-space-invalid"]
+      fixtures: ["tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "tests/fixtures/type_helpers_corpus.json", "tests/fixtures/type_helpers_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/metaschema_pattern.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/values.rs", "tests/type_helpers_parity.rs", "tests/parity.rs"]
+      test_cases:
+        - "tests/values.rs::token_pattern_uses_ruby_unicode_categories"
+        - "tests/values.rs::ruby_pattern_scalars_match_ruby"
+        - "tests/type_helpers_parity.rs::identifier_token_cast_valid_and_validation_match_ruby"
+        - "tests/type_helpers_parity.rs::generated_scalars_expose_helpers_and_match_validation_timing"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test values"
+        - "cargo test --locked --features xml --test builtins_parity"
+        - "cargo test --locked --features xml --test type_helpers_parity"
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test parity_integrity"
 
   - id: "type.nm-tokens"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/nm_tokens.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#identifier-lists"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/122"
-    scope: "Declared in the contract and LML vocabulary as a space-separated list; generated LutamlNmTokens validates XML Schema NMTOKEN members (`\\w`, `.`, `:`, `-`) with Ruby's ASCII whitespace separators, preserves the authored spelling and exposes the tokenized members. Recorded Ruby ↔ Rust JSON cases cover mixed whitespace and valid forms; tests/values.rs pins Ruby valid? vectors for invalid members. Ruby NmTokens.cast does not validate model values, so the generated newtype rejects an invalid list at cast (documented rejection-policy difference); Unicode NMTOKEN relaxation and LIST schema lowering remain separate."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Declared in the contract and LML vocabulary as a space-separated list; generated LutamlNmTokens echoes the wire text verbatim like Ruby NmTokens.cast (Ruby declares no pattern facet, so invalid lists are accepted at cast and model validate reports nothing), preserves the authored spelling and exposes the tokenized members through members(). valid_nmtokens and tokenize_nmtokens mirror Ruby's NMTOKEN PATTERN ([\\w.:-] members separated by Ruby's ASCII \\s, rejecting leading or trailing whitespace and Unicode or other separators); tests/values.rs and tests/fixtures/type_helpers_corpus.json pin the Ruby valid? vectors for valid and invalid members. Recorded Ruby JSON cases cover mixed whitespace, valid forms and invalid members and whitespace (scalars-list-whitespace, scalars-list-mixed-whitespace, scalars-list-invalid-members, scalars-list-invalid-whitespace). Boundary: XML Schema's Unicode NameChar NMTOKEN relaxation is deliberately not accepted because Ruby's pattern is ASCII-only, and XML Schema LIST schema emission is refused as schema/unsupported_xsd by the LML tooling capability."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/type_helpers_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "tests/fixtures/type_helpers_corpus.json"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["builtin-parity/scalars-native-coercion", "builtin-parity/scalars-list-whitespace", "builtin-parity/scalars-list-mixed-whitespace", "builtin-parity/scalars-list-invalid-members", "builtin-parity/scalars-list-invalid-whitespace"]
+      fixtures: ["tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "tests/fixtures/type_helpers_corpus.json", "tests/fixtures/type_helpers_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/nm_tokens.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/values.rs", "tests/type_helpers_parity.rs", "tests/parity.rs"]
+      test_cases:
+        - "tests/values.rs::ruby_duration_g_day_and_list_scalars_match_ruby"
+        - "tests/values.rs::identifier_list_tokenization_matches_ruby"
+        - "tests/type_helpers_parity.rs::fixture_pins_the_recorded_ruby_baseline"
+        - "tests/type_helpers_parity.rs::identifier_token_cast_valid_and_validation_match_ruby"
+        - "tests/type_helpers_parity.rs::generated_scalars_expose_helpers_and_match_validation_timing"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test values"
+        - "cargo test --locked --features xml --test builtins_parity"
+        - "cargo test --locked --features xml --test type_helpers_parity"
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test parity_integrity"
 
   - id: "type.non-negative-integer"
     area: "types"
@@ -400,11 +570,30 @@ features:
   - id: "type.qname"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/qname.rb", "spec/lutaml/model/type/qname_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#qname"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/118"
-    scope: "Ruby QName.cast/serialize treat the wire as plain text (namespace resolution is not part of the Ruby wire; prefix/local parsing is an object accessor) and accept invalid NCName text; generated JSON and XML models now match that plain-text wire, removing the incompatible {namespace, local} object representation. Recorded valid and invalid name cases pass in builtin-scalars JSON/XML. Remaining: Ruby QName object accessors (prefix/local_name/from_parts) are not modeled in Rust; promotion_evidence has not been recorded yet."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "src/xml/reader_emitter.rs", "src/xml/moxml_binding.rs", "tests/values.rs", "tests/xml_runtime.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Ruby QName.cast/serialize treat the wire as plain text (namespace resolution is not part of the Ruby type) and accept invalid NCName text; generated JSON and XML models match that plain-text wire. The QName object accessors are modeled by values::qname::QName (parsing the prefix:local_name split at the first colon with Ruby's empty and trailing-colon rules, prefix(), local_name(), namespace_uri(), set_namespace_uri(), from_parts(local_name, prefix, namespace_uri), cast and copy via Clone) and by generated LutamlQname::prefix/local_name/from_parts; valid_qname remains the Rust-side XSD NCName predicate. Recorded valid and invalid name cases pass in builtin-scalars JSON/XML and tests/fixtures/type_helpers_corpus.json records the Ruby QName accessor vectors checked by tests/type_helpers_parity.rs. Boundary: XML-context namespace resolution does not exist in Ruby Type::QName itself; namespace_uri is only set by from_parts or assignment."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/qname.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "src/xml/reader_emitter.rs", "src/xml/moxml_binding.rs", "tests/values.rs", "tests/xml_runtime.rs", "tests/type_helpers_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/fixtures/type_helpers_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["builtin-scalars/qname-xs-string-json", "builtin-scalars/qname-xs-string-xml", "builtin-scalars/qname-p-local-json", "builtin-scalars/qname-p-local-xml", "builtin-scalars/qname-a-b-c-json", "builtin-scalars/qname-a-b-c-xml", "builtin-scalars/qname-1bad-json", "builtin-scalars/qname-1bad-xml"]
+      fixtures: ["tests/fixtures/builtin_scalars_corpus.json", "tests/fixtures/type_helpers_corpus.json", "tests/fixtures/type_helpers_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/qname.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/values.rs", "tests/builtins_parity.rs", "tests/type_helpers_parity.rs", "tests/parity.rs"]
+      test_cases:
+        - "tests/values.rs::qname_accessors_match_ruby"
+        - "tests/type_helpers_parity.rs::fixture_pins_the_recorded_ruby_baseline"
+        - "tests/type_helpers_parity.rs::qname_accessors_match_ruby_vectors"
+        - "tests/type_helpers_parity.rs::generated_scalars_expose_helpers_and_match_validation_timing"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test values"
+        - "cargo test --locked --features xml --test builtins_parity"
+        - "cargo test --locked --features xml --test type_helpers_parity"
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test parity_integrity"
 
   - id: "type.reference"
     area: "types"
@@ -476,11 +665,31 @@ features:
   - id: "type.token"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/token.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#tokens"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/123"
-    scope: "Generated LutamlToken enforces Ruby's Metaschema token Unicode General_Category L/N pattern, canonicalizes wire text and participates in Ruby-native JSON serialization (including Ruby's JSON-text resolution of wrapped string values). Recorded Ruby ↔ Rust cases cover Unicode acceptance, combining-mark and leading-digit rejection. Ruby validates Token lazily at model validation while the generated newtype rejects at deserialize (documented timing difference)."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated LutamlToken echoes the wire text verbatim like Ruby Token.cast/serialize and enforces Ruby's Metaschema token Unicode General_Category L/N pattern lazily through generated validate/validate_shape like Ruby's pattern facet (serde deserialization accepts the text and the generated codec reports the validation error as invalid_document at /input). valid_token mirrors the Ruby PATTERN; the token participates in Ruby-native JSON serialization including Ruby's JSON-text resolution of wrapped string values. Recorded Ruby cases cover Unicode acceptance, combining-mark and leading-digit rejection, and tests/fixtures/type_helpers_corpus.json records Ruby cast/valid?/model-validate outcomes (including PatternNotMatchedError) checked by tests/type_helpers_parity.rs."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/type_helpers_parity.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "tests/fixtures/type_helpers_corpus.json"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["builtin-parity/scalars-native-coercion", "builtin-parity/scalars-unicode-token-hostname", "builtin-parity/scalars-json-text-resolution", "builtin-parity/scalars-token-combining-invalid", "builtin-parity/scalars-token-leading-digit-invalid"]
+      fixtures: ["tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "tests/fixtures/type_helpers_corpus.json", "tests/fixtures/type_helpers_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/token.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/values.rs", "tests/type_helpers_parity.rs", "tests/parity.rs"]
+      test_cases:
+        - "tests/values.rs::ruby_pattern_scalars_match_ruby"
+        - "tests/values.rs::token_pattern_uses_ruby_unicode_categories"
+        - "tests/type_helpers_parity.rs::fixture_pins_the_recorded_ruby_baseline"
+        - "tests/type_helpers_parity.rs::identifier_token_cast_valid_and_validation_match_ruby"
+        - "tests/type_helpers_parity.rs::generated_scalars_expose_helpers_and_match_validation_timing"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test values"
+        - "cargo test --locked --features xml --test builtins_parity"
+        - "cargo test --locked --features xml --test type_helpers_parity"
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test parity_integrity"
 
   - id: "type.uninitialized-class-guard"
     area: "types"
@@ -494,29 +703,81 @@ features:
   - id: "type.uri"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/uri.rb", "spec/lutaml/model/type/uri_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#uri"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/117"
-    scope: "Ruby Uri.cast/serialize echo any string; generated models now match that wire and record absolute URIs, relative references and invalid inputs in baseline JSON/XML builtin-scalars cases that pass. tests/builtins_parity.rs matches every recorded cast verdict. Remaining: Ruby Uri.valid_uri? (URI.parse) is not yet mirrored by a Rust predicate; promotion_evidence has not been recorded yet."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Ruby Uri.cast/serialize echo any string; generated LutamlUri matches that plain-text wire in JSON and XML. valid_uri mirrors Ruby Uri.valid_uri? (URI.parse with Ruby's RFC 3986 parser): ASCII-only input, the RFC 3986 URI and relative-ref grammar (scheme, authority with userinfo, IPv4/IPv6/IPvFuture hosts and port, the path forms, query excluding only '#', and fragment characters), plus Ruby's post-parse checks (non-opaque query percent-escape validation, URI::FTP/LDAP opaque-path rejection and LDAP fragment rejection), checked against recorded Ruby verdicts including invalid lexemes. Recorded JSON/XML builtin-scalars wire cases pass and tests/builtins_parity.rs matches every recorded uri_valid verdict. Boundary: Ruby's Uri.valid_uri? rescues URI::InvalidURIError only, so URI::InvalidComponentError escapes for mailto opaque parts that URI::MailTo rejects (for example 'mailto:x' and 'mailto:'); the Rust predicate returns false for those recorded component_error vectors."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/type_helpers_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/fixtures/type_helpers_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["builtin-scalars/uri-https-example-com-path-json", "builtin-scalars/uri-https-example-com-path-xml", "builtin-scalars/uri-mailto-user-example-com-json", "builtin-scalars/uri-mailto-user-example-com-xml", "builtin-scalars/uri-relative-path-json", "builtin-scalars/uri-relative-path-xml", "builtin-scalars/uri-urn-isbn-0451450523-json", "builtin-scalars/uri-http-invalid-json", "builtin-scalars/uri-http-invalid-xml", "builtin-scalars/uri-http-example-com-path-with-spaces-json"]
+      fixtures: ["tests/fixtures/builtin_scalars_corpus.json", "tests/fixtures/type_helpers_corpus.json", "tests/fixtures/type_helpers_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/uri.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/values.rs", "tests/builtins_parity.rs", "tests/type_helpers_parity.rs", "tests/parity.rs"]
+      test_cases:
+        - "tests/values.rs::ruby_pattern_scalars_match_ruby"
+        - "tests/values.rs::ruby_uri_parser_acceptance_matches_valid_uri"
+        - "tests/builtins_parity.rs::recorded_ruby_lexical_verdicts_and_serialization_match_rust"
+        - "tests/builtins_parity.rs::ruby_uri_valid_verdicts_match_the_recorded_vectors"
+        - "tests/type_helpers_parity.rs::valid_uri_matches_ruby_uri_parse_verdicts"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test values"
+        - "cargo test --locked --features xml --test builtins_parity"
+        - "cargo test --locked --features xml --test type_helpers_parity"
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test parity_integrity"
 
   - id: "type.uri-reference"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/uri_reference.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#uri"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/117"
-    scope: "Generated models echo the wire text like Ruby cast/serialize; valid_uri_reference mirrors the Ruby PATTERN and generated validate/validate_shape rejects non-conforming values like Ruby's pattern facet. Recorded valid/invalid JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded cast and valid? verdict. Remaining: promotion_evidence has not been recorded yet."
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated LutamlUriReference echoes the wire text like Ruby cast/serialize; valid_uri_reference mirrors the Ruby PATTERN (non-empty text without outer ASCII whitespace or newline) and generated validate/validate_shape rejects non-conforming values like Ruby's pattern facet. Recorded valid/invalid JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded cast and valid? verdict, including the recorded invalid-only oracle vectors (' no ', 'a\\nb') replayed through the oracle verdict check."
     rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["builtin-scalars/uri_reference-relative-path-json", "builtin-scalars/uri_reference-relative-path-xml", "builtin-scalars/uri_reference-frag-json", "builtin-scalars/uri_reference-frag-xml", "builtin-scalars/uri_reference-a-b-json", "builtin-scalars/uri_reference-a-b-xml", "builtin-scalars/uri_reference-a-b-c-json"]
+      fixtures: ["tests/fixtures/builtin_scalars_corpus.json"]
+      ruby_fixture: "lib/lutaml/model/type/uri_reference.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/values.rs", "tests/builtins_parity.rs", "tests/parity.rs"]
+      test_cases:
+        - "tests/values.rs::ruby_pattern_scalars_match_ruby"
+        - "tests/builtins_parity.rs::recorded_ruby_lexical_verdicts_and_serialization_match_rust"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test values"
+        - "cargo test --locked --features xml --test builtins_parity"
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test parity_integrity"
 
   - id: "type.uuid"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/uuid.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#uuid"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/121"
-    scope: "Generated models echo the wire text like Ruby cast/serialize, preserving spelling; valid_uuid mirrors the Ruby pattern (versions 4 and 5, standard variant) and generated validate/validate_shape rejects non-conforming versions and variants like Ruby's pattern facet. Recorded JSON/XML builtin-scalars cases pass. Remaining: promotion_evidence has not been recorded yet."
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated models echo the wire text like Ruby cast/serialize, preserving spelling; valid_uuid mirrors the Ruby pattern (versions 4 and 5, standard variant) and generated validate/validate_shape rejects non-conforming versions and variants like Ruby's pattern facet. Recorded JSON/XML builtin-scalars cases pass and tests/builtins_parity.rs matches every recorded valid? verdict, including the invalid version, variant, malformed and short lexemes recorded in the fixture oracle."
     rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/executor/cast.rs", "src/generator/builtin_scalars.rs.txt", "src/generator/mod.rs", "tests/values.rs", "tests/builtins_parity.rs", "tests/fixtures/builtin_scalars_corpus.json", "tests/support/parity_builtins.rs", "tests/parity.rs"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["builtin-scalars/uuid-a3bb189e-8bf9-4888-9912-ace4e6543002-json", "builtin-scalars/uuid-a3bb189e-8bf9-4888-9912-ace4e6543002-xml", "builtin-scalars/uuid-5c0da4c0-6d4d-5e21-b0cd-3a5f9b1c9d01-json", "builtin-scalars/uuid-123e4567-e89b-42d3-a456-426614174000-json", "builtin-scalars/uuid-123e4567-e89b-42d3-a456-426614174000-xml"]
+      fixtures: ["tests/fixtures/builtin_scalars_corpus.json"]
+      ruby_fixture: "lib/lutaml/model/type/uuid.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/values.rs", "tests/builtins_parity.rs", "tests/parity.rs"]
+      test_cases:
+        - "tests/values.rs::ruby_pattern_scalars_match_ruby"
+        - "tests/builtins_parity.rs::recorded_ruby_lexical_verdicts_and_serialization_match_rust"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test values"
+        - "cargo test --locked --features xml --test builtins_parity"
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --features xml --test parity_integrity"
 
   - id: "type.value"
     area: "types"

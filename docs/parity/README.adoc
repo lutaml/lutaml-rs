@@ -19,18 +19,21 @@ directory: 40 type files and 19 format directories remain covered.
 |Status |Count |Rows
 
 |passing
-|20
+|34
 |`collections`, `collections.sorting`, `register`, `namespace`,
-`type-substitution`, `render-default`, and the fourteen temporal and duration
-rows (`type.date`, `type.date-time`, `type.date-time-with-timezone`,
-`type.date-with-timezone`, `type.time`, `type.time-without-date`,
-`type.duration`, `type.day-time-duration`, `type.year-month-duration`,
-`type.g-day`, `type.g-month`, `type.g-month-day`, `type.g-year`,
-`type.g-year-month`) — each carries recorded `promotion_evidence` under the
-criteria below.
+`type-substitution`, `render-default`, `type.base64-binary`, `type.hex-binary`,
+`type.uri`, `type.uri-reference`, `type.qname`, `type.uuid`, `type.id-refs`,
+`type.nm-tokens`, `type.token`, `type.email-address`, `type.hostname`,
+`type.ip-v4-address`, `type.ip-v6-address`, `type.metaschema-pattern`, and the
+fourteen temporal and duration rows (`type.date`, `type.date-time`,
+`type.date-time-with-timezone`, `type.date-with-timezone`, `type.time`,
+`type.time-without-date`, `type.duration`, `type.day-time-duration`,
+`type.year-month-duration`, `type.g-day`, `type.g-month`, `type.g-month-day`,
+`type.g-year`, `type.g-year-month`) — each carries recorded `promotion_evidence`
+under the criteria below.
 
 |partial
-|79
+|65
 |Each names its open remainder and maps to a specific tracking issue in
 `tracking_issue`; builtin and restriction rows also link the open
 `builtin-follow-ups.adoc` card from `open_task`.
@@ -49,9 +52,11 @@ criteria below.
 denominator; `transforms.ruby-proc` has no tracking issue.
 |===
 
-Total: 115 features. The 79 partial rows are mapped to the specific
-capability issues #116–#136, #138–#160 and #217; #113–#115 were promoted
-with the temporal and duration rows; #106 is a consumer integration request
+Total: 115 features. The 65 partial rows are mapped to the specific
+capability issues #124–#136, #138–#160 and #217; #113–#115 were promoted with
+the temporal and duration rows and #116–#123 by the 2027-01-01 builtin
+type-helper reconciliation, while #125 retains its remaining native scalar
+rows; #106 is a consumer integration request
 (external `model_schema.json` lowering) and has no inventory row. See
 <<tracking-issue-map>> for the issue-to-feature mapping.
 
@@ -160,12 +165,21 @@ temporal reconciliation promotes the fourteen temporal and duration rows
 `type.duration`, `type.day-time-duration`, `type.year-month-duration` and the
 five partial-calendar `type.g-*` rows) with recorded Ruby 4.0.10 (date 3.5.1,
 TZ=UTC) vectors, named host-date and representation boundaries, and replayed
-JSON/XML/YAML/TOML/LML `temporal-scalars` corpus cases. Every other row
-remains `partial` or `missing` because its scope names an open remainder. In
-particular, schema YAML input is not a generated YAML model codec, and neutral
-Hash storage is not proof of Ruby Hash-format parity. Unimplemented formats'
-scopes include their mapping, parse, emission and option behavior; JSON
-generator options and XML document/content options are tracked separately.
+JSON/XML/YAML/TOML/LML `temporal-scalars` corpus cases. The 2027-01-01 builtin
+type-helper reconciliation promotes the fourteen binary, URI, QName, UUID,
+identifier-list, token, email, hostname, IP and Metaschema-pattern rows
+(`type.base64-binary`, `type.hex-binary`, `type.uri`, `type.uri-reference`,
+`type.qname`, `type.uuid`, `type.id-refs`, `type.nm-tokens`, `type.token`,
+`type.email-address`, `type.hostname`, `type.ip-v4-address`,
+`type.ip-v6-address`, `type.metaschema-pattern`) with recorded Ruby helper and
+oracle vectors, aligned lazy pattern-facet validation and permissive
+identifier-list casts, and replayed `builtin-scalars`/`builtin-parity` corpus
+cases. Every other row remains `partial` or `missing` because its scope names
+an open remainder. In particular, schema YAML input is not a generated YAML
+model codec, and neutral Hash storage is not proof of Ruby Hash-format parity.
+Unimplemented formats' scopes include their mapping, parse, emission and
+option behavior; JSON generator options and XML document/content options are
+tracked separately.
 
 == Promotion criteria: partial -> passing
 
@@ -349,12 +363,16 @@ not separate inventory rows; those are noted rather than duplicated.
 
 |#98
 |Passing rows (`collections`, `collections.sorting`, `register`, `namespace`,
-`type-substitution`, `render-default`, and the temporal/duration rows
-`type.date`, `type.date-time`, `type.date-time-with-timezone`,
-`type.date-with-timezone`, `type.time`, `type.time-without-date`,
-`type.duration`, `type.day-time-duration`, `type.year-month-duration`,
-`type.g-day`, `type.g-month`, `type.g-month-day`, `type.g-year`,
-`type.g-year-month`) for regression tracking; `type.uninitialized-class-guard`,
+`type-substitution`, `render-default`, `type.base64-binary`, `type.hex-binary`,
+`type.uri`, `type.uri-reference`, `type.qname`, `type.uuid`, `type.id-refs`,
+`type.nm-tokens`, `type.token`, `type.email-address`, `type.hostname`,
+`type.ip-v4-address`, `type.ip-v6-address`, `type.metaschema-pattern`, and the
+temporal/duration rows `type.date`, `type.date-time`,
+`type.date-time-with-timezone`, `type.date-with-timezone`, `type.time`,
+`type.time-without-date`, `type.duration`, `type.day-time-duration`,
+`type.year-month-duration`, `type.g-day`, `type.g-month`, `type.g-month-day`,
+`type.g-year`, `type.g-year-month`) for regression tracking;
+`type.uninitialized-class-guard`,
 `library.native-bridge`
 |Umbrella for the full parity program.
 
@@ -376,36 +394,36 @@ not a parity-inventory feature.
 |Promoted to passing under #98 (`builtin-follow-ups.adoc#durations`)
 
 |#116
-|`type.base64-binary`, `type.hex-binary`
-|`builtin-follow-ups.adoc#binary`
+|—
+|Promoted to passing under #98 (`builtin-follow-ups.adoc#binary`)
 
 |#117
-|`type.uri`, `type.uri-reference`
-|`builtin-follow-ups.adoc#uri`
+|—
+|Promoted to passing under #98 (`builtin-follow-ups.adoc#uri`)
 
 |#118
-|`type.qname`
-|`builtin-follow-ups.adoc#qname`
+|—
+|Promoted to passing under #98 (`builtin-follow-ups.adoc#qname`)
 
 |#119
-|`type.email-address`
-|`builtin-follow-ups.adoc#email`
+|—
+|Promoted to passing under #98 (`builtin-follow-ups.adoc#email`)
 
 |#120
-|`type.ip-v4-address`, `type.ip-v6-address`
-|`builtin-follow-ups.adoc#ip`
+|—
+|Promoted to passing under #98 (`builtin-follow-ups.adoc#ip`)
 
 |#121
-|`type.uuid`
-|`builtin-follow-ups.adoc#uuid`
+|—
+|Promoted to passing under #98 (`builtin-follow-ups.adoc#uuid`)
 
 |#122
-|`type.id-refs`, `type.nm-tokens`
-|`builtin-follow-ups.adoc#identifier-lists`
+|—
+|Promoted to passing under #98 (`builtin-follow-ups.adoc#identifier-lists`)
 
 |#123
-|`type.token`, `type.metaschema-pattern`
-|`builtin-follow-ups.adoc#tokens`
+|—
+|Promoted to passing under #98 (`builtin-follow-ups.adoc#tokens`)
 
 |#124
 |`type.integer`, `type.positive-integer`, `type.non-negative-integer`,
@@ -413,8 +431,8 @@ not a parity-inventory feature.
 |`builtin-follow-ups.adoc#numeric`
 
 |#125
-|`type.boolean`, `type.hash`, `type.string`, `type.symbol`, `type.reference`,
-`type.hostname`
+|`type.boolean`, `type.hash`, `type.string`, `type.symbol`, `type.reference`
+(`type.hostname` promoted to passing under #98)
 |`builtin-follow-ups.adoc#scalar`
 
 |#126

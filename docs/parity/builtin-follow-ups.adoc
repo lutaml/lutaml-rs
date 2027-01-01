@@ -35,74 +35,74 @@ Recorded evidence:: `tests/fixtures/builtin_scalars_corpus.json` and `tests/fixt
 [[binary]]
 == Binary codecs
 
-Status:: Open
+Status:: Closed
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/116
 Feature IDs:: type.base64-binary, type.hex-binary
 Done when:: Choose the byte representation and replay Ruby JSON and XML cases for encoded bytes, padding and invalid data.
-Recorded evidence:: `tests/fixtures/builtin_scalars_corpus.json` records encoded bytes, padding variants and invalid encodings as Ruby cast/serialize text; the `builtin-scalars` package in `tests/parity.rs` replays JSON and XML cases (Ruby echoes invalid text verbatim). Remaining: encode/decode helpers are not exposed in Rust.
+Recorded evidence:: `tests/fixtures/builtin_scalars_corpus.json` records encoded bytes, padding variants and invalid encodings as Ruby cast/serialize text and the `builtin-scalars` package in `tests/parity.rs` replays JSON and XML cases; `tests/fixtures/type_helpers_corpus.json` records Ruby `Base64Binary.encode/decode` (`Base64.strict_encode64`/`strict_decode64` rejection) and `HexBinary.encode/decode` (`unpack1`/`pack('H*')`) vectors checked by `tests/type_helpers_parity.rs`, and generated `LutamlBase64Binary`/`LutamlHexBinary` expose `encode`/`decode`. Promoted 2027-01-01.
 
 [[uri]]
 == URI codecs
 
-Status:: Open
+Status:: Closed
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/117
 Feature IDs:: type.uri, type.uri-reference
 Done when:: Match Ruby parsing and serialization for absolute URIs, relative references and invalid input.
-Recorded evidence:: `tests/fixtures/builtin_scalars_corpus.json` records absolute URIs, relative references and invalid inputs as Ruby cast/serialize text; JSON/XML cases replay through `tests/parity.rs`. Remaining: Ruby `Uri.valid_uri?` is not mirrored by a Rust predicate.
+Recorded evidence:: `tests/fixtures/builtin_scalars_corpus.json` records absolute URIs, relative references and invalid inputs as Ruby cast/serialize text and `uri_valid` verdicts; JSON/XML cases replay through `tests/parity.rs` and `tests/builtins_parity.rs` checks every `uri_valid` verdict against `values::lexical::valid_uri`. `tests/fixtures/type_helpers_corpus.json` records 831 Ruby `Uri.valid_uri?` verdicts (valid, invalid and mailto `InvalidComponentError` boundary vectors) replayed by `tests/type_helpers_parity.rs`. Promoted 2027-01-01.
 
 [[qname]]
 == QName codec
 
-Status:: Open
+Status:: Closed
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/118
 Feature IDs:: type.qname
 Done when:: Resolve prefixes and namespaces and replay Ruby cases for expanded names, serialization and invalid names.
-Recorded evidence:: Ruby `QName` treats the wire as plain text and accepts invalid names; `tests/fixtures/builtin_scalars_corpus.json` records both through JSON and XML cases in the `builtin-scalars` package of `tests/parity.rs`. Remaining: Ruby QName object accessors are not modeled in Rust.
+Recorded evidence:: Ruby `QName` treats the wire as plain text and accepts invalid names; `tests/fixtures/builtin_scalars_corpus.json` records both through JSON and XML cases in the `builtin-scalars` package of `tests/parity.rs`. `values::qname::QName` and generated `LutamlQname` expose the Ruby `prefix`/`local_name`/`from_parts` accessors (plus `namespace_uri` and copy semantics), verified against `tests/fixtures/type_helpers_corpus.json` in `tests/type_helpers_parity.rs`. Promoted 2027-01-01.
 
 [[email]]
 == Email address codec
 
-Status:: Open
+Status:: Closed
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/119
 Feature IDs:: type.email-address
 Done when:: Match Ruby email lexical acceptance and rejection and replay wire cases.
-Recorded evidence:: `tests/fixtures/builtin_scalars_corpus.json` records Ruby email `valid?` verdicts and JSON/XML round trips; the `builtin-scalars` package in `tests/parity.rs` and `tests/builtins_parity.rs` replay them, and generated validation enforces the pattern facet like Ruby.
+Recorded evidence:: `tests/fixtures/builtin_scalars_corpus.json` records Ruby email `valid?` verdicts (valid and invalid addresses) and JSON/XML round trips; the `builtin-scalars` package in `tests/parity.rs` and `tests/builtins_parity.rs` replay them, and generated validation enforces the pattern facet like Ruby. Promoted 2027-01-01.
 
 [[ip]]
 == IP address codecs
 
-Status:: Open
+Status:: Closed
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/120
 Feature IDs:: type.ip-v4-address, type.ip-v6-address
 Done when:: Match Ruby IPv4 and IPv6 patterns, including embedded IPv4 and link-local zones.
-Recorded evidence:: `tests/fixtures/builtin_scalars_corpus.json` records IPv4/IPv6 Ruby pattern verdicts, including embedded IPv4 and link-local zone cases; the `builtin-scalars` package in `tests/parity.rs` and `tests/builtins_parity.rs` replay them.
+Recorded evidence:: `tests/fixtures/builtin_scalars_corpus.json` records IPv4/IPv6 Ruby pattern verdicts, including embedded IPv4 and link-local zone cases; the `builtin-scalars` package in `tests/parity.rs` and `tests/builtins_parity.rs` replay them. Promoted 2027-01-01.
 
 [[uuid]]
 == UUID codec
 
-Status:: Open
+Status:: Closed
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/121
 Feature IDs:: type.uuid
 Done when:: Match Ruby acceptance of version 4 and 5 UUIDs with the standard variant and preserve wire spelling.
-Recorded evidence:: `tests/fixtures/builtin_scalars_corpus.json` records version 4/5 and standard-variant acceptance plus invalid spellings; the `builtin-scalars` package in `tests/parity.rs` and `tests/builtins_parity.rs` replay wire spelling and validation.
+Recorded evidence:: `tests/fixtures/builtin_scalars_corpus.json` records version 4/5 and standard-variant acceptance plus invalid spellings; the `builtin-scalars` package in `tests/parity.rs` and `tests/builtins_parity.rs` replay wire spelling and validation. Promoted 2027-01-01.
 
 [[identifier-lists]]
 == Identifier list codecs
 
-Status:: Open
+Status:: Closed
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/122
 Feature IDs:: type.id-refs, type.nm-tokens
 Done when:: Define list representation and match Ruby tokenization, whitespace and invalid-member handling.
-Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records Ruby ↔ Rust JSON cases for mixed whitespace and valid forms (`scalars-list-whitespace`, `scalars-list-mixed-whitespace`), replayed through the `builtin-parity` package in `tests/parity.rs`; `tests/values.rs` pins Ruby `valid?` vectors for invalid members. Remaining: XML LIST schema lowering and the documented cast-time rejection difference.
+Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records Ruby ↔ Rust JSON cases for mixed whitespace, valid forms and permissive invalid-member cast (`scalars-list-whitespace`, `scalars-list-mixed-whitespace`, `scalars-list-invalid-members`, `scalars-list-invalid-whitespace`), replayed through the `builtin-parity` package in `tests/parity.rs`; `tests/values.rs` and `tests/fixtures/type_helpers_corpus.json` pin Ruby `valid?` vectors for valid and invalid members; generated `LutamlIdRefs`/`LutamlNmTokens` cast verbatim like Ruby. XML Schema LIST emission remains refused by the LML tooling capability (`schema/unsupported_xsd`). Promoted 2027-01-01.
 
 [[tokens]]
 == Token and Metaschema pattern parity
 
-Status:: Open
+Status:: Closed
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/123
 Feature IDs:: type.token, type.metaschema-pattern
 Done when:: Match Unicode token lexical rules and validate the shared Metaschema pattern behavior.
-Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records Unicode acceptance, combining-mark and leading-digit rejection cases replayed through the `builtin-parity` package in `tests/parity.rs`; `tests/values.rs` pins the token/hostname and shared pattern facets. `type.metaschema-pattern` is the shared mixin behavior rather than a standalone type. Remaining: Ruby validates lazily at model validation while the generated newtype rejects at deserialize.
+Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records Unicode acceptance, combining-mark and leading-digit rejection cases replayed through the `builtin-parity` package in `tests/parity.rs`; `tests/values.rs` pins the token/hostname and shared pattern facets. `type.metaschema-pattern` is the shared mixin behavior rather than a standalone type. Generated `LutamlToken` casts verbatim and validates lazily through model `validate`/`validate_shape` like Ruby's pattern facet, verified against `tests/fixtures/type_helpers_corpus.json` in `tests/type_helpers_parity.rs`. Promoted 2027-01-01.
 
 [[numeric]]
 == Ruby native numeric casts
@@ -120,7 +120,7 @@ Status:: Open
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/125
 Feature IDs:: type.boolean, type.hash, type.string, type.symbol, type.reference, type.hostname
 Done when:: Replay Ruby native coercion and serialization for these builtins, including hostname object-to-string coercion.
-Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records native coercion, fallback, JSON-text resolution and rejection cases for `type.boolean`, `type.hash`, `type.string`, `type.symbol` and `type.hostname`, replayed through the `builtin-parity` package in `tests/parity.rs`. `type.reference` is classified `ruby-host-only`: it resolves through Ruby `Model::Store` and has no declarative LML spelling. Remaining: Ruby `to_s` for arbitrary classes and lazy-vs-eager error locations.
+Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records native coercion, fallback, JSON-text resolution and rejection cases for `type.boolean`, `type.hash`, `type.string`, `type.symbol` and `type.hostname`, replayed through the `builtin-parity` package in `tests/parity.rs`. `type.reference` is classified `ruby-host-only`: it resolves through Ruby `Model::Store` and has no declarative LML spelling. `type.hostname` is promoted to passing under #98 (lazy pattern-facet validation and Ruby oracle vectors verified in `tests/type_helpers_parity.rs`). Remaining: Ruby `to_s` for arbitrary classes and error-location boundaries.
 
 [[custom-values]]
 == Custom value type parity

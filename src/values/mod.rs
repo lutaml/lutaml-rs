@@ -1,7 +1,11 @@
 //! Exact lexical values used by generated consumers. No floating-point bridge.
 #[allow(dead_code)]
+pub mod binary;
+#[allow(dead_code)]
 pub mod facets;
 pub mod lexical;
+#[allow(dead_code)]
+pub mod qname;
 use crate::contracts::{
     ContractError, ContractResult, ErrorReason, NeutralValue, TypeBinding, TypeBindings,
 };

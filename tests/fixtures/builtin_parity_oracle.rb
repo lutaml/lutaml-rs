@@ -174,6 +174,10 @@ cases << case_for("scalars-list-whitespace", SCALAR_MODEL, SCALARS, SCALAR_ATTRS
   '{"ids":"a1\tb2","nmtokens":"en-US   de-DE"}', %w[type.id-refs type.nm-tokens])
 cases << case_for("scalars-list-mixed-whitespace", SCALAR_MODEL, SCALARS, SCALAR_ATTRS,
   '{"ids":"a1  b2\tc3\nd4","nmtokens":"a.b:c-d  x_1"}', %w[type.id-refs type.nm-tokens])
+cases << case_for("scalars-list-invalid-members", SCALAR_MODEL, SCALARS, SCALAR_ATTRS,
+  '{"ids":"1a","nmtokens":"a,b"}', %w[type.id-refs type.nm-tokens])
+cases << case_for("scalars-list-invalid-whitespace", SCALAR_MODEL, SCALARS, SCALAR_ATTRS,
+  '{"ids":" a1","nmtokens":"a1 "}', %w[type.id-refs type.nm-tokens])
 cases << case_for("numeric-native-integer-casts", SCALAR_MODEL, SCALARS, SCALAR_ATTRS,
   '{"whole":"0123","positive":" 42 ","nonneg":"1.9"}',
   %w[type.integer type.positive-integer type.non-negative-integer])

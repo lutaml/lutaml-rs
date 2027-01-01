@@ -313,6 +313,68 @@
       "expected_error": null
     },
     {
+      "id": "scalars-list-invalid-members",
+      "model_id": "BuiltinParity::Scalars@default",
+      "feature_ids": [
+        "type.id-refs",
+        "type.nm-tokens"
+      ],
+      "feature_id": "type.id-refs",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"ids\":\"1a\",\"nmtokens\":\"a,b\"}",
+      "expected_data": {
+        "text": null,
+        "flag": null,
+        "whole": null,
+        "positive": null,
+        "nonneg": null,
+        "decimal": null,
+        "ratio": null,
+        "symbol": null,
+        "host": null,
+        "token": null,
+        "ids": "1a",
+        "nmtokens": "a,b",
+        "payload": null
+      },
+      "expected_output": "{\"ids\":\"1a\",\"nmtokens\":\"a,b\"}",
+      "expected_error": null
+    },
+    {
+      "id": "scalars-list-invalid-whitespace",
+      "model_id": "BuiltinParity::Scalars@default",
+      "feature_ids": [
+        "type.id-refs",
+        "type.nm-tokens"
+      ],
+      "feature_id": "type.id-refs",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"ids\":\" a1\",\"nmtokens\":\"a1 \"}",
+      "expected_data": {
+        "text": null,
+        "flag": null,
+        "whole": null,
+        "positive": null,
+        "nonneg": null,
+        "decimal": null,
+        "ratio": null,
+        "symbol": null,
+        "host": null,
+        "token": null,
+        "ids": " a1",
+        "nmtokens": "a1 ",
+        "payload": null
+      },
+      "expected_output": "{\"ids\":\" a1\",\"nmtokens\":\"a1 \"}",
+      "expected_error": null
+    },
+    {
       "id": "numeric-native-integer-casts",
       "model_id": "BuiltinParity::Scalars@default",
       "feature_ids": [
