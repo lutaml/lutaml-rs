@@ -1104,8 +1104,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/136"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/136"
-    scope: "Generated required/type/cardinality/enum/choice validation exists and generated XML codecs enforce sequence positional order (IncorrectSequenceError messages and nested choice bounds); Ruby validation behavior beyond the replay corpus (custom validations blocks, plan-graph sequence validation) remains uncovered."
-    rust_evidence: ["src/generator/mod.rs", "src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "tests/generator.rs", "tests/sequence_parity.rs", "tests/validation_framework.rs"]
+    scope: "Generated required/type/cardinality/enum/choice validation exists, generated XML codecs enforce sequence positional order (IncorrectSequenceError messages and nested choice bounds), and Layer-1/Layer-2 effective facet validation is enforced by generated models; the Ruby-derived validation-parity corpus records valid, invalid and boundary cases, exact restriction error classes/messages, and declaration configuration guards. Ruby validation behavior beyond the replay corpus remains uncovered: executable `validations` DSL blocks/custom validation methods, plan-graph sequence validation, error aggregation across attributes/nested models (Ruby Validation#validate collects every error while generated validators are fail-fast), and model-level error classes."
+    rust_evidence: ["src/generator/mod.rs", "src/xml/moxml_binding.rs", "src/xml/reader_emitter.rs", "tests/generator.rs", "tests/sequence_parity.rs", "tests/validation_framework.rs", "src/values/facets.rs", "src/values/declaration_facets.rs", "src/lml/validate/graph.rs", "tests/validation_parity.rs", "tests/support/parity_validation.rs", "tests/fixtures/validation_parity/cases.json", "tests/fixtures/validation_parity/generate.rb"]
 
   - id: "validation-framework"
     area: "validation"
@@ -1113,8 +1113,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/136"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/136"
-    scope: "Portable lutaml_rs::validation ports Issue, LayerResult, Report, RemediationResult, Context, Registry, YAML Profile load/import/cycle resolution, Rule and Remediation traits, and validate/strict error aggregation; wire shapes match Ruby baseline JSON. Ruby subclass file auto-discovery is host-only; the LML document member validation_framework refuses with model.validation-framework."
-    rust_evidence: ["src/validation.rs", "tests/validation_framework.rs", "tests/fixtures/validation_framework/expected.json"]
+    scope: "Portable lutaml_rs::validation ports Issue, LayerResult, Report, RemediationResult, Context, Registry, YAML Profile load/import/cycle resolution, Rule and Remediation traits with Ruby's issue override keywords (severity/code/location/line/suggestion), and validate/strict error aggregation including strict `[code] message` newline joining; wire shapes match Ruby baseline JSON and tests/validation_framework.rs covers defaults, overrides, registry lookup/reset, profile imports/cycles and strict aggregation. Ruby subclass file auto-discovery (Registry.auto_discover) is an explicit named ValidationFrameworkError::HostOnly boundary; the LML document member validation_framework refuses with model.validation-framework. Remaining Ruby host boundaries: rule/remediation subclasses defined in Ruby files and Ruby error class identity (ValidationError#include?)."
+    rust_evidence: [src/validation.rs, tests/validation_framework.rs, tests/fixtures/validation_framework/expected.json, src/values/facets.rs, src/values/declaration_facets.rs, src/lml/validate/graph.rs, src/generator/mod.rs, tests/validation_parity.rs, tests/support/parity_validation.rs, tests/fixtures/validation_parity/cases.json, tests/fixtures/validation_parity/generate.rb]
 
   - id: "register"
     area: "resolution"
@@ -1242,8 +1242,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#string-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/127"
-    scope: "Loader rejects exact length outside min/max length; generated named values enforce character length at validate_shape. Recorded Ruby ↔ Rust c3 cases cover valid exact length and LengthError rejection. Ruby Layer-1 attribute length options have no LML declaration and remain host-side."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Loader validates exact length against merged min/max_length; generated named values and merged Layer-1 attribute facets enforce exact character length at validate_shape (exact length is checked before min/max like Ruby). Ruby-derived validation-parity cases record valid exact length, merged exact+min_length rejection, the exact Ruby LengthError class/message and declaration length-outside-min refusal. Ruby Layer-1 has no exact length option; a declaration carrying both length and min_length is checked by interval consistency instead of Ruby Type DSL's cannot-be-combined rule."
+    rust_evidence: [src/contracts.rs, src/values/lexical.rs, src/values/facets.rs, src/values/declaration_facets.rs, src/codecs/mod.rs, src/generator/mod.rs, src/generator/named_values.rs, src/generator/builtin_scalars.rs.txt, src/lml/validate/defaults.rs, src/portable/mod.rs, tests/values.rs, tests/parity.rs, tests/support/parity_builtins.rs, tests/fixtures/builtin_parity_bundle.json, tests/fixtures/builtin_parity_corpus.json, tests/fixtures/builtin_parity_oracle.rb, src/lml/validate/graph.rs, tests/validation_parity.rs, tests/support/parity_validation.rs, tests/fixtures/validation_parity/cases.json, tests/fixtures/validation_parity/generate.rb]
 
   - id: "restriction.min-length"
     area: "validation"
@@ -1251,8 +1251,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#string-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/127"
-    scope: "Loader checks min_length/max_length and exact-length consistency; generated named values enforce min_length at validate_shape. Recorded Ruby ↔ Rust c3 cases cover valid length and MinLengthError rejection. Ruby Layer-1 attribute min_length options have no LML declaration and remain host-side."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Loader checks min_length/max_length and exact-length consistency; Layer-1 attribute facets (`min_length`, `max_length`) merge conjunctively with Layer-2 named value facets (tightest bound); generated validators enforce character length per value and collection element. Ruby-derived validation-parity cases record Layer-1 valid/invalid boundaries, cross-layer merge, declaration negative/non-integer/min>max guards and exact Ruby MinLengthError class/message. Remaining boundary: portable attribute facets cannot be combined with attribute `values` or trusted-bound custom types (named declaration refusal)."
+    rust_evidence: [src/contracts.rs, src/values/lexical.rs, src/values/facets.rs, src/values/declaration_facets.rs, src/codecs/mod.rs, src/generator/mod.rs, src/generator/named_values.rs, src/generator/builtin_scalars.rs.txt, src/lml/validate/defaults.rs, src/portable/mod.rs, tests/values.rs, tests/parity.rs, tests/support/parity_builtins.rs, tests/fixtures/builtin_parity_bundle.json, tests/fixtures/builtin_parity_corpus.json, tests/fixtures/builtin_parity_oracle.rb, src/lml/validate/graph.rs, tests/validation_parity.rs, tests/support/parity_validation.rs, tests/fixtures/validation_parity/cases.json, tests/fixtures/validation_parity/generate.rb]
 
   - id: "restriction.max-length"
     area: "validation"
@@ -1260,8 +1260,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#string-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/127"
-    scope: "Loader checks min_length/max_length and exact-length consistency; generated named values enforce max_length at validate_shape. Recorded Ruby ↔ Rust c3 cases cover valid length and MaxLengthError rejection. Ruby Layer-1 attribute max_length options have no LML declaration and remain host-side."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Loader checks min_length/max_length and exact-length consistency; Layer-1 attribute facets (`min_length`, `max_length`) merge conjunctively with Layer-2 named value facets (tightest bound); generated validators enforce character length per value and collection element. Ruby-derived validation-parity cases record Layer-1 valid/invalid boundaries, cross-layer merge, declaration negative/non-integer/min>max guards and exact Ruby MaxLengthError class/message. Remaining boundary: portable attribute facets cannot be combined with attribute `values` or trusted-bound custom types (named declaration refusal)."
+    rust_evidence: [src/contracts.rs, src/values/lexical.rs, src/values/facets.rs, src/values/declaration_facets.rs, src/codecs/mod.rs, src/generator/mod.rs, src/generator/named_values.rs, src/generator/builtin_scalars.rs.txt, src/lml/validate/defaults.rs, src/portable/mod.rs, tests/values.rs, tests/parity.rs, tests/support/parity_builtins.rs, tests/fixtures/builtin_parity_bundle.json, tests/fixtures/builtin_parity_corpus.json, tests/fixtures/builtin_parity_oracle.rb, src/lml/validate/graph.rs, tests/validation_parity.rs, tests/support/parity_validation.rs, tests/fixtures/validation_parity/cases.json, tests/fixtures/validation_parity/generate.rb]
 
   - id: "restriction.pattern"
     area: "validation"
@@ -1269,8 +1269,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#string-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/127"
-    scope: "Loader validates pattern metadata and generated named values enforce anchored full-match patterns at validate_shape through the shared values::facets runtime; recorded c3 cases compare Ruby PatternNotMatchedError rejections mapped to invalid_document. The supported pattern language is the Rust regex subset (declarations whose patterns do not compile are refused); Ruby Onigmo-only constructs and Layer-1 attribute pattern options are not portable."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Loader validates pattern metadata and generated validators enforce patterns with Ruby Regexp#match? semantics through values::facets: unanchored runtime matching, line-boundary ^/$, ASCII Perl classes (\\d \\w \\s), Unicode POSIX brackets, \\h/\\H, \\A/\\z/\\Z, Ruby inline options ((?m) dot-all) and named groups; declaration default checks keep Ruby ValueDeclarations' anchored full-match. Ruby-derived validation-parity corpus records Ruby match? verdicts over the supported subset and validates PatternNotMatchedError class/messages. Remaining: Ruby Onigmo-only constructs (lookaround, backreferences, atomic groups, possessive quantifiers, \\R/\\X/\\K/\\G, absent operator, conditionals) are refused at declaration with a named PatternRefusal instead of executed; Layer-1 attribute pattern facets are limited to :string type as in Ruby (string-derived classes use Layer-2 pattern facets) and cannot combine with attribute values or trusted-bound custom types."
+    rust_evidence: [src/contracts.rs, src/values/lexical.rs, src/values/facets.rs, src/values/declaration_facets.rs, src/codecs/mod.rs, src/generator/mod.rs, src/generator/named_values.rs, src/generator/builtin_scalars.rs.txt, src/lml/validate/defaults.rs, src/portable/mod.rs, tests/values.rs, tests/parity.rs, tests/support/parity_builtins.rs, tests/fixtures/builtin_parity_bundle.json, tests/fixtures/builtin_parity_corpus.json, tests/fixtures/builtin_parity_oracle.rb, src/lml/validate/graph.rs, tests/validation_parity.rs, tests/support/parity_validation.rs, tests/fixtures/validation_parity/cases.json, tests/fixtures/validation_parity/generate.rb]
 
   - id: "restriction.min-inclusive"
     area: "validation"
@@ -1278,8 +1278,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#ordered-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/128"
-    scope: "Loader validates decimal and temporal bound strings plus empty-interval rejection; generated named values enforce exact rational decimal bounds and chronological temporal instants at validate_shape, with c3 cases for inclusive boundary acceptance/rejection on numeric and temporal bases and Ruby Min/Max errors mapped to invalid_document. Layer-1 attribute min/max options, float-bound corpus cases and date_with_timezone/time format variants are not separately recorded; unsupported bases require a trusted binding."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Loader validates decimal and temporal bound strings plus empty-interval rejection; Layer-1 attribute facets (`min`/`max`/signed) merge conjunctively with Layer-2 bounds (same-side inclusive/exclusive consolidation to the tighter bound, matching Ruby). Generated validators enforce exact rational decimal bounds, binary f64 float bounds (Ruby Float#>=), and chronological temporal instants across offsets for date, date_with_timezone, date_time, date_time_with_timezone and time bases. Ruby-derived validation-parity cases record inclusive boundary acceptance/rejection, cross-layer consolidation, float binary-equality edge, declaration guards and exact Ruby Min/MaxInclusiveError messages. Remaining: Ruby Date.parse/Time.parse non-canonical bound grammar (tracked by type.date #113) and non-finite typed float bounds (Infinity/NaN) are not portable; Rational is absent in Ruby."
+    rust_evidence: [src/contracts.rs, src/values/lexical.rs, src/values/facets.rs, src/values/declaration_facets.rs, src/codecs/mod.rs, src/generator/mod.rs, src/generator/named_values.rs, src/generator/builtin_scalars.rs.txt, src/lml/validate/defaults.rs, src/portable/mod.rs, tests/values.rs, tests/parity.rs, tests/support/parity_builtins.rs, tests/fixtures/builtin_parity_bundle.json, tests/fixtures/builtin_parity_corpus.json, tests/fixtures/builtin_parity_oracle.rb, src/lml/validate/graph.rs, tests/validation_parity.rs, tests/support/parity_validation.rs, tests/fixtures/validation_parity/cases.json, tests/fixtures/validation_parity/generate.rb]
 
   - id: "restriction.max-inclusive"
     area: "validation"
@@ -1287,8 +1287,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#ordered-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/128"
-    scope: "Loader validates decimal and temporal bound strings plus empty-interval rejection; generated named values enforce exact rational decimal bounds and chronological temporal instants at validate_shape, with c3 cases for inclusive boundary acceptance/rejection on numeric and temporal bases and Ruby Min/Max errors mapped to invalid_document. Layer-1 attribute min/max options, float-bound corpus cases and date_with_timezone/time format variants are not separately recorded; unsupported bases require a trusted binding."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Loader validates decimal and temporal bound strings plus empty-interval rejection; Layer-1 attribute facets (`min`/`max`/signed) merge conjunctively with Layer-2 bounds (same-side inclusive/exclusive consolidation to the tighter bound, matching Ruby). Generated validators enforce exact rational decimal bounds, binary f64 float bounds (Ruby Float#>=), and chronological temporal instants across offsets for date, date_with_timezone, date_time, date_time_with_timezone and time bases. Ruby-derived validation-parity cases record inclusive boundary acceptance/rejection, cross-layer consolidation, float binary-equality edge, declaration guards and exact Ruby Min/MaxInclusiveError messages. Remaining: Ruby Date.parse/Time.parse non-canonical bound grammar (tracked by type.date #113) and non-finite typed float bounds (Infinity/NaN) are not portable; Rational is absent in Ruby."
+    rust_evidence: [src/contracts.rs, src/values/lexical.rs, src/values/facets.rs, src/values/declaration_facets.rs, src/codecs/mod.rs, src/generator/mod.rs, src/generator/named_values.rs, src/generator/builtin_scalars.rs.txt, src/lml/validate/defaults.rs, src/portable/mod.rs, tests/values.rs, tests/parity.rs, tests/support/parity_builtins.rs, tests/fixtures/builtin_parity_bundle.json, tests/fixtures/builtin_parity_corpus.json, tests/fixtures/builtin_parity_oracle.rb, src/lml/validate/graph.rs, tests/validation_parity.rs, tests/support/parity_validation.rs, tests/fixtures/validation_parity/cases.json, tests/fixtures/validation_parity/generate.rb]
 
   - id: "restriction.min-exclusive"
     area: "validation"
@@ -1296,8 +1296,8 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#ordered-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/128"
-    scope: "Loader validates decimal and temporal bound strings plus empty-interval rejection; generated named values enforce exact rational decimal bounds and chronological temporal instants at validate_shape, with c3 cases for exclusive boundary rejection on numeric and temporal bases and Ruby MinExclusiveError mapped to invalid_document. Layer-1 attribute min/max options, float-bound corpus cases and date_with_timezone/time format variants are not separately recorded; unsupported bases require a trusted binding."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Loader validates decimal and temporal bound strings plus empty-interval rejection; Layer-1 attribute facets (`min`/`max`/signed) merge conjunctively with Layer-2 bounds (same-side inclusive/exclusive consolidation to the tighter bound, matching Ruby). Generated validators enforce exact rational decimal bounds, binary f64 float bounds (Ruby Float#>), and chronological temporal instants across offsets for date, date_with_timezone, date_time, date_time_with_timezone and time bases. Ruby-derived validation-parity cases record exclusive boundary rejection, cross-layer consolidation, declaration guards including time_without_date refusal and exact Ruby Min/MaxExclusiveError messages. Remaining: Ruby Date.parse/Time.parse non-canonical bound grammar (tracked by type.date #113) and non-finite typed float bounds (Infinity/NaN) are not portable; Rational is absent in Ruby."
+    rust_evidence: [src/contracts.rs, src/values/lexical.rs, src/values/facets.rs, src/values/declaration_facets.rs, src/codecs/mod.rs, src/generator/mod.rs, src/generator/named_values.rs, src/generator/builtin_scalars.rs.txt, src/lml/validate/defaults.rs, src/portable/mod.rs, tests/values.rs, tests/parity.rs, tests/support/parity_builtins.rs, tests/fixtures/builtin_parity_bundle.json, tests/fixtures/builtin_parity_corpus.json, tests/fixtures/builtin_parity_oracle.rb, src/lml/validate/graph.rs, tests/validation_parity.rs, tests/support/parity_validation.rs, tests/fixtures/validation_parity/cases.json, tests/fixtures/validation_parity/generate.rb]
 
   - id: "restriction.max-exclusive"
     area: "validation"
@@ -1305,35 +1305,83 @@ features:
     status: "partial"
     open_task: "builtin-follow-ups.adoc#ordered-facets"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/128"
-    scope: "Loader validates decimal and temporal bound strings plus empty-interval rejection; generated named values enforce exact rational decimal bounds and chronological temporal instants at validate_shape, with c3 cases for exclusive boundary rejection on numeric and temporal bases and Ruby MaxExclusiveError mapped to invalid_document. Layer-1 attribute min/max options, float-bound corpus cases and date_with_timezone/time format variants are not separately recorded; unsupported bases require a trusted binding."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    scope: "Loader validates decimal and temporal bound strings plus empty-interval rejection; Layer-1 attribute facets (`min`/`max`/`signed`) merge conjunctively with Layer-2 bounds (same-side inclusive/exclusive consolidation to the tighter bound, matching Ruby). Generated validators enforce exact rational decimal bounds, binary f64 float bounds (Ruby Float#<), and chronological temporal instants across offsets for date, date_with_timezone, date_time, date_time_with_timezone and time bases. Ruby-derived validation-parity cases record exclusive boundary rejection, cross-layer consolidation, declaration guards including time_without_date refusal and exact Ruby Min/MaxExclusiveError messages. Remaining: Ruby Date.parse/Time.parse non-canonical bound grammar (tracked by type.date #113) and non-finite typed float bounds (Infinity/NaN) are not portable; Rational is absent in Ruby."
+    rust_evidence: [src/contracts.rs, src/values/lexical.rs, src/values/facets.rs, src/values/declaration_facets.rs, src/codecs/mod.rs, src/generator/mod.rs, src/generator/named_values.rs, src/generator/builtin_scalars.rs.txt, src/lml/validate/defaults.rs, src/portable/mod.rs, tests/values.rs, tests/parity.rs, tests/support/parity_builtins.rs, tests/fixtures/builtin_parity_bundle.json, tests/fixtures/builtin_parity_corpus.json, tests/fixtures/builtin_parity_oracle.rb, src/lml/validate/graph.rs, tests/validation_parity.rs, tests/support/parity_validation.rs, tests/fixtures/validation_parity/cases.json, tests/fixtures/validation_parity/generate.rb]
 
   - id: "restriction.total-digits"
     area: "validation"
     ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#digit-facets"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/129"
-    scope: "Runtime digit counting follows Ruby RestrictionValidation#digit_counts (significant digits; zero is [0,0]; leading/trailing zeros ignored) and generated named values enforce total_digits at validate_shape; loader and runtime reject a zero total_digits limit. Recorded c3 cases cover boundary acceptance, zero value and TotalDigitsError rejection. Ruby Layer-1 digit options and float bases (excluded by Ruby) remain host/unsupported."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Runtime digit counting follows Ruby RestrictionValidation#digit_counts (significant digits, trailing fraction zeros dropped, zero is [0,0]); loader and runtime reject a zero total_digits limit; generated named values enforce total_digits at validate_shape for integer and decimal bases (float excluded like Ruby's digit_type? guard). Ruby-derived validation-parity cases record integer/decimal total-digit acceptance/rejection, zero-value semantics, the TotalDigitsError exact message and declaration guards for float/integer bases. Portable attribute facets also accept digit keys as an extension (Ruby exposes digit facets only on Type subclasses); rational is absent in Ruby."
+    rust_evidence: [src/contracts.rs, src/values/lexical.rs, src/values/facets.rs, src/values/declaration_facets.rs, src/codecs/mod.rs, src/generator/mod.rs, src/generator/named_values.rs, src/generator/builtin_scalars.rs.txt, src/lml/validate/defaults.rs, src/portable/mod.rs, tests/values.rs, tests/parity.rs, tests/support/parity_builtins.rs, tests/fixtures/builtin_parity_bundle.json, tests/fixtures/builtin_parity_corpus.json, tests/fixtures/builtin_parity_oracle.rb, src/lml/validate/graph.rs, tests/validation_parity.rs, tests/support/parity_validation.rs, tests/fixtures/validation_parity/cases.json, tests/fixtures/validation_parity/generate.rb]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["validation-parity/layer2-whole-zero-valid", "validation-parity/layer2-whole-total-digits-invalid", "validation-parity/layer2-price-total-digits-invalid"]
+      fixtures: ["tests/fixtures/validation_parity/cases.json", "tests/fixtures/validation_parity/generate.rb"]
+      ruby_fixture: "spec/lutaml/model/type_digit_facet_spec.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/validation_parity.rs", "tests/support/parity_validation.rs", "tests/parity.rs", "tests/values.rs", "tests/lml.rs"]
+      test_cases:
+        - "tests/validation_parity.rs::bundle_generates_and_preserves_attribute_facets"
+        - "tests/validation_parity.rs::facet_error_cases_match_ruby_classes_and_messages"
+        - "tests/validation_parity.rs::declaration_cases_are_refused_at_their_location"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --test validation_parity"
+        - "cargo test --locked --test portable"
 
   - id: "restriction.fraction-digits"
     area: "validation"
     ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#digit-facets"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/129"
-    scope: "Runtime fraction_digits counts fraction digits after dropping trailing zeros; the loader checks fraction_digits against total_digits and generated named values enforce it at validate_shape. Recorded c3 cases cover valid fractional values and FractionDigitsError rejection. Ruby Layer-1 digit options and float bases (excluded by Ruby) are not portable."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Runtime fraction_digits counts fraction digits after dropping trailing zeros; loader rejects fraction_digits above total_digits; generated named values enforce it at validate_shape for integer/decimal bases. Ruby-derived validation-parity cases record valid fractional values, FractionDigitsError exact message, zero-total/digit declarations and declaration guards. Portable attribute facets also accept digit keys as an extension (Ruby exposes digit facets only on Type subclasses); rational is absent in Ruby."
+    rust_evidence: [src/contracts.rs, src/values/lexical.rs, src/values/facets.rs, src/values/declaration_facets.rs, src/codecs/mod.rs, src/generator/mod.rs, src/generator/named_values.rs, src/generator/builtin_scalars.rs.txt, src/lml/validate/defaults.rs, src/portable/mod.rs, tests/values.rs, tests/parity.rs, tests/support/parity_builtins.rs, tests/fixtures/builtin_parity_bundle.json, tests/fixtures/builtin_parity_corpus.json, tests/fixtures/builtin_parity_oracle.rb, src/lml/validate/graph.rs, tests/validation_parity.rs, tests/support/parity_validation.rs, tests/fixtures/validation_parity/cases.json, tests/fixtures/validation_parity/generate.rb]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["validation-parity/merged-price-min-valid", "validation-parity/layer2-price-fraction-digits-invalid"]
+      fixtures: ["tests/fixtures/validation_parity/cases.json", "tests/fixtures/validation_parity/generate.rb"]
+      ruby_fixture: "spec/lutaml/model/type_digit_facet_spec.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/validation_parity.rs", "tests/support/parity_validation.rs", "tests/parity.rs", "tests/values.rs", "tests/lml.rs"]
+      test_cases:
+        - "tests/validation_parity.rs::bundle_generates_and_preserves_attribute_facets"
+        - "tests/validation_parity.rs::facet_error_cases_match_ruby_classes_and_messages"
+        - "tests/validation_parity.rs::declaration_cases_are_refused_at_their_location"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --test validation_parity"
+        - "cargo test --locked --test portable"
 
   - id: "restriction.white-space"
     area: "validation"
     ruby_sources: ["lib/lutaml/model/restriction_validation.rb", "spec/lutaml/model/type_facet_restriction_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#string-facets"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/127"
-    scope: "Cast-time xs:whiteSpace normalization (preserve/replace/collapse) matching Ruby String.cast is implemented in values::facets and applied by generated named-value parse before validation; recorded Ruby ↔ Rust c3 cases cover collapse of mixed whitespace and serialized output. Layer-1 attribute white_space options are not declarable in LML; bound custom types own their cast."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Cast-time xs:whiteSpace normalization (preserve/replace/collapse) matching Ruby String.cast is implemented in values::facets and applied by generated named-value parse before validation; defaults must already be normalized; non-string bases and unknown modes refuse at declaration. Ruby-derived validation-parity cases cover preserve, replace and collapse output, pattern interaction, non-string/invalid-mode guards and serialized output. Attribute-level white_space declarations refuse because Ruby exposes white_space only on string-derived Type subclasses; trusted-bound custom types own their cast."
+    rust_evidence: [src/contracts.rs, src/values/lexical.rs, src/values/facets.rs, src/values/declaration_facets.rs, src/codecs/mod.rs, src/generator/mod.rs, src/generator/named_values.rs, src/generator/builtin_scalars.rs.txt, src/lml/validate/defaults.rs, src/portable/mod.rs, tests/values.rs, tests/parity.rs, tests/support/parity_builtins.rs, tests/fixtures/builtin_parity_bundle.json, tests/fixtures/builtin_parity_corpus.json, tests/fixtures/builtin_parity_oracle.rb, src/lml/validate/graph.rs, tests/validation_parity.rs, tests/support/parity_validation.rs, tests/fixtures/validation_parity/cases.json, tests/fixtures/validation_parity/generate.rb]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["validation-parity/layer2-spaced-collapse", "validation-parity/layer2-spaced-replace", "validation-parity/layer2-spaced-preserve"]
+      fixtures: ["tests/fixtures/validation_parity/cases.json", "tests/fixtures/validation_parity/generate.rb"]
+      ruby_fixture: "spec/lutaml/model/type_white_space_facet_spec.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/validation_parity.rs", "tests/support/parity_validation.rs", "tests/parity.rs", "tests/portable.rs", "tests/values.rs"]
+      test_cases:
+        - "tests/validation_parity.rs::bundle_generates_and_preserves_attribute_facets"
+        - "tests/validation_parity.rs::facet_error_cases_match_ruby_classes_and_messages"
+        - "tests/validation_parity.rs::declaration_cases_are_refused_at_their_location"
+        - "tests/parity.rs::replay_corpus"
+      commands:
+        - "cargo test --locked --features xml --test parity replay_corpus"
+        - "cargo test --locked --test validation_parity"
+        - "cargo test --locked --test portable"
 
   - id: "format.json"
     area: "formats"

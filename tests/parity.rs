@@ -12,6 +12,9 @@ mod parity_collections;
 #[path = "support/parity_rdf.rs"]
 mod parity_rdf;
 #[cfg(feature = "xml")]
+#[path = "support/parity_validation.rs"]
+mod parity_validation;
+#[cfg(feature = "xml")]
 #[allow(dead_code)]
 mod support;
 
@@ -521,11 +524,25 @@ fn replay_model(
             let field = member_identifier(key);
             // The Ruby neutral projection keeps floats as numbers; model serde uses strings.
             // Inspect the typed value without changing the serialized wire expectation.
-            if attr["type"]["kind"] == "builtin" && attr["type"]["name"] == "float" {
+            let builtin_float =
+                attr["type"]["kind"] == "builtin" && attr["type"]["name"] == "float";
+            let named_float = attr["type"]["kind"] == "value"
+                && attr["type"]["id"]
+                    .as_str()
+                    .and_then(|id| package.schema["value_types"][id]["base"].as_str())
+                    == Some("float");
+            if builtin_float || named_float {
                 let value = if attr["collection"] == false {
-                    "json!(v.get())"
+                    if builtin_float {
+                        "json!(v.get())".to_owned()
+                    } else {
+                        "json!(v.as_str().parse::<f64>().unwrap())".to_owned()
+                    }
+                } else if builtin_float {
+                    "json!(v.iter().map(|f| f.get()).collect::<Vec<_>>())".to_owned()
                 } else {
-                    "json!(v.iter().map(|f| f.get()).collect::<Vec<_>>())"
+                    "json!(v.iter().map(|f| f.as_str().parse::<f64>().unwrap()).collect::<Vec<_>>())"
+                        .to_owned()
                 };
                 capture += &format!("if let models::Presence::Value(v) = &m.{field} {{ data[{key:?}] = {value}; }}\n");
             }
@@ -750,6 +767,7 @@ fn replay_corpus() {
     let mut packages = packages();
     packages.extend(parity_builtins::packages(&feature_inventory()));
     packages.extend(parity_collections::packages(&feature_inventory()));
+    packages.extend(parity_validation::packages(&feature_inventory()));
     let mut results = Vec::new();
     let mut refusals = Vec::new();
     let mut serial = 0;
@@ -874,13 +892,13 @@ fn replay_corpus() {
             "collection/choice regression: {row}"
         );
     }
-    for row in report["cases"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|row| row["package"] == "builtin-parity")
-    {
-        assert_eq!(row["status"], "passing", "builtin parity regression: {row}");
+    for row in report["cases"].as_array().unwrap().iter().filter(|row| {
+        matches!(
+            row["package"].as_str(),
+            Some("builtin-parity" | "validation-parity")
+        )
+    }) {
+        assert_eq!(row["status"], "passing", "parity regression: {row}");
     }
     for row in report["cases"].as_array().unwrap().iter().filter(|row| {
         row["package"] == "temporal-scalars"

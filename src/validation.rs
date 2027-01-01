@@ -27,6 +27,8 @@ pub enum ValidationFrameworkError {
     NotImplemented(String),
     /// A profile could not be read or parsed.
     ProfileIo(String),
+    /// A Ruby-host-only mechanism was invoked from the portable runtime.
+    HostOnly(String),
 }
 
 impl fmt::Display for ValidationFrameworkError {
@@ -45,6 +47,7 @@ impl fmt::Display for ValidationFrameworkError {
             }
             Self::NotImplemented(detail) => f.write_str(detail),
             Self::ProfileIo(detail) => f.write_str(detail),
+            Self::HostOnly(detail) => f.write_str(detail),
         }
     }
 }
@@ -147,6 +150,18 @@ impl Issue {
 
     pub fn with_suggestion(mut self, suggestion: impl Into<String>) -> Self {
         self.suggestion = Some(suggestion.into());
+        self
+    }
+
+    /// Override the severity (Rule#issue `severity:` keyword).
+    pub fn with_severity(mut self, severity: impl Into<String>) -> Self {
+        self.severity = Some(severity.into());
+        self
+    }
+
+    /// Override the code (Rule#issue `code:` keyword).
+    pub fn with_code(mut self, code: impl Into<String>) -> Self {
+        self.code = Some(code.into());
         self
     }
 
@@ -473,6 +488,22 @@ pub trait Rule {
             suggestion: None,
         }
     }
+
+    /// Build an issue overriding severity and/or code, as Ruby's `issue`
+    /// helper accepts `severity:` and `code:` keywords.
+    /// `with_location`/`with_line`/`with_suggestion` supply the remaining
+    /// Ruby keywords.
+    fn issue_with(&self, message: &str, severity: Option<&str>, code: Option<&str>) -> Issue {
+        Issue {
+            severity: Some(severity.unwrap_or(self.severity()).to_owned()),
+            code: Some(code.unwrap_or_else(|| self.code().unwrap_or("")).to_owned())
+                .filter(|value| !value.is_empty()),
+            message: Some(message.to_owned()),
+            location: None,
+            line: None,
+            suggestion: None,
+        }
+    }
 }
 
 struct RuleEntry {
@@ -512,6 +543,20 @@ impl Registry {
             });
         }
         self
+    }
+
+    /// Ruby `Registry#auto_discover` loads and requires Ruby rule files
+    /// (`**/*_rule.rb`). The portable runtime has no Ruby file loader: rules
+    /// are Rust trait implementations registered directly.
+    pub fn auto_discover(
+        &mut self,
+        _directory: impl AsRef<std::path::Path>,
+    ) -> Result<(), ValidationFrameworkError> {
+        Err(ValidationFrameworkError::HostOnly(
+            "Registry.auto_discover requires Ruby rule files and is Ruby-host-only; \
+             register Rule implementations directly"
+                .to_owned(),
+        ))
     }
 
     pub fn all(&self) -> Vec<&dyn Rule> {

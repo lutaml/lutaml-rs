@@ -520,7 +520,7 @@
     "BuiltinParity::Slug@default": {
       "base": "string",
       "facets": {
-        "pattern": "[a-z]+",
+        "pattern": "\\A(?:[a-z]+)\\z",
         "min_length": 2,
         "max_length": 5
       }
@@ -536,13 +536,13 @@
       "facets": {
         "white_space": "collapse",
         "min_length": 1,
-        "pattern": "[a-z ]+"
+        "pattern": "\\A(?:[a-z ]+)\\z"
       }
     },
     "BuiltinParity::Status@default": {
       "base": "string",
       "facets": {
-        "pattern": "[a-z]+",
+        "pattern": "\\A(?:[a-z]+)\\z",
         "enumeration": [
           "active",
           "inactive",

@@ -64,6 +64,11 @@ fn rust_reads_ruby_portable_output() {
     )
     .unwrap();
     std::fs::write(
+        dir.join("src/values/declaration_facets.rs"),
+        include_str!("../src/values/declaration_facets.rs"),
+    )
+    .unwrap();
+    std::fs::write(
         dir.join("src/values/binary.rs"),
         include_str!("../src/values/binary.rs"),
     )

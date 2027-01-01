@@ -530,3 +530,95 @@ fn context_accumulates_errors_state_and_resets() {
     assert!(context.errors().is_empty());
     assert!(context.rule_state("R-001").is_empty());
 }
+
+struct OverrideRule;
+impl Rule for OverrideRule {
+    fn code(&self) -> Option<&str> {
+        Some("OVR-001")
+    }
+    fn check(&self, _context: &Context) -> Vec<Issue> {
+        vec![self
+            .issue_with("overridden", Some("info"), Some("OTHER"))
+            .with_location("file.xml")
+            .with_line(7)
+            .with_suggestion("Fix it")]
+    }
+}
+
+#[test]
+fn rule_issue_helper_overrides_match_ruby_keywords() {
+    let rule = OverrideRule;
+    let issues = rule.check(&Context::new());
+    assert_eq!(issues.len(), 1);
+    let issue = &issues[0];
+    assert_eq!(issue.severity.as_deref(), Some("info"));
+    assert_eq!(issue.code.as_deref(), Some("OTHER"));
+    assert_eq!(issue.message.as_deref(), Some("overridden"));
+    assert_eq!(issue.location.as_deref(), Some("file.xml"));
+    assert_eq!(issue.line, Some(7));
+    assert_eq!(issue.suggestion.as_deref(), Some("Fix it"));
+    assert!(!issue.is_error() && issue.is_info());
+
+    // The builder methods also override severity/code on a plain issue.
+    let direct = Issue::error(Some("A"), "msg")
+        .with_severity("warning")
+        .with_code("B");
+    assert_eq!(direct.severity.as_deref(), Some("warning"));
+    assert_eq!(direct.code.as_deref(), Some("B"));
+    assert!(direct.is_warning());
+}
+
+#[test]
+fn registry_auto_discover_is_a_named_host_only_boundary() {
+    let mut registry = new_registry();
+    let error = registry.auto_discover(std::env::temp_dir()).unwrap_err();
+    assert!(matches!(error, ValidationFrameworkError::HostOnly(_)));
+    assert!(error
+        .to_string()
+        .contains("Registry.auto_discover requires Ruby rule files"));
+    assert_eq!(registry.size(), 0);
+}
+
+#[test]
+fn strict_validation_aggregates_error_messages_in_rule_order() {
+    struct FirstError;
+    impl Rule for FirstError {
+        fn code(&self) -> Option<&str> {
+            Some("E-001")
+        }
+        fn check(&self, _context: &Context) -> Vec<Issue> {
+            vec![self.issue("first")]
+        }
+    }
+    struct WarningOnly;
+    impl Rule for WarningOnly {
+        fn code(&self) -> Option<&str> {
+            Some("W-001")
+        }
+        fn severity(&self) -> &str {
+            "warning"
+        }
+        fn check(&self, _context: &Context) -> Vec<Issue> {
+            vec![self.issue("warning only")]
+        }
+    }
+    struct SecondError;
+    impl Rule for SecondError {
+        fn code(&self) -> Option<&str> {
+            Some("E-002")
+        }
+        fn check(&self, _context: &Context) -> Vec<Issue> {
+            vec![self.issue("second")]
+        }
+    }
+    let mut registry = new_registry();
+    registry
+        .register_named("FirstError", FirstError)
+        .register_named("WarningOnly", WarningOnly)
+        .register_named("SecondError", SecondError);
+    let error = validate_strict(&mut Context::new(), &registry).unwrap_err();
+    assert_eq!(error.issues.len(), 2);
+    assert_eq!(error.issues[0].code.as_deref(), Some("E-001"));
+    assert_eq!(error.issues[1].code.as_deref(), Some("E-002"));
+    assert_eq!(error.message, "[E-001] first\n[E-002] second");
+}

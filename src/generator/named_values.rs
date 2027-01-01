@@ -57,6 +57,8 @@ pub(crate) struct ValueFacets {
     pub min_length: Option<u64>,
     pub max_length: Option<u64>,
     pub pattern: Option<String>,
+    /// Every accumulated pattern (Ruby facet patterns are conjunctive).
+    pub patterns: Vec<String>,
     pub min_inclusive: Option<String>,
     pub max_inclusive: Option<String>,
     pub min_exclusive: Option<String>,
@@ -87,14 +89,15 @@ fn facet_bound(value: &NeutralValue) -> Option<String> {
 }
 
 impl ValueFacets {
-    fn parse(raw: &BTreeMap<String, NeutralValue>) -> Option<Self> {
+    fn parse_result(raw: &BTreeMap<String, NeutralValue>) -> Result<Self, String> {
         let mut facets = ValueFacets::default();
         for (name, value) in raw {
             match name.as_str() {
                 "length" | "min_length" | "max_length" | "total_digits" | "fraction_digits" => {
-                    let count = facet_count(value)?;
+                    let count = facet_count(value)
+                        .ok_or_else(|| format!("facet {name} must be a nonnegative integer"))?;
                     if name == "total_digits" && count == 0 {
-                        return None;
+                        return Err("total_digits must be positive".into());
                     }
                     match name.as_str() {
                         "length" => facets.length = Some(count),
@@ -105,23 +108,27 @@ impl ValueFacets {
                     }
                 }
                 "pattern" => match value {
-                    NeutralValue::String(text)
-                        if !text.is_empty() && crate::values::facets::pattern_compiles(text) =>
-                    {
-                        facets.pattern = Some(text.clone())
+                    NeutralValue::String(text) if !text.is_empty() => {
+                        if let Some(refusal) = crate::values::facets::pattern_refusal(text) {
+                            return Err(format!("facet pattern is not portable: {refusal}"));
+                        }
+                        facets.pattern = Some(text.clone());
+                        facets.patterns.push(text.clone());
                     }
-                    _ => return None,
+                    _ => return Err("facet pattern must be a non-empty string".into()),
                 },
                 "white_space" => {
                     facets.white_space = Some(match value {
                         NeutralValue::String(text) if text == "preserve" => "preserve",
                         NeutralValue::String(text) if text == "replace" => "replace",
                         NeutralValue::String(text) if text == "collapse" => "collapse",
-                        _ => return None,
+                        _ => return Err("unknown white_space mode".into()),
                     })
                 }
                 "min_inclusive" | "max_inclusive" | "min_exclusive" | "max_exclusive" => {
-                    let text = facet_bound(value)?;
+                    let text = facet_bound(value).ok_or_else(|| {
+                        format!("facet {name} bound must be an integer or string")
+                    })?;
                     match name.as_str() {
                         "min_inclusive" => facets.min_inclusive = Some(text),
                         "max_inclusive" => facets.max_inclusive = Some(text),
@@ -131,17 +138,310 @@ impl ValueFacets {
                 }
                 "enumeration" => match value {
                     NeutralValue::Array(items) => facets.enumeration = Some(items.clone()),
-                    _ => return None,
+                    _ => return Err("facet enumeration must be an array".into()),
                 },
                 "source_binding_v1" => {
                     if *value != NeutralValue::Boolean(true) {
-                        return None;
+                        return Err("source binding marker must be true".into());
                     }
                 }
-                _ => return None,
+                other => return Err(format!("unknown facet {other}")),
             }
         }
-        Some(facets)
+        Ok(facets)
+    }
+
+    fn parse(raw: &BTreeMap<String, NeutralValue>) -> Option<Self> {
+        Self::parse_result(raw).ok()
+    }
+
+    /// Parse Layer-1 attribute facets. Ruby's `signed: false` lowers to
+    /// `min_inclusive: 0`; `signed` must be boolean and numeric bases only.
+    /// The Layer-1 `pattern` option is returned separately because Ruby
+    /// validates it before the restriction facet set.
+    pub(crate) fn parse_attribute(
+        raw: &BTreeMap<String, NeutralValue>,
+        base: &BuiltinType,
+    ) -> Result<(Self, Option<String>), String> {
+        let mut normalized = raw.clone();
+        for key in ["white_space", "enumeration", "source_binding_v1"] {
+            if normalized.contains_key(key) {
+                return Err(format!(
+                    "{key} is a named value type facet, not an attribute facet"
+                ));
+            }
+        }
+        let signed = match normalized.remove("signed") {
+            None => None,
+            Some(NeutralValue::Boolean(flag)) => Some(flag),
+            Some(_) => return Err("`signed` must be true or false".into()),
+        };
+        if let Some(flag) = signed {
+            if !is_numeric_family(base) {
+                return Err("`signed` is only allowed for numeric types".into());
+            }
+            if !flag {
+                let lower_than_zero = match normalized.get("min_inclusive") {
+                    None => true,
+                    Some(NeutralValue::String(text)) => {
+                        crate::values::facets::parse_decimal_extended(text)
+                            .zip(crate::values::facets::parse_decimal_extended("0"))
+                            .is_some_and(|(value, zero)| value < zero)
+                    }
+                    Some(NeutralValue::Signed(number)) => *number < 0,
+                    Some(NeutralValue::Unsigned(_)) => false,
+                    Some(_) => false,
+                };
+                if lower_than_zero {
+                    normalized.insert("min_inclusive".into(), NeutralValue::String("0".into()));
+                }
+            }
+        }
+        let mut facets = Self::parse_result(&normalized)?;
+        let attribute_pattern = facets.pattern.clone();
+        facets.pattern = None;
+        facets.patterns.clear();
+        Ok((facets, attribute_pattern))
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.length.is_none()
+            && self.min_length.is_none()
+            && self.max_length.is_none()
+            && self.pattern.is_none()
+            && self.patterns.is_empty()
+            && self.min_inclusive.is_none()
+            && self.max_inclusive.is_none()
+            && self.min_exclusive.is_none()
+            && self.max_exclusive.is_none()
+            && self.total_digits.is_none()
+            && self.fraction_digits.is_none()
+            && self.white_space.is_none()
+            && self.enumeration.is_none()
+    }
+
+    /// Check facet applicability against the declared base (Ruby
+    /// `RestrictionValidation#validate_restriction_configuration!`).
+    pub(crate) fn check_applicability(base: &BuiltinType, facets: &Self) -> Result<(), String> {
+        let ordered = facets.min_inclusive.is_some()
+            || facets.max_inclusive.is_some()
+            || facets.min_exclusive.is_some()
+            || facets.max_exclusive.is_some();
+        if ordered && !(is_numeric_family(base) || is_temporal_family(base)) {
+            return Err(
+                "`min`, `max`, `inclusive` and `exclusive` are only allowed for numeric types or temporal (date/time) types"
+                    .into(),
+            );
+        }
+        if (facets.length.is_some()
+            || facets.min_length.is_some()
+            || facets.max_length.is_some()
+            || facets.pattern.is_some()
+            || !facets.patterns.is_empty()
+            || facets.white_space.is_some())
+            && !is_string_family(base)
+        {
+            return Err(
+                "length, pattern and white_space facets are only allowed for string types".into(),
+            );
+        }
+        if (facets.total_digits.is_some() || facets.fraction_digits.is_some())
+            && !(base.is_integer() || matches!(base, BuiltinType::Decimal | BuiltinType::Rational))
+        {
+            return Err(
+                "`total_digits` and `fraction_digits` are only allowed for integer and decimal types"
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+
+    /// Conjunctive merge of two facet layers (`self` = Layer-1 attribute
+    /// facets, `other` = Layer-2 named value facets) using Ruby's
+    /// `Type::Value.tighter_facet` rules.
+    pub(crate) fn merge_with(&self, other: &Self, base: &BuiltinType) -> Result<Self, String> {
+        let mut out = self.clone();
+        if let (Some(a), Some(b)) = (self.length, other.length) {
+            if a != b {
+                return Err(format!("conflicting `length` facets: {a} and {b}"));
+            }
+        }
+        out.length = self.length.or(other.length);
+        out.min_length = merge_count(self.min_length, other.min_length, true);
+        out.max_length = merge_count(self.max_length, other.max_length, false);
+        out.total_digits = merge_count(self.total_digits, other.total_digits, false);
+        out.fraction_digits = merge_count(self.fraction_digits, other.fraction_digits, false);
+        out.white_space = match (self.white_space, other.white_space) {
+            (Some(a), Some(b)) => Some(match (a, b) {
+                ("preserve", _) => b,
+                (_, "preserve") => a,
+                ("replace", _) => b,
+                (_, "replace") => a,
+                _ => "collapse",
+            }),
+            (a, b) => a.or(b),
+        };
+        out.patterns = self
+            .patterns
+            .iter()
+            .chain(other.patterns.iter())
+            .cloned()
+            .collect();
+        if out.patterns.is_empty() {
+            if let Some(pattern) = other.pattern.clone() {
+                out.patterns.push(pattern);
+            }
+        }
+        out.pattern = out.patterns.first().cloned();
+        out.min_inclusive = tighter_bound(
+            self.min_inclusive.as_deref(),
+            other.min_inclusive.as_deref(),
+            true,
+            base,
+        )?;
+        out.min_exclusive = tighter_bound(
+            self.min_exclusive.as_deref(),
+            other.min_exclusive.as_deref(),
+            true,
+            base,
+        )?;
+        out.max_inclusive = tighter_bound(
+            self.max_inclusive.as_deref(),
+            other.max_inclusive.as_deref(),
+            false,
+            base,
+        )?;
+        out.max_exclusive = tighter_bound(
+            self.max_exclusive.as_deref(),
+            other.max_exclusive.as_deref(),
+            false,
+            base,
+        )?;
+        if let (Some(inclusive), Some(exclusive)) = (&out.min_inclusive, &out.min_exclusive) {
+            if compare_bounds(base, inclusive, exclusive)? == std::cmp::Ordering::Greater {
+                out.min_exclusive = None;
+            } else {
+                out.min_inclusive = None;
+            }
+        }
+        if let (Some(inclusive), Some(exclusive)) = (&out.max_inclusive, &out.max_exclusive) {
+            if compare_bounds(base, inclusive, exclusive)? == std::cmp::Ordering::Less {
+                out.max_exclusive = None;
+            } else {
+                out.max_inclusive = None;
+            }
+        }
+        out.enumeration = match (&self.enumeration, &other.enumeration) {
+            (Some(a), Some(b)) => {
+                let intersection: Vec<NeutralValue> =
+                    a.iter().filter(|item| b.contains(item)).cloned().collect();
+                if intersection.is_empty() {
+                    return Err("enumeration allows no values".into());
+                }
+                Some(intersection)
+            }
+            (Some(a), None) => Some(a.clone()),
+            (None, Some(b)) => Some(b.clone()),
+            (None, None) => None,
+        };
+        out.check_consistency(base)?;
+        Ok(out)
+    }
+
+    pub(crate) fn check_consistency(&self, base: &BuiltinType) -> Result<(), String> {
+        if let (Some(min), Some(max)) = (self.min_length, self.max_length) {
+            if min > max {
+                return Err(format!("min_length ({min}) exceeds max_length ({max})"));
+            }
+        }
+        if let (Some(fraction), Some(total)) = (self.fraction_digits, self.total_digits) {
+            if fraction > total {
+                return Err(format!(
+                    "fraction_digits ({fraction}) exceeds total_digits ({total})"
+                ));
+            }
+        }
+        if let Some(length) = self.length {
+            if self.min_length.is_some_and(|min| length < min)
+                || self.max_length.is_some_and(|max| length > max)
+            {
+                return Err(format!(
+                    "length ({length}) is outside [{:?}, {:?}]",
+                    self.min_length, self.max_length
+                ));
+            }
+        }
+        for (lower, lower_exclusive) in [
+            (self.min_inclusive.as_deref(), false),
+            (self.min_exclusive.as_deref(), true),
+        ] {
+            for (upper, upper_exclusive) in [
+                (self.max_inclusive.as_deref(), false),
+                (self.max_exclusive.as_deref(), true),
+            ] {
+                if let (Some(lo), Some(hi)) = (lower, upper) {
+                    let ordering = compare_bounds(base, lo, hi)?;
+                    if ordering == std::cmp::Ordering::Greater
+                        || (ordering == std::cmp::Ordering::Equal
+                            && (lower_exclusive || upper_exclusive))
+                    {
+                        return Err("ordered bounds define an empty interval".into());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn merge_count(left: Option<u64>, right: Option<u64>, minimum: bool) -> Option<u64> {
+    match (left, right) {
+        (Some(a), Some(b)) => Some(if minimum { a.max(b) } else { a.min(b) }),
+        (a, b) => a.or(b),
+    }
+}
+
+fn compare_bounds(
+    base: &BuiltinType,
+    left: &str,
+    right: &str,
+) -> Result<std::cmp::Ordering, String> {
+    if is_temporal_family(base) {
+        crate::values::facets::temporal_compare(left, right)
+            .ok_or_else(|| "temporal facet bound requires a date/time string".to_owned())
+    } else if *base == BuiltinType::Float {
+        let left = crate::values::facets::ruby_string_to_f(left);
+        let right = crate::values::facets::ruby_string_to_f(right);
+        Ok(left
+            .partial_cmp(&right)
+            .unwrap_or(std::cmp::Ordering::Equal))
+    } else {
+        let left = crate::values::facets::parse_decimal_extended(left)
+            .ok_or_else(|| format!("facet bound {left:?} is not a decimal number"))?;
+        let right = crate::values::facets::parse_decimal_extended(right)
+            .ok_or_else(|| format!("facet bound {right:?} is not a decimal number"))?;
+        Ok(left.cmp(&right))
+    }
+}
+
+fn tighter_bound(
+    left: Option<&str>,
+    right: Option<&str>,
+    minimum: bool,
+    base: &BuiltinType,
+) -> Result<Option<String>, String> {
+    match (left, right) {
+        (None, None) => Ok(None),
+        (Some(value), None) | (None, Some(value)) => Ok(Some(value.to_owned())),
+        (Some(a), Some(b)) => {
+            let ordering = compare_bounds(base, a, b)?;
+            let choose_left = if minimum {
+                ordering != std::cmp::Ordering::Less
+            } else {
+                ordering != std::cmp::Ordering::Greater
+            };
+            Ok(Some(if choose_left { a } else { b }.to_owned()))
+        }
     }
 }
 
@@ -351,38 +651,63 @@ pub(crate) fn realize_named_values(
 
 /// Build the runtime facet specification call expression for generated code.
 pub(crate) fn facet_spec_literal(value: &RealizedValue) -> String {
+    facet_spec_literal_for(&value.facets, value.enumeration.as_deref())
+}
+
+/// Build a `FacetSpec` literal from a facet set and optional enumeration
+/// literals. Additional patterns are emitted in the `patterns` slice.
+pub(crate) fn facet_spec_literal_for(
+    facets: &ValueFacets,
+    enumeration: Option<&[String]>,
+) -> String {
     let mut fields = Vec::new();
-    if let Some(count) = value.facets.length {
+    if let Some(count) = facets.length {
         fields.push(format!("length: Some({count}u64)"));
     }
-    if let Some(count) = value.facets.min_length {
+    if let Some(count) = facets.min_length {
         fields.push(format!("min_length: Some({count}u64)"));
     }
-    if let Some(count) = value.facets.max_length {
+    if let Some(count) = facets.max_length {
         fields.push(format!("max_length: Some({count}u64)"));
     }
-    if let Some(pattern) = &value.facets.pattern {
-        fields.push(format!("pattern: Some({})", quote(pattern)));
+    let patterns: &[String] = if facets.patterns.is_empty() {
+        match &facets.pattern {
+            Some(pattern) => std::slice::from_ref(pattern),
+            None => &[],
+        }
+    } else {
+        &facets.patterns
+    };
+    if let Some((first, rest)) = patterns.split_first() {
+        fields.push(format!("pattern: Some({})", quote(first)));
+        if !rest.is_empty() {
+            let literals = rest
+                .iter()
+                .map(|pattern| quote(pattern))
+                .collect::<Vec<_>>()
+                .join(", ");
+            fields.push(format!("patterns: &[{literals}]"));
+        }
     }
-    if let Some(bound) = &value.facets.min_inclusive {
+    if let Some(bound) = &facets.min_inclusive {
         fields.push(format!("min_inclusive: Some({})", quote(bound)));
     }
-    if let Some(bound) = &value.facets.max_inclusive {
+    if let Some(bound) = &facets.max_inclusive {
         fields.push(format!("max_inclusive: Some({})", quote(bound)));
     }
-    if let Some(bound) = &value.facets.min_exclusive {
+    if let Some(bound) = &facets.min_exclusive {
         fields.push(format!("min_exclusive: Some({})", quote(bound)));
     }
-    if let Some(bound) = &value.facets.max_exclusive {
+    if let Some(bound) = &facets.max_exclusive {
         fields.push(format!("max_exclusive: Some({})", quote(bound)));
     }
-    if let Some(count) = value.facets.total_digits {
+    if let Some(count) = facets.total_digits {
         fields.push(format!("total_digits: Some({count}u64)"));
     }
-    if let Some(count) = value.facets.fraction_digits {
+    if let Some(count) = facets.fraction_digits {
         fields.push(format!("fraction_digits: Some({count}u64)"));
     }
-    if let Some(values) = &value.enumeration {
+    if let Some(values) = enumeration {
         let literals = values
             .iter()
             .map(|literal| quote(literal))
@@ -414,9 +739,12 @@ pub(crate) fn attribute_realized<'a>(
     }
 }
 
-/// Validate a default or enum literal against a realized value's facets.
-pub(crate) fn literal_facet_problem(
-    value: &RealizedValue,
+/// Validate a declared default against a facet set using Ruby's declaration
+/// checks (anchored full-match patterns, exact digit counts).
+pub(crate) fn facets_literal_problem(
+    base: &BuiltinType,
+    facets: &ValueFacets,
+    enumeration: Option<&[String]>,
     literal: &NeutralValue,
 ) -> Option<String> {
     let text = match literal {
@@ -426,24 +754,46 @@ pub(crate) fn literal_facet_problem(
         NeutralValue::Boolean(flag) => flag.to_string(),
         _ => return Some("literal has no scalar text form".into()),
     };
-    let base = serde_json::to_value(&value.base)
+    let base_name = serde_json::to_value(base)
         .ok()
-        .and_then(|v| v.as_str().map(str::to_owned))?;
-    let mut facets = crate::values::facets::FacetSpec::default();
-    let enumeration: Option<Vec<&str>> = value
-        .enumeration
-        .as_ref()
-        .map(|values| values.iter().map(String::as_str).collect());
-    facets.length = value.facets.length;
-    facets.min_length = value.facets.min_length;
-    facets.max_length = value.facets.max_length;
-    facets.pattern = value.facets.pattern.as_deref();
-    facets.min_inclusive = value.facets.min_inclusive.as_deref();
-    facets.max_inclusive = value.facets.max_inclusive.as_deref();
-    facets.min_exclusive = value.facets.min_exclusive.as_deref();
-    facets.max_exclusive = value.facets.max_exclusive.as_deref();
-    facets.total_digits = value.facets.total_digits;
-    facets.fraction_digits = value.facets.fraction_digits;
-    facets.enumeration = enumeration.as_deref();
-    crate::values::facets::validate_literal_against_facets(&base, &text, &facets)
+        .and_then(|value| value.as_str().map(str::to_owned))?;
+    let mut spec = crate::values::facets::FacetSpec::default();
+    // For declaration checks Ruby wraps each pattern with `\A(?:...)\z`; the
+    // runtime matcher is unanchored, so the default check uses the anchored
+    // helper through validate_literal_against_facets.
+    let patterns: Vec<&str> = if facets.patterns.is_empty() {
+        facets.pattern.as_deref().into_iter().collect()
+    } else {
+        facets.patterns.iter().map(String::as_str).collect()
+    };
+    spec.length = facets.length;
+    spec.min_length = facets.min_length;
+    spec.max_length = facets.max_length;
+    if let Some((first, rest)) = patterns.split_first() {
+        spec.pattern = Some(first);
+        spec.patterns = rest;
+    }
+    spec.min_inclusive = facets.min_inclusive.as_deref();
+    spec.max_inclusive = facets.max_inclusive.as_deref();
+    spec.min_exclusive = facets.min_exclusive.as_deref();
+    spec.max_exclusive = facets.max_exclusive.as_deref();
+    spec.total_digits = facets.total_digits;
+    spec.fraction_digits = facets.fraction_digits;
+    let enumeration: Option<Vec<&str>> =
+        enumeration.map(|values| values.iter().map(String::as_str).collect());
+    spec.enumeration = enumeration.as_deref();
+    crate::values::facets::validate_literal_against_facets(&base_name, &text, &spec)
+}
+
+/// Validate a default or enum literal against a realized value's facets.
+pub(crate) fn literal_facet_problem(
+    value: &RealizedValue,
+    literal: &NeutralValue,
+) -> Option<String> {
+    facets_literal_problem(
+        &value.base,
+        &value.facets,
+        value.enumeration.as_deref(),
+        literal,
+    )
 }

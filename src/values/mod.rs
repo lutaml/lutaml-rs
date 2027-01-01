@@ -2,6 +2,8 @@
 #[allow(dead_code)]
 pub mod binary;
 #[allow(dead_code)]
+pub mod declaration_facets;
+#[allow(dead_code)]
 pub mod facets;
 pub mod lexical;
 #[allow(dead_code)]

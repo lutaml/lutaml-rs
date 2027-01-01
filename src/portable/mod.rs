@@ -43,6 +43,8 @@ use crate::lml::{self, Node, Snapshot};
 use crate::plan::PlanFormat;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub use crate::values::declaration_facets::{PortableFacets, WhiteSpace};
+
 /// The wire profile this importer consumes.
 pub const PORTABLE_PROFILE: &str = "portable-exact-json-v1";
 
@@ -394,556 +396,6 @@ pub struct VerifiedMaterialization {
     pub checksum: String,
 }
 
-// ---------------------------------------------------------------------------
-// Facets
-// ---------------------------------------------------------------------------
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WhiteSpace {
-    Preserve,
-    Replace,
-    Collapse,
-}
-
-/// Apply the XSD `whiteSpace` normalization Ruby's string cast applies:
-/// `replace` maps tab/newline/carriage-return to a space; `collapse` also
-/// squeezes runs of spaces and strips the edges.
-fn normalize_white_space(text: &str, mode: WhiteSpace) -> String {
-    let replaced: String = match mode {
-        WhiteSpace::Preserve => return text.to_owned(),
-        _ => text
-            .chars()
-            .map(|c| match c {
-                '\t' | '\n' | '\r' => ' ',
-                other => other,
-            })
-            .collect(),
-    };
-    match mode {
-        WhiteSpace::Replace => replaced,
-        WhiteSpace::Collapse => replaced
-            .split(' ')
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join(" "),
-        WhiteSpace::Preserve => text.to_owned(),
-    }
-}
-
-/// Parsed and validated facets of a named value type. The raw facet map is
-/// retained so projection is lossless.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PortableFacets {
-    pub raw: BTreeMap<String, NeutralValue>,
-    pub length: Option<u64>,
-    pub min_length: Option<u64>,
-    pub max_length: Option<u64>,
-    pub pattern: Option<String>,
-    pub min_inclusive: Option<String>,
-    pub max_inclusive: Option<String>,
-    pub min_exclusive: Option<String>,
-    pub max_exclusive: Option<String>,
-    pub total_digits: Option<u64>,
-    pub fraction_digits: Option<u64>,
-    pub white_space: Option<WhiteSpace>,
-    pub enumeration: Option<Vec<NeutralValue>>,
-}
-
-const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
-const COUNT_FACETS: &[&str] = &[
-    "length",
-    "min_length",
-    "max_length",
-    "total_digits",
-    "fraction_digits",
-];
-
-fn decimal_text(value: &NeutralValue, location: &str) -> ContractResult<String> {
-    match value {
-        NeutralValue::String(text)
-            if !text.is_empty() && {
-                let unsigned = text.strip_prefix('-').unwrap_or(text);
-                let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
-                !whole.is_empty()
-                    && whole.bytes().all(|b| b.is_ascii_digit())
-                    && fraction.bytes().all(|b| b.is_ascii_digit())
-                    && (fraction.is_empty() || text.contains('.'))
-            } =>
-        {
-            // Ruby ValueDeclarations::DECIMAL_TEXT = /\A-?\d+(?:\.\d+)?\z/.
-            if text.contains('.') && text.split_once('.').is_some_and(|(_, f)| f.is_empty()) {
-                return Err(failure(
-                    ErrorReason::InvalidDocument,
-                    None,
-                    None,
-                    location,
-                    "facet bound must be an exact decimal string",
-                ));
-            }
-            Ok(text.clone())
-        }
-        NeutralValue::Signed(n) if *n >= 0 && (*n as u64) <= MAX_SAFE_INTEGER => Ok(n.to_string()),
-        NeutralValue::Unsigned(n) if *n <= MAX_SAFE_INTEGER => Ok(n.to_string()),
-        NeutralValue::Signed(n) if n.unsigned_abs() <= MAX_SAFE_INTEGER => Ok(n.to_string()),
-        _ => Err(failure(
-            ErrorReason::InvalidDocument,
-            None,
-            None,
-            location,
-            "facet bound must be a decimal string or bounded integer",
-        )),
-    }
-}
-
-fn temporal_bound_text(value: &NeutralValue, location: &str) -> ContractResult<String> {
-    match value {
-        NeutralValue::String(text)
-            if !text.is_empty() && crate::values::facets::temporal_parse_ok(text) =>
-        {
-            Ok(text.clone())
-        }
-        _ => Err(failure(
-            ErrorReason::InvalidDocument,
-            None,
-            None,
-            location,
-            "temporal facet bound must be a date/time string",
-        )),
-    }
-}
-
-fn is_temporal_builtin(base: &BuiltinType) -> bool {
-    matches!(
-        base,
-        BuiltinType::Date
-            | BuiltinType::DateWithTimezone
-            | BuiltinType::DateTime
-            | BuiltinType::DateTimeWithTimezone
-            | BuiltinType::Time
-    )
-}
-
-fn count_value(value: &NeutralValue, name: &str, location: &str) -> ContractResult<u64> {
-    match value {
-        NeutralValue::Unsigned(n) if *n <= MAX_SAFE_INTEGER => Ok(*n),
-        NeutralValue::Signed(n) if *n >= 0 && (*n as u64) <= MAX_SAFE_INTEGER => Ok(*n as u64),
-        _ => Err(failure(
-            ErrorReason::InvalidDocument,
-            None,
-            None,
-            location,
-            format!("facet {name} must be a bounded nonnegative integer"),
-        )),
-    }
-}
-
-impl PortableFacets {
-    pub fn parse(raw: &BTreeMap<String, NeutralValue>, at: &str) -> ContractResult<PortableFacets> {
-        Self::parse_with_base(raw, at, None)
-    }
-
-    pub fn parse_with_base(
-        raw: &BTreeMap<String, NeutralValue>,
-        at: &str,
-        base: Option<&BuiltinType>,
-    ) -> ContractResult<PortableFacets> {
-        let mut facets = PortableFacets {
-            raw: raw.clone(),
-            length: None,
-            min_length: None,
-            max_length: None,
-            pattern: None,
-            min_inclusive: None,
-            max_inclusive: None,
-            min_exclusive: None,
-            max_exclusive: None,
-            total_digits: None,
-            fraction_digits: None,
-            white_space: None,
-            enumeration: None,
-        };
-        for (name, value) in raw {
-            let location = format!("{at}/facets/{name}");
-            match name.as_str() {
-                name if COUNT_FACETS.contains(&name) => {
-                    let count = count_value(value, name, &location)?;
-                    if name == "total_digits" && count == 0 {
-                        return Err(failure(
-                            ErrorReason::InvalidDocument,
-                            None,
-                            None,
-                            location,
-                            "total_digits must be positive",
-                        ));
-                    }
-                    match name {
-                        "length" => facets.length = Some(count),
-                        "min_length" => facets.min_length = Some(count),
-                        "max_length" => facets.max_length = Some(count),
-                        "total_digits" => facets.total_digits = Some(count),
-                        _ => facets.fraction_digits = Some(count),
-                    }
-                }
-                "pattern" => match value {
-                    NeutralValue::String(text) if !text.is_empty() => {
-                        if regex::Regex::new(text).is_err() {
-                            return Err(failure(
-                                ErrorReason::InvalidDocument,
-                                None,
-                                None,
-                                location,
-                                "facet pattern does not compile",
-                            ));
-                        }
-                        facets.pattern = Some(text.clone())
-                    }
-                    _ => {
-                        return Err(failure(
-                            ErrorReason::InvalidDocument,
-                            None,
-                            None,
-                            location,
-                            "facet pattern must be a non-empty string",
-                        ))
-                    }
-                },
-                "white_space" => {
-                    facets.white_space = Some(match value {
-                        NeutralValue::String(text) if text == "preserve" => WhiteSpace::Preserve,
-                        NeutralValue::String(text) if text == "replace" => WhiteSpace::Replace,
-                        NeutralValue::String(text) if text == "collapse" => WhiteSpace::Collapse,
-                        _ => {
-                            return Err(failure(
-                                ErrorReason::InvalidDocument,
-                                None,
-                                None,
-                                location,
-                                "unknown white_space mode",
-                            ))
-                        }
-                    })
-                }
-                "min_inclusive" | "max_inclusive" | "min_exclusive" | "max_exclusive" => {
-                    let text = if base.is_some_and(is_temporal_builtin) {
-                        temporal_bound_text(value, &location)?
-                    } else {
-                        decimal_text(value, &location)?
-                    };
-                    match name.as_str() {
-                        "min_inclusive" => facets.min_inclusive = Some(text),
-                        "max_inclusive" => facets.max_inclusive = Some(text),
-                        "min_exclusive" => facets.min_exclusive = Some(text),
-                        _ => facets.max_exclusive = Some(text),
-                    }
-                }
-                "enumeration" => match value {
-                    NeutralValue::Array(items) => facets.enumeration = Some(items.clone()),
-                    _ => {
-                        return Err(failure(
-                            ErrorReason::InvalidDocument,
-                            None,
-                            None,
-                            location,
-                            "facet enumeration must be an array",
-                        ))
-                    }
-                },
-                "source_binding_v1" => {
-                    if *value != NeutralValue::Boolean(true) {
-                        return Err(failure(
-                            ErrorReason::InvalidDocument,
-                            None,
-                            None,
-                            location,
-                            "source binding marker must be true",
-                        ));
-                    }
-                }
-                other => {
-                    return Err(failure(
-                        ErrorReason::UnsupportedType,
-                        None,
-                        None,
-                        location,
-                        format!("unknown facet {other}"),
-                    ))
-                }
-            }
-        }
-        facets.check_consistency(at, base)?;
-        Ok(facets)
-    }
-
-    /// Check a declared default value against the facets (Ruby
-    /// `v2_projector.rb` `check_facets!`): the materialization gate refuses
-    /// defaults that violate their declared value type facets.
-    pub fn default_violation(&self, value: &NeutralValue) -> Option<String> {
-        self.default_violation_with_base(value, None)
-    }
-
-    pub fn default_violation_with_base(
-        &self,
-        value: &NeutralValue,
-        base: Option<&BuiltinType>,
-    ) -> Option<String> {
-        if let Some(values) = &self.enumeration {
-            if !values.contains(value) {
-                return Some("is not one of the declared enumeration values".into());
-            }
-        }
-        let text = match value {
-            NeutralValue::String(text) => Some(text.clone()),
-            NeutralValue::Signed(number) => Some(number.to_string()),
-            NeutralValue::Unsigned(number) => Some(number.to_string()),
-            _ => None,
-        };
-        if let Some(mode) = self.white_space {
-            let Some(raw) = &text else {
-                return Some("must be a string for white_space facets".into());
-            };
-            let normalized = normalize_white_space(raw, mode);
-            if &normalized != raw {
-                let mode_name = match mode {
-                    WhiteSpace::Preserve => "preserve",
-                    WhiteSpace::Replace => "replace",
-                    WhiteSpace::Collapse => "collapse",
-                };
-                return Some(format!(
-                    "{raw:?} is not normalized for white_space {mode_name}"
-                ));
-            }
-        }
-        if let Some(pattern) = &self.pattern {
-            let Some(raw) = &text else {
-                return Some("must be a string for pattern facets".into());
-            };
-            let anchored = format!("\\A(?:{pattern})\\z");
-            let matches = regex::Regex::new(&anchored)
-                .map(|regex| regex.is_match(raw))
-                .unwrap_or(false);
-            if !matches {
-                return Some(format!("{raw:?} does not match pattern {pattern}"));
-            }
-        }
-        if self.length.is_some() || self.min_length.is_some() || self.max_length.is_some() {
-            let Some(text) = &text else {
-                return Some("must be a string for length facets".into());
-            };
-            let length = text.chars().count() as u64;
-            if let Some(exact) = self.length {
-                if length != exact {
-                    return Some(format!("length {length} does not equal {exact}"));
-                }
-            }
-            if let Some(min) = self.min_length {
-                if length < min {
-                    return Some(format!("length {length} is below min_length {min}"));
-                }
-            }
-            if let Some(max) = self.max_length {
-                if length > max {
-                    return Some(format!("length {length} exceeds max_length {max}"));
-                }
-            }
-        }
-        if self.total_digits.is_some() || self.fraction_digits.is_some() {
-            let Some(text) = &text else {
-                return Some("must be a number for digit facets".into());
-            };
-            let unsigned = text.strip_prefix('-').unwrap_or(text);
-            let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
-            if !whole.bytes().all(|b| b.is_ascii_digit())
-                || !fraction.bytes().all(|b| b.is_ascii_digit())
-            {
-                return Some("must be a decimal number for digit facets".into());
-            }
-            let total = (whole.len() + fraction.len()) as u64;
-            if let Some(limit) = self.total_digits {
-                if total > limit {
-                    return Some(format!("total digits {total} exceed {limit}"));
-                }
-            }
-            if let Some(limit) = self.fraction_digits {
-                if fraction.len() as u64 > limit {
-                    return Some(format!("fraction digits {} exceed {limit}", fraction.len()));
-                }
-            }
-        }
-        let bounds_present = self.min_inclusive.is_some()
-            || self.max_inclusive.is_some()
-            || self.min_exclusive.is_some()
-            || self.max_exclusive.is_some();
-        if bounds_present {
-            let Some(text) = &text else {
-                return Some("must be a number or date/time for ordered bounds".into());
-            };
-            if base.is_some_and(is_temporal_builtin) {
-                let check = |bound: &str| crate::values::facets::temporal_compare(text, bound);
-                if let Some(bound) = self.min_inclusive.as_deref() {
-                    match check(bound) {
-                        Some(std::cmp::Ordering::Less) => {
-                            return Some(format!("{text} is below min_inclusive {bound}"))
-                        }
-                        None => return Some(format!("{text:?} is not a date/time value")),
-                        _ => {}
-                    }
-                }
-                if let Some(bound) = self.max_inclusive.as_deref() {
-                    match check(bound) {
-                        Some(std::cmp::Ordering::Greater) => {
-                            return Some(format!("{text} is above max_inclusive {bound}"))
-                        }
-                        None => return Some(format!("{text:?} is not a date/time value")),
-                        _ => {}
-                    }
-                }
-                if let Some(bound) = self.min_exclusive.as_deref() {
-                    match check(bound) {
-                        Some(std::cmp::Ordering::Equal) | Some(std::cmp::Ordering::Less) => {
-                            return Some(format!("{text} is not above min_exclusive {bound}"))
-                        }
-                        None => return Some(format!("{text:?} is not a date/time value")),
-                        _ => {}
-                    }
-                }
-                if let Some(bound) = self.max_exclusive.as_deref() {
-                    match check(bound) {
-                        Some(std::cmp::Ordering::Equal) | Some(std::cmp::Ordering::Greater) => {
-                            return Some(format!("{text} is not below max_exclusive {bound}"))
-                        }
-                        None => return Some(format!("{text:?} is not a date/time value")),
-                        _ => {}
-                    }
-                }
-            } else {
-                let parsed = match crate::values::parse_decimal(text) {
-                    Ok(parsed) => parsed,
-                    Err(_) => return Some(format!("{text:?} is not a decimal number")),
-                };
-                let check = |bound: &str| crate::values::parse_decimal(bound).ok();
-                if let Some(bound) = self.min_inclusive.as_deref().and_then(check) {
-                    if parsed < bound {
-                        return Some(format!("{text} is below min_inclusive {bound}"));
-                    }
-                }
-                if let Some(bound) = self.max_inclusive.as_deref().and_then(check) {
-                    if parsed > bound {
-                        return Some(format!("{text} is above max_inclusive {bound}"));
-                    }
-                }
-                if let Some(bound) = self.min_exclusive.as_deref().and_then(check) {
-                    if parsed <= bound {
-                        return Some(format!("{text} is not above min_exclusive {bound}"));
-                    }
-                }
-                if let Some(bound) = self.max_exclusive.as_deref().and_then(check) {
-                    if parsed >= bound {
-                        return Some(format!("{text} is not below max_exclusive {bound}"));
-                    }
-                }
-            }
-        }
-        None
-    }
-
-    fn check_consistency(&self, at: &str, base: Option<&BuiltinType>) -> ContractResult<()> {
-        if let (Some(min), Some(max)) = (self.min_length, self.max_length) {
-            if min > max {
-                return Err(failure(
-                    ErrorReason::InvalidDocument,
-                    None,
-                    None,
-                    format!("{at}/facets"),
-                    "inconsistent facet bounds",
-                ));
-            }
-        }
-        if let (Some(fraction), Some(total)) = (self.fraction_digits, self.total_digits) {
-            if fraction > total {
-                return Err(failure(
-                    ErrorReason::InvalidDocument,
-                    None,
-                    None,
-                    format!("{at}/facets"),
-                    "inconsistent facet bounds",
-                ));
-            }
-        }
-        if let Some(length) = self.length {
-            if self.min_length.is_some_and(|min| length < min)
-                || self.max_length.is_some_and(|max| length > max)
-            {
-                return Err(failure(
-                    ErrorReason::InvalidDocument,
-                    None,
-                    None,
-                    format!("{at}/facets"),
-                    "length is outside min/max_length",
-                ));
-            }
-        }
-        for (lower, lower_exclusive) in [
-            (self.min_inclusive.as_ref(), false),
-            (self.min_exclusive.as_ref(), true),
-        ] {
-            for (upper, upper_exclusive) in [
-                (self.max_inclusive.as_ref(), false),
-                (self.max_exclusive.as_ref(), true),
-            ] {
-                if let (Some(lo), Some(hi)) = (lower, upper) {
-                    if base.is_some_and(is_temporal_builtin) {
-                        let ordering =
-                            crate::values::facets::temporal_compare(lo, hi).ok_or_else(|| {
-                                failure(
-                                    ErrorReason::InvalidDocument,
-                                    None,
-                                    None,
-                                    format!("{at}/facets"),
-                                    "temporal facet bound requires a date/time string",
-                                )
-                            })?;
-                        if ordering == std::cmp::Ordering::Greater
-                            || (ordering == std::cmp::Ordering::Equal
-                                && (lower_exclusive || upper_exclusive))
-                        {
-                            return Err(failure(
-                                ErrorReason::InvalidDocument,
-                                None,
-                                None,
-                                format!("{at}/facets"),
-                                "ordered bounds define an empty interval",
-                            ));
-                        }
-                    } else {
-                        let lo = crate::values::parse_decimal(lo).map_err(|mut e| {
-                            e.location = format!("{at}/facets");
-                            e
-                        })?;
-                        let hi = crate::values::parse_decimal(hi).map_err(|mut e| {
-                            e.location = format!("{at}/facets");
-                            e
-                        })?;
-                        if lo > hi || (lo == hi && (lower_exclusive || upper_exclusive)) {
-                            return Err(failure(
-                                ErrorReason::InvalidDocument,
-                                None,
-                                None,
-                                format!("{at}/facets"),
-                                "ordered bounds define an empty interval",
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Resolved model graph
-// ---------------------------------------------------------------------------
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ResolvedType {
     Builtin(BuiltinType),
@@ -1006,7 +458,9 @@ pub struct MaterializedAttribute {
     pub enumeration: Option<Vec<NeutralValue>>,
     pub discriminator: Option<Discriminator>,
     pub reference: Option<ModelId>,
-    pub facets: Option<PortableFacets>,
+    /// Effective merged facets. Boxed so attributes without facets keep their
+    /// per-attribute footprint under the runtime ledger.
+    pub facets: Option<Box<PortableFacets>>,
     pub document: Attribute,
 }
 
@@ -1312,8 +766,34 @@ impl MaterializedDeclaration {
                 ));
             }
         }
-        if let (ResolvedType::Value { facets, .. }, DefaultValue::Present(neutral)) =
-            (&resolved_type, &attribute.default)
+        let attribute_facets = match (&attribute.facets, &resolved_type) {
+            (Some(_), ResolvedType::Model(_)) => {
+                return Err(failure(
+                    ErrorReason::InvalidDocument,
+                    Some(id),
+                    Some(&attribute.name),
+                    format!("{at}/facets"),
+                    "attribute facets require a scalar type",
+                ))
+            }
+            (Some(raw), _) => Some(PortableFacets::for_attribute(
+                raw,
+                &at,
+                Some(&resolved_type.base()),
+            )?),
+            (None, _) => None,
+        };
+        let merged_facets: Option<Box<PortableFacets>> =
+            match (attribute_facets, resolved_type.facets().cloned()) {
+                (Some(layer1), Some(layer2)) => Some(Box::new(layer1.merged(
+                    &layer2,
+                    Some(&resolved_type.base()),
+                    &at,
+                )?)),
+                (Some(layer1), None) => Some(Box::new(layer1)),
+                (None, layer2) => layer2.map(Box::new),
+            };
+        if let (Some(facets), DefaultValue::Present(neutral)) = (&merged_facets, &attribute.default)
         {
             let single = matches!(attribute.collection, Collection::Scalar(_));
             let items: Vec<&NeutralValue> = if single {
@@ -1343,7 +823,7 @@ impl MaterializedDeclaration {
         };
         Ok(MaterializedAttribute {
             name: attribute.name.clone(),
-            facets: resolved_type.facets().cloned(),
+            facets: merged_facets,
             resolved_type,
             required: attribute.required,
             collection: attribute.collection.clone(),

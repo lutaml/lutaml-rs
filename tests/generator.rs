@@ -20,6 +20,7 @@ fn attribute(name: &str, ty: TypeRef) -> Attribute {
         discriminator: None,
         reference: None,
         enumeration: None,
+        facets: None,
     }
 }
 fn string(name: &str) -> Attribute {

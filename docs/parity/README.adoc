@@ -19,21 +19,23 @@ directory: 40 type files and 19 format directories remain covered.
 |Status |Count |Rows
 
 |passing
-|34
+|41
 |`collections`, `collections.sorting`, `register`, `namespace`,
 `type-substitution`, `render-default`, `type.base64-binary`, `type.hex-binary`,
 `type.uri`, `type.uri-reference`, `type.qname`, `type.uuid`, `type.id-refs`,
 `type.nm-tokens`, `type.token`, `type.email-address`, `type.hostname`,
-`type.ip-v4-address`, `type.ip-v6-address`, `type.metaschema-pattern`, and the
+`type.ip-v4-address`, `type.ip-v6-address`, `type.metaschema-pattern`, the
 fourteen temporal and duration rows (`type.date`, `type.date-time`,
 `type.date-time-with-timezone`, `type.date-with-timezone`, `type.time`,
 `type.time-without-date`, `type.duration`, `type.day-time-duration`,
 `type.year-month-duration`, `type.g-day`, `type.g-month`, `type.g-month-day`,
-`type.g-year`, `type.g-year-month`) — each carries recorded `promotion_evidence`
-under the criteria below.
+`type.g-year`, `type.g-year-month`), `restriction.white-space`,
+`restriction.total-digits`, `restriction.fraction-digits`, and
+`format.jsonld`, `format.yamlld`, `format.rdf`, `format.turtle` — each carries
+recorded `promotion_evidence` under the criteria below.
 
 |partial
-|65
+|58
 |Each names its open remainder and maps to a specific tracking issue in
 `tracking_issue`; builtin and restriction rows also link the open
 `builtin-follow-ups.adoc` card from `open_task`.
@@ -52,11 +54,13 @@ under the criteria below.
 denominator; `transforms.ruby-proc` has no tracking issue.
 |===
 
-Total: 115 features. The 65 partial rows are mapped to the specific
+Total: 115 features. The 58 partial rows are mapped to the specific
 capability issues #124–#136, #138–#160 and #217; #113–#115 were promoted with
-the temporal and duration rows and #116–#123 by the 2027-01-01 builtin
-type-helper reconciliation, while #125 retains its remaining native scalar
-rows; #106 is a consumer integration request
+the temporal and duration rows, #116–#123 by the 2027-01-01 builtin
+type-helper reconciliation, and `restriction.white-space`,
+`restriction.total-digits` and `restriction.fraction-digits` by the 2027-01-01
+validation/restrictions reconciliation (each under #98), while #125 retains
+its remaining native scalar rows; #106 is a consumer integration request
 (external `model_schema.json` lowering) and has no inventory row. See
 <<tracking-issue-map>> for the issue-to-feature mapping.
 
@@ -176,7 +180,17 @@ identifier-list, token, email, hostname, IP and Metaschema-pattern rows
 `type.ip-v6-address`, `type.metaschema-pattern`) with recorded Ruby helper and
 oracle vectors, aligned lazy pattern-facet validation and permissive
 identifier-list casts, and replayed `builtin-scalars`/`builtin-parity` corpus
-cases. Every other row remains `partial` or `missing` because its scope names
+cases. The 2027-01-01 validation/restrictions update promotes three restriction
+rows whose complete declared scope now carries matched Ruby fixtures replayed
+by the `validation-parity` package: `restriction.white-space` (preserve,
+replace and collapse cast-time normalization, pattern interaction and
+declaration guards), `restriction.total-digits` (integer and decimal
+significant-digit checks, zero semantics, exact `TotalDigitsError` messages and
+declaration guards) and `restriction.fraction-digits` (fraction counting after
+trailing-zero removal, exact `FractionDigitsError` messages and declaration
+guards). The 2027-01-01 RDF refresh promotes the four RDF format rows
+(`format.jsonld`, `format.yamlld`, `format.rdf`, `format.turtle`) with c3
+corpus evidence. Every other row remains `partial` or `missing` because its scope names
 an open remainder. In particular, schema YAML input is not a generated YAML
 model codec, and neutral Hash storage is not proof of Ruby Hash-format parity.
 Unimplemented formats' scopes include their mapping, parse, emission and
@@ -368,14 +382,15 @@ not separate inventory rows; those are noted rather than duplicated.
 `type-substitution`, `render-default`, `type.base64-binary`, `type.hex-binary`,
 `type.uri`, `type.uri-reference`, `type.qname`, `type.uuid`, `type.id-refs`,
 `type.nm-tokens`, `type.token`, `type.email-address`, `type.hostname`,
-`type.ip-v4-address`, `type.ip-v6-address`, `type.metaschema-pattern`, and the
+`type.ip-v4-address`, `type.ip-v6-address`, `type.metaschema-pattern`, the
 temporal/duration rows `type.date`, `type.date-time`,
 `type.date-time-with-timezone`, `type.date-with-timezone`, `type.time`,
 `type.time-without-date`, `type.duration`, `type.day-time-duration`,
 `type.year-month-duration`, `type.g-day`, `type.g-month`, `type.g-month-day`,
-`type.g-year`, `type.g-year-month`) for regression tracking;
-`type.uninitialized-class-guard`,
-`library.native-bridge`
+`type.g-year`, `type.g-year-month`, `restriction.white-space`,
+`restriction.total-digits`, `restriction.fraction-digits`, `format.jsonld`,
+`format.yamlld`, `format.rdf` and `format.turtle`) for regression tracking;
+`type.uninitialized-class-guard`, `library.native-bridge`
 |Umbrella for the full parity program.
 
 |#106
@@ -535,12 +550,12 @@ not a parity-inventory feature.
 |`model-formats.adoc`
 
 |#150
-|`format.jsonld`, `format.yamlld`
-|`model-formats.adoc`
+|—
+|Promoted to passing under #98 (`rdf.adoc`)
 
 |#151
-|`format.rdf`, `format.turtle`
-|`model-formats.adoc`
+|—
+|Promoted to passing under #98 (`rdf.adoc`)
 
 |#152
 |`library.vformat`, `library.vcard`, `library.vobject`
