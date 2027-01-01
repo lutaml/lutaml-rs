@@ -1792,7 +1792,7 @@ mod tests {{
         "{stdout}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(stdout.contains("14 passed"), "{stdout}");
+    assert!(stdout.contains("20 passed"), "{stdout}");
 }
 
 /// YAML and TOML generated codecs share the polymorphic scalar-member
