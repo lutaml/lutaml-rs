@@ -142,8 +142,6 @@ pub struct XmlDocumentState {
 pub struct Doc {
     rows: Vec<ElementRow>,
     document: Document,
-    /// Node handle parallel to `rows` (pre-order, root first).
-    nodes: Vec<NodeId>,
 }
 
 /// Raw capture/serialization options: Ruby's `moxml_node.to_xml(declaration:
@@ -217,21 +215,9 @@ pub fn parse_with(id: &str, input: &[u8], policy: &ParserPolicy) -> ContractResu
             detail,
         )
     })?;
-    let rows = doc.element_rows();
-    let mut nodes = Vec::with_capacity(rows.len());
-    let mut stack = vec![doc.root()];
-    while let Some(node) = stack.pop() {
-        nodes.push(node);
-        let mut children = doc
-            .child_elements(node)
-            .map_err(|error| serialize_error(id, nodes.len(), error))?;
-        children.reverse();
-        stack.extend(children);
-    }
     Ok(Doc {
-        rows,
+        rows: doc.element_rows(),
         document: doc,
-        nodes,
     })
 }
 
@@ -244,17 +230,37 @@ fn accepts(ns: &[&str], actual: &str) -> bool {
 }
 
 impl Doc {
+    /// Resolve the pre-order element node for a row ordinal on demand. The
+    /// common parse path does not pay for this walk; only raw capture and
+    /// document-state readers request node handles.
     fn node_of(&self, id: &str, ord: usize) -> ContractResult<NodeId> {
-        self.nodes.get(ord).copied().ok_or_else(|| {
-            fail(
-                ErrorReason::InvalidDocument,
-                id,
-                None,
-                None,
-                "/",
-                format!("element ordinal {ord} out of range"),
-            )
-        })
+        if ord < self.rows.len() {
+            if ord == 0 {
+                return Ok(self.document.root());
+            }
+            let mut stack = vec![self.document.root()];
+            let mut index = 0usize;
+            while let Some(node) = stack.pop() {
+                if index == ord {
+                    return Ok(node);
+                }
+                index += 1;
+                let mut children = self
+                    .document
+                    .child_elements(node)
+                    .map_err(|error| serialize_error(id, ord, error))?;
+                children.reverse();
+                stack.extend(children);
+            }
+        }
+        Err(fail(
+            ErrorReason::InvalidDocument,
+            id,
+            None,
+            None,
+            "/",
+            format!("element ordinal {ord} out of range"),
+        ))
     }
 
     /// The element's outer XML, compact and re-serialized (`raw: :element`).
