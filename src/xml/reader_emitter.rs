@@ -429,7 +429,7 @@ fn render_policies(
         return Err(refuse(
             id,
             ErrorReason::UnsupportedMapping,
-            &member,
+            member,
             ":as_empty is not supported for XML mappings. Use :as_blank instead to create blank XML elements.",
         ));
     }
