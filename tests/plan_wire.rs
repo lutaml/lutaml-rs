@@ -399,6 +399,20 @@ fn plan_cache_blobs_and_cross_process_files_round_trip() {
     let compact_blob = PlanBlob::with_format(&graph, PlanWireFormat::CompactJson).unwrap();
     assert_eq!(compact_blob.format(), PlanWireFormat::CompactJson);
     assert_eq!(compact_blob.decode().unwrap(), graph);
+    let json_blob = PlanBlob::with_format(&graph, PlanWireFormat::Json).unwrap();
+    assert_eq!(json_blob.format(), PlanWireFormat::Json);
+    assert_eq!(json_blob.decode().unwrap(), graph);
+    assert_eq!(
+        PlanBlob::from_bytes(json_blob.into_bytes())
+            .unwrap()
+            .format(),
+        PlanWireFormat::Json
+    );
+    assert!(matches!(
+        PlanBlob::from_bytes(b"not a plan wire".to_vec()),
+        Err(PlanError::InvalidWire { detail, .. })
+            if detail.contains("unrecognized plan wire")
+    ));
 
     let cache = PlanCache::new();
     assert!(cache.is_empty());
