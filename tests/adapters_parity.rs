@@ -1,9 +1,10 @@
 //! Portable custom adapter contract and request-time engine selection
 //! (lutaml-rs#153).
 
+use lutaml_rs::capability::{lookup, CapabilityStatus};
 use lutaml_rs::lanes::engine::{
-    default_engine, engine_available, engine_names, engine_specs, select_engine, EngineError,
-    EngineKind, EngineSelection,
+    default_engine, engine_available, engine_names, engine_probe, engine_probes, engine_specs,
+    select_engine, EngineError, EngineKind, EngineSelection,
 };
 use lutaml_rs::lanes::LaneFamily;
 use lutaml_rs::plan::PlanFormat;
@@ -310,15 +311,15 @@ fn engine_selection_reports_unknown_names_like_ruby() {
     for format in [
         PlanFormat::Xml,
         PlanFormat::Json,
+        PlanFormat::Jsonl,
         PlanFormat::Yaml,
+        PlanFormat::Yamls,
         PlanFormat::Toml,
         PlanFormat::Hash,
     ] {
         for name in engine_names(format) {
-            assert!(
-                select_engine(format, Some(*name)).is_ok(),
-                "{format} {name}"
-            );
+            let selection = select_engine(format, Some(*name))
+                .unwrap_or_else(|error| panic!("{format} {name}: {error}"));
             let spec = engine_specs(format)
                 .into_iter()
                 .find(|spec| spec.name == *name)
@@ -327,6 +328,97 @@ fn engine_selection_reports_unknown_names_like_ruby() {
                 spec.selection,
                 EngineKind::Lane | EngineKind::HostCodec | EngineKind::RubyHostOnly
             ));
+            // The probe agrees with request-time selection for every name.
+            let probe = engine_probe(format, name).unwrap();
+            assert_eq!(probe.name, *name);
+            assert_eq!(probe.kind, spec.selection);
+            assert_eq!(probe.available, selection.is_available(), "{format} {name}");
+            assert_eq!(probe.selection, selection.describe(), "{format} {name}");
+            assert_eq!(
+                probe.refusal_clause.is_some(),
+                spec.selection == EngineKind::RubyHostOnly,
+                "{format} {name}"
+            );
         }
+        assert_eq!(
+            engine_probes(format).len(),
+            engine_names(format).len(),
+            "{format}"
+        );
     }
+
+    // JSONL and YAMLS engine names classify consistently with selection.
+    for (format, name, kind) in [
+        (PlanFormat::Jsonl, "standard", EngineKind::HostCodec),
+        (PlanFormat::Jsonl, "standard_json", EngineKind::HostCodec),
+        (PlanFormat::Jsonl, "yeptris", EngineKind::Lane),
+        (PlanFormat::Jsonl, "oj", EngineKind::RubyHostOnly),
+        (PlanFormat::Yamls, "standard", EngineKind::Lane),
+        (PlanFormat::Yamls, "standard_yaml", EngineKind::Lane),
+        (PlanFormat::Yamls, "yeptris", EngineKind::Lane),
+        (PlanFormat::Hash, "standard_hash", EngineKind::HostCodec),
+    ] {
+        let spec = engine_specs(format)
+            .into_iter()
+            .find(|spec| spec.name == name)
+            .unwrap();
+        assert_eq!(spec.selection, kind, "{format} {name}");
+    }
+    let probe = engine_probe(PlanFormat::Json, "oj").unwrap();
+    assert_eq!(probe.kind, EngineKind::RubyHostOnly);
+    assert!(!probe.available);
+    assert!(probe.selection.starts_with("unavailable:"));
+    assert_eq!(
+        probe.refusal_clause,
+        Some("format.engine-selection.ruby-engine")
+    );
+    let probe = engine_probe(PlanFormat::Json, "standard").unwrap();
+    assert_eq!(probe.kind, EngineKind::HostCodec);
+    assert!(probe.available);
+    assert_eq!(probe.refusal_clause, None);
+
+    assert_eq!(
+        lookup("format.engine-selection.ruby-engine")
+            .unwrap()
+            .status,
+        CapabilityStatus::RubyHostOnly
+    );
+    assert_eq!(
+        lookup("format.custom-adapter.ruby-host").unwrap().status,
+        CapabilityStatus::RubyHostOnly
+    );
+    assert_eq!(
+        lookup("format.engine-selection").unwrap().status,
+        CapabilityStatus::Supported
+    );
+}
+
+#[test]
+fn adapter_probes_report_bound_and_unbound_custom_declarations() {
+    let bound = RegistryBuilder::builtin()
+        .register_custom(csv_declaration(), Arc::new(CommaAdapter))
+        .unwrap()
+        .build();
+    let probe = bound.adapter_probe("csvlike").unwrap();
+    assert_eq!(probe.declaration, "csvlike");
+    assert_eq!(probe.format, FormatKind::Custom);
+    assert!(probe.bound);
+    assert_eq!(probe.refusal_clause, None);
+    let json = bound.adapter_probe("json").unwrap();
+    assert!(json.bound);
+    assert_eq!(json.format, FormatKind::Json);
+    assert_eq!(json.refusal_clause, None);
+    assert!(bound
+        .adapter_capabilities()
+        .iter()
+        .any(|probe| probe.declaration == "csvlike" && probe.bound));
+
+    let unbound = RegistryBuilder::new()
+        .register(csv_declaration())
+        .unwrap()
+        .build();
+    let probe = unbound.adapter_probe("csvlike").unwrap();
+    assert!(!probe.bound);
+    assert_eq!(probe.refusal_clause, Some("format.custom-adapter"));
+    assert!(unbound.adapter_probe("missing").is_err());
 }

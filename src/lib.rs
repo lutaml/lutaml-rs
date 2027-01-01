@@ -53,5 +53,6 @@ pub mod vobject;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 pub mod xml;
+pub mod yaml_options;
 #[cfg(feature = "generator")]
 pub mod yamlld;

@@ -1225,15 +1225,15 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/153"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/153"
-    scope: "Portable Rust-side CustomAdapter trait bound to FormatKind::Custom registry declarations for parse and emit, alongside grammar lenses and codec/emitter contracts. Ruby runtime adapter-class registration and arbitrary Ruby format classes are ruby-host-only; an unbound custom declaration refuses with the inherited format.custom-adapter clause marker."
-    rust_evidence: ["src/contracts.rs", "src/xml/contract.rs", "src/registry/mod.rs", "src/grammar/lens.rs", "tests/adapters_parity.rs"]
+    scope: "Portable Rust-side CustomAdapter trait bound to FormatKind::Custom registry declarations for parse and emit, alongside grammar lenses and codec/emitter contracts; the native AdapterCapabilityProbe (Registry::adapter_probe / adapter_capabilities) reports bound/unbound state and the named clause. Ruby runtime adapter-class registration and arbitrary Ruby format classes are ruby-host-only and classified as format.custom-adapter.ruby-host (clause format.custom-adapter.ruby-host); an unbound custom declaration refuses with the inherited format.custom-adapter clause marker. Remaining: c3 promotion evidence."
+    rust_evidence: ["src/contracts.rs", "src/xml/contract.rs", "src/registry/mod.rs", "src/grammar/lens.rs", "src/capability.rs", "tests/adapters_parity.rs"]
   - id: "format.serialization-profile"
     area: "formats"
     ruby_sources: ["lib/lutaml/model/serialize/format_conversion.rb", "lib/lutaml/xml/mapping.rb"]
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/154"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/154"
-    scope: "Rust-native named mapping profiles in src/portable/profiles.rs: declare/replace/remove/list/resolve per model and format, Ruby UnknownMappingError message, base-mapping isolation, root-only plan substitution keeping child base mappings, and XML profile plan compilation. Ruby LML v2 does not export named profiles; Ruby DSL declarations, runtime mapping objects and per-call selection on Ruby objects are ruby-host-only, and Hash profiles have no compiled plan slot."
+    scope: "Rust-native named mapping profiles in src/portable/profiles.rs: declare/replace/remove/list/resolve per model and format, Ruby UnknownMappingError message (including the hsh DSL name), base-mapping isolation, root-only plan substitution keeping child base mappings, and plan compilation for JSON, YAML, TOML, XML, Hash (mappings.hash), JSONL (mappings.jsonl) and YAMLS (mappings.yamls). Ruby LML v2 does not export named profiles; Ruby DSL declarations, runtime mapping objects and per-call selection on Ruby objects are ruby-host-only, so the row awaits a Ruby exporter profile projection and c3 corpus promotion."
     rust_evidence: ["src/portable/profiles.rs", "tests/profiles.rs"]
 
   - id: "restriction.length"
@@ -1341,8 +1341,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/155"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/155"
-    scope: "Generated JSON codecs preserve portable-exact output. The opt-in Ruby profile round trips native integer and float values and applies mapped defaults and render policies, and Ruby-compatible JSON generator options are implemented in json_options with Ruby-verified bytes (tests/fixtures/json_generator_options). Calendar types and the JSON parser allow_duplicate_key option remain open."
-    rust_evidence: ["src/codecs/README.md", "src/json_options.rs", "tests/json.rs", "tests/json_generator_options.rs", "tests/fixtures/json_generator_options/cases.json"]
+    scope: "Generated JSON codecs preserve portable-exact output. The opt-in Ruby profile round trips native integer and float values and applies mapped defaults and render policies, and Ruby-compatible JSON generator options are implemented in json_options with Ruby-verified bytes (tests/fixtures/json_generator_options). Calendar types under generator options are Ruby-byte-verified for the full calendar builtin set and option matrix (tests/fixtures/calendar_json_options), and the JSON parser allow_duplicate_key option is implemented as JsonParserOptions with generated read_*_json_with_options entry points matching Ruby JSON.parse 3.x duplicate-key semantics (tests/fixtures/json_parser_options); Ruby LutaML's own adapter does not forward allow_duplicate_key, so its default rejection matches the Rust default. Remaining: executable as_json/sort_keys Procs are ruby-host-only and allow_nan is a no-op on serde_json values."
+    rust_evidence: ["src/codecs/README.md", "src/json_options.rs", "src/codecs/mod.rs", "src/codecs/runtime.rs.txt", "src/value.rs", "tests/json.rs", "tests/json_generator_options.rs", "tests/json_parser_options.rs", "tests/calendar_json_options.rs", "tests/fixtures/json_generator_options/cases.json", "tests/fixtures/json_parser_options/cases.json", "tests/fixtures/calendar_json_options/cases.json"]
     ruby_directory: "lib/lutaml/json"
 
   - id: "format.hash"
@@ -1351,8 +1351,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/147"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/147"
-    scope: "Generated Hash readers and writers reuse the JSON mapping on structured objects and the default attribute mapping when no json mapping exists; the plan Hash lane executes shared key-value aliases, child/root maps, render policies and value maps in the Ruby fixture matrix. Classified: a divergent Hash/JSONL/YAMLS mapping has no portable LML v2 form (Ruby export_bundle refuses it with unsupported_mapping and collapses identical derived mappings into the json/yaml twin; Ruby's json-only Hash default is recorded in tests/fixtures/format_parity/cases.json); broader Ruby Hash options remain open."
-    rust_evidence: ["src/codecs/mod.rs", "src/plan/mod.rs", "src/lanes/mod.rs", "src/lml/validate/mod.rs", "tests/parity.rs", "tests/xml_kv_parity.rs", "tests/format_parity.rs"]
+    scope: "Generated Hash readers and writers use the declared mappings.hash mapping when present and otherwise reuse the JSON mapping on structured objects and the default attribute mapping when no json mapping exists; the plan Hash lane executes shared key-value aliases, child/root maps, render policies and value maps in the Ruby fixture matrix. The Rust LML v2 wire accepts the separate mappings.hash spelling and Hash profiles fill it; Ruby runtime hsh mapping parse/emit parity is recorded in tests/fixtures/derived_mappings (Ruby's json-only Hash default and the divergent-mapping exporter refusal are recorded in tests/fixtures/format_parity/cases.json). Ruby's LML v2 exporter still refuses divergent derived mappings and collapses identical twins, so Ruby-origin bundles never carry the slot. Ruby Hash adapters accept and ignore option arguments (recorded in tests/fixtures/format_options). Remaining: Ruby exporter projection of the separate mapping slot and c3 promotion evidence."
+    rust_evidence: ["src/codecs/mod.rs", "src/contracts.rs", "src/plan/mod.rs", "src/lanes/mod.rs", "src/lml/validate/mod.rs", "src/portable/plan.rs", "src/portable/profiles.rs", "tests/parity.rs", "tests/xml_kv_parity.rs", "tests/format_parity.rs", "tests/derived_mappings.rs", "tests/profiles.rs", "tests/format_options.rs", "tests/fixtures/derived_mappings/cases.json"]
     ruby_directory: "lib/lutaml/hash_format"
 
   - id: "format.jsonl"
@@ -1361,8 +1361,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/148"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/148"
-    scope: "Generated JSONL codecs and the JSONL stream plan format/lane skip blank lines, report malformed lines, and write newline-joined compact records without a trailing newline; Ruby-matched stream cases replay in tests/fixtures/format_parity/cases.json. Separate JSONL mappings have no portable LML v2 form (Ruby refuses/collapses derived mappings) and JSON adapter options remain tracked separately (#155)."
-    rust_evidence: ["src/codecs/mod.rs", "src/codecs/runtime.rs.txt", "src/lanes/mod.rs", "src/plan/mod.rs", "tests/parity.rs", "tests/format_parity.rs"]
+    scope: "Generated JSONL codecs and the JSONL stream plan format/lane skip blank lines, report malformed lines, and write newline-joined compact records without a trailing newline; Ruby-matched stream cases replay in tests/fixtures/format_parity/cases.json. The Rust LML v2 wire accepts the separate mappings.jsonl spelling and plans, stream lanes, generated codecs and JSONL profiles honor it symmetrically; Ruby's JSONL parse honors the declared jsonl mapping while Ruby's baseline to_jsonl emit still uses the JSON twin mapping (recorded in tests/fixtures/derived_mappings), and Ruby's LML v2 exporter still refuses/collapses derived mappings. Remaining: Ruby exporter projection and alignment of Ruby's emit mapping."
+    rust_evidence: ["src/codecs/mod.rs", "src/codecs/runtime.rs.txt", "src/lanes/mod.rs", "src/plan/mod.rs", "src/contracts.rs", "src/portable/plan.rs", "tests/parity.rs", "tests/format_parity.rs", "tests/derived_mappings.rs", "tests/fixtures/derived_mappings/cases.json"]
     ruby_directory: "lib/lutaml/jsonl"
 
   - id: "format.yaml"
@@ -1371,8 +1371,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/145"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/145"
-    scope: "Generated model YAML reads and writes use optional yeptris with Psych-compatible YAML 1.1 scalar resolution (yes/no/on/off, y/n attribute casts, underscores, octal/hex, sexagesimal, dates, symbols), aliases/merge keys and a Psych-compatible block emitter; the pinned SampleModel YAML and defaults cases pass, and the model XML hash mapping is supported for artifact generation. Ruby-matched YAML 1.1 and Psych byte cases replay in tests/fixtures/format_parity/cases.json; local-timezone timestamp casting and non-finite float fields remain host boundaries."
-    rust_evidence: ["src/codecs/yaml.rs", "src/codecs/yaml_runtime.rs.txt", "src/lml/yaml.rs", "tests/yaml.rs", "tests/parity.rs", "tests/format_parity.rs"]
+    scope: "Generated model YAML reads and writes use optional yeptris with Psych-compatible YAML 1.1 scalar resolution (yes/no/on/off, y/n attribute casts, underscores, octal/hex, sexagesimal, dates, symbols), aliases/merge keys and a Psych-compatible block emitter; the pinned SampleModel YAML and defaults cases pass, and the model XML hash mapping is supported for artifact generation. Ruby-matched YAML 1.1 and Psych byte cases replay in tests/fixtures/format_parity/cases.json. Ruby standard-adapter Psych representation options (indentation, line_width, canonical, header) are Ruby-byte-recorded in tests/fixtures/format_options and refuse by named clause format.yaml.representation-options through write_*_yaml_with_options; host-local timestamp casting (Ruby uses the host timezone, Rust canonicalizes naive timestamps as UTC) and non-finite float fields (Ruby Infinity/-Infinity/NaN versus the finite portable float contract) are recorded explicit boundaries in the same fixture. Remaining: c3 promotion evidence."
+    rust_evidence: ["src/codecs/yaml.rs", "src/codecs/yaml_runtime.rs.txt", "src/yaml_options.rs", "src/lml/yaml.rs", "tests/yaml.rs", "tests/parity.rs", "tests/format_parity.rs", "tests/format_options.rs", "tests/fixtures/format_options/cases.json"]
     ruby_directory: "lib/lutaml/yaml"
 
   - id: "format.yamls"
@@ -1381,8 +1381,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/149"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/149"
-    scope: "Generated multi-document YAML codecs and the YAMLS stream plan format/lane skip null documents, resolve aliases and merge keys, apply YAML 1.1 scalar resolution, skip invalid documents with warnings and split-fallback parsing, and emit Psych bytes; the Vase stream oracle and Ruby-matched stream fixtures (aliases, merge keys, invalid-document recovery, null documents, split fallback) pass byte-for-byte. Separate YAMLS mappings have no portable LML v2 form; local-timezone timestamps remain a host boundary."
-    rust_evidence: ["src/codecs/yaml.rs", "src/codecs/yaml_runtime.rs.txt", "src/lanes/mod.rs", "src/plan/mod.rs", "tests/yaml.rs", "tests/parity.rs", "tests/format_parity.rs"]
+    scope: "Generated multi-document YAML codecs and the YAMLS stream plan format/lane skip null documents, resolve aliases and merge keys, apply YAML 1.1 scalar resolution, skip invalid documents with warnings and split-fallback parsing, and emit Psych bytes; the Vase stream oracle and Ruby-matched stream fixtures (aliases, merge keys, invalid-document recovery, null documents, split fallback) pass byte-for-byte. The Rust LML v2 wire accepts the separate mappings.yamls spelling and plans, stream lanes, generated codecs and YAMLS profiles honor it symmetrically; Ruby's from_yamls parse honors the declared yamls mapping while Ruby's baseline as_yamls/to_yamls emit uses the YAML twin mapping (recorded in tests/fixtures/derived_mappings) and Ruby's LML v2 exporter refuses/collapses derived mappings. Remaining: Ruby exporter projection and alignment of Ruby's emit mapping; local-timezone timestamps remain a host boundary."
+    rust_evidence: ["src/codecs/yaml.rs", "src/codecs/yaml_runtime.rs.txt", "src/lanes/mod.rs", "src/plan/mod.rs", "src/contracts.rs", "src/portable/plan.rs", "tests/yaml.rs", "tests/parity.rs", "tests/format_parity.rs", "tests/derived_mappings.rs", "tests/fixtures/derived_mappings/cases.json"]
     ruby_directory: "lib/lutaml/yamls"
 
   - id: "format.toml"
@@ -1403,8 +1403,13 @@ features:
       Time/DateTime value (model to_toml emits a quoted ISO string; a string
       field receives Time#to_s) — recorded as an explicit documented policy
       difference. Ruby adapter selection (teptris/tomlib/toml_rb) is replaced
-      by compile-time Cargo features and tracked in #153.
-    rust_evidence: ["src/codecs/toml.rs", "src/lanes/toml_lane.rs", "tests/parity.rs", "tests/toml.rs", "tests/format_parity.rs"]
+      by compile-time Cargo features and tracked in #153; the Ruby toml
+      adapters accept and ignore option arguments as recorded in
+      tests/fixtures/format_options, and TOML engine selection is probed
+      through engine_probe (tests/adapters_parity.rs). Remaining: Ruby TOML
+      datetime casts stay an explicit documented policy difference and c3
+      promotion evidence is pending.
+    rust_evidence: ["src/codecs/toml.rs", "src/lanes/toml_lane.rs", "src/lanes/engine.rs", "tests/parity.rs", "tests/toml.rs", "tests/format_parity.rs", "tests/format_options.rs", "tests/fixtures/format_options/cases.json"]
     ruby_directory: "lib/lutaml/toml"
 
   - id: "format.xml"
@@ -1463,8 +1468,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/147"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/147"
-    scope: "Shared key-value aliases, root/child mapping, render policies and static value-map transformations execute on the host KV plan for JSON, YAML, TOML, Hash and the YAMLS/JSONL streams, with Ruby-matched lane fixtures (tests/fixtures/xml_kv_parity/cases.json, tests/fixtures/format_parity/cases.json) and generated-codec coverage. Classified Ruby-host-only: custom serialization methods (kv.custom_method), runtime value-map overrides (kv.runtime_value_map_override) and bespoke keyed child-map/RootMap collection callbacks."
-    rust_evidence: ["src/codecs/mod.rs", "src/plan/mod.rs", "src/lanes/mod.rs", "tests/json.rs", "tests/xml_kv_parity.rs", "tests/format_parity.rs"]
+    scope: "Shared key-value aliases, root/child mapping, render policies and static value-map transformations execute on the host KV plan for JSON, YAML, TOML, Hash and the YAMLS/JSONL streams, with Ruby-matched lane fixtures (tests/fixtures/xml_kv_parity/cases.json, tests/fixtures/format_parity/cases.json), separate derived mapping spelling (mappings.hash/jsonl/yamls in tests/fixtures/derived_mappings) and generated-codec coverage. Classified Ruby-host-only: custom serialization methods (kv.custom_method), runtime value-map overrides (kv.runtime_value_map_override) and bespoke keyed child-map/RootMap collection callbacks. Remaining: Ruby exporter projection of derived mappings and c3 promotion evidence."
+    rust_evidence: ["src/codecs/mod.rs", "src/plan/mod.rs", "src/lanes/mod.rs", "src/portable/plan.rs", "src/lml/validate/mod.rs", "tests/json.rs", "tests/xml_kv_parity.rs", "tests/format_parity.rs", "tests/derived_mappings.rs", "tests/fixtures/derived_mappings/cases.json"]
     ruby_directory: "lib/lutaml/key_value"
 
   - id: "format.lml"
@@ -1588,8 +1593,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/155"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/155"
-    scope: "Implemented and Ruby-byte-verified in src/json_options.rs against Ruby json 3.2.0 through tests/fixtures/json_generator_options: pretty, indent, space, space_before, object_nl, array_nl, sort_keys, ascii_only, script_safe with escape_slash alias, allow_nan, allow_duplicate_key, as_json, buffer_initial_length, depth, max_nesting, strict and derived rfc8785. Remaining: calendar types in format.json, executable as_json/sort_keys Procs (ruby-host-only; truthy non-Proc as_json refuses with Ruby's TypeError message), allow_nan is a no-op on serde_json values and JSON parser allow_duplicate_key is open."
-    rust_evidence: ["src/json_options.rs", "src/codecs/mod.rs", "tests/json_generator_options.rs", "tests/json.rs", "tests/fixtures/json_generator_options/cases.json", "tests/fixtures/json_generator_options/generate.rb"]
+    scope: "Implemented and Ruby-byte-verified in src/json_options.rs against Ruby json 3.2.0 through tests/fixtures/json_generator_options: pretty, indent, space, space_before, object_nl, array_nl, sort_keys, ascii_only, script_safe with escape_slash alias, allow_nan, allow_duplicate_key, as_json, buffer_initial_length, depth, max_nesting, strict and derived rfc8785. Calendar types under the option matrix are Ruby-byte-verified in tests/fixtures/calendar_json_options, and the JSON parser allow_duplicate_key option is implemented as JsonParserOptions (with filter_parser_options truthiness and generated read_*_json_with_options entry points) against Ruby JSON.parse 3.3 in tests/fixtures/json_parser_options; Ruby LutaML's adapter forwards only max_nesting, so its duplicate rejection matches the Rust default. Remaining: executable as_json/sort_keys Procs (ruby-host-only; truthy non-Proc as_json refuses with Ruby's TypeError message) and allow_nan is a no-op on serde_json values."
+    rust_evidence: ["src/json_options.rs", "src/codecs/mod.rs", "src/codecs/runtime.rs.txt", "src/value.rs", "tests/json_generator_options.rs", "tests/json_parser_options.rs", "tests/calendar_json_options.rs", "tests/json.rs", "tests/fixtures/json_generator_options/cases.json", "tests/fixtures/json_generator_options/generate.rb", "tests/fixtures/json_parser_options/cases.json", "tests/fixtures/calendar_json_options/cases.json"]
 
   - id: "xml.document-options"
     area: "xml"
@@ -1606,5 +1611,5 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/153"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/153"
-    scope: "Explicit request-time engine selection in src/lanes/engine.rs maps Ruby adapter names (JSON standard/standard_json/multi_json/oj/yeptris; YAML standard/standard_yaml/yeptris; TOML teptris/tomlib/toml_rb; XML moxml/leptris/nokogiri/rexml; Hash standard/standard_hash) onto compiled lanes or host codecs, returns named Unavailable selections for Ruby-gem-only or uncompiled engines, and raises Ruby-shaped UnknownAdapterType errors for unknown names. Selection never reads environment variables or config files; Ruby adapter classes remain ruby-host-only."
-    rust_evidence: ["src/lanes/engine.rs", "tests/adapters_parity.rs"]
+    scope: "Explicit request-time engine selection in src/lanes/engine.rs maps Ruby adapter names (JSON and JSONL standard/standard_json/multi_json/oj/yeptris; YAML and YAMLS standard/standard_yaml/yeptris; TOML teptris/tomlib/toml_rb; XML moxml/leptris/nokogiri/rexml; Hash standard/standard_hash) onto compiled lanes or host codecs, returns named Unavailable selections for Ruby-gem-only or uncompiled engines, and raises Ruby-shaped UnknownAdapterType errors for unknown names. engine_probe/engine_probes report each name's kind, compiled availability, selection and refusal clause; Ruby-gem-only engines carry the format.engine-selection.ruby-engine clause (RubyHostOnly capability) and JSONL/YAMLS specs agree with selection. Selection never reads environment variables or config files; Ruby adapter classes remain ruby-host-only. Remaining: c3 promotion evidence."
+    rust_evidence: ["src/lanes/engine.rs", "src/capability.rs", "tests/adapters_parity.rs"]

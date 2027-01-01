@@ -316,15 +316,36 @@ fn default_rules(model: &ModelDocument) -> Vec<KeyRule> {
         .collect()
 }
 
-fn rules_for_format(model: &ModelDocument, format: PlanFormat) -> Vec<KeyRule> {
-    let mapping = match format {
-        // Hash shares the JSON mapping (Ruby's derived Hash mapping is
-        // collapsed into the json twin by the exporter).
-        PlanFormat::Json | PlanFormat::Jsonl | PlanFormat::Hash => model.mappings.json.as_ref(),
-        PlanFormat::Yaml | PlanFormat::Yamls => model.mappings.yaml.as_ref(),
+/// The key-value mapping a format compiles from. Separate derived-format
+/// mappings (`mappings.jsonl`, `mappings.yamls`, `mappings.hash`) win when
+/// declared; Ruby's JSONL, YAMLS and Hash transforms read their own mapping
+/// first and fall back to the json/yaml twin.
+fn mapping_for_format(model: &ModelDocument, format: PlanFormat) -> Option<&KeyMapping> {
+    match format {
+        PlanFormat::Json => model.mappings.json.as_ref(),
+        PlanFormat::Jsonl => model
+            .mappings
+            .jsonl
+            .as_deref()
+            .or(model.mappings.json.as_ref()),
+        PlanFormat::Hash => model
+            .mappings
+            .hash
+            .as_deref()
+            .or(model.mappings.json.as_ref()),
+        PlanFormat::Yaml => model.mappings.yaml.as_ref(),
+        PlanFormat::Yamls => model
+            .mappings
+            .yamls
+            .as_deref()
+            .or(model.mappings.yaml.as_ref()),
         PlanFormat::Toml => model.mappings.toml.as_ref(),
         _ => None,
-    };
+    }
+}
+
+fn rules_for_format(model: &ModelDocument, format: PlanFormat) -> Vec<KeyRule> {
+    let mapping = mapping_for_format(model, format);
     match mapping {
         Some(mapping) => mapping.rules.clone(),
         None => default_rules(model),
@@ -1050,12 +1071,7 @@ fn class_level_polymorphic_map(
     let Some(child) = bundle.models.get(child_id) else {
         return Ok(None);
     };
-    let mapping = match format {
-        PlanFormat::Json | PlanFormat::Hash => child.mappings.json.as_ref(),
-        PlanFormat::Yaml => child.mappings.yaml.as_ref(),
-        PlanFormat::Toml => child.mappings.toml.as_ref(),
-        _ => None,
-    };
+    let mapping = mapping_for_format(child, format);
     let Some(mapping) = mapping else {
         return Ok(None);
     };
@@ -1111,14 +1127,7 @@ fn compile_model(
     if format == PlanFormat::Xml {
         return compile_xml_model(id, model);
     }
-    let mapping = match format {
-        // Hash shares the JSON mapping (Ruby's derived Hash mapping is
-        // collapsed into the json twin by the exporter).
-        PlanFormat::Json | PlanFormat::Jsonl | PlanFormat::Hash => model.mappings.json.as_ref(),
-        PlanFormat::Yaml | PlanFormat::Yamls => model.mappings.yaml.as_ref(),
-        PlanFormat::Toml => model.mappings.toml.as_ref(),
-        _ => None,
-    };
+    let mapping = mapping_for_format(model, format);
     let rules = rules_for_format(model, format);
     let mut mapping_keyed: Option<(usize, KeyedDescriptor)> = None;
     if let Some(mapping) = mapping {

@@ -16,7 +16,7 @@
 #[path = "support/parity.rs"]
 mod parity;
 
-use lutaml_rs::{artifacts::Artifacts, contracts::ErrorReason, lml, InputFormat};
+use lutaml_rs::{artifacts::Artifacts, lml, InputFormat};
 use serde_json::{json, Value};
 
 fn fixture() -> Value {
@@ -262,10 +262,22 @@ fn stream_plan_lanes_match_ruby_stream_fixtures() {
     }
 }
 
+fn add_capability(bundle: &mut Value, format: &str) {
+    let capabilities = bundle["capabilities"].as_array_mut().unwrap();
+    if !capabilities.iter().any(|entry| entry == format) {
+        capabilities.push(json!(format));
+    }
+    capabilities.sort_by(|left, right| left.as_str().cmp(&right.as_str()));
+}
+
 #[test]
-fn derived_hash_jsonl_and_yamls_mappings_are_refused_as_non_portable() {
+fn separate_hash_jsonl_and_yamls_mappings_compile_on_the_rust_wire() {
+    use lutaml_rs::plan::PlanFormat;
     let cases = fixture();
     let evidence = &cases["derived_mapping_evidence"];
+    // Ruby's exporter refuses divergent derived mappings and records the
+    // untouched json-only Hash default; the Rust wire accepts the separate
+    // derived mapping spelling so plans and generated codecs honor it.
     assert_eq!(
         evidence["divergent_hash_mapping_export"],
         "unsupported_mapping: format hash has no portable form"
@@ -276,19 +288,52 @@ fn derived_hash_jsonl_and_yamls_mappings_are_refused_as_non_portable() {
     );
     assert_eq!(evidence["json_only_hash_output"], r#"{"title":"t"}"#);
     assert_eq!(evidence["json_only_json_output"], r#"{"label":"t"}"#);
-    for format in ["hash", "jsonl", "yamls"] {
+
+    let model_id = "FormatParityFixtures::YamlScalars@default";
+    for (format, plan_format, twin) in [
+        ("hash", PlanFormat::Hash, PlanFormat::Json),
+        ("jsonl", PlanFormat::Jsonl, PlanFormat::Json),
+        ("yamls", PlanFormat::Yamls, PlanFormat::Yaml),
+    ] {
+        // A separate derived mapping drives its own plan.
         let mut bundle = cases["bundle"].clone();
-        bundle["models"]["FormatParityFixtures::YamlScalars@default"]["mappings"][format] =
+        bundle["models"][model_id]["mappings"][format] =
             json!({"rules": [{"key": ["derived"], "to": "text"}]});
-        let error = lml::load(bundle.to_string().as_bytes(), InputFormat::Json).unwrap_err();
-        assert_eq!(error.reason, ErrorReason::UnsupportedMapping, "{format}");
+        add_capability(&mut bundle, format);
+        let declaration =
+            lutaml_rs::portable::PortableDeclaration::load_json(&bundle.to_string()).unwrap();
+        let graph = declaration.plan_graph(plan_format).unwrap();
+        let wires = |graph: &lutaml_rs::plan::PlanGraph| -> Vec<String> {
+            let plan = graph.plan(model_id).unwrap();
+            let rows = serde_json::to_value(plan.kv_rows().unwrap()).unwrap();
+            rows.as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row["wire"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(wires(&graph), vec!["derived"], "{format}");
+        // The json/yaml twin plan keeps the base mapping.
+        let twin_plan = declaration.plan_graph(twin).unwrap();
         assert!(
-            error
-                .detail
-                .as_deref()
-                .unwrap_or("")
-                .contains(&format!("format {format} has no portable form")),
-            "{format}: {error:?}"
+            wires(&twin_plan).iter().any(|wire| wire == "text"),
+            "{format}: twin mapping changed"
+        );
+
+        // An identical derived twin spelling (what Ruby's exporter collapses)
+        // is accepted and keeps the twin mapping's semantics.
+        let mut twin_bundle = cases["bundle"].clone();
+        let twin_key = if format == "yamls" { "yaml" } else { "json" };
+        let twin_mapping = twin_bundle["models"][model_id]["mappings"][twin_key].clone();
+        twin_bundle["models"][model_id]["mappings"][format] = twin_mapping;
+        add_capability(&mut twin_bundle, format);
+        let declaration =
+            lutaml_rs::portable::PortableDeclaration::load_json(&twin_bundle.to_string()).unwrap();
+        let graph = declaration.plan_graph(plan_format).unwrap();
+        assert_eq!(
+            wires(&graph),
+            wires(&declaration.plan_graph(twin).unwrap()),
+            "{format}"
         );
     }
 }

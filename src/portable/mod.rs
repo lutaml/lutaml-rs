@@ -1145,6 +1145,9 @@ impl MaterializedDeclaration {
             ("json", document.mappings.json.as_ref()),
             ("yaml", document.mappings.yaml.as_ref()),
             ("toml", document.mappings.toml.as_ref()),
+            ("hash", document.mappings.hash.as_deref()),
+            ("jsonl", document.mappings.jsonl.as_deref()),
+            ("yamls", document.mappings.yamls.as_deref()),
         ] {
             if let Some(mapping) = mapping {
                 collect_key_value_metadata(format, mapping, &mut hooks, &mut discriminators);

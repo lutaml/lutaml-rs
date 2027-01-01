@@ -112,27 +112,32 @@ fn ordered_maps(id:&str)->ContractResult<()>{
  if m.keys().next().map(String::as_str)==Some("b"){Ok(())}else{Err(failure(ErrorReason::InvalidDocument,id,"","/input","hash attributes need serde_json with the preserve_order feature"))}
 }
 fn parse_json(input:&str,id:&str,ruby:bool)->ContractResult<Value>{
+ parse_json_options(input,id,ruby,false)
+}
+fn parse_json_options(input:&str,id:&str,ruby:bool,allow_duplicate_key:bool)->ContractResult<Value>{
  // Reject duplicate keys before mapping aliases. serde_json::Value alone would
  // silently keep only the last key, erasing an observable input ambiguity.
- struct Unique<const R: bool>(Value);
- impl<'de, const R: bool> serde::Deserialize<'de> for Unique<R> {
+ // Ruby json 3.x does the same unless JSON.parse is called with
+ // allow_duplicate_key: true, which keeps the last value at the first key position.
+ struct Unique<const R: bool, const DUP: bool>(Value);
+ impl<'de, const R: bool, const DUP: bool> serde::Deserialize<'de> for Unique<R, DUP> {
   fn deserialize<D:serde::Deserializer<'de>>(d:D)->Result<Self,D::Error>{
-   struct Visitor<const R: bool>;
-   impl<'de, const R: bool> serde::de::Visitor<'de> for Visitor<R> {
-    type Value=Unique<R>;
+   struct Visitor<const R: bool, const DUP: bool>;
+   impl<'de, const R: bool, const DUP: bool> serde::de::Visitor<'de> for Visitor<R, DUP> {
+    type Value=Unique<R, DUP>;
     fn expecting(&self,f:&mut std::fmt::Formatter)->std::fmt::Result{f.write_str("JSON without duplicate keys")}
-    fn visit_bool<E:serde::de::Error>(self,v:bool)->Result<Unique<R>,E>{Ok(Unique(Value::Bool(v)))}
+    fn visit_bool<E:serde::de::Error>(self,v:bool)->Result<Unique<R, DUP>,E>{Ok(Unique(Value::Bool(v)))}
     // serde_json reads "-0" as the integer 0, so a signed zero is -0 spelled as an integer; keep it as a float
     // that no integer, string or hash position accepts (negative zero is not exact).
-    fn visit_i64<E:serde::de::Error>(self,v:i64)->Result<Unique<R>,E>{if (NEUTRAL_NUMBERS || R)&&v==0{return Ok(Unique(serde_json::Number::from_f64(-0.0).map_or(Value::Null,Value::Number)));}Ok(Unique(v.into()))}
-    fn visit_u64<E:serde::de::Error>(self,v:u64)->Result<Unique<R>,E>{Ok(Unique(v.into()))}
-    fn visit_f64<E:serde::de::Error>(self,_:f64)->Result<Unique<R>,E>{Err(E::custom(numeric_json_err()))}
-    fn visit_str<E:serde::de::Error>(self,v:&str)->Result<Unique<R>,E>{Ok(Unique(Value::String(v.into())))}
-    fn visit_string<E:serde::de::Error>(self,v:String)->Result<Unique<R>,E>{Ok(Unique(Value::String(v)))}
-    fn visit_unit<E:serde::de::Error>(self)->Result<Unique<R>,E>{Ok(Unique(Value::Null))}
-    fn visit_none<E:serde::de::Error>(self)->Result<Unique<R>,E>{Ok(Unique(Value::Null))}
-    fn visit_seq<A:serde::de::SeqAccess<'de>>(self,mut a:A)->Result<Unique<R>,A::Error>{let mut v=Vec::new();while let Some(Unique(x))=a.next_element::<Unique<R>>()?{v.push(x); }Ok(Unique(Value::Array(v)))}
-    fn visit_map<A:serde::de::MapAccess<'de>>(self,mut a:A)->Result<Unique<R>,A::Error>{
+    fn visit_i64<E:serde::de::Error>(self,v:i64)->Result<Unique<R, DUP>,E>{if (NEUTRAL_NUMBERS || R)&&v==0{return Ok(Unique(serde_json::Number::from_f64(-0.0).map_or(Value::Null,Value::Number)));}Ok(Unique(v.into()))}
+    fn visit_u64<E:serde::de::Error>(self,v:u64)->Result<Unique<R, DUP>,E>{Ok(Unique(v.into()))}
+    fn visit_f64<E:serde::de::Error>(self,_:f64)->Result<Unique<R, DUP>,E>{Err(E::custom(numeric_json_err()))}
+    fn visit_str<E:serde::de::Error>(self,v:&str)->Result<Unique<R, DUP>,E>{Ok(Unique(Value::String(v.into())))}
+    fn visit_string<E:serde::de::Error>(self,v:String)->Result<Unique<R, DUP>,E>{Ok(Unique(Value::String(v)))}
+    fn visit_unit<E:serde::de::Error>(self)->Result<Unique<R, DUP>,E>{Ok(Unique(Value::Null))}
+    fn visit_none<E:serde::de::Error>(self)->Result<Unique<R, DUP>,E>{Ok(Unique(Value::Null))}
+    fn visit_seq<A:serde::de::SeqAccess<'de>>(self,mut a:A)->Result<Unique<R, DUP>,A::Error>{let mut v=Vec::new();while let Some(Unique(x))=a.next_element::<Unique<R, DUP>>()?{v.push(x); }Ok(Unique(Value::Array(v)))}
+    fn visit_map<A:serde::de::MapAccess<'de>>(self,mut a:A)->Result<Unique<R, DUP>,A::Error>{
      let mut v=Map::new();let mut first=true;
      while let Some(k)=a.next_key::<String>()?{
       // With serde_json arbitrary_precision (always on for consumers of this crate)
@@ -143,20 +148,22 @@ fn parse_json(input:&str,id:&str,ruby:bool)->ContractResult<Value>{
       if NEUTRAL_NUMBERS || R {if !json_number(&n){return Err(serde::de::Error::custom("not a JSON number"));}return serde_json::from_str::<Value>(&n).map(Unique).map_err(serde::de::Error::custom);}
       return plain_integer(&n).map(Unique).map_err(serde::de::Error::custom);}
       first=false;
-      let Unique(x)=a.next_value::<Unique<R>>()?;
-      if v.insert(k,x).is_some(){return Err(serde::de::Error::custom("duplicate JSON key"));}
+      let Unique(x)=a.next_value::<Unique<R, DUP>>()?;
+      if !DUP && v.contains_key(&k){return Err(serde::de::Error::custom(format!("duplicate key {k:?}")));}
+      v.insert(k,x);
      }
      Ok(Unique(Value::Object(v)))
     }
    }
-   d.deserialize_any(Visitor::<R>)
+   d.deserialize_any(Visitor::<R, DUP>)
   }
  }
  if NEUTRAL_NUMBERS && !ruby { if let Err(e)=exact_number_spellings(input){return Err(failure(ErrorReason::InvalidDocument,id,"","/input",e));} }
- let parsed = if ruby {
-     serde_json::from_str::<Unique<true>>(input).map(|v| v.0)
- } else {
-     serde_json::from_str::<Unique<false>>(input).map(|v| v.0)
+ let parsed = match (ruby, allow_duplicate_key) {
+     (true, false) => serde_json::from_str::<Unique<true, false>>(input).map(|v| v.0),
+     (true, true) => serde_json::from_str::<Unique<true, true>>(input).map(|v| v.0),
+     (false, false) => serde_json::from_str::<Unique<false, false>>(input).map(|v| v.0),
+     (false, true) => serde_json::from_str::<Unique<false, true>>(input).map(|v| v.0),
  };
  parsed.map_err(|e|failure(ErrorReason::InvalidDocument,id,"","/input",e))
 }

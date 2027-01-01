@@ -4,13 +4,16 @@ use crate::contracts::*;
 use std::{collections::BTreeMap, fmt::Write};
 
 /// Emits YAML and YAMLS functions for the same static types as the JSON codec.
-/// The consuming crate needs `yeptris = "=0.6.113"` and the `lutaml-rs/yaml` feature.
+/// The consuming crate needs `yeptris = "=0.6.120"` and the `lutaml-rs/yaml` feature.
 pub fn generate(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<SourceMap> {
     let mut projected = bundle.clone();
     for (id, model) in &mut projected.models {
         // The shared emitter compiles key/value mappings without changing the
         // models or the JSON artifact. A missing YAML mapping uses field names.
         model.mappings.json = model.mappings.yaml.clone();
+        model.mappings.jsonl = None;
+        model.mappings.yamls = None;
+        model.mappings.hash = None;
         if !hook_methods(&rules(model)).is_empty() {
             return Err(yaml_error(fail(
                 id,
@@ -19,9 +22,68 @@ pub fn generate(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Sour
             )));
         }
     }
-    RustJsonEmitter
-        .generate_key_codecs(&projected, bindings, false, true)
-        .map_err(yaml_error)
+    let mut sources = RustJsonEmitter::generate_key_codecs(&projected, bindings, false, true)
+        .map_err(yaml_error)?;
+    // A model declaring a separate `mappings.yamls` mapping gets a nested
+    // override artifact compiled from that mapping; its `*_yamls` entry
+    // points delegate there while `*_yaml` keeps the base YAML mapping.
+    let yamls_ids: Vec<String> = bundle
+        .models
+        .iter()
+        .filter(|(_, model)| model.mappings.yamls.is_some())
+        .map(|(id, _)| id.clone())
+        .collect();
+    if yamls_ids.is_empty() {
+        return Ok(sources);
+    }
+    let mut override_bundle = bundle.clone();
+    for (id, model) in &mut override_bundle.models {
+        if yamls_ids.contains(id) {
+            if let Some(mapping) = model.mappings.yamls.as_deref().cloned() {
+                model.mappings.yaml = Some(mapping);
+            }
+        }
+        model.mappings.jsonl = None;
+        model.mappings.yamls = None;
+        model.mappings.hash = None;
+        model.mappings.json = model.mappings.yaml.clone();
+    }
+    let override_sources =
+        RustJsonEmitter::generate_key_codecs(&override_bundle, bindings, false, true)
+            .map_err(yaml_error)?;
+    let override_source = override_sources
+        .get("yaml_codecs.rs")
+        .expect("yaml codec source");
+    let nested = override_source.replace(
+        "use super::{contracts, models, values};",
+        "use super::super::{contracts, models, values};",
+    );
+    let main = sources
+        .get_mut("yaml_codecs.rs")
+        .expect("yaml codec source");
+    let names = crate::generator::model_names(bundle)?;
+    for id in &yamls_ids {
+        let name = names
+            .get(id)
+            .ok_or_else(|| yaml_error(fail(id, "", "unknown model name")))?;
+        let original =
+            format!("pub use mapping::{{read_{name}_yaml, write_{name}_yaml, write_{name}_yaml_with_options, read_{name}_yamls, write_{name}_yamls}};");
+        let replacement = format!(
+            "pub use mapping::{{read_{name}_yaml, write_{name}_yaml, write_{name}_yaml_with_options}};\npub use yamls_override::{{read_{name}_yamls, write_{name}_yamls}};"
+        );
+        if !main.contains(&original) {
+            return Err(yaml_error(fail(
+                id,
+                "",
+                "missing generated YAML re-export for separate yamls mapping",
+            )));
+        }
+        *main = main.replace(&original, &replacement);
+    }
+    main.push_str(&format!(
+        "\n#[allow(dead_code)]\nmod yamls_override {{\n{nested}\n}}\n"
+    ));
+    Ok(sources)
 }
 
 fn yaml_error(mut error: Box<ContractError>) -> Box<ContractError> {
@@ -184,6 +246,11 @@ pub fn write_{name}_yaml(model: &{name}) -> ContractResult<String> {{
 {projection}    yaml_psych_dump(&wire).map_err(|e| yaml_failure({id}, "/output", e))
 }}
 #[allow(non_snake_case)]
+pub fn write_{name}_yaml_with_options(model: &{name}, options: &lutaml_rs::yaml_options::YamlSerializeOptions) -> ContractResult<String> {{
+    lutaml_rs::yaml_options::ensure_default(options, {id})?;
+    write_{name}_yaml(model)
+}}
+#[allow(non_snake_case)]
 pub fn read_{name}_yamls(input: &str, mut warn: impl FnMut(&ContractError)) -> ContractResult<Vec<{name}>> {{
     let (documents, warnings) = yaml11_parse_stream(input.as_bytes()).map_err(|e| yaml_failure({id}, "/input", e))?;
     for warning in warnings {{
@@ -214,7 +281,7 @@ pub fn write_{name}_yamls(models: &[{name}]) -> ContractResult<String> {{
     for name in names.values() {
         writeln!(
             out,
-            "pub use mapping::{{read_{name}_yaml, write_{name}_yaml, read_{name}_yamls, write_{name}_yamls}};"
+            "pub use mapping::{{read_{name}_yaml, write_{name}_yaml, write_{name}_yaml_with_options, read_{name}_yamls, write_{name}_yamls}};"
         )
         .unwrap();
     }

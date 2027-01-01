@@ -6,6 +6,21 @@
 //! document never overflows the call stack.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+/// Ruby `JSON.parse` document-parsing options (json 3.x).
+///
+/// Ruby's json 3.x parser rejects a duplicate object key with
+/// `JSON::ParserError` unless `allow_duplicate_key: true` is passed; the
+/// allow form keeps the last value at the first key position. LutaML's
+/// `StandardAdapter.parse` delegates to `JSON.parse(json)` and therefore
+/// rejects duplicates by default.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JsonParserOptions {
+    /// `JSON.parse(..., allow_duplicate_key: true)`: later duplicate keys
+    /// replace the earlier value while keeping the key's first position.
+    pub allow_duplicate_key: bool,
+}
+
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -235,9 +250,22 @@ impl Value {
     }
 
     /// Parse JSON with an explicit heap stack; depth is not bounded by the
-    /// parser call stack.
+    /// parser call stack. Duplicate object keys keep the first position and
+    /// assign the later value (the neutral document representation).
     pub fn parse_json(input: &str) -> Result<Self, ValueError> {
-        let parser = JsonParser::new(input);
+        let parser = JsonParser::new(input, true);
+        parser.parse()
+    }
+
+    /// Parse JSON with Ruby `JSON.parse` options. The default
+    /// [`JsonParserOptions`] rejects duplicate object keys (`JSON::ParserError`
+    /// shape); `allow_duplicate_key: true` keeps the last value at the first
+    /// key position like Ruby.
+    pub fn parse_json_with_options(
+        input: &str,
+        options: &JsonParserOptions,
+    ) -> Result<Self, ValueError> {
+        let parser = JsonParser::new(input, options.allow_duplicate_key);
         parser.parse()
     }
 
@@ -461,6 +489,7 @@ struct JsonParser<'a> {
     bytes: &'a [u8],
     input: &'a str,
     position: usize,
+    allow_duplicate_key: bool,
 }
 
 enum ParseFrame {
@@ -469,11 +498,12 @@ enum ParseFrame {
 }
 
 impl<'a> JsonParser<'a> {
-    fn new(input: &'a str) -> Self {
+    fn new(input: &'a str, allow_duplicate_key: bool) -> Self {
         Self {
             bytes: input.as_bytes(),
             input,
             position: 0,
+            allow_duplicate_key,
         }
     }
 
@@ -620,8 +650,20 @@ impl<'a> JsonParser<'a> {
                         return self.error("expected object key string");
                     }
                     let key = self.parse_string()?;
-                    if let Some(ParseFrame::Object { key: slot, .. }) = stack.last_mut() {
-                        *slot = Some(key);
+                    let allow_duplicate_key = self.allow_duplicate_key;
+                    let duplicate = match stack.last_mut() {
+                        Some(ParseFrame::Object { map, key: slot }) => {
+                            if !allow_duplicate_key && map.contains_key(&key) {
+                                Some(key)
+                            } else {
+                                *slot = Some(key);
+                                None
+                            }
+                        }
+                        _ => None,
+                    };
+                    if let Some(key) = duplicate {
+                        return self.error(format!("duplicate key {key:?}"));
                     }
                     expect = Expect::Colon;
                 }

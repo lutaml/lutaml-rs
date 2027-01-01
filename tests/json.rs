@@ -729,7 +729,7 @@ fn run_consumer(
     std::fs::write(
         dir.join("Cargo.toml"),
         format!(
-            "[package]\nname=\"{name}\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nlutaml-rs={{path={}}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\"]}}\nregex=\"=1.13.2\"\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\n",
+            "[package]\nname=\"{name}\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nlutaml-rs={{path={}}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\"]}}\nregex=\"=1.13.2\"\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\n# Pin the native engine crates to the root Cargo.lock versions so offline\n# consumer builds resolve deterministically from the fetched crate cache.\nmoxml=\"=0.1.19\"\nleptris=\"=1.10.22\"\nteptris=\"=0.4.7\"\nyeptris=\"=0.6.120\"\n",
             serde_json::to_string(root.to_str().unwrap()).unwrap()
         ),
     )
@@ -860,6 +860,8 @@ fn every_capitalized_name_in_emitted_code_is_reserved_or_known_to_be_scoped() {
         "Drop",
         // The empty-model mark declared next to `AppliedDefaults` in the model runtime.
         "EmptyMark",
+        // Const generic on the local JSON duplicate-key parser visitor.
+        "DUP",
     ];
     let mut unknown = BTreeSet::new();
     for text in [&models["models.rs"], &json["json_codecs.rs"]] {
