@@ -119,7 +119,7 @@ fn rich_graph() -> PlanGraph {
         ),
     );
 
-    let xml_rows = vec![
+    let xml_rows = [
         XmlRow {
             kind: XmlRowKind::Scalar,
             attribute: Some("name".into()),
