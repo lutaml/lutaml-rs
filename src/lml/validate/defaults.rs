@@ -96,6 +96,7 @@ pub(super) fn attribute(n: &Node, at: &str) -> ContractResult<()> {
             "discriminator",
             "scalar_members",
             "values",
+            "facets",
         ],
         at,
     )?;
@@ -360,7 +361,42 @@ pub(super) fn value_type(n: &Node, at: &str) -> ContractResult<()> {
         "date" | "date_with_timezone" | "date_time" | "date_time_with_timezone" | "time"
     );
     let facets = field(n, "facets", at)?;
-    for (key, value) in object(facets, &pointer(at, "facets"))? {
+    let facet_entries = object(facets, &pointer(at, "facets"))?;
+    let has_any = |keys: &[&str]| keys.iter().any(|key| facets.get(key).is_some());
+    if has_any(&[
+        "min_inclusive",
+        "max_inclusive",
+        "min_exclusive",
+        "max_exclusive",
+    ]) && !crate::values::facets::is_orderable_base(base_name)
+    {
+        return Err(invalid(
+            &pointer(at, "facets"),
+            "ordered facets require a numeric or temporal base",
+        ));
+    }
+    if has_any(&[
+        "length",
+        "min_length",
+        "max_length",
+        "pattern",
+        "white_space",
+    ]) && !crate::values::facets::is_string_base(base_name)
+    {
+        return Err(invalid(
+            &pointer(at, "facets"),
+            "length and pattern facets require a string base",
+        ));
+    }
+    if has_any(&["total_digits", "fraction_digits"])
+        && !crate::values::facets::is_digit_base(base_name)
+    {
+        return Err(invalid(
+            &pointer(at, "facets"),
+            "digit facets require an integer or decimal base",
+        ));
+    }
+    for (key, value) in facet_entries {
         let loc = pointer(&pointer(at, "facets"), key);
         match key.as_str() {
             "length" | "min_length" | "max_length" | "total_digits" | "fraction_digits" => {
@@ -370,7 +406,13 @@ pub(super) fn value_type(n: &Node, at: &str) -> ContractResult<()> {
                 }
             }
             "pattern" => {
-                string(value, &loc)?;
+                let pattern = string(value, &loc)?;
+                if let Some(refusal) = crate::values::facets::pattern_refusal(pattern) {
+                    return Err(invalid(
+                        &loc,
+                        format!("facet pattern is not portable and does not compile in the supported subset: {refusal}"),
+                    ));
+                }
             }
             "white_space" => {
                 if !matches!(string(value, &loc)?, "preserve" | "replace" | "collapse") {

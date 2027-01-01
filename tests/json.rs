@@ -30,6 +30,7 @@ fn attribute(name: &str, t: BuiltinType) -> Attribute {
         scalar_members: None,
         reference: None,
         enumeration: None,
+        facets: None,
     }
 }
 fn model(name: &str, attributes: Vec<Attribute>, rules: Vec<KeyRule>) -> ModelDocument {
@@ -598,6 +599,11 @@ fn emitted_consumer_compiles_and_executes_json_behavior() {
     )
     .unwrap();
     std::fs::write(
+        dir.join("src/values/declaration_facets.rs"),
+        include_str!("../src/values/declaration_facets.rs"),
+    )
+    .unwrap();
+    std::fs::write(
         dir.join("src/values/binary.rs"),
         include_str!("../src/values/binary.rs"),
     )
@@ -714,6 +720,11 @@ fn run_consumer(
     std::fs::write(
         dir.join("src/values/facets.rs"),
         include_str!("../src/values/facets.rs"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/values/declaration_facets.rs"),
+        include_str!("../src/values/declaration_facets.rs"),
     )
     .unwrap();
     std::fs::write(

@@ -459,6 +459,7 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
             scalar_members: None,
             reference: None,
             enumeration: None,
+            facets: None,
         };
         let attribute = if hook_only {
             &&placeholder

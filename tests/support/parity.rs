@@ -302,6 +302,8 @@ pub fn compare(case: &Value, actual: &Value) -> Result<()> {
                 case["expected_error"].get(key).is_none()
                     || actual["error"][key] == case["expected_error"][key]
             })
+            && (case["expected_error"].get("attribute").is_none()
+                || actual["error"]["attribute"] == case["expected_error"]["attribute"])
         {
             return Ok(());
         }

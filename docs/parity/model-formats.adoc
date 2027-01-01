@@ -100,11 +100,18 @@ Evidence: `src/lml/validate/defaults.rs`, `src/generator/named_values.rs`,
 length/min_length/max_length, total/fraction digits, ordered numeric/temporal
 bounds and enumeration facets validate declarations and checked defaults and
 are enforced at runtime by generated named values (with cast-time white_space
-normalization).
+normalization). Layer-1 attribute constraints (`attributes[].facets`) merge
+conjunctively with Layer-2 named value facets and share the generated validator;
+applicability guards and interval conflicts are named declaration refusals.
+Patterns follow Ruby `Regexp#match?` semantics; Onigmo-only constructs refuse
+by name.
 Evidence: `src/portable/mod.rs`, `src/lml/validate/defaults.rs`,
-`src/values/facets.rs`, `src/generator/named_values.rs`, `tests/portable.rs`,
+`src/lml/validate/graph.rs`, `src/values/facets.rs`,
+`src/generator/named_values.rs`, `src/generator/mod.rs`, `tests/portable.rs`,
 `tests/lml.rs`, `tests/values.rs`, `tests/parity.rs`,
-`tests/capability_parity.rs`.
+`tests/validation_parity.rs`, `tests/support/parity_validation.rs`,
+`tests/fixtures/validation_parity/cases.json`,
+`tests/fixtures/validation_parity/generate.rb`, `tests/capability_parity.rs`.
 
 |`model.constraints`
 |`supported`
@@ -498,9 +505,10 @@ Evidence: `src/lml/validate/mod.rs`, `src/portable/evolution.rs`,
 |Portable `lutaml_rs::validation` ports the Ruby framework:
 Issue/LayerResult/Report/RemediationResult wire shapes (matched to Ruby
 baseline JSON), Context, Registry, YAML Profile loading and import/cycle
-resolution, the Rule and Remediation traits, validate/validate_with_profile
-and strict error aggregation. Ruby subclass file auto-discovery
-(`Registry.auto_discover`) is host-only; the LML document member
+resolution, the Rule and Remediation traits with Ruby's `issue` override
+keywords, validate/validate_with_profile and strict error aggregation. Ruby
+subclass file auto-discovery (`Registry.auto_discover`) is an explicit named
+`ValidationFrameworkError::HostOnly` boundary; the LML document member
 `validation_framework` has no Ruby v2 slot and refuses with
 `model.validation-framework`.
 Evidence: `src/validation.rs`, `tests/validation_framework.rs`,

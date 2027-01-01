@@ -1220,9 +1220,8 @@ fn pattern_and_white_space_facets_are_enforced_on_defaults() {
     assert_eq!(error.reason, ErrorReason::NonSerializableDefault);
     assert!(error.detail.unwrap().contains("white_space"));
 
-    // An uncompilable pattern is invalid at facet parsing.
-    let declaration = PortableDeclaration::load_json(&facet_bundle("(", "preserve", "a")).unwrap();
-    let error = declaration.materialize_with(&bindings).unwrap_err();
+    // An uncompilable pattern is refused when the declaration loads.
+    let error = PortableDeclaration::load_json(&facet_bundle("(", "preserve", "a")).unwrap_err();
     assert_eq!(error.reason, ErrorReason::InvalidDocument);
     assert!(error.detail.unwrap().contains("does not compile"));
 }

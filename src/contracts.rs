@@ -280,6 +280,17 @@ pub struct Attribute {
     pub reference: Option<ModelId>,
     #[serde(rename = "values", skip_serializing_if = "Option::is_none")]
     pub enumeration: Option<Vec<NeutralValue>>,
+    /// Layer-1 attribute constraint facets. Canonical facet keys match the
+    /// named-value vocabulary (`length`, `min_length`, `max_length`, `pattern`,
+    /// `min_inclusive`, `max_inclusive`, `min_exclusive`, `max_exclusive`,
+    /// `total_digits`, `fraction_digits`) plus the Ruby Layer-1 `signed`
+    /// boolean. Layer-2 named value facets stay on the referenced value type;
+    /// both layers are merged conjunctively at validation time. Boxed so
+    /// bundles without attribute facets keep their per-attribute footprint
+    /// under the runtime ledger.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[allow(clippy::box_collection)] // null-pointer storage keeps ordinary attributes small
+    pub facets: Option<Box<BTreeMap<String, NeutralValue>>>,
 }
 
 #[allow(clippy::box_collection)] // matches the boxed rare-field storage on Attribute

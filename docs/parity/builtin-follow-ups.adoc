@@ -138,7 +138,7 @@ Status:: Open
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/127
 Feature IDs:: restriction.pattern, restriction.length, restriction.min-length, restriction.max-length, restriction.white-space
 Done when:: Implement cast-time whitespace and runtime length and pattern checks for named values. Review any regex dependency here and compare Ruby errors.
-Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records valid and invalid pattern, length, min/max-length and white_space cases replayed through the `builtin-parity` package in `tests/parity.rs`; generated named values enforce them at `validate_shape`. Remaining: Layer-1 attribute options have no LML declaration and Ruby Onigmo-only pattern constructs are not portable.
+Recorded evidence:: `tests/fixtures/validation_parity/cases.json` (Ruby `e8da9859`) records Layer-1 attribute facets (`min_length`, `max_length`, `pattern`), Layer-2 named value facets (`length`, `pattern`, `white_space` preserve/replace/collapse), merged effective facets and exact Ruby error classes/messages; the `validation-parity` package in `tests/parity.rs` replays the JSON cases and `tests/validation_parity.rs` verifies exact messages, pattern verdicts/refusals and declaration guards. `tests/fixtures/builtin_parity_corpus.json` retains the earlier pattern/length/white_space cases, and generated named values and attributes enforce them at `validate_shape`. Remaining: Ruby Onigmo-only pattern constructs (lookaround, backreferences, atomic groups, possessive quantifiers, `\R`/`\X`/`\K`/`\G`, absent operator) refuse by name instead of executing; Layer-1 attribute pattern facets are limited to `:string` and cannot combine with attribute `values` or trusted-bound custom types.
 
 [[ordered-facets]]
 == Runtime ordered facets
@@ -147,7 +147,7 @@ Status:: Open
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/128
 Feature IDs:: restriction.min-inclusive, restriction.max-inclusive, restriction.min-exclusive, restriction.max-exclusive
 Done when:: Enforce typed numeric and temporal bounds on generated named values and compare inclusive and exclusive boundary errors.
-Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records inclusive and exclusive boundary acceptance and rejection on numeric and temporal bases replayed through the `builtin-parity` package in `tests/parity.rs`. Remaining: Layer-1 attribute bounds, float-bound cases and `date_with_timezone`/`time` format variants are not separately recorded.
+Recorded evidence:: `tests/fixtures/validation_parity/cases.json` (Ruby `e8da9859`) records inclusive and exclusive boundary acceptance/rejection across integer, decimal, binary-f64 float, date, date_with_timezone, date_time, date_time_with_timezone and time bases, Layer-1 attribute `min`/`max`/`signed` merging with Layer-2 bounds (same-side inclusive/exclusive consolidation), exact Ruby Min/Max error classes and messages, and declaration guards (empty interval, time_without_date, unparseable bound); replayed through the `validation-parity` package in `tests/parity.rs` and `tests/validation_parity.rs`. `tests/fixtures/builtin_parity_corpus.json` retains the earlier numeric and temporal boundary cases. Remaining: Ruby `Date.parse`/`Time.parse` non-canonical bound grammar (tracked by `type.date` #113) and non-finite typed float bounds (`Infinity`/`NaN`) are not portable; `Rational` is absent in Ruby.
 
 [[digit-facets]]
 == Runtime digit facets
@@ -156,4 +156,4 @@ Status:: Open
 Tracking issue:: https://github.com/lutaml/lutaml-rs/issues/129
 Feature IDs:: restriction.total-digits, restriction.fraction-digits
 Done when:: Apply significant and fractional digit checks to generated named values and compare Ruby error results.
-Recorded evidence:: `tests/fixtures/builtin_parity_corpus.json` records `total_digits`/`fraction_digits` boundary acceptance, zero-value and rejection cases replayed through the `builtin-parity` package in `tests/parity.rs`. Remaining: Layer-1 digit options and float bases are not portable.
+Recorded evidence:: `tests/fixtures/validation_parity/cases.json` (Ruby `e8da9859`) records integer and decimal `total_digits`/`fraction_digits` acceptance and rejection, zero-value digit semantics, exact Ruby TotalDigitsError/FractionDigitsError messages and declaration guards (`total_digits: 0`, fraction exceeding total, float digit bases); replayed through the `validation-parity` package in `tests/parity.rs` and `tests/validation_parity.rs`. `tests/fixtures/builtin_parity_corpus.json` retains the earlier boundary cases. Remaining: portable attribute facets accept digit keys as an extension (Ruby exposes digit facets only on `Type` subclasses); `Rational` is absent in Ruby.

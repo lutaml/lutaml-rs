@@ -348,6 +348,115 @@ pub(super) fn validate_refs(attr: &Node, bundle: &Node, at: &str) -> ContractRes
             &format!("{at}/type/id"),
         )?;
     }
+    if let Some(facets_node) = attr.get("facets") {
+        use crate::contracts::{BuiltinType, NeutralValue};
+        let base_name = match kind {
+            "builtin" => Some(typ.get("name").unwrap().string().unwrap().to_owned()),
+            "value" => {
+                let id = typ.get("id").unwrap().string().unwrap();
+                let definition = bundle
+                    .get("value_types")
+                    .and_then(|values| values.get(id))
+                    .ok_or_else(|| {
+                        failure(
+                            ErrorReason::DanglingReference,
+                            &format!("{at}/type/id"),
+                            "unknown value type",
+                        )
+                    })?;
+                definition
+                    .get("base")
+                    .and_then(Node::string)
+                    .map(str::to_owned)
+            }
+            _ => None,
+        };
+        let Some(base_name) = base_name else {
+            return Err(invalid(
+                &format!("{at}/facets"),
+                "attribute facets require a scalar type",
+            ));
+        };
+        let base =
+            serde_json::from_value::<BuiltinType>(serde_json::Value::String(base_name.clone()))
+                .map_err(|_| invalid(&format!("{at}/type"), "unknown builtin facet base"))?;
+        if facets_node.object().is_none() {
+            return Err(invalid(&format!("{at}/facets"), "facets must be an object"));
+        }
+        let facets_value = serde_json::to_value(facets_node)
+            .map_err(|error| invalid(&format!("{at}/facets"), error.to_string()))?;
+        let raw: BTreeMap<String, NeutralValue> = serde_json::from_value(facets_value)
+            .map_err(|error| invalid(&format!("{at}/facets"), error.to_string()))?;
+        if raw.contains_key("pattern") && !(kind == "builtin" && base_name == "string") {
+            return Err(invalid(
+                &format!("{at}/facets/pattern"),
+                "the Layer-1 `pattern` option is only allowed for :string type",
+            ));
+        }
+        let mut facets = crate::values::declaration_facets::PortableFacets::for_attribute(
+            &raw,
+            at,
+            Some(&base),
+        )?;
+        if kind == "value" {
+            let value_id = typ.get("id").unwrap().string().unwrap();
+            let definition = bundle
+                .get("value_types")
+                .and_then(|values| values.get(value_id))
+                .ok_or_else(|| {
+                    failure(
+                        ErrorReason::DanglingReference,
+                        &format!("{at}/type/id"),
+                        "unknown value type",
+                    )
+                })?;
+            let type_facets_value = serde_json::to_value(definition.get("facets").unwrap())
+                .map_err(|error| invalid(&format!("{at}/facets"), error.to_string()))?;
+            let type_facets_raw: BTreeMap<String, NeutralValue> =
+                serde_json::from_value(type_facets_value)
+                    .map_err(|error| invalid(&format!("{at}/facets"), error.to_string()))?;
+            let type_facets = crate::values::declaration_facets::PortableFacets::parse_with_base(
+                &type_facets_raw,
+                &format!("/value_types/{value_id}"),
+                Some(&base),
+            )?;
+            facets = facets.merged(&type_facets, Some(&base), at)?;
+        }
+        if let Some(default) = attr.get("default").and_then(|d| d.get("value")) {
+            if default != &Node::Null {
+                let single = attr
+                    .get("collection")
+                    .is_none_or(|collection| collection == &Node::Bool(false));
+                let items: Vec<&Node> = if single {
+                    vec![default]
+                } else {
+                    match default.array() {
+                        Some(items) => items.iter().collect(),
+                        None => vec![default],
+                    }
+                };
+                for (index, item) in items.iter().enumerate() {
+                    let neutral_value = serde_json::to_value(*item)
+                        .map_err(|error| invalid(&format!("{at}/default"), error.to_string()))?;
+                    let neutral: NeutralValue = serde_json::from_value(neutral_value)
+                        .map_err(|error| invalid(&format!("{at}/default"), error.to_string()))?;
+                    if let Some(problem) = facets.default_violation_with_base(&neutral, Some(&base))
+                    {
+                        let location = if single {
+                            format!("{at}/default/value")
+                        } else {
+                            format!("{at}/default/value/{index}")
+                        };
+                        return Err(failure(
+                            ErrorReason::NonSerializableDefault,
+                            &location,
+                            format!("attribute default {problem}"),
+                        ));
+                    }
+                }
+            }
+        }
+    }
     if kind == "union" {
         for (index, member) in typ
             .get("members")

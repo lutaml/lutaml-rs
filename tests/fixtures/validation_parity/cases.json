@@ -1,0 +1,4540 @@
+{
+  "generator": "validation-parity-v1",
+  "source_revision": "e8da9859c01dfe0634dd925493380293795aa9e3",
+  "ruby_release": "v0.12.73",
+  "bundle": {
+    "lml_bundle": 1,
+    "roots": [
+      "ValidationParity::Options@default"
+    ],
+    "capabilities": [
+      "json"
+    ],
+    "value_types": {
+      "ValidationParity::Slug@default": {
+        "base": "string",
+        "facets": {
+          "pattern": "\\A(?:[a-z]+)\\z",
+          "min_length": 2,
+          "max_length": 5
+        }
+      },
+      "ValidationParity::Title@default": {
+        "base": "string",
+        "facets": {
+          "min_length": 2,
+          "max_length": 6
+        }
+      },
+      "ValidationParity::ExactCode@default": {
+        "base": "string",
+        "facets": {
+          "length": 5
+        }
+      },
+      "ValidationParity::Spaced@default": {
+        "base": "string",
+        "facets": {
+          "white_space": "collapse",
+          "pattern": "\\A(?:[a-z ]+)\\z",
+          "min_length": 1
+        }
+      },
+      "ValidationParity::SpacedReplace@default": {
+        "base": "string",
+        "facets": {
+          "white_space": "replace",
+          "pattern": "\\A(?:[a-z ]+)\\z"
+        }
+      },
+      "ValidationParity::SpacedPreserve@default": {
+        "base": "string",
+        "facets": {
+          "white_space": "preserve",
+          "min_length": 2
+        }
+      },
+      "ValidationParity::Status@default": {
+        "base": "string",
+        "facets": {
+          "min_length": 1,
+          "enumeration": [
+            "active",
+            "inactive"
+          ]
+        }
+      },
+      "ValidationParity::Price@default": {
+        "base": "decimal",
+        "facets": {
+          "min_exclusive": "0.0",
+          "max_exclusive": "1000.0",
+          "total_digits": 5,
+          "fraction_digits": 2
+        }
+      },
+      "ValidationParity::Ratio@default": {
+        "base": "float",
+        "facets": {
+          "min_exclusive": "0.0",
+          "max_exclusive": "1.0"
+        }
+      },
+      "ValidationParity::Whole@default": {
+        "base": "integer",
+        "facets": {
+          "min_inclusive": "0",
+          "max_inclusive": "1000",
+          "total_digits": 2
+        }
+      },
+      "ValidationParity::OpenDay@default": {
+        "base": "date",
+        "facets": {
+          "min_exclusive": "2000-01-01",
+          "max_exclusive": "2020-01-01"
+        }
+      },
+      "ValidationParity::Moment@default": {
+        "base": "date_time",
+        "facets": {
+          "min_inclusive": "2020-01-01T00:00:00+00:00",
+          "max_exclusive": "2020-01-02T00:00:00+00:00"
+        }
+      },
+      "ValidationParity::Clock@default": {
+        "base": "time",
+        "facets": {
+          "min_inclusive": "2020-01-01T00:00:00Z",
+          "max_inclusive": "2020-01-01T12:00:00Z"
+        }
+      }
+    },
+    "models": {
+      "ValidationParity::Options@default": {
+        "lml": 2,
+        "model": "ValidationParity::Options",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "code",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false,
+            "facets": {
+              "min_length": 2,
+              "max_length": 4
+            }
+          },
+          {
+            "name": "tag",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false,
+            "facets": {
+              "pattern": "\\A[A-Z]{2}\\d+\\z"
+            }
+          },
+          {
+            "name": "loose",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false,
+            "facets": {
+              "pattern": "[a-z]+"
+            }
+          },
+          {
+            "name": "slug",
+            "type": {
+              "kind": "value",
+              "id": "ValidationParity::Slug@default"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false,
+            "facets": {
+              "max_length": 4
+            }
+          },
+          {
+            "name": "title",
+            "type": {
+              "kind": "value",
+              "id": "ValidationParity::Title@default"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false,
+            "facets": {
+              "min_length": 4
+            }
+          },
+          {
+            "name": "exact",
+            "type": {
+              "kind": "value",
+              "id": "ValidationParity::ExactCode@default"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false,
+            "facets": {
+              "min_length": 3
+            }
+          },
+          {
+            "name": "spaced",
+            "type": {
+              "kind": "value",
+              "id": "ValidationParity::Spaced@default"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "spaced_replace",
+            "type": {
+              "kind": "value",
+              "id": "ValidationParity::SpacedReplace@default"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "spaced_preserve",
+            "type": {
+              "kind": "value",
+              "id": "ValidationParity::SpacedPreserve@default"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "status",
+            "type": {
+              "kind": "value",
+              "id": "ValidationParity::Status@default"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "age",
+            "type": {
+              "kind": "builtin",
+              "name": "integer"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false,
+            "facets": {
+              "min_inclusive": "0",
+              "max_inclusive": "120"
+            }
+          },
+          {
+            "name": "count",
+            "type": {
+              "kind": "builtin",
+              "name": "integer"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false,
+            "facets": {
+              "max_inclusive": "100",
+              "signed": false
+            }
+          },
+          {
+            "name": "floored",
+            "type": {
+              "kind": "builtin",
+              "name": "integer"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false,
+            "facets": {
+              "min_inclusive": "-10",
+              "signed": false
+            }
+          },
+          {
+            "name": "signed_ok",
+            "type": {
+              "kind": "builtin",
+              "name": "integer"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false,
+            "facets": {
+              "signed": true
+            }
+          },
+          {
+            "name": "ratio",
+            "type": {
+              "kind": "builtin",
+              "name": "float"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false,
+            "facets": {
+              "min_inclusive": "0.1",
+              "max_inclusive": "1.0"
+            }
+          },
+          {
+            "name": "ratio_named",
+            "type": {
+              "kind": "value",
+              "id": "ValidationParity::Ratio@default"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false,
+            "facets": {
+              "max_inclusive": "0.5"
+            }
+          },
+          {
+            "name": "price",
+            "type": {
+              "kind": "value",
+              "id": "ValidationParity::Price@default"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false,
+            "facets": {
+              "min_inclusive": "1",
+              "max_inclusive": "500"
+            }
+          },
+          {
+            "name": "price2",
+            "type": {
+              "kind": "value",
+              "id": "ValidationParity::Price@default"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "whole",
+            "type": {
+              "kind": "value",
+              "id": "ValidationParity::Whole@default"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "day",
+            "type": {
+              "kind": "builtin",
+              "name": "date"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false,
+            "facets": {
+              "min_inclusive": "2000-01-01",
+              "max_inclusive": "2020-12-31"
+            }
+          },
+          {
+            "name": "open_day",
+            "type": {
+              "kind": "value",
+              "id": "ValidationParity::OpenDay@default"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false,
+            "facets": {
+              "max_inclusive": "2019-01-01"
+            }
+          },
+          {
+            "name": "stamp",
+            "type": {
+              "kind": "builtin",
+              "name": "date_with_timezone"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false,
+            "facets": {
+              "min_inclusive": "2000-01-01T00:00:00+00:00"
+            }
+          },
+          {
+            "name": "moment",
+            "type": {
+              "kind": "value",
+              "id": "ValidationParity::Moment@default"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false,
+            "facets": {
+              "min_inclusive": "2020-01-01T06:00:00+00:00"
+            }
+          },
+          {
+            "name": "clock",
+            "type": {
+              "kind": "value",
+              "id": "ValidationParity::Clock@default"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "code"
+                ],
+                "to": "code"
+              },
+              {
+                "key": [
+                  "tag"
+                ],
+                "to": "tag"
+              },
+              {
+                "key": [
+                  "loose"
+                ],
+                "to": "loose"
+              },
+              {
+                "key": [
+                  "slug"
+                ],
+                "to": "slug"
+              },
+              {
+                "key": [
+                  "title"
+                ],
+                "to": "title"
+              },
+              {
+                "key": [
+                  "exact"
+                ],
+                "to": "exact"
+              },
+              {
+                "key": [
+                  "spaced"
+                ],
+                "to": "spaced"
+              },
+              {
+                "key": [
+                  "spaced_replace"
+                ],
+                "to": "spaced_replace"
+              },
+              {
+                "key": [
+                  "spaced_preserve"
+                ],
+                "to": "spaced_preserve"
+              },
+              {
+                "key": [
+                  "status"
+                ],
+                "to": "status"
+              },
+              {
+                "key": [
+                  "age"
+                ],
+                "to": "age"
+              },
+              {
+                "key": [
+                  "count"
+                ],
+                "to": "count"
+              },
+              {
+                "key": [
+                  "floored"
+                ],
+                "to": "floored"
+              },
+              {
+                "key": [
+                  "signed_ok"
+                ],
+                "to": "signed_ok"
+              },
+              {
+                "key": [
+                  "ratio"
+                ],
+                "to": "ratio"
+              },
+              {
+                "key": [
+                  "ratio_named"
+                ],
+                "to": "ratio_named"
+              },
+              {
+                "key": [
+                  "price"
+                ],
+                "to": "price"
+              },
+              {
+                "key": [
+                  "price2"
+                ],
+                "to": "price2"
+              },
+              {
+                "key": [
+                  "whole"
+                ],
+                "to": "whole"
+              },
+              {
+                "key": [
+                  "day"
+                ],
+                "to": "day"
+              },
+              {
+                "key": [
+                  "open_day"
+                ],
+                "to": "open_day"
+              },
+              {
+                "key": [
+                  "stamp"
+                ],
+                "to": "stamp"
+              },
+              {
+                "key": [
+                  "moment"
+                ],
+                "to": "moment"
+              },
+              {
+                "key": [
+                  "clock"
+                ],
+                "to": "clock"
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "layer1-code-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-length",
+        "restriction.max-length",
+        "validation"
+      ],
+      "feature_id": "restriction.min-length",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"code\":\"abc\"}",
+      "expected_data": {
+        "code": "abc",
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"code\":\"abc\"}",
+      "expected_error": null
+    },
+    {
+      "id": "layer1-code-min-length-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-length",
+        "validation"
+      ],
+      "feature_id": "restriction.min-length",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"code\":\"a\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "code",
+        "ruby_errors": [
+          "Lutaml::Model::MinLengthError"
+        ],
+        "ruby_messages": [
+          "code length (1) is less than the minimum required length 2"
+        ]
+      }
+    },
+    {
+      "id": "aggregation-multiple-attributes",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "validation"
+      ],
+      "feature_id": "validation",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"code\":\"a\",\"age\":\"-1\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "code",
+        "ruby_errors": [
+          "Lutaml::Model::MinLengthError",
+          "Lutaml::Model::MinInclusiveError"
+        ],
+        "ruby_messages": [
+          "code length (1) is less than the minimum required length 2",
+          "age is `-1`, must be greater than or equal to 0"
+        ]
+      }
+    },
+    {
+      "id": "layer1-code-max-length-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-length",
+        "validation"
+      ],
+      "feature_id": "restriction.max-length",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"code\":\"abcde\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "code",
+        "ruby_errors": [
+          "Lutaml::Model::MaxLengthError"
+        ],
+        "ruby_messages": [
+          "code length (5) is greater than the maximum allowed length 4"
+        ]
+      }
+    },
+    {
+      "id": "layer1-tag-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.pattern",
+        "validation"
+      ],
+      "feature_id": "restriction.pattern",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"tag\":\"AB12\"}",
+      "expected_data": {
+        "code": null,
+        "tag": "AB12",
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"tag\":\"AB12\"}",
+      "expected_error": null
+    },
+    {
+      "id": "layer1-tag-pattern-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.pattern",
+        "validation"
+      ],
+      "feature_id": "restriction.pattern",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"tag\":\"ab12\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "tag",
+        "ruby_errors": [
+          "Lutaml::Model::PatternNotMatchedError"
+        ],
+        "ruby_messages": [
+          "tag: \"ab12\" does not match /\\A[A-Z]{2}\\d+\\z/"
+        ]
+      }
+    },
+    {
+      "id": "layer1-tag-anchored-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.pattern",
+        "validation"
+      ],
+      "feature_id": "restriction.pattern",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"tag\":\"AB12x\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "tag",
+        "ruby_errors": [
+          "Lutaml::Model::PatternNotMatchedError"
+        ],
+        "ruby_messages": [
+          "tag: \"AB12x\" does not match /\\A[A-Z]{2}\\d+\\z/"
+        ]
+      }
+    },
+    {
+      "id": "layer1-loose-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.pattern",
+        "validation"
+      ],
+      "feature_id": "restriction.pattern",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"loose\":\"ABc!\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": "ABc!",
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"loose\":\"ABc!\"}",
+      "expected_error": null
+    },
+    {
+      "id": "layer1-loose-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.pattern",
+        "validation"
+      ],
+      "feature_id": "restriction.pattern",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"loose\":\"ABC\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "loose",
+        "ruby_errors": [
+          "Lutaml::Model::PatternNotMatchedError"
+        ],
+        "ruby_messages": [
+          "loose: \"ABC\" does not match /[a-z]+/"
+        ]
+      }
+    },
+    {
+      "id": "merged-slug-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.pattern",
+        "restriction.min-length",
+        "restriction.max-length",
+        "validation"
+      ],
+      "feature_id": "restriction.pattern",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"slug\":\"abc\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": "abc",
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"slug\":\"abc\"}",
+      "expected_error": null
+    },
+    {
+      "id": "merged-slug-min-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-length",
+        "validation"
+      ],
+      "feature_id": "restriction.min-length",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"slug\":\"a\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "slug",
+        "ruby_errors": [
+          "Lutaml::Model::MinLengthError"
+        ],
+        "ruby_messages": [
+          "slug length (1) is less than the minimum required length 2"
+        ]
+      }
+    },
+    {
+      "id": "merged-slug-max-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-length",
+        "validation"
+      ],
+      "feature_id": "restriction.max-length",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"slug\":\"abcde\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "slug",
+        "ruby_errors": [
+          "Lutaml::Model::MaxLengthError"
+        ],
+        "ruby_messages": [
+          "slug length (5) is greater than the maximum allowed length 4"
+        ]
+      }
+    },
+    {
+      "id": "merged-title-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-length",
+        "restriction.max-length",
+        "validation"
+      ],
+      "feature_id": "restriction.min-length",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"title\":\"abcd\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": "abcd",
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"title\":\"abcd\"}",
+      "expected_error": null
+    },
+    {
+      "id": "merged-title-min-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-length",
+        "validation"
+      ],
+      "feature_id": "restriction.min-length",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"title\":\"abc\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "title",
+        "ruby_errors": [
+          "Lutaml::Model::MinLengthError"
+        ],
+        "ruby_messages": [
+          "title length (3) is less than the minimum required length 4"
+        ]
+      }
+    },
+    {
+      "id": "merged-title-max-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-length",
+        "validation"
+      ],
+      "feature_id": "restriction.max-length",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"title\":\"abcdefg\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "title",
+        "ruby_errors": [
+          "Lutaml::Model::MaxLengthError"
+        ],
+        "ruby_messages": [
+          "title length (7) is greater than the maximum allowed length 6"
+        ]
+      }
+    },
+    {
+      "id": "merged-exact-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.length",
+        "restriction.min-length",
+        "validation"
+      ],
+      "feature_id": "restriction.length",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"exact\":\"abcde\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": "abcde",
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"exact\":\"abcde\"}",
+      "expected_error": null
+    },
+    {
+      "id": "merged-exact-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.length",
+        "restriction.min-length",
+        "validation"
+      ],
+      "feature_id": "restriction.length",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"exact\":\"ab\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "exact",
+        "ruby_errors": [
+          "Lutaml::Model::LengthError"
+        ],
+        "ruby_messages": [
+          "exact length (2) must be exactly 5"
+        ]
+      }
+    },
+    {
+      "id": "layer2-spaced-collapse",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.white-space",
+        "restriction.pattern",
+        "validation"
+      ],
+      "feature_id": "restriction.white-space",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"spaced\":\"  hello   world  \"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": "hello world",
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"spaced\":\"hello world\"}",
+      "expected_error": null
+    },
+    {
+      "id": "layer2-spaced-pattern-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.pattern",
+        "restriction.white-space",
+        "validation"
+      ],
+      "feature_id": "restriction.pattern",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"spaced\":\"HELLO\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "spaced",
+        "ruby_errors": [
+          "Lutaml::Model::PatternNotMatchedError"
+        ],
+        "ruby_messages": [
+          "spaced: \"HELLO\" does not match /\\A(?:[a-z ]+)\\z/"
+        ]
+      }
+    },
+    {
+      "id": "layer2-spaced-replace",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.white-space",
+        "validation"
+      ],
+      "feature_id": "restriction.white-space",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"spaced_replace\":\"a\\tb\\nc\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": "a b c",
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"spaced_replace\":\"a b c\"}",
+      "expected_error": null
+    },
+    {
+      "id": "layer2-spaced-preserve",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.white-space",
+        "validation"
+      ],
+      "feature_id": "restriction.white-space",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"spaced_preserve\":\"a\\tb\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": "a\tb",
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"spaced_preserve\":\"a\\tb\"}",
+      "expected_error": null
+    },
+    {
+      "id": "layer2-status-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "type.value",
+        "validation"
+      ],
+      "feature_id": "type.value",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"status\":\"active\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": "active",
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"status\":\"active\"}",
+      "expected_error": null
+    },
+    {
+      "id": "layer2-status-enumeration-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "type.value",
+        "validation"
+      ],
+      "feature_id": "type.value",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"status\":\"deleted\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "status",
+        "ruby_errors": [
+          "Lutaml::Model::InvalidValueError"
+        ],
+        "ruby_messages": [
+          "status is `deleted`, must be one of the following [active, inactive]"
+        ]
+      }
+    },
+    {
+      "id": "layer1-age-min-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"age\":\"0\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": "0",
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"age\":0}",
+      "expected_error": null
+    },
+    {
+      "id": "layer1-age-max-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.max-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"age\":\"120\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": "120",
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"age\":120}",
+      "expected_error": null
+    },
+    {
+      "id": "layer1-age-min-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"age\":\"-1\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "age",
+        "ruby_errors": [
+          "Lutaml::Model::MinInclusiveError"
+        ],
+        "ruby_messages": [
+          "age is `-1`, must be greater than or equal to 0"
+        ]
+      }
+    },
+    {
+      "id": "layer1-age-max-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.max-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"age\":\"121\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "age",
+        "ruby_errors": [
+          "Lutaml::Model::MaxInclusiveError"
+        ],
+        "ruby_messages": [
+          "age is `121`, must be less than or equal to 120"
+        ]
+      }
+    },
+    {
+      "id": "layer1-count-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"count\":\"0\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": "0",
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"count\":0}",
+      "expected_error": null
+    },
+    {
+      "id": "layer1-count-signed-min-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"count\":\"-1\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "count",
+        "ruby_errors": [
+          "Lutaml::Model::MinInclusiveError"
+        ],
+        "ruby_messages": [
+          "count is `-1`, must be greater than or equal to 0"
+        ]
+      }
+    },
+    {
+      "id": "layer1-count-max-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.max-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"count\":\"101\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "count",
+        "ruby_errors": [
+          "Lutaml::Model::MaxInclusiveError"
+        ],
+        "ruby_messages": [
+          "count is `101`, must be less than or equal to 100"
+        ]
+      }
+    },
+    {
+      "id": "layer1-floored-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"floored\":\"0\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": "0",
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"floored\":0}",
+      "expected_error": null
+    },
+    {
+      "id": "layer1-floored-min-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"floored\":\"-5\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "floored",
+        "ruby_errors": [
+          "Lutaml::Model::MinInclusiveError"
+        ],
+        "ruby_messages": [
+          "floored is `-5`, must be greater than or equal to 0"
+        ]
+      }
+    },
+    {
+      "id": "layer1-signed-ok-negative-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "validation"
+      ],
+      "feature_id": "validation",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"signed_ok\":\"-5\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": "-5",
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"signed_ok\":-5}",
+      "expected_error": null
+    },
+    {
+      "id": "layer1-ratio-min-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"ratio\":\"0.1\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": 0.1,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"ratio\":0.1}",
+      "expected_error": null
+    },
+    {
+      "id": "layer1-ratio-binary-equality-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"ratio\":\"0.1000000000000000055511151231257827021181583404541015625\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": 0.1,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"ratio\":0.1}",
+      "expected_error": null
+    },
+    {
+      "id": "layer1-ratio-min-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"ratio\":\"0.09999999999999999\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "ratio",
+        "ruby_errors": [
+          "Lutaml::Model::MinInclusiveError"
+        ],
+        "ruby_messages": [
+          "ratio is `0.09999999999999999`, must be greater than or equal to 0.1"
+        ]
+      }
+    },
+    {
+      "id": "layer1-ratio-max-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.max-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"ratio\":\"1.0\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": 1.0,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"ratio\":1.0}",
+      "expected_error": null
+    },
+    {
+      "id": "layer1-ratio-max-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.max-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"ratio\":\"1.0000000000000002\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "ratio",
+        "ruby_errors": [
+          "Lutaml::Model::MaxInclusiveError"
+        ],
+        "ruby_messages": [
+          "ratio is `1.0000000000000002`, must be less than or equal to 1.0"
+        ]
+      }
+    },
+    {
+      "id": "merged-ratio-named-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-exclusive",
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-exclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"ratio_named\":\"0.25\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": 0.25,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"ratio_named\":0.25}",
+      "expected_error": null
+    },
+    {
+      "id": "merged-ratio-named-min-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-exclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-exclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"ratio_named\":\"0.0\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "ratio_named",
+        "ruby_errors": [
+          "Lutaml::Model::MinExclusiveError"
+        ],
+        "ruby_messages": [
+          "ratio_named is `0.0`, must be greater than 0.0"
+        ]
+      }
+    },
+    {
+      "id": "merged-ratio-named-max-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.max-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"ratio_named\":\"0.5\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": 0.5,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"ratio_named\":0.5}",
+      "expected_error": null
+    },
+    {
+      "id": "merged-ratio-named-max-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.max-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"ratio_named\":\"0.5000000000000001\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "ratio_named",
+        "ruby_errors": [
+          "Lutaml::Model::MaxInclusiveError"
+        ],
+        "ruby_messages": [
+          "ratio_named is `0.5000000000000001`, must be less than or equal to 0.5"
+        ]
+      }
+    },
+    {
+      "id": "merged-price-min-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "restriction.total-digits",
+        "restriction.fraction-digits",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"price\":\"1\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": "1.0",
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"price\":\"0.1e1\"}",
+      "expected_error": null
+    },
+    {
+      "id": "merged-price-min-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"price\":\"0.99\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "price",
+        "ruby_errors": [
+          "Lutaml::Model::MinInclusiveError"
+        ],
+        "ruby_messages": [
+          "price is `0.99e0`, must be greater than or equal to 0.1e1"
+        ]
+      }
+    },
+    {
+      "id": "merged-price-max-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.max-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"price\":\"500\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": "500.0",
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"price\":\"0.5e3\"}",
+      "expected_error": null
+    },
+    {
+      "id": "merged-price-max-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.max-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"price\":\"500.01\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "price",
+        "ruby_errors": [
+          "Lutaml::Model::MaxInclusiveError"
+        ],
+        "ruby_messages": [
+          "price is `0.50001e3`, must be less than or equal to 0.5e3"
+        ]
+      }
+    },
+    {
+      "id": "layer2-price-min-exclusive-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-exclusive",
+        "restriction.total-digits",
+        "restriction.fraction-digits",
+        "validation"
+      ],
+      "feature_id": "restriction.min-exclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"price2\":\"0\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "price2",
+        "ruby_errors": [
+          "Lutaml::Model::MinExclusiveError"
+        ],
+        "ruby_messages": [
+          "price2 is `0.0`, must be greater than 0.0"
+        ]
+      }
+    },
+    {
+      "id": "layer2-price-max-exclusive-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-exclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.max-exclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"price2\":\"1000\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "price2",
+        "ruby_errors": [
+          "Lutaml::Model::MaxExclusiveError"
+        ],
+        "ruby_messages": [
+          "price2 is `0.1e4`, must be less than 0.1e4"
+        ]
+      }
+    },
+    {
+      "id": "layer2-price-total-digits-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.total-digits",
+        "validation"
+      ],
+      "feature_id": "restriction.total-digits",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"price2\":\"999.999\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "price2",
+        "ruby_errors": [
+          "Lutaml::Model::TotalDigitsError"
+        ],
+        "ruby_messages": [
+          "price2 (0.999999e3) exceeds the maximum of 5 total digits"
+        ]
+      }
+    },
+    {
+      "id": "layer2-price-fraction-digits-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.fraction-digits",
+        "validation"
+      ],
+      "feature_id": "restriction.fraction-digits",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"price2\":\"99.999\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "price2",
+        "ruby_errors": [
+          "Lutaml::Model::FractionDigitsError"
+        ],
+        "ruby_messages": [
+          "price2 (0.99999e2) exceeds the maximum of 2 fraction digits"
+        ]
+      }
+    },
+    {
+      "id": "layer2-whole-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "restriction.max-inclusive",
+        "restriction.total-digits",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"whole\":\"10\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": "10",
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"whole\":10}",
+      "expected_error": null
+    },
+    {
+      "id": "layer2-whole-zero-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.total-digits",
+        "restriction.min-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.total-digits",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"whole\":\"0\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": "0",
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"whole\":0}",
+      "expected_error": null
+    },
+    {
+      "id": "layer2-whole-total-digits-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.total-digits",
+        "validation"
+      ],
+      "feature_id": "restriction.total-digits",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"whole\":\"100\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "whole",
+        "ruby_errors": [
+          "Lutaml::Model::TotalDigitsError"
+        ],
+        "ruby_messages": [
+          "whole (100) exceeds the maximum of 2 total digits"
+        ]
+      }
+    },
+    {
+      "id": "layer1-day-min-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"day\":\"2000-01-01\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": "2000-01-01",
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"day\":\"2000-01-01\"}",
+      "expected_error": null
+    },
+    {
+      "id": "layer1-day-max-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.max-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"day\":\"2020-12-31\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": "2020-12-31",
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"day\":\"2020-12-31\"}",
+      "expected_error": null
+    },
+    {
+      "id": "layer1-day-min-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"day\":\"1999-12-31\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "day",
+        "ruby_errors": [
+          "Lutaml::Model::MinInclusiveError"
+        ],
+        "ruby_messages": [
+          "day is `1999-12-31`, must be greater than or equal to 2000-01-01"
+        ]
+      }
+    },
+    {
+      "id": "layer1-day-max-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.max-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"day\":\"2021-01-01\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "day",
+        "ruby_errors": [
+          "Lutaml::Model::MaxInclusiveError"
+        ],
+        "ruby_messages": [
+          "day is `2021-01-01`, must be less than or equal to 2020-12-31"
+        ]
+      }
+    },
+    {
+      "id": "merged-open-day-min-exclusive-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-exclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-exclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"open_day\":\"2000-01-01\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "open_day",
+        "ruby_errors": [
+          "Lutaml::Model::MinExclusiveError"
+        ],
+        "ruby_messages": [
+          "open_day is `2000-01-01`, must be greater than 2000-01-01"
+        ]
+      }
+    },
+    {
+      "id": "merged-open-day-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-exclusive",
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-exclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"open_day\":\"2010-06-15\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": "2010-06-15",
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"open_day\":\"2010-06-15\"}",
+      "expected_error": null
+    },
+    {
+      "id": "merged-open-day-max-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.max-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"open_day\":\"2019-01-01\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": "2019-01-01",
+        "stamp": null,
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"open_day\":\"2019-01-01\"}",
+      "expected_error": null
+    },
+    {
+      "id": "merged-open-day-max-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.max-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"open_day\":\"2020-12-31\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "open_day",
+        "ruby_errors": [
+          "Lutaml::Model::MaxInclusiveError"
+        ],
+        "ruby_messages": [
+          "open_day is `2020-12-31`, must be less than or equal to 2019-01-01"
+        ]
+      }
+    },
+    {
+      "id": "layer1-stamp-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"stamp\":\"2000-01-01T00:00:00+00:00\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": "2000-01-01T00:00:00+00:00",
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"stamp\":\"2000-01-01T00:00:00+00:00\"}",
+      "expected_error": null
+    },
+    {
+      "id": "layer1-stamp-offset-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"stamp\":\"1999-12-31T23:00:00-01:00\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": "1999-12-31T23:00:00-01:00",
+        "moment": null,
+        "clock": null
+      },
+      "expected_output": "{\"stamp\":\"1999-12-31T23:00:00-01:00\"}",
+      "expected_error": null
+    },
+    {
+      "id": "layer1-stamp-min-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"stamp\":\"1999-12-31T22:59:59-01:00\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "stamp",
+        "ruby_errors": [
+          "Lutaml::Model::MinInclusiveError"
+        ],
+        "ruby_messages": [
+          "stamp is `1999-12-31T22:59:59-01:00`, must be greater than or equal to 2000-01-01T00:00:00+00:00"
+        ]
+      }
+    },
+    {
+      "id": "merged-moment-min-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "restriction.max-exclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"moment\":\"2020-01-01T06:00:00+00:00\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": "2020-01-01T06:00:00+00:00",
+        "clock": null
+      },
+      "expected_output": "{\"moment\":\"2020-01-01T06:00:00+00:00\"}",
+      "expected_error": null
+    },
+    {
+      "id": "merged-moment-min-offset-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"moment\":\"2020-01-01T08:00:00+02:00\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": "2020-01-01T08:00:00+02:00",
+        "clock": null
+      },
+      "expected_output": "{\"moment\":\"2020-01-01T08:00:00+02:00\"}",
+      "expected_error": null
+    },
+    {
+      "id": "merged-moment-min-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"moment\":\"2020-01-01T05:59:59+00:00\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "moment",
+        "ruby_errors": [
+          "Lutaml::Model::MinInclusiveError"
+        ],
+        "ruby_messages": [
+          "moment is `2020-01-01T05:59:59+00:00`, must be greater than or equal to 2020-01-01T06:00:00+00:00"
+        ]
+      }
+    },
+    {
+      "id": "merged-moment-max-exclusive-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-exclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.max-exclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"moment\":\"2020-01-02T00:00:00+00:00\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "moment",
+        "ruby_errors": [
+          "Lutaml::Model::MaxExclusiveError"
+        ],
+        "ruby_messages": [
+          "moment is `2020-01-02T00:00:00+00:00`, must be less than 2020-01-02T00:00:00+00:00"
+        ]
+      }
+    },
+    {
+      "id": "layer2-clock-valid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"clock\":\"2020-01-01T06:00:00Z\"}",
+      "expected_data": {
+        "code": null,
+        "tag": null,
+        "loose": null,
+        "slug": null,
+        "title": null,
+        "exact": null,
+        "spaced": null,
+        "spaced_replace": null,
+        "spaced_preserve": null,
+        "status": null,
+        "age": null,
+        "count": null,
+        "floored": null,
+        "signed_ok": null,
+        "ratio": null,
+        "ratio_named": null,
+        "price": null,
+        "price2": null,
+        "whole": null,
+        "day": null,
+        "open_day": null,
+        "stamp": null,
+        "moment": null,
+        "clock": "2020-01-01T06:00:00Z"
+      },
+      "expected_output": "{\"clock\":\"2020-01-01T06:00:00Z\"}",
+      "expected_error": null
+    },
+    {
+      "id": "layer2-clock-min-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.min-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.min-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"clock\":\"2019-12-31T23:59:59Z\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "clock",
+        "ruby_errors": [
+          "Lutaml::Model::MinInclusiveError"
+        ],
+        "ruby_messages": [
+          "clock is `2019-12-31 23:59:59 UTC`, must be greater than or equal to 2020-01-01 00:00:00 UTC"
+        ]
+      }
+    },
+    {
+      "id": "layer2-clock-max-invalid",
+      "model_id": "ValidationParity::Options@default",
+      "feature_ids": [
+        "restriction.max-inclusive",
+        "validation"
+      ],
+      "feature_id": "restriction.max-inclusive",
+      "format": "json",
+      "comparison": "data",
+      "wire_profile": "ruby-native-v1",
+      "data_profile": "exact-values-decimal-v1",
+      "input": "{\"clock\":\"2020-01-01T12:00:01Z\"}",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "invalid_document",
+        "model_id": "ValidationParity::Options@default",
+        "format": "json",
+        "location": "/input",
+        "attribute": "clock",
+        "ruby_errors": [
+          "Lutaml::Model::MaxInclusiveError"
+        ],
+        "ruby_messages": [
+          "clock is `2020-01-01 12:00:01 UTC`, must be less than or equal to 2020-01-01 12:00:00 UTC"
+        ]
+      }
+    }
+  ],
+  "facet_error_cases": [
+    {
+      "id": "error-min-inclusive-integer",
+      "base": "integer",
+      "attribute": "n",
+      "text": "-1",
+      "facets": {
+        "min_inclusive": "0"
+      },
+      "ruby_class": "Lutaml::Model::MinInclusiveError",
+      "ruby_message": "n is `-1`, must be greater than or equal to 0"
+    },
+    {
+      "id": "error-max-inclusive-integer",
+      "base": "integer",
+      "attribute": "n",
+      "text": "121",
+      "facets": {
+        "max_inclusive": "120"
+      },
+      "ruby_class": "Lutaml::Model::MaxInclusiveError",
+      "ruby_message": "n is `121`, must be less than or equal to 120"
+    },
+    {
+      "id": "error-min-exclusive-integer",
+      "base": "integer",
+      "attribute": "n",
+      "text": "0",
+      "facets": {
+        "min_exclusive": "0"
+      },
+      "ruby_class": "Lutaml::Model::MinExclusiveError",
+      "ruby_message": "n is `0`, must be greater than 0"
+    },
+    {
+      "id": "error-max-exclusive-integer",
+      "base": "integer",
+      "attribute": "n",
+      "text": "10",
+      "facets": {
+        "max_exclusive": "10"
+      },
+      "ruby_class": "Lutaml::Model::MaxExclusiveError",
+      "ruby_message": "n is `10`, must be less than 10"
+    },
+    {
+      "id": "error-positive-domain",
+      "base": "positive_integer",
+      "attribute": "n",
+      "text": "0",
+      "facets": {},
+      "ruby_class": "Lutaml::Model::MinInclusiveError",
+      "ruby_message": "n is `0`, must be greater than or equal to 1"
+    },
+    {
+      "id": "error-non-negative-domain",
+      "base": "non_negative_integer",
+      "attribute": "n",
+      "text": "-1",
+      "facets": {},
+      "ruby_class": "Lutaml::Model::MinInclusiveError",
+      "ruby_message": "n is `-1`, must be greater than or equal to 0"
+    },
+    {
+      "id": "error-min-inclusive-decimal",
+      "base": "decimal",
+      "attribute": "n",
+      "text": "1.49",
+      "facets": {
+        "min_inclusive": "1.5"
+      },
+      "ruby_class": "Lutaml::Model::MinInclusiveError",
+      "ruby_message": "n is `0.149e1`, must be greater than or equal to 0.15e1"
+    },
+    {
+      "id": "error-total-digits-decimal",
+      "base": "decimal",
+      "attribute": "n",
+      "text": "1234.56",
+      "facets": {
+        "total_digits": 5
+      },
+      "ruby_class": "Lutaml::Model::TotalDigitsError",
+      "ruby_message": "n (0.123456e4) exceeds the maximum of 5 total digits"
+    },
+    {
+      "id": "error-fraction-digits-decimal",
+      "base": "decimal",
+      "attribute": "n",
+      "text": "99.999",
+      "facets": {
+        "fraction_digits": 2
+      },
+      "ruby_class": "Lutaml::Model::FractionDigitsError",
+      "ruby_message": "n (0.99999e2) exceeds the maximum of 2 fraction digits"
+    },
+    {
+      "id": "error-min-inclusive-float",
+      "base": "float",
+      "attribute": "n",
+      "text": "0.09999999999999999",
+      "facets": {
+        "min_inclusive": "0.1"
+      },
+      "ruby_class": "Lutaml::Model::MinInclusiveError",
+      "ruby_message": "n is `0.09999999999999999`, must be greater than or equal to 0.1"
+    },
+    {
+      "id": "error-length-string",
+      "base": "string",
+      "attribute": "n",
+      "text": "AB",
+      "facets": {
+        "length": 3
+      },
+      "ruby_class": "Lutaml::Model::LengthError",
+      "ruby_message": "n length (2) must be exactly 3"
+    },
+    {
+      "id": "error-min-length-string",
+      "base": "string",
+      "attribute": "n",
+      "text": "a",
+      "facets": {
+        "min_length": 2
+      },
+      "ruby_class": "Lutaml::Model::MinLengthError",
+      "ruby_message": "n length (1) is less than the minimum required length 2"
+    },
+    {
+      "id": "error-max-length-string",
+      "base": "string",
+      "attribute": "n",
+      "text": "abcde",
+      "facets": {
+        "max_length": 4
+      },
+      "ruby_class": "Lutaml::Model::MaxLengthError",
+      "ruby_message": "n length (5) is greater than the maximum allowed length 4"
+    },
+    {
+      "id": "error-pattern-string",
+      "base": "string",
+      "attribute": "n",
+      "text": "ab12",
+      "facets": {
+        "pattern": "\\A[A-Z]{2}\\d+\\z"
+      },
+      "ruby_class": "Lutaml::Model::PatternNotMatchedError",
+      "ruby_message": "n: \"ab12\" does not match /\\A[A-Z]{2}\\d+\\z/"
+    },
+    {
+      "id": "error-enumeration-string",
+      "base": "string",
+      "attribute": "n",
+      "text": "deleted",
+      "facets": {
+        "enumeration": [
+          "active",
+          "inactive"
+        ]
+      },
+      "ruby_class": "Lutaml::Model::InvalidValueError",
+      "ruby_message": "n is `deleted`, must be one of the following [active, inactive]"
+    },
+    {
+      "id": "error-min-inclusive-date",
+      "base": "date",
+      "attribute": "n",
+      "text": "1999-12-31",
+      "facets": {
+        "min_inclusive": "2000-01-01"
+      },
+      "ruby_class": "Lutaml::Model::MinInclusiveError",
+      "ruby_message": "n is `1999-12-31`, must be greater than or equal to 2000-01-01"
+    },
+    {
+      "id": "error-min-inclusive-date-with-timezone",
+      "base": "date_with_timezone",
+      "attribute": "n",
+      "text": "1999-12-31T23:00:00+00:00",
+      "facets": {
+        "min_inclusive": "2000-01-01T00:00:00+00:00"
+      },
+      "ruby_class": "Lutaml::Model::MinInclusiveError",
+      "ruby_message": "n is `1999-12-31T23:00:00+00:00`, must be greater than or equal to 2000-01-01T00:00:00+00:00"
+    },
+    {
+      "id": "error-min-inclusive-date-time",
+      "base": "date_time",
+      "attribute": "n",
+      "text": "2019-12-31T23:00:00+00:00",
+      "facets": {
+        "min_inclusive": "2020-01-01T00:00:00+00:00"
+      },
+      "ruby_class": "Lutaml::Model::MinInclusiveError",
+      "ruby_message": "n is `2019-12-31T23:00:00+00:00`, must be greater than or equal to 2020-01-01T00:00:00+00:00"
+    },
+    {
+      "id": "error-min-inclusive-time",
+      "base": "time",
+      "attribute": "n",
+      "text": "2019-12-31T23:59:59Z",
+      "facets": {
+        "min_inclusive": "2020-01-01T00:00:00Z"
+      },
+      "ruby_class": "Lutaml::Model::MinInclusiveError",
+      "ruby_message": "n is `2019-12-31 23:59:59 UTC`, must be greater than or equal to 2020-01-01 00:00:00 UTC"
+    }
+  ],
+  "pattern_cases": [
+    {
+      "id": "anchored-full",
+      "pattern": "\\A(?:[a-z]+)\\z",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "abc",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "ab1",
+          "match": false,
+          "full_match": false
+        },
+        {
+          "value": "ABC",
+          "match": false,
+          "full_match": false
+        },
+        {
+          "value": "abc\n",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "unanchored",
+      "pattern": "[a-z]+",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "ab1",
+          "match": true,
+          "full_match": false
+        },
+        {
+          "value": "ABC",
+          "match": false,
+          "full_match": false
+        },
+        {
+          "value": "abc",
+          "match": true,
+          "full_match": true
+        }
+      ]
+    },
+    {
+      "id": "line-anchors",
+      "pattern": "^a$",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "b\na\nc",
+          "match": true,
+          "full_match": false
+        },
+        {
+          "value": "a\n",
+          "match": true,
+          "full_match": false
+        },
+        {
+          "value": "a",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "ab",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "absolute-end",
+      "pattern": "\\Ay\\z",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "y",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "y\n",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "Z-anchor",
+      "pattern": "a\\Z",
+      "check_full_match": false,
+      "values": [
+        {
+          "value": "a",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "a\n",
+          "match": true,
+          "full_match": false
+        },
+        {
+          "value": "a\n\n",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "ascii-word",
+      "pattern": "\\w+",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "abc_1",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "é",
+          "match": false,
+          "full_match": false
+        },
+        {
+          "value": "aé",
+          "match": true,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "ascii-digit",
+      "pattern": "\\d+",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "123",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "٣",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "ascii-space",
+      "pattern": "\\s",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": " ",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": " ",
+          "match": false,
+          "full_match": false
+        },
+        {
+          "value": "\t",
+          "match": true,
+          "full_match": true
+        }
+      ]
+    },
+    {
+      "id": "hex-digit",
+      "pattern": "\\h+",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "ff",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "gg",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "non-hex",
+      "pattern": "\\H+",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "gg",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "ff",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "posix-alpha",
+      "pattern": "[[:alpha:]]+",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "é",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "日本",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "123",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "posix-word",
+      "pattern": "[[:word:]]+",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "é",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "é",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "a b",
+          "match": true,
+          "full_match": false
+        },
+        {
+          "value": "!!!",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "posix-digit",
+      "pattern": "[[:digit:]]+",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "٣",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "a",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "posix-space",
+      "pattern": "[[:space:]]",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": " ",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "x",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "posix-punct",
+      "pattern": "[[:punct:]]",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "$",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "é",
+          "match": false,
+          "full_match": false
+        },
+        {
+          "value": "«",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "€",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "posix-upper",
+      "pattern": "[[:upper:]]",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "É",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "é",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "posix-lower",
+      "pattern": "[[:lower:]]",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "é",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "É",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "posix-xdigit",
+      "pattern": "[[:xdigit:]]+",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "abcFF",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "xyz",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "posix-negated",
+      "pattern": "[[:^alpha:]]",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "é",
+          "match": false,
+          "full_match": false
+        },
+        {
+          "value": "1",
+          "match": true,
+          "full_match": true
+        }
+      ]
+    },
+    {
+      "id": "property-word",
+      "pattern": "\\p{Word}+",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "é",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "é",
+          "match": true,
+          "full_match": true
+        }
+      ]
+    },
+    {
+      "id": "property-alpha",
+      "pattern": "\\p{Alpha}+",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "é",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "1",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "inline-ignorecase",
+      "pattern": "(?i)ab",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "AB",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "ab",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "ac",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "ruby-dotall",
+      "pattern": "(?m:.)",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "a\n",
+          "match": true,
+          "full_match": false
+        },
+        {
+          "value": "a",
+          "match": true,
+          "full_match": true
+        }
+      ]
+    },
+    {
+      "id": "dot-excludes-newline",
+      "pattern": "a.",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "a\n",
+          "match": false,
+          "full_match": false
+        },
+        {
+          "value": "ab",
+          "match": true,
+          "full_match": true
+        }
+      ]
+    },
+    {
+      "id": "named-group",
+      "pattern": "(?<n>a)",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "a",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "b",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "noncapturing",
+      "pattern": "(?:abc)",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "abc",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "ab",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "class-intersection",
+      "pattern": "[a-z&&[^aeiou]]",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "b",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "a",
+          "match": false,
+          "full_match": false
+        },
+        {
+          "value": "z",
+          "match": true,
+          "full_match": true
+        }
+      ]
+    },
+    {
+      "id": "word-boundary",
+      "pattern": "\\bé",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": " é",
+          "match": true,
+          "full_match": false
+        },
+        {
+          "value": "aé",
+          "match": false,
+          "full_match": false
+        },
+        {
+          "value": "é",
+          "match": true,
+          "full_match": true
+        }
+      ]
+    },
+    {
+      "id": "escaped-class-perl",
+      "pattern": "[\\w]+",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "é",
+          "match": false,
+          "full_match": false
+        },
+        {
+          "value": "abc",
+          "match": true,
+          "full_match": true
+        }
+      ]
+    },
+    {
+      "id": "negated-class",
+      "pattern": "[^a]",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "b",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "a",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "escaped-hyphen",
+      "pattern": "\\-",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "-",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "a",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "quantifier-range",
+      "pattern": "a{2,3}",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "aa",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "a",
+          "match": false,
+          "full_match": false
+        },
+        {
+          "value": "aaaa",
+          "match": true,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "comment-group",
+      "pattern": "(?#comment)a",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "a",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "b",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "control-escape",
+      "pattern": "\\cA",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "\u0001",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "A",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "hex-escape",
+      "pattern": "\\x41",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "A",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "B",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    },
+    {
+      "id": "escape-char",
+      "pattern": "\\e",
+      "check_full_match": true,
+      "values": [
+        {
+          "value": "\u001b",
+          "match": true,
+          "full_match": true
+        },
+        {
+          "value": "a",
+          "match": false,
+          "full_match": false
+        }
+      ]
+    }
+  ],
+  "pattern_refusals": [
+    {
+      "id": "lookahead",
+      "pattern": "a(?=b)",
+      "construct": "lookahead",
+      "ruby_accepts": true
+    },
+    {
+      "id": "negative-lookahead",
+      "pattern": "a(?!b)",
+      "construct": "lookahead",
+      "ruby_accepts": true
+    },
+    {
+      "id": "lookbehind",
+      "pattern": "(?<=a)b",
+      "construct": "lookbehind",
+      "ruby_accepts": true
+    },
+    {
+      "id": "negative-lookbehind",
+      "pattern": "(?<!a)b",
+      "construct": "lookbehind",
+      "ruby_accepts": true
+    },
+    {
+      "id": "backreference",
+      "pattern": "(a)\\1",
+      "construct": "backreference",
+      "ruby_accepts": true
+    },
+    {
+      "id": "named-backreference",
+      "pattern": "(?<n>a)\\k<n>",
+      "construct": "backreference",
+      "ruby_accepts": true
+    },
+    {
+      "id": "atomic-group",
+      "pattern": "(?>a)",
+      "construct": "atomic group",
+      "ruby_accepts": true
+    },
+    {
+      "id": "possessive-star",
+      "pattern": "a*+",
+      "construct": "possessive quantifier",
+      "ruby_accepts": true
+    },
+    {
+      "id": "possessive-plus",
+      "pattern": "a++",
+      "construct": "possessive quantifier",
+      "ruby_accepts": true
+    },
+    {
+      "id": "linebreak",
+      "pattern": "\\R",
+      "construct": "\\R linebreak",
+      "ruby_accepts": true
+    },
+    {
+      "id": "grapheme",
+      "pattern": "\\X",
+      "construct": "\\X grapheme cluster",
+      "ruby_accepts": true
+    },
+    {
+      "id": "match-reset",
+      "pattern": "a\\Kb",
+      "construct": "\\K match reset",
+      "ruby_accepts": true
+    },
+    {
+      "id": "anchor-g",
+      "pattern": "\\Ga",
+      "construct": "\\G anchor",
+      "ruby_accepts": true
+    },
+    {
+      "id": "absent-operator",
+      "pattern": "(?~a)",
+      "construct": "absent operator",
+      "ruby_accepts": true
+    }
+  ],
+  "declaration_cases": [
+    {
+      "id": "layer1-min-on-string",
+      "kind": "attribute_facets",
+      "base": "string",
+      "facets": {
+        "min_inclusive": "0"
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets",
+        "detail_contains": "numeric or temporal"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "ArgumentError",
+        "ruby_message": "Invalid options for `bad`: `min`, `max`, `inclusive` and `exclusive` are only allowed for numeric types or temporal (date/time) types"
+      }
+    },
+    {
+      "id": "layer1-min-length-on-integer",
+      "kind": "attribute_facets",
+      "base": "integer",
+      "facets": {
+        "min_length": 1
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets",
+        "detail_contains": "string base"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "ArgumentError",
+        "ruby_message": "Invalid options for `bad`: `min_length` and `max_length` are only allowed for :string type"
+      }
+    },
+    {
+      "id": "layer1-signed-on-string",
+      "kind": "attribute_facets",
+      "base": "string",
+      "facets": {
+        "signed": false
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets/signed",
+        "detail_contains": "`signed` is only allowed for numeric types"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "ArgumentError",
+        "ruby_message": "Invalid options for `bad`: `signed` is only allowed for numeric types"
+      }
+    },
+    {
+      "id": "layer1-signed-non-boolean",
+      "kind": "attribute_facets",
+      "base": "integer",
+      "facets": {
+        "signed": "false"
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets/signed",
+        "detail_contains": "`signed` must be true or false"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "ArgumentError",
+        "ruby_message": "Invalid options for `bad`: `signed` must be true or false, got \"false\""
+      }
+    },
+    {
+      "id": "layer1-pattern-on-integer",
+      "kind": "attribute_facets",
+      "base": "integer",
+      "facets": {
+        "pattern": "[0-9]+"
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets/pattern",
+        "detail_contains": "only allowed for :string"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "StandardError",
+        "ruby_message": "Invalid option `pattern` given for `bad`, `pattern` is only allowed for :string type or a union including a :string member"
+      }
+    },
+    {
+      "id": "layer1-unparseable-bound",
+      "kind": "attribute_facets",
+      "base": "integer",
+      "facets": {
+        "min_inclusive": "abc"
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets/min_inclusive",
+        "detail_contains": "decimal"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "ArgumentError",
+        "ruby_message": "Invalid restrictions for `bad`: \"abc\" is not a valid Lutaml::Model::Type::Integer value"
+      }
+    },
+    {
+      "id": "layer1-min-length-exceeds-max",
+      "kind": "attribute_facets",
+      "base": "string",
+      "facets": {
+        "min_length": 2,
+        "max_length": 1
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets",
+        "detail_contains": "inconsistent facet bounds"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "ArgumentError",
+        "ruby_message": "Invalid restrictions for `bad`: min_length (2) exceeds max_length (1)"
+      }
+    },
+    {
+      "id": "layer1-ordered-empty-interval",
+      "kind": "attribute_facets",
+      "base": "integer",
+      "facets": {
+        "min_inclusive": "5",
+        "max_inclusive": "1"
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets",
+        "detail_contains": "empty interval"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "ArgumentError",
+        "ruby_message": "Invalid restrictions for `bad`: min_inclusive (5) exceeds max_inclusive (1)"
+      }
+    },
+    {
+      "id": "layer1-negative-min-length",
+      "kind": "attribute_facets",
+      "base": "string",
+      "facets": {
+        "min_length": -1
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets/min_length",
+        "detail_contains": "nonnegative"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "ArgumentError",
+        "ruby_message": "Invalid options for `bad`: `min_length` must be a non-negative Integer, got -1"
+      }
+    },
+    {
+      "id": "layer1-white-space-refused",
+      "kind": "attribute_facets",
+      "base": "string",
+      "facets": {
+        "white_space": "collapse"
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets/white_space",
+        "detail_contains": "named value type facet"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "Lutaml::Model::InvalidAttributeOptionsError",
+        "ruby_message": "Invalid options given for `bad` [:white_space]"
+      }
+    },
+    {
+      "id": "value-type-digit-on-float",
+      "kind": "value_type_facets",
+      "base": "float",
+      "value_type_facets": {
+        "total_digits": 2
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets",
+        "detail_contains": "integer or decimal"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "ArgumentError",
+        "ruby_message": "Invalid options for `bad`: `total_digits` and `fraction_digits` are only allowed for :integer and :decimal types"
+      }
+    },
+    {
+      "id": "value-type-ordered-on-time-without-date",
+      "kind": "value_type_facets",
+      "base": "time_without_date",
+      "value_type_facets": {
+        "min_inclusive": "12:00:00"
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets",
+        "detail_contains": "numeric or temporal"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "ArgumentError",
+        "ruby_message": "Invalid options for `bad`: `min`, `max`, `inclusive` and `exclusive` are only allowed for numeric types or temporal (date/time) types"
+      }
+    },
+    {
+      "id": "value-type-pattern-on-integer",
+      "kind": "value_type_facets",
+      "base": "integer",
+      "value_type_facets": {
+        "pattern": "[0-9]+"
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets",
+        "detail_contains": "string base"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "ArgumentError",
+        "ruby_message": "Invalid options for `bad`: `pattern` is only allowed for string-derived types"
+      }
+    },
+    {
+      "id": "value-type-white-space-on-integer",
+      "kind": "value_type_facets",
+      "base": "integer",
+      "value_type_facets": {
+        "white_space": "collapse"
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets",
+        "detail_contains": "string base"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "ArgumentError",
+        "ruby_message": "`white_space` is only allowed for string-derived types"
+      }
+    },
+    {
+      "id": "value-type-white-space-invalid-mode",
+      "kind": "value_type_facets",
+      "base": "string",
+      "value_type_facets": {
+        "white_space": "trim"
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets/white_space",
+        "detail_contains": "unknown white_space mode"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "ArgumentError",
+        "ruby_message": "`white_space` must be one of :preserve, :replace, :collapse"
+      }
+    },
+    {
+      "id": "value-type-total-digits-zero",
+      "kind": "value_type_facets",
+      "base": "decimal",
+      "value_type_facets": {
+        "total_digits": 0
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets/total_digits",
+        "detail_contains": "total_digits must be positive"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "ArgumentError",
+        "ruby_message": "`total_digits` must be an Integer >= 1, got 0"
+      }
+    },
+    {
+      "id": "value-type-fraction-exceeds-total",
+      "kind": "value_type_facets",
+      "base": "decimal",
+      "value_type_facets": {
+        "fraction_digits": 3,
+        "total_digits": 2
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets",
+        "detail_contains": "inconsistent facet bounds"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "ArgumentError",
+        "ruby_message": "Invalid restrictions for `bad`: fraction_digits (3) exceeds total_digits (2)"
+      }
+    },
+    {
+      "id": "merged-length-exact-outside-min",
+      "kind": "merged_facets",
+      "base": "string",
+      "value_type_facets": {
+        "length": 5
+      },
+      "facets": {
+        "min_length": 10
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets",
+        "detail_contains": "length (5) is outside"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "ArgumentError",
+        "ruby_message": "Invalid restrictions for `bad`: length (5) is outside [10, ]"
+      }
+    },
+    {
+      "id": "merged-ordered-empty-interval",
+      "kind": "merged_facets",
+      "base": "integer",
+      "value_type_facets": {
+        "min_inclusive": "50",
+        "max_inclusive": "100"
+      },
+      "facets": {
+        "max_inclusive": "40"
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets",
+        "detail_contains": "empty interval"
+      },
+      "ruby": {
+        "ruby_verdict": "raised",
+        "ruby_error": "ArgumentError",
+        "ruby_message": "Invalid restrictions for `bad`: min_inclusive (50) exceeds max_inclusive (40)"
+      }
+    },
+    {
+      "id": "pattern-lookahead-attribute-refused",
+      "kind": "attribute_facets",
+      "base": "string",
+      "facets": {
+        "pattern": "a(?=b)"
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets/pattern",
+        "detail_contains": "not portable"
+      },
+      "ruby": {
+        "ruby_verdict": "accepted",
+        "ruby_error": null,
+        "ruby_message": null
+      }
+    },
+    {
+      "id": "pattern-lookahead-value-type-refused",
+      "kind": "value_type_facets",
+      "base": "string",
+      "value_type_facets": {
+        "pattern": "a(?=b)"
+      },
+      "expected": {
+        "reason": "invalid_document",
+        "location_suffix": "/facets/pattern",
+        "detail_contains": "not portable"
+      },
+      "ruby": {
+        "ruby_verdict": "accepted",
+        "ruby_error": null,
+        "ruby_message": null
+      }
+    }
+  ]
+}

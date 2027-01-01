@@ -163,6 +163,16 @@ fn passing_rows_record_verifiable_promotion_evidence() {
             corpus.insert(format!("{package}/{}", case["id"].as_str().unwrap()));
         }
     }
+    let validation: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("tests/fixtures/validation_parity/cases.json")).unwrap(),
+    )
+    .unwrap();
+    for case in validation["cases"].as_array().unwrap() {
+        corpus.insert(format!(
+            "validation-parity/{}",
+            case["id"].as_str().unwrap()
+        ));
+    }
     for id in [
         "collection-sorting/descending-id",
         "polymorphic-kennel/tagged",

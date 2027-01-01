@@ -63,26 +63,513 @@ pub fn normalize_white_space(text: &str, mode: &str) -> String {
     }
 }
 
-/// Whether an anchored facet pattern compiles.
-pub fn pattern_compiles(pattern: &str) -> bool {
-    Regex::new(&format!("\\A(?:{pattern})\\z")).is_ok()
+/// A pattern that Ruby's Onigmo engine accepts but the portable Rust regex
+/// subset cannot express with identical matching semantics.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PatternRefusal {
+    /// Stable name of the unsupported construct (for example `lookahead`).
+    pub construct: &'static str,
+    /// The offending source fragment or engine diagnostic.
+    pub detail: String,
 }
 
-/// Full-match an anchored XSD/Ruby pattern against `text`.
-///
-/// Patterns are anchored like Ruby's `\A(?:pattern)\z` checks.  An invalid
-/// pattern never matches.
+impl std::fmt::Display for PatternRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.construct, self.detail)
+    }
+}
+
+fn refusal_error(construct: &'static str, detail: impl Into<String>) -> PatternRefusal {
+    PatternRefusal {
+        construct,
+        detail: detail.into(),
+    }
+}
+
+/// Ruby POSIX bracket classes and their matching Rust Unicode definitions.
+/// Onigmo's POSIX classes are Unicode-aware (`[[:alpha:]]` matches `é`), while
+/// Rust's `[[:alpha:]]` is ASCII-only, so bracket tokens are rewritten.
+fn ruby_posix_content(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "alnum" => r"\p{Alphabetic}\p{Nd}",
+        "alpha" => r"\p{Alphabetic}",
+        "ascii" => r"\x00-\x7F",
+        "blank" => r"\p{Zs}\t",
+        "cntrl" => r"\p{Cc}",
+        "digit" => r"\p{Nd}",
+        "graph" => r"[\P{Cc}&&\P{Cn}&&\P{White_Space}]",
+        "lower" => r"\p{Lowercase}",
+        "print" => r"[\P{Cc}&&\P{Cn}]",
+        "punct" => r"\p{P}\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E",
+        "space" => r"\p{White_Space}",
+        "upper" => r"\p{Uppercase}",
+        "word" => r"\w",
+        "xdigit" => r"0-9A-Fa-f",
+        _ => return None,
+    })
+}
+
+fn translate_ruby_property(
+    chars: &[char],
+    kind: char,
+    index: usize,
+    in_class: bool,
+) -> Result<(String, usize), PatternRefusal> {
+    let len = chars.len();
+    let mut i = index;
+    let mut name = String::new();
+    if i < len && chars[i] == '{' {
+        i += 1;
+        while i < len && chars[i] != '}' {
+            name.push(chars[i]);
+            i += 1;
+        }
+        if i >= len {
+            return Err(refusal_error(
+                "unterminated property escape",
+                format!("\\{kind}{{"),
+            ));
+        }
+        i += 1;
+    } else if i < len {
+        name.push(chars[i]);
+        i += 1;
+    } else {
+        return Err(refusal_error("empty property escape", format!("\\{kind}")));
+    }
+    let (negated_name, base_name) = match name.strip_prefix('^') {
+        Some(rest) => (true, rest),
+        None => (false, name.as_str()),
+    };
+    let negated = (kind == 'P') ^ negated_name;
+    if let Some(content) = ruby_posix_content(&base_name.to_ascii_lowercase()) {
+        let text = if negated {
+            format!("[^{content}]")
+        } else if in_class {
+            content.to_owned()
+        } else {
+            format!("[{content}]")
+        };
+        return Ok((text, i));
+    }
+    let prefix = if negated { 'P' } else { 'p' };
+    Ok((format!("\\{prefix}{{{base_name}}}"), i))
+}
+
+fn translate_ruby_escape(
+    chars: &[char],
+    index: usize,
+    in_class: bool,
+) -> Result<(String, usize), PatternRefusal> {
+    let len = chars.len();
+    if index >= len {
+        return Err(refusal_error("trailing backslash", "\\"));
+    }
+    let c = chars[index];
+    let next = index + 1;
+    let text =
+        |value: &str| -> Result<(String, usize), PatternRefusal> { Ok((value.to_owned(), next)) };
+    match c {
+        'A' if !in_class => text(r"\A"),
+        'z' if !in_class => text(r"\z"),
+        'b' if in_class => text(r"\x08"),
+        'b' | 'B' if !in_class => text(if c == 'b' { r"\b" } else { r"\B" }),
+        'Z' if !in_class => {
+            let closes = next >= len || matches!(chars[next], '|' | ')');
+            if closes {
+                Ok(("(?:\\n?\\z)".to_owned(), next))
+            } else {
+                Err(refusal_error("\\Z anchor followed by a token", "\\Z"))
+            }
+        }
+        'd' => text(if in_class { "0-9" } else { "[0-9]" }),
+        'D' => text("[^0-9]"),
+        'w' => text(if in_class {
+            "A-Za-z0-9_"
+        } else {
+            "[A-Za-z0-9_]"
+        }),
+        'W' => text("[^A-Za-z0-9_]"),
+        's' => text(if in_class {
+            r" \t\r\n\f\v"
+        } else {
+            r"[ \t\r\n\f\v]"
+        }),
+        'S' => text(r"[^ \t\r\n\f\v]"),
+        'h' => text(if in_class { "0-9a-fA-F" } else { "[0-9a-fA-F]" }),
+        'H' => text("[^0-9a-fA-F]"),
+        'p' | 'P' => translate_ruby_property(chars, c, next, in_class),
+        'e' => text(r"\x1B"),
+        'a' | 'f' | 't' | 'n' | 'r' | 'v' => text(&format!("\\{c}")),
+        'c' => {
+            if next >= len {
+                return Err(refusal_error("incomplete control escape", "\\c"));
+            }
+            let code = (chars[next] as u32) & 0x1F;
+            Ok((format!("\\x{code:02X}"), next + 1))
+        }
+        '0'..='9' => Err(refusal_error("backreference", format!("\\{c}"))),
+        'k' | 'g' => Err(refusal_error("backreference", format!("\\{c}"))),
+        'K' => Err(refusal_error("\\K match reset", "\\K")),
+        'G' => Err(refusal_error("\\G anchor", "\\G")),
+        'R' => Err(refusal_error("\\R linebreak", "\\R")),
+        'X' => Err(refusal_error("\\X grapheme cluster", "\\X")),
+        'y' | 'Y' => Err(refusal_error("text segment anchor", format!("\\{c}"))),
+        'Q' | 'E' => Err(refusal_error("quoted literal span", format!("\\{c}"))),
+        'C' | 'M' => Err(refusal_error("meta/control escape", format!("\\{c}"))),
+        'x' | 'u' | 'U' => {
+            let mut end = next;
+            if end < len && chars[end] == '{' {
+                while end < len && chars[end] != '}' {
+                    end += 1;
+                }
+                if end < len {
+                    end += 1;
+                }
+            } else {
+                let count = match c {
+                    'x' => 2,
+                    'u' => 4,
+                    _ => 8,
+                };
+                for _ in 0..count {
+                    if end < len && chars[end].is_ascii_hexdigit() {
+                        end += 1;
+                    } else {
+                        break;
+                    }
+                }
+            }
+            Ok((chars[index - 1..end].iter().collect(), end))
+        }
+        other if other.is_ascii_alphanumeric() => {
+            Err(refusal_error("escape sequence", format!("\\{other}")))
+        }
+        other if other == '<' || other == '>' => Ok((other.to_string(), next)),
+        other => Ok((format!("\\{other}"), next)),
+    }
+}
+
+fn translate_ruby_group(chars: &[char], start: usize) -> Result<(String, usize), PatternRefusal> {
+    let len = chars.len();
+    if start + 1 >= len || chars[start + 1] != '?' {
+        return Ok(("(".to_owned(), start + 1));
+    }
+    if start + 2 >= len {
+        return Err(refusal_error("incomplete group option", "(?"));
+    }
+    let kind = chars[start + 2];
+    match kind {
+        ':' => Ok(("(?:".to_owned(), start + 3)),
+        '=' => Err(refusal_error("lookahead", "(?=")),
+        '!' => Err(refusal_error("lookahead", "(?!")),
+        '>' => Err(refusal_error("atomic group", "(?>")),
+        '(' => Err(refusal_error("conditional group", "(?(")),
+        '~' => Err(refusal_error("absent operator", "(?~")),
+        '#' => {
+            let mut i = start + 3;
+            while i < len {
+                if chars[i] == '\\' {
+                    i += 2;
+                    continue;
+                }
+                if chars[i] == ')' {
+                    return Ok((String::new(), i + 1));
+                }
+                i += 1;
+            }
+            Err(refusal_error("unterminated comment group", "(?#"))
+        }
+        '<' => {
+            if start + 3 < len && matches!(chars[start + 3], '=' | '!') {
+                return Err(refusal_error(
+                    "lookbehind",
+                    format!("(?<{}", chars[start + 3]),
+                ));
+            }
+            Ok(("(?<".to_owned(), start + 3))
+        }
+        '\'' => {
+            let mut i = start + 3;
+            let mut name = String::new();
+            while i < len && chars[i] != '\'' {
+                name.push(chars[i]);
+                i += 1;
+            }
+            if i >= len || name.is_empty() {
+                return Err(refusal_error("named group", "(?'"));
+            }
+            Ok((format!("(?P<{name}>"), i + 1))
+        }
+        'P' => Err(refusal_error("group option", "(?P")),
+        _ => {
+            // Ruby inline options: i (case-insensitive), x (extended), m
+            // (dot matches newline; Rust spells this `s`).
+            let mut i = start + 2;
+            let mut flags = String::new();
+            let mut negative = false;
+            let terminator;
+            loop {
+                if i >= len {
+                    return Err(refusal_error("unterminated group option", "(?"));
+                }
+                let ch = chars[i];
+                match ch {
+                    'i' | 'x' => flags.push(ch),
+                    'm' => flags.push('s'),
+                    '-' => {
+                        if negative {
+                            return Err(refusal_error("group option", "(?-"));
+                        }
+                        negative = true;
+                        flags.push('-');
+                    }
+                    ':' | ')' => {
+                        terminator = ch;
+                        i += 1;
+                        break;
+                    }
+                    'o' | 'u' | 'e' | 's' | 'n' | 'a' | 'd' => {
+                        return Err(refusal_error("encoding/option flag", format!("(?{ch}")))
+                    }
+                    other => return Err(refusal_error("group option", format!("(?{other}"))),
+                }
+                i += 1;
+            }
+            if flags.is_empty() || flags == "-" {
+                return Err(refusal_error(
+                    "empty group option",
+                    format!("(?{terminator}"),
+                ));
+            }
+            Ok((format!("(?{flags}{terminator}"), i))
+        }
+    }
+}
+
+fn translate_ruby_brace(
+    chars: &[char],
+    start: usize,
+) -> Option<Result<(String, usize), PatternRefusal>> {
+    let len = chars.len();
+    let mut i = start + 1;
+    let first_start = i;
+    while i < len && chars[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i == first_start {
+        return None;
+    }
+    if i < len && chars[i] == ',' {
+        i += 1;
+        while i < len && chars[i].is_ascii_digit() {
+            i += 1;
+        }
+    }
+    if i >= len || chars[i] != '}' {
+        return None;
+    }
+    let mut out: String = chars[start..=i].iter().collect();
+    i += 1;
+    if i < len && chars[i] == '?' {
+        out.push('?');
+        i += 1;
+    } else if i < len && chars[i] == '+' {
+        return Some(Err(refusal_error(
+            "possessive quantifier",
+            format!("{out}+"),
+        )));
+    }
+    Some(Ok((out, i)))
+}
+
+/// Translate a Ruby/Onigmo pattern into the Rust regex subset with identical
+/// semantics: ASCII `\d`/`\w`/`\s` (Ruby's Perl classes are ASCII-only),
+/// Unicode-aware POSIX brackets, line-boundary `^`/`$`, `\h`, `\Z`, Ruby
+/// inline options (`m` means dot-all), and named groups. Constructs the Rust
+/// engine cannot express are refused by name.
+fn translate_ruby_pattern(pattern: &str) -> Result<String, PatternRefusal> {
+    let chars: Vec<char> = pattern.chars().collect();
+    let len = chars.len();
+    let mut out = String::with_capacity(pattern.len() + 12);
+    // Ruby `^` and `$` always match line boundaries; Rust needs multi-line
+    // mode for that, and `\A`/`\z` remain strict haystack anchors.
+    out.push_str("(?m:");
+    let mut i = 0usize;
+    let mut in_class = false;
+    let mut class_depth = 0usize;
+    while i < len {
+        let c = chars[i];
+        if in_class {
+            match c {
+                '\\' => {
+                    let (text, next) = translate_ruby_escape(&chars, i + 1, true)?;
+                    out.push_str(&text);
+                    i = next;
+                }
+                '[' => {
+                    if i + 1 < len && chars[i + 1] == ':' {
+                        let start = i + 2;
+                        let mut end = start;
+                        while end + 1 < len && !(chars[end] == ':' && chars[end + 1] == ']') {
+                            end += 1;
+                        }
+                        if end + 1 >= len {
+                            return Err(refusal_error("unterminated POSIX bracket class", "[:"));
+                        }
+                        let body: String = chars[start..end].iter().collect();
+                        let (negated, name) = match body.strip_prefix('^') {
+                            Some(rest) => (true, rest),
+                            None => (false, body.as_str()),
+                        };
+                        let content =
+                            ruby_posix_content(&name.to_ascii_lowercase()).ok_or_else(|| {
+                                refusal_error("POSIX bracket class", format!("[:{body}:]"))
+                            })?;
+                        if negated {
+                            out.push('[');
+                            out.push('^');
+                            out.push_str(content);
+                            out.push(']');
+                        } else {
+                            out.push_str(content);
+                        }
+                        i = end + 2;
+                    } else if i + 1 < len && matches!(chars[i + 1], '.' | '=') {
+                        return Err(refusal_error(
+                            "POSIX collating/equivalence class",
+                            format!("[{}", chars[i + 1]),
+                        ));
+                    } else {
+                        class_depth += 1;
+                        out.push('[');
+                        i += 1;
+                    }
+                }
+                ']' => {
+                    if class_depth > 1 {
+                        class_depth -= 1;
+                    } else {
+                        in_class = false;
+                    }
+                    out.push(']');
+                    i += 1;
+                }
+                '&' if i + 1 < len && chars[i + 1] == '&' => {
+                    out.push_str("&&");
+                    i += 2;
+                }
+                other => {
+                    out.push(other);
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        match c {
+            '\\' => {
+                let (text, next) = translate_ruby_escape(&chars, i + 1, false)?;
+                out.push_str(&text);
+                i = next;
+            }
+            '[' => {
+                in_class = true;
+                class_depth = 1;
+                out.push('[');
+                i += 1;
+            }
+            '(' => {
+                let (text, next) = translate_ruby_group(&chars, i)?;
+                out.push_str(&text);
+                i = next;
+            }
+            '*' | '+' | '?' => {
+                out.push(c);
+                i += 1;
+                if i < len && chars[i] == '?' {
+                    out.push('?');
+                    i += 1;
+                } else if i < len && chars[i] == '+' {
+                    return Err(refusal_error("possessive quantifier", format!("{c}+")));
+                }
+            }
+            '{' => match translate_ruby_brace(&chars, i) {
+                Some(Ok((text, next))) => {
+                    out.push_str(&text);
+                    i = next;
+                }
+                Some(Err(error)) => return Err(error),
+                None => {
+                    out.push('{');
+                    i += 1;
+                }
+            },
+            other => {
+                out.push(other);
+                i += 1;
+            }
+        }
+    }
+    if in_class {
+        return Err(refusal_error(
+            "unterminated character class",
+            pattern.to_owned(),
+        ));
+    }
+    out.push(')');
+    Ok(out)
+}
+
+fn compiled_ruby_regex(pattern: &str, anchored: bool) -> Result<Regex, PatternRefusal> {
+    let translated = translate_ruby_pattern(pattern)?;
+    let source = if anchored {
+        format!("\\A(?:{translated})\\z")
+    } else {
+        translated
+    };
+    Regex::new(&source).map_err(|error| refusal_error("pattern compilation", error.to_string()))
+}
+
+/// Why a Ruby pattern cannot be represented in the portable regex subset, or
+/// `None` when it compiles to the same matching behavior as Ruby.
+pub fn pattern_refusal(pattern: &str) -> Option<PatternRefusal> {
+    compiled_ruby_regex(pattern, false).err()
+}
+
+/// Whether an anchored facet pattern compiles in the supported subset.
+pub fn pattern_compiles(pattern: &str) -> bool {
+    pattern_refusal(pattern).is_none()
+}
+
+/// Match a Ruby pattern the way Ruby's `Regexp#match?` does: unanchored.
+/// Patterns that cannot be represented never match; declarations check
+/// [`pattern_refusal`] first.
 pub fn pattern_matches(pattern: &str, text: &str) -> bool {
     static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<String, Option<Regex>>>> =
         OnceLock::new();
-    let anchored = format!("\\A(?:{pattern})\\z");
     let cache = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
     let mut guard = cache
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let compiled = guard
-        .entry(anchored.clone())
-        .or_insert_with(|| Regex::new(&anchored).ok())
+        .entry(pattern.to_owned())
+        .or_insert_with(|| compiled_ruby_regex(pattern, false).ok())
+        .clone();
+    compiled.is_some_and(|regex| regex.is_match(text))
+}
+
+/// Match a Ruby pattern as a full-string match (`\A(?:pattern)\z`), the
+/// check Ruby's `ValueDeclarations` applies to declared defaults.
+pub fn pattern_full_matches(pattern: &str, text: &str) -> bool {
+    static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<String, Option<Regex>>>> =
+        OnceLock::new();
+    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let mut guard = cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let compiled = guard
+        .entry(pattern.to_owned())
+        .or_insert_with(|| compiled_ruby_regex(pattern, true).ok())
         .clone();
     compiled.is_some_and(|regex| regex.is_match(text))
 }
@@ -232,42 +719,92 @@ pub fn ruby_float_to_s(value: f64) -> String {
 }
 
 /// Ruby `String#to_f`: parse the leading numeric prefix, 0.0 when there is no
-/// numeric prefix (`"abc".to_f == 0.0`, `" 1.5 ".to_f == 1.5`).
+/// numeric prefix (`"abc".to_f == 0.0`, `" 1.5 ".to_f == 1.5`). Underscores
+/// between digits are ignored (`"1_000.5".to_f == 1000.5`); an underscore not
+/// flanked by digits ends the prefix (`"1__0".to_f == 1.0`).
 pub fn ruby_string_to_f(text: &str) -> f64 {
     let trimmed = text.trim_start();
-    let bytes = trimmed.as_bytes();
+    let chars: Vec<char> = trimmed.chars().collect();
     let mut index = 0usize;
-    if index < bytes.len() && (bytes[index] == b'+' || bytes[index] == b'-') {
+    let mut cleaned = String::new();
+    if index < chars.len() && (chars[index] == '+' || chars[index] == '-') {
+        cleaned.push(chars[index]);
         index += 1;
     }
-    let digits_start = index;
-    while index < bytes.len() && bytes[index].is_ascii_digit() {
-        index += 1;
-    }
-    if index < bytes.len() && bytes[index] == b'.' {
-        index += 1;
-        while index < bytes.len() && bytes[index].is_ascii_digit() {
-            index += 1;
+    let mut digits_before = 0usize;
+    let consume_digits = |chars: &[char],
+                          index: &mut usize,
+                          cleaned: &mut String,
+                          allow_underscore: bool|
+     -> usize {
+        let mut count = 0usize;
+        while *index < chars.len() {
+            let c = chars[*index];
+            if c.is_ascii_digit() {
+                cleaned.push(c);
+                count += 1;
+                *index += 1;
+            } else if allow_underscore
+                && c == '_'
+                && count > 0
+                && *index + 1 < chars.len()
+                && chars[*index + 1].is_ascii_digit()
+            {
+                *index += 1;
+            } else {
+                break;
+            }
         }
+        count
+    };
+    digits_before += consume_digits(&chars, &mut index, &mut cleaned, true);
+    let mut digits_after = 0usize;
+    if index < chars.len() && chars[index] == '.' {
+        cleaned.push('.');
+        index += 1;
+        digits_after = consume_digits(&chars, &mut index, &mut cleaned, true);
     }
-    if index == digits_start {
+    if digits_before == 0 && digits_after == 0 {
         return 0.0;
     }
-    let mut end = index;
-    if end < bytes.len() && (bytes[end] == b'e' || bytes[end] == b'E') {
-        let mut exp_index = end + 1;
-        if exp_index < bytes.len() && (bytes[exp_index] == b'+' || bytes[exp_index] == b'-') {
+    let sign_len = usize::from(cleaned.starts_with(['+', '-']));
+    if cleaned[sign_len..].starts_with('.') {
+        cleaned.insert(sign_len, '0');
+    }
+    if cleaned.ends_with('.') {
+        cleaned.push('0');
+    }
+    if index < chars.len() && (chars[index] == 'e' || chars[index] == 'E') {
+        let mut exp_index = index + 1;
+        let mut exp = String::new();
+        if exp_index < chars.len() && (chars[exp_index] == '+' || chars[exp_index] == '-') {
+            exp.push(chars[exp_index]);
             exp_index += 1;
         }
-        let exp_start = exp_index;
-        while exp_index < bytes.len() && bytes[exp_index].is_ascii_digit() {
-            exp_index += 1;
+        let mut exp_digits = 0usize;
+        while exp_index < chars.len() {
+            let c = chars[exp_index];
+            if c.is_ascii_digit() {
+                exp.push(c);
+                exp_digits += 1;
+                exp_index += 1;
+            } else if c == '_'
+                && exp_digits > 0
+                && exp_index + 1 < chars.len()
+                && chars[exp_index + 1].is_ascii_digit()
+            {
+                exp_index += 1;
+            } else {
+                break;
+            }
         }
-        if exp_index > exp_start {
-            end = exp_index;
+        if exp_digits > 0 {
+            // Keep the exponent only when it is part of a well-formed prefix.
+            cleaned.push('e');
+            cleaned.push_str(&exp);
         }
     }
-    trimmed[..end].parse::<f64>().unwrap_or(0.0)
+    cleaned.parse::<f64>().unwrap_or(0.0)
 }
 
 /// Ruby `Integer` encoding of a stored exact integer string for a Ruby-native
@@ -586,13 +1123,16 @@ pub fn base_domain_ok(base: &str, text: &str) -> bool {
     }
 }
 
-/// Facet set of a named value type, constructed by generated models.
+/// Facet set of a named value type (or an attribute's merged Layer-1
+/// constraints), constructed by generated models.
 #[derive(Clone, Debug, Default)]
 pub struct FacetSpec<'a> {
     pub length: Option<u64>,
     pub min_length: Option<u64>,
     pub max_length: Option<u64>,
     pub pattern: Option<&'a str>,
+    /// Additional patterns accumulated from another layer (all must match).
+    pub patterns: &'a [&'a str],
     pub min_inclusive: Option<&'a str>,
     pub max_inclusive: Option<&'a str>,
     pub min_exclusive: Option<&'a str>,
@@ -623,11 +1163,44 @@ pub fn is_digit_base(base: &str) -> bool {
     )
 }
 
+/// Ruby `Type::String` and its string-derived subclasses.
+pub fn is_string_base(base: &str) -> bool {
+    matches!(
+        base,
+        "string"
+            | "token"
+            | "uri"
+            | "uri_reference"
+            | "email"
+            | "email_address"
+            | "hostname"
+            | "ip"
+            | "ip_v4_address"
+            | "ip_v6_address"
+            | "uuid"
+            | "base64_binary"
+            | "hex_binary"
+            | "idrefs"
+            | "nmtokens"
+            | "g_year"
+            | "g_year_month"
+            | "g_month"
+            | "g_month_day"
+            | "g_day"
+    )
+}
+
 pub fn is_temporal_base(base: &str) -> bool {
     matches!(
         base,
         "date" | "date_with_timezone" | "date_time" | "date_time_with_timezone" | "time"
     )
+}
+
+/// Ruby `ordered_type?`: numeric types and temporal types whose cast value has
+/// a reliable total order (`TimeWithoutDate` is excluded).
+pub fn is_orderable_base(base: &str) -> bool {
+    is_numeric_base(base) || is_temporal_base(base)
 }
 
 fn digit_counts_for(base: &str, text: &str) -> Option<(usize, usize)> {
@@ -819,88 +1392,397 @@ fn value_matches_literal(base: &str, text: &str, literal: &str) -> bool {
     }
 }
 
+/// One facet violation with the Ruby error class and the limit metadata
+/// needed to render Ruby's exact error message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FacetViolation {
+    /// Canonical facet key or `base_domain`.
+    pub facet: &'static str,
+    /// Ruby error class, e.g. `Lutaml::Model::MinInclusiveError`.
+    pub ruby_error: &'static str,
+    /// Portable reason string returned by [`validate_value_facets`].
+    pub reason: &'static str,
+    /// Bound, count, or pattern that was violated.
+    pub limit: Option<String>,
+    /// Actual length or digit count where Ruby includes it.
+    pub actual: Option<String>,
+    /// Allowed values for an enumeration violation.
+    pub allowed: Vec<String>,
+}
+
+impl FacetViolation {
+    fn new(
+        facet: &'static str,
+        ruby_error: &'static str,
+        reason: &'static str,
+        limit: Option<String>,
+    ) -> Self {
+        Self {
+            facet,
+            ruby_error,
+            reason,
+            limit,
+            actual: None,
+            allowed: Vec::new(),
+        }
+    }
+
+    /// Ruby error message for a failure on `attribute` with cast display
+    /// `value` (Ruby `Error#to_s` for the corresponding restriction error).
+    pub fn ruby_message(&self, attribute: &str, value: &str) -> String {
+        let limit = self.limit.as_deref().unwrap_or("");
+        match self.ruby_error {
+            "Lutaml::Model::MinInclusiveError" => {
+                format!("{attribute} is `{value}`, must be greater than or equal to {limit}")
+            }
+            "Lutaml::Model::MaxInclusiveError" => {
+                format!("{attribute} is `{value}`, must be less than or equal to {limit}")
+            }
+            "Lutaml::Model::MinExclusiveError" => {
+                format!("{attribute} is `{value}`, must be greater than {limit}")
+            }
+            "Lutaml::Model::MaxExclusiveError" => {
+                format!("{attribute} is `{value}`, must be less than {limit}")
+            }
+            "Lutaml::Model::LengthError" => format!(
+                "{attribute} length ({}) must be exactly {limit}",
+                self.actual.as_deref().unwrap_or("")
+            ),
+            "Lutaml::Model::MinLengthError" => format!(
+                "{attribute} length ({}) is less than the minimum required length {limit}",
+                self.actual.as_deref().unwrap_or("")
+            ),
+            "Lutaml::Model::MaxLengthError" => format!(
+                "{attribute} length ({}) is greater than the maximum allowed length {limit}",
+                self.actual.as_deref().unwrap_or("")
+            ),
+            "Lutaml::Model::TotalDigitsError" => {
+                format!("{attribute} ({value}) exceeds the maximum of {limit} total digits")
+            }
+            "Lutaml::Model::FractionDigitsError" => {
+                format!("{attribute} ({value}) exceeds the maximum of {limit} fraction digits")
+            }
+            "Lutaml::Model::PatternNotMatchedError" => format!(
+                "{attribute}: \"{value}\" does not match /{}/",
+                limit.replace('/', "\\/")
+            ),
+            "Lutaml::Model::InvalidValueError" => format!(
+                "{attribute} is `{value}`, must be one of the following [{}]",
+                self.allowed.join(", ")
+            ),
+            _ => format!("{attribute}: {value} {limit}"),
+        }
+    }
+}
+
+/// The cast value as Ruby renders it in a model restriction error message
+/// (`Date#to_s`, `DateTime#to_s`, `Time#to_s`, `BigDecimal#to_s`,
+/// `Float#to_s`, string verbatim).
+pub fn ruby_cast_display(base: &str, text: &str) -> String {
+    if base == "float" {
+        return ruby_float_to_s(ruby_string_to_f(text));
+    }
+    if is_integer_base(base) {
+        return canonical_integer_text(text).unwrap_or_else(|| text.to_owned());
+    }
+    if matches!(base, "decimal" | "rational") {
+        return ruby_bigdecimal_to_s(text).unwrap_or_else(|| text.to_owned());
+    }
+    if base == "time" {
+        return ruby_time_display(text).unwrap_or_else(|| text.to_owned());
+    }
+    if base == "date_with_timezone"
+        || base == "date_time_with_timezone"
+        || (base == "date_time")
+        || (base == "date" && text.contains(['T', 't', ' ']))
+    {
+        return temporal_instant_display(text).unwrap_or_else(|| text.to_owned());
+    }
+    text.to_owned()
+}
+
+/// Ruby `Time#to_s`: `YYYY-MM-DD HH:MM:SS UTC` for UTC and
+/// `YYYY-MM-DD HH:MM:SS +HHMM` for a numeric offset.
+fn ruby_time_display(text: &str) -> Option<String> {
+    let text = text.trim();
+    let (body, offset) = parse_offset(text)?;
+    let (date_part, time_part) = match body.find(['T', 't', ' ']) {
+        Some(index) if index > 0 => (&body[..index], &body[index + 1..]),
+        _ if body.contains(':') => return None,
+        _ => (body, ""),
+    };
+    let (year, month, day) = parse_date_component(date_part)?;
+    let (hour, minute, second, _) = if time_part.is_empty() {
+        (0, 0, 0, BigRational::zero())
+    } else {
+        parse_time_component(time_part)?
+    };
+    let zone = if offset == 0 {
+        "UTC".to_owned()
+    } else {
+        let sign = if offset < 0 { '-' } else { '+' };
+        let offset = offset.abs();
+        format!("{sign}{:02}{:02}", offset / 3_600, (offset % 3_600) / 60)
+    };
+    Some(format!(
+        "{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} {zone}"
+    ))
+}
+
+fn temporal_instant_display(text: &str) -> Option<String> {
+    let text = text.trim();
+    let (body, offset) = parse_offset(text)?;
+    let (date, time) = match body.find(['T', 't', ' ']) {
+        Some(index) => (&body[..index], Some(&body[index + 1..])),
+        None => {
+            if body.contains(':') {
+                ("", Some(body))
+            } else {
+                (body, None)
+            }
+        }
+    };
+    if date.is_empty() {
+        return None;
+    }
+    let (year, month, day) = parse_date_component(date)?;
+    let (hour, minute, second, fraction) = match time {
+        Some(time) => parse_time_component(time)?,
+        None => (0, 0, 0, BigRational::zero()),
+    };
+    let sign = if offset < 0 { '-' } else { '+' };
+    let offset = offset.abs();
+    let offset_hours = offset / 3_600;
+    let offset_minutes = (offset % 3_600) / 60;
+    let fraction = if fraction.is_zero() {
+        String::new()
+    } else {
+        let rendered = render_decimal(&fraction).ok()?;
+        let digits = rendered
+            .split_once('.')
+            .map(|(_, d)| d.trim_end_matches('0'))
+            .unwrap_or("");
+        if digits.is_empty() {
+            String::new()
+        } else {
+            format!(".{digits}")
+        }
+    };
+    Some(format!(
+        "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}{fraction}{sign}{offset_hours:02}:{offset_minutes:02}"
+    ))
+}
+
+fn ordered_compare(
+    base: &str,
+    text: &str,
+    bound: &str,
+) -> Result<Ordering, (&'static str, &'static str, Option<String>)> {
+    if base == "float" {
+        // Ruby casts both sides through Float (`String#to_f` for bounds), so
+        // the comparison is the binary f64 comparison.
+        let value = ruby_string_to_f(text);
+        let edge = ruby_string_to_f(bound);
+        return Ok(value.partial_cmp(&edge).unwrap_or(Ordering::Equal));
+    }
+    if is_numeric_base(base) {
+        let value = parse_decimal_extended(text).ok_or((
+            "invalid numeric value",
+            "value is not a number",
+            None,
+        ))?;
+        let edge = parse_decimal_extended(bound).ok_or((
+            "invalid facet bound",
+            "facet bound is not a number",
+            None,
+        ))?;
+        return Ok(value.cmp(&edge));
+    }
+    if is_temporal_base(base) {
+        return temporal_order(text, bound).ok_or((
+            "invalid temporal value",
+            "value is not a date/time",
+            None,
+        ));
+    }
+    Err((
+        "ordered facets require a numeric or temporal base",
+        "ordered facets require a numeric or temporal base",
+        None,
+    ))
+}
+
+fn violation(err: (&'static str, &'static str, Option<String>)) -> FacetViolation {
+    // The first element names the portable reason for malformed values and
+    // malformed bounds; both map to a generic invalid_document contract.
+    FacetViolation::new(
+        "ordered_bound",
+        "Lutaml::Model::RestrictionError",
+        err.0,
+        err.2,
+    )
+}
+
 /// Validate a named value against its declared base domain and facets in the
 /// same order Ruby's `RestrictionValidation#validate_element_facets!` applies
-/// them: ordered bounds, string length/pattern, digit facets, enumeration.
-pub fn validate_value_facets(
+/// them: ordered bounds, length then patterns, digit facets, enumeration.
+pub fn validate_value_facets_detailed(
     base: &str,
     text: &str,
     facets: &FacetSpec<'_>,
-) -> Result<(), &'static str> {
+) -> Result<(), FacetViolation> {
+    validate_value_facets_impl(base, text, facets, false)
+}
+
+fn validate_value_facets_impl(
+    base: &str,
+    text: &str,
+    facets: &FacetSpec<'_>,
+    full_match: bool,
+) -> Result<(), FacetViolation> {
     if !base_domain_ok(base, text) {
-        return Err("value is outside the declared base domain");
+        let limit = match base {
+            "positive_integer" => "1",
+            _ => "0",
+        };
+        return Err(FacetViolation::new(
+            "base_domain",
+            "Lutaml::Model::MinInclusiveError",
+            "value is outside the declared base domain",
+            Some(limit.to_owned()),
+        ));
     }
     let ordered = facets.min_inclusive.is_some()
         || facets.max_inclusive.is_some()
         || facets.min_exclusive.is_some()
         || facets.max_exclusive.is_some();
     if ordered {
-        let compare = |bound: &str| -> Result<Ordering, &'static str> {
-            if is_numeric_base(base) {
-                let value = parse_decimal_extended(text).ok_or("invalid numeric value")?;
-                let edge = parse_decimal_extended(bound).ok_or("invalid facet bound")?;
-                Ok(value.cmp(&edge))
-            } else if is_temporal_base(base) {
-                temporal_order(text, bound).ok_or("invalid temporal value")
-            } else {
-                Err("ordered facets require a numeric or temporal base")
-            }
-        };
         if let Some(bound) = facets.min_inclusive {
-            if compare(bound)? == Ordering::Less {
-                return Err("value is below min_inclusive");
+            if ordered_compare(base, text, bound).map_err(violation)? == Ordering::Less {
+                return Err(FacetViolation::new(
+                    "min_inclusive",
+                    "Lutaml::Model::MinInclusiveError",
+                    "value is below min_inclusive",
+                    Some(ruby_cast_display(base, bound)),
+                ));
             }
         }
         if let Some(bound) = facets.max_inclusive {
-            if compare(bound)? == Ordering::Greater {
-                return Err("value is above max_inclusive");
+            if ordered_compare(base, text, bound).map_err(violation)? == Ordering::Greater {
+                return Err(FacetViolation::new(
+                    "max_inclusive",
+                    "Lutaml::Model::MaxInclusiveError",
+                    "value is above max_inclusive",
+                    Some(ruby_cast_display(base, bound)),
+                ));
             }
         }
         if let Some(bound) = facets.min_exclusive {
-            if compare(bound)? != Ordering::Greater {
-                return Err("value is not above min_exclusive");
+            if ordered_compare(base, text, bound).map_err(violation)? != Ordering::Greater {
+                return Err(FacetViolation::new(
+                    "min_exclusive",
+                    "Lutaml::Model::MinExclusiveError",
+                    "value is not above min_exclusive",
+                    Some(ruby_cast_display(base, bound)),
+                ));
             }
         }
         if let Some(bound) = facets.max_exclusive {
-            if compare(bound)? != Ordering::Less {
-                return Err("value is not below max_exclusive");
+            if ordered_compare(base, text, bound).map_err(violation)? != Ordering::Less {
+                return Err(FacetViolation::new(
+                    "max_exclusive",
+                    "Lutaml::Model::MaxExclusiveError",
+                    "value is not below max_exclusive",
+                    Some(ruby_cast_display(base, bound)),
+                ));
             }
-        }
-    }
-    if let Some(pattern) = facets.pattern {
-        if !pattern_matches(pattern, text) {
-            return Err("value does not match the pattern facet");
         }
     }
     if facets.length.is_some() || facets.min_length.is_some() || facets.max_length.is_some() {
         let length = text.chars().count() as u64;
         if let Some(exact) = facets.length {
             if length != exact {
-                return Err("value length does not equal the length facet");
+                let mut error = FacetViolation::new(
+                    "length",
+                    "Lutaml::Model::LengthError",
+                    "value length does not equal the length facet",
+                    Some(exact.to_string()),
+                );
+                error.actual = Some(length.to_string());
+                return Err(error);
             }
         }
         if let Some(min) = facets.min_length {
             if length < min {
-                return Err("value is below min_length");
+                let mut error = FacetViolation::new(
+                    "min_length",
+                    "Lutaml::Model::MinLengthError",
+                    "value is below min_length",
+                    Some(min.to_string()),
+                );
+                error.actual = Some(length.to_string());
+                return Err(error);
             }
         }
         if let Some(max) = facets.max_length {
             if length > max {
-                return Err("value exceeds max_length");
+                let mut error = FacetViolation::new(
+                    "max_length",
+                    "Lutaml::Model::MaxLengthError",
+                    "value exceeds max_length",
+                    Some(max.to_string()),
+                );
+                error.actual = Some(length.to_string());
+                return Err(error);
             }
         }
     }
+    for pattern in facets
+        .pattern
+        .into_iter()
+        .chain(facets.patterns.iter().copied())
+    {
+        let matched = if full_match {
+            pattern_full_matches(pattern, text)
+        } else {
+            pattern_matches(pattern, text)
+        };
+        if !matched {
+            return Err(FacetViolation::new(
+                "pattern",
+                "Lutaml::Model::PatternNotMatchedError",
+                "value does not match the pattern facet",
+                Some(pattern.to_owned()),
+            ));
+        }
+    }
     if facets.total_digits.is_some() || facets.fraction_digits.is_some() {
-        let (total, fraction) =
-            digit_counts_for(base, text).ok_or("digit facets require numeric text")?;
+        let (total, fraction) = digit_counts_for(base, text).ok_or_else(|| {
+            FacetViolation::new(
+                "total_digits",
+                "Lutaml::Model::TotalDigitsError",
+                "digit facets require numeric text",
+                None,
+            )
+        })?;
         if let Some(limit) = facets.total_digits {
             if total as u64 > limit {
-                return Err("value exceeds total_digits");
+                return Err(FacetViolation::new(
+                    "total_digits",
+                    "Lutaml::Model::TotalDigitsError",
+                    "value exceeds total_digits",
+                    Some(limit.to_string()),
+                ));
             }
         }
         if let Some(limit) = facets.fraction_digits {
             if fraction as u64 > limit {
-                return Err("value exceeds fraction_digits");
+                return Err(FacetViolation::new(
+                    "fraction_digits",
+                    "Lutaml::Model::FractionDigitsError",
+                    "value exceeds fraction_digits",
+                    Some(limit.to_string()),
+                ));
             }
         }
     }
@@ -909,10 +1791,28 @@ pub fn validate_value_facets(
             .iter()
             .any(|literal| value_matches_literal(base, text, literal))
         {
-            return Err("value is not in the declared enumeration");
+            let mut error = FacetViolation::new(
+                "enumeration",
+                "Lutaml::Model::InvalidValueError",
+                "value is not in the declared enumeration",
+                None,
+            );
+            error.allowed = allowed.iter().map(|s| (*s).to_owned()).collect();
+            return Err(error);
         }
     }
     Ok(())
+}
+
+/// Validate a named value against its declared base domain and facets in Ruby
+/// order; the portable reason string is the error contract used by generated
+/// validators.
+pub fn validate_value_facets(
+    base: &str,
+    text: &str,
+    facets: &FacetSpec<'_>,
+) -> Result<(), &'static str> {
+    validate_value_facets_detailed(base, text, facets).map_err(|error| error.reason)
 }
 
 /// Validate a declared default/enumeration literal against a named value's
@@ -922,8 +1822,10 @@ pub fn validate_literal_against_facets(
     text: &str,
     facets: &FacetSpec<'_>,
 ) -> Option<String> {
-    if let Err(reason) = validate_value_facets(base, text, facets) {
-        Some(reason.to_owned())
+    // Ruby's `ValueDeclarations` wraps each declared pattern in
+    // `\A(?:pattern)\z` when checking a default or enum literal.
+    if let Err(error) = validate_value_facets_impl(base, text, facets, true) {
+        Some(error.reason.to_owned())
     } else {
         None
     }
@@ -1021,11 +1923,24 @@ mod tests {
     }
 
     #[test]
-    fn patterns_are_anchored_like_ruby() {
-        assert!(pattern_matches("[a-z]+", "abc"));
+    fn patterns_match_ruby_regexp_semantics() {
+        assert!(pattern_matches("[a-z]+", "ab1"));
         assert!(!pattern_matches("[a-z]+", "ABC"));
-        assert!(!pattern_matches("[a-z]+", "abc\n"));
+        assert!(pattern_matches("^a$", "b\na\nc"));
+        assert!(pattern_matches("a\\Z", "a\n"));
+        assert!(!pattern_matches("\\w+", "é"));
+        assert!(pattern_matches("[[:alpha:]]+", "é"));
+        assert!(pattern_matches("\\h+", "ff"));
         assert!(pattern_matches("\\A[A-Z]{3}\\z", "ABC"));
+        assert!(!pattern_matches("\\A[A-Z]{3}\\z", "ABC\n"));
+        assert!(pattern_full_matches("[a-z]+", "abc"));
+        assert!(!pattern_full_matches("[a-z]+", "ab1"));
+        assert_eq!(pattern_refusal("a(?=b)").unwrap().construct, "lookahead");
+        assert_eq!(
+            pattern_refusal("(a)\\1").unwrap().construct,
+            "backreference"
+        );
+        assert!(pattern_refusal("(").is_some());
     }
 
     #[test]

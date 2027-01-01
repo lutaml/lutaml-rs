@@ -599,6 +599,7 @@ struct AttrPlan {
     /// `__lml_valid_lexical` for, matching Ruby's pattern-facet validation.
     lexical_check: Option<&'static str>,
     named_value_check: bool,
+    attribute_facets: Option<AttributeFacetPlan>,
     nested_validate: bool,
     /// Wire-form JSON of the default, when one is declared.
     default_wire: Option<String>,
@@ -607,6 +608,17 @@ struct AttrPlan {
     type_union: Option<TypeUnionPlan>,
     enumeration: Option<EnumPlan>,
     sort: Option<SortPlan>,
+}
+
+/// Layer-1 attribute constraint plan: the Layer-1 `pattern` option (Ruby
+/// `valid_pattern!`, checked before the facet set) and the merged effective
+/// facet spec (Layer-1 attribute facets merged with any Layer-2 named value
+/// facets).
+struct AttributeFacetPlan {
+    pattern: Option<String>,
+    base: String,
+    text: String,
+    spec: Option<String>,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TypeUnionKind {
@@ -754,6 +766,137 @@ impl RustEmitter {
             "models.rs".into(),
             emit_models(&plan, true),
         )]))
+    }
+}
+
+/// Parse and validate Layer-1 attribute facets against the resolved scalar
+/// base. Returns the base, the parsed facets (attribute `pattern` removed,
+/// since Ruby validates it separately), and that pattern.
+fn parse_attribute_facets(
+    a: &Attribute,
+    id: &str,
+    bundle: &Bundle,
+    bindings: &TypeBindings,
+    realized: &BTreeMap<String, named_values::RealizedValue>,
+) -> ContractResult<Option<(BuiltinType, named_values::ValueFacets, Option<String>)>> {
+    let Some(raw) = &a.facets else {
+        return Ok(None);
+    };
+    let invalid = |detail: String| error(ErrorReason::InvalidDocument, id, &a.name, &detail);
+    if a.enumeration.is_some() {
+        return Err(invalid(
+            "attribute facets cannot be combined with attribute values; declare a named value type"
+                .into(),
+        ));
+    }
+    if a.reference.is_some() || a.discriminator.is_some() {
+        return Err(invalid(
+            "attribute facets require a plain scalar attribute".into(),
+        ));
+    }
+    let base = match &a.value_type {
+        TypeRef::Builtin { name } => {
+            if builtin_binding(name, bindings).is_some() {
+                return Err(invalid(format!(
+                    "attribute facets on builtin `{}` cannot be applied through a trusted binding",
+                    builtin_label(name)
+                )));
+            }
+            name.clone()
+        }
+        TypeRef::Value { id: target } => {
+            let definition = bundle.value_types.get(target).ok_or_else(|| {
+                error(ErrorReason::UnknownType, id, &a.name, "missing value type")
+            })?;
+            if !realized.contains_key(target) {
+                if bindings.contains_key(target) {
+                    return Err(invalid(format!(
+                        "attribute facets on trusted binding {target} have no portable lexical form"
+                    )));
+                }
+                return Err(error(
+                    ErrorReason::MissingTypeBinding,
+                    id,
+                    &a.name,
+                    "named value type needs trusted binding",
+                ));
+            }
+            definition.base.clone()
+        }
+        TypeRef::Model { .. } | TypeRef::Union { .. } => {
+            return Err(invalid("attribute facets require a scalar type".into()))
+        }
+    };
+    let (layer1, attribute_pattern) =
+        named_values::ValueFacets::parse_attribute(raw, &base).map_err(invalid)?;
+    named_values::ValueFacets::check_applicability(&base, &layer1).map_err(invalid)?;
+    if attribute_pattern.is_some()
+        && !matches!(
+            a.value_type,
+            TypeRef::Builtin {
+                name: BuiltinType::String
+            }
+        )
+    {
+        return Err(invalid("`pattern` is only allowed for :string type".into()));
+    }
+    layer1.check_consistency(&base).map_err(invalid)?;
+    Ok(Some((base, layer1, attribute_pattern)))
+}
+
+fn builtin_label(name: &BuiltinType) -> String {
+    serde_json::to_value(name)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// Expression reading the lexical text of a generated scalar field `v`.
+fn attribute_facet_text_expr(
+    a: &Attribute,
+    id: &str,
+    base: &BuiltinType,
+    realized: &BTreeMap<String, named_values::RealizedValue>,
+) -> ContractResult<String> {
+    let invalid = |detail: String| error(ErrorReason::InvalidDocument, id, &a.name, &detail);
+    match &a.value_type {
+        TypeRef::Value { id } if realized.contains_key(id) => Ok("v.as_str()".into()),
+        TypeRef::Builtin { name } => {
+            if matches!(
+                name,
+                BuiltinType::String
+                    | BuiltinType::Symbol
+                    | BuiltinType::Reference
+                    | BuiltinType::Hostname
+            ) || lexical_scalar_type(name).is_some()
+                || name.is_integer()
+                || matches!(name, BuiltinType::Decimal | BuiltinType::Rational)
+            {
+                Ok("v.as_str()".into())
+            } else if *name == BuiltinType::Float {
+                Ok("(*v).to_wire().as_str()".into())
+            } else {
+                Err(invalid(format!(
+                    "attribute facets are not applicable to builtin `{}`",
+                    builtin_label(name)
+                )))
+            }
+        }
+        _ => {
+            if *base == BuiltinType::Float {
+                Ok("(*v).to_wire().as_str()".into())
+            } else if crate::values::facets::is_string_base(&builtin_label(base))
+                || crate::values::facets::is_orderable_base(&builtin_label(base))
+                || crate::values::facets::is_digit_base(&builtin_label(base))
+            {
+                Ok("v.as_str()".into())
+            } else {
+                Err(invalid(format!(
+                    "attribute facets are not applicable to `{}`",
+                    builtin_label(base)
+                )))
+            }
+        }
     }
 }
 
@@ -974,6 +1117,51 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                 Collection::Bounded { min, max, .. } => Some((min, max)),
                 Collection::Scalar(_) => None,
             };
+            let parsed_attribute_facets =
+                parse_attribute_facets(a, id, bundle, bindings, &realized_values)?;
+            let mut named_value_check =
+                named_values::attribute_realized(a, &realized_values).is_some();
+            let attribute_facets = match parsed_attribute_facets {
+                None => None,
+                Some((base, layer1, attribute_pattern)) => {
+                    let realized_value = match &a.value_type {
+                        TypeRef::Value { id: target } => realized_values.get(target),
+                        _ => None,
+                    };
+                    let merged = match realized_value {
+                        Some(realized_value) => layer1
+                            .merge_with(&realized_value.facets, &base)
+                            .map_err(|detail| {
+                                error(ErrorReason::InvalidDocument, id, &a.name, &detail)
+                            })?,
+                        None => layer1,
+                    };
+                    if realized_value.is_some() {
+                        named_value_check = false;
+                    }
+                    let spec = if merged.is_empty() {
+                        None
+                    } else {
+                        let enumeration: Option<Vec<String>> =
+                            realized_value.and_then(|value| value.enumeration.clone());
+                        Some(named_values::facet_spec_literal_for(
+                            &merged,
+                            enumeration.as_deref(),
+                        ))
+                    };
+                    if spec.is_none() && attribute_pattern.is_none() {
+                        None
+                    } else {
+                        let text = attribute_facet_text_expr(a, id, &base, &realized_values)?;
+                        Some(AttributeFacetPlan {
+                            pattern: attribute_pattern,
+                            base: builtin_label(&base),
+                            text,
+                            spec,
+                        })
+                    }
+                }
+            };
             attrs.push(AttrPlan {
                 name: a.name.clone(),
                 field: member_identifier(&a.name),
@@ -1017,7 +1205,8 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                 } else {
                     bounds
                 },
-                named_value_check: named_values::attribute_realized(a, &realized_values).is_some(),
+                named_value_check,
+                attribute_facets,
                 nested_validate: a.enumeration.is_none()
                     && (a.discriminator.is_some()
                         || a.reference.is_some()
@@ -1523,6 +1712,39 @@ fn emit_model(output: &mut String, model: &ModelPlan, optional_serde: bool, has_
                     "if let Presence::Value(v)=&self.{field} {{ {check} }}"
                 )
                 .unwrap();
+            }
+        }
+        if let Some(facets) = &a.attribute_facets {
+            let mut checks = Vec::new();
+            if let Some(pattern) = &facets.pattern {
+                checks.push(format!(
+                    "if !lutaml_rs::values::facets::pattern_matches({}, {}) {{ return Err({err}); }}",
+                    quote(pattern),
+                    facets.text
+                ));
+            }
+            if let Some(spec) = &facets.spec {
+                checks.push(format!(
+                    "let facets = {spec}; if lutaml_rs::values::facets::validate_value_facets({}, {}, &facets).is_err() {{ return Err({err}); }}",
+                    quote(&facets.base),
+                    facets.text
+                ));
+            }
+            if !checks.is_empty() {
+                let body = checks.join(" ");
+                if a.bounded {
+                    writeln!(
+                        output,
+                        "if let Presence::Value(values)=&self.{field} {{ for v in values {{ {body} }} }}"
+                    )
+                    .unwrap();
+                } else {
+                    writeln!(
+                        output,
+                        "if let Presence::Value(v)=&self.{field} {{ {body} }}"
+                    )
+                    .unwrap();
+                }
             }
         }
         if a.named_value_check {
@@ -2379,6 +2601,29 @@ fn validate_default(
     };
     for v in values {
         validate_literal(a, v, id, bundle, bindings, realized)?;
+        if let Some((base, layer1, attribute_pattern)) =
+            parse_attribute_facets(a, id, bundle, bindings, realized)?
+        {
+            let mut default_facets = layer1;
+            if let Some(pattern) = attribute_pattern {
+                if default_facets.pattern.is_none() {
+                    default_facets.pattern = Some(pattern.clone());
+                }
+                default_facets.patterns.push(pattern);
+            }
+            if !default_facets.is_empty() {
+                if let Some(problem) =
+                    named_values::facets_literal_problem(&base, &default_facets, None, v)
+                {
+                    return Err(error(
+                        ErrorReason::NonSerializableDefault,
+                        id,
+                        &a.name,
+                        &problem,
+                    ));
+                }
+            }
+        }
         if a.enumeration
             .as_ref()
             .is_some_and(|vs| !vs.iter().any(|entry| same_enum_literal(a, entry, v)))
