@@ -596,6 +596,16 @@ fn emitted_consumer_compiles_and_executes_json_behavior() {
         include_str!("../src/values/facets.rs"),
     )
     .unwrap();
+    std::fs::write(
+        dir.join("src/values/binary.rs"),
+        include_str!("../src/values/binary.rs"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/values/qname.rs"),
+        include_str!("../src/values/qname.rs"),
+    )
+    .unwrap();
     std::fs::write(dir.join("src/lib.rs"),format!("pub mod contracts {{ pub use lutaml_rs::contracts::*; }}\npub mod values;\npub mod models;\npub mod json_codecs;\npub use lutaml_rs::json_options;\n{}",include_str!("../src/codecs/consumer_tests.rs.txt"))).unwrap();
     let manifest = format!(
         r#"[package]
@@ -703,6 +713,16 @@ fn run_consumer(
     std::fs::write(
         dir.join("src/values/facets.rs"),
         include_str!("../src/values/facets.rs"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/values/binary.rs"),
+        include_str!("../src/values/binary.rs"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/values/qname.rs"),
+        include_str!("../src/values/qname.rs"),
     )
     .unwrap();
     std::fs::write(dir.join("src/lib.rs"),format!("pub mod contracts {{ pub use lutaml_rs::contracts::*; }}\npub mod values;\npub mod models;\npub mod json_codecs;\npub use lutaml_rs::json_options;\n{lib_tail}")).unwrap();

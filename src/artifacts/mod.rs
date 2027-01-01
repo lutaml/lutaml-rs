@@ -144,6 +144,8 @@ impl Artifacts {
                         include_bytes!("../../Cargo.lock").as_slice(),
                         include_bytes!("../contracts.rs").as_slice(),
                         include_bytes!("../values/mod.rs").as_slice(),
+                        include_bytes!("../values/binary.rs").as_slice(),
+                        include_bytes!("../values/qname.rs").as_slice(),
                     ]
                     .concat(),
                 ),
