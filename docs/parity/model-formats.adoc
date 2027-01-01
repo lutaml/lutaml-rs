@@ -6,7 +6,9 @@ validation parity) and
 https://github.com/lutaml/lutaml-rs/issues/73[issue #73] (serialization format
 coverage parity). The machine-readable source of truth is
 `crate::capability` (`src/capability.rs`); the tables below render the same
-entries. `docs/parity/inventory.yaml` remains the separate reviewed inventory
+entries. The library matrix (Path, Store, content-line DSL boundaries and
+Liquid drops) is rendered in `docs/parity/libraries.adoc`.
+`docs/parity/inventory.yaml` remains the separate reviewed inventory
 and is intentionally not rewritten here.
 
 Every matrix row has one of four statuses:
@@ -323,14 +325,20 @@ Evidence: `src/lml/validate/mod.rs`, `tests/model_semantics_parity.rs`.
 |`model.liquid`
 |`partial`
 |—
-|Portable subset (#138): declared attributes project into drop values, nested
-models and collections liquefy recursively, declarative attribute-only drop
-mappings add keys, and bracket fetch returns the exposed value or nil. Ruby
-custom drop classes, liquid_class, mappings to arbitrary Ruby methods,
-Liquid::IndexedAccess and Liquid template rendering are Ruby host-only; liquid
-declarations refuse with clause model.liquid.
+|Portable subset (#138, #226): declared attributes project into drop values,
+nested models and collections liquefy recursively, declarative
+attribute-only drop mappings add keys, bracket fetch returns the exposed
+value or nil, declarative indexed-access bindings resolve integer/string keys,
+and host template/indexed-access callbacks dispatch through
+LiquidTemplateRenderer/LiquidIndexAccess. Ruby custom drop classes
+(`liquid.custom-drop`), mappings to arbitrary Ruby methods,
+Liquid::IndexedAccess user-defined `[]` (`liquid.indexed-access`) and Liquid
+template rendering without a renderer (`liquid.template`) are Ruby host
+boundaries; liquid declarations refuse with clause model.liquid. See
+`docs/parity/libraries.adoc` for the library matrix.
 Evidence: `src/lml/validate/mod.rs`, `src/portable/liquid.rs`,
-`tests/liquid_drop.rs`, `tests/model_semantics_parity.rs`.
+`tests/liquid_drop.rs`, `tests/model_semantics_parity.rs`,
+`docs/parity/libraries.adoc`.
 
 |`model.delegate`
 |`ruby-host-only`
@@ -638,9 +646,11 @@ Evidence: `src/rdf/mod.rs`, `src/turtle/mod.rs`, `tests/rdf_parity.rs`,
 |—
 |Portable vObject content-line tokenizer/serializer and VFormat codec (RFC 6868
 parameters, text/list escaping, structured fields, 75-octet folding,
-source-byte preservation) with Ruby-matched fixtures. The Ruby `vformat do`
-mapping DSL registers lml_export: false, so generic model mapping declarations
-are host-side; typed vCard models cover the shipped mappings.
+source-byte preservation, standalone properties and edit invalidation) with
+Ruby-generated fixtures, including golden vObject byte round trips. The Ruby
+`vformat do` mapping DSL, Transform and Adapter register lml_export: false and
+stay host-side (clause `vformat.mapping-dsl`); typed vCard models cover the
+shipped mappings. See `docs/parity/libraries.adoc`.
 Evidence: `src/vobject/mod.rs`, `src/vformat/mod.rs`, `src/vcard/mod.rs`,
 `tests/content_lines_parity.rs`,
 `tests/fixtures/content_lines_parity/cases.json`.
@@ -716,9 +726,10 @@ Evidence: `src/lanes/engine.rs`, `tests/adapters_parity.rs`.
 |—
 |Portable vCard 3.0/4.0 models (Card, Property, Name, Organization, Address)
 with from_vobject/to_vobject over the vObject codec, structured fields,
-parameter preservation, scalar metadata and Ruby-verified fixtures. Ruby vCard
-classes and the vobject DSL mapping registration are host-side model
-definitions.
+parameter preservation, scalar metadata, multiple cards and Ruby-verified
+golden fixtures including the vCard spec cases. Ruby vCard classes and the
+vobject DSL mapping registration are host-side model definitions (clause
+`vcard.host-classes`). See `docs/parity/libraries.adoc`.
 Evidence: `src/vcard/mod.rs`, `src/vobject/mod.rs`,
 `tests/content_lines_parity.rs`,
 `tests/fixtures/content_lines_parity/cases.json`.
@@ -729,8 +740,9 @@ Evidence: `src/vcard/mod.rs`, `src/vobject/mod.rs`,
 |Portable vObject parser/serializer (line unfolding, grouped properties, quoted
 parameters, nested components in document order, 75-octet folding,
 escape-preserving text values and Ruby-matching error messages) with
-Ruby-matched fixtures. The Ruby vobject DSL mapping compiler is host-side; the
-shipped vCard mappings are implemented as typed models.
+Ruby-generated fixtures and golden byte round trips. The Ruby vobject DSL
+mapping compiler is host-side (clause `vobject.mapping-dsl`); the shipped vCard
+mappings are implemented as typed models. See `docs/parity/libraries.adoc`.
 Evidence: `src/vobject/mod.rs`, `tests/content_lines_parity.rs`,
 `tests/fixtures/content_lines_parity/cases.json`.
 |===

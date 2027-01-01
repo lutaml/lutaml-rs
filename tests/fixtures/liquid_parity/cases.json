@@ -1,0 +1,265 @@
+{
+  "generator": "tests/fixtures/liquid_parity/generate.rb",
+  "ruby_commit": "f58b3e3ce87f1a995807e5d66524782d39651053",
+  "cases": [
+    {
+      "name": "widget",
+      "drop": {
+        "label": "Sprocket",
+        "count": 3
+      },
+      "brackets": [
+        {
+          "key": "label",
+          "result": {
+            "value": "Sprocket"
+          }
+        },
+        {
+          "key": "missing",
+          "result": {
+            "value": null
+          }
+        },
+        {
+          "key": "count",
+          "result": {
+            "value": 3
+          }
+        }
+      ]
+    },
+    {
+      "name": "widget_absent",
+      "drop": {
+        "label": null,
+        "count": null
+      },
+      "brackets": [
+        {
+          "key": "label",
+          "result": {
+            "value": null
+          }
+        },
+        {
+          "key": "missing",
+          "result": {
+            "value": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "container_with_detail",
+      "drop": {
+        "title": "Box",
+        "detail": {
+          "color": "blue"
+        }
+      },
+      "brackets": [
+        {
+          "key": "title",
+          "result": {
+            "value": "Box"
+          }
+        },
+        {
+          "key": "detail",
+          "result": {
+            "value": {
+              "color": "blue"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "item_container",
+      "drop": {
+        "items": [
+          {
+            "name": "Alpha"
+          },
+          {
+            "name": "Beta"
+          }
+        ]
+      },
+      "brackets": [
+        {
+          "key": "items",
+          "result": {
+            "value": [
+              {
+                "name": "Alpha"
+              },
+              {
+                "name": "Beta"
+              }
+            ]
+          }
+        },
+        {
+          "key": "missing",
+          "result": {
+            "value": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "mapped_widget",
+      "drop": {
+        "path": "index.xml",
+        "source": "Hello",
+        "full_path": "index.xml"
+      },
+      "brackets": [
+        {
+          "key": "full_path",
+          "result": {
+            "value": "index.xml"
+          }
+        },
+        {
+          "key": "path",
+          "result": {
+            "value": "index.xml"
+          }
+        },
+        {
+          "key": "missing",
+          "result": {
+            "value": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "indexed_collection",
+      "drop": {
+        "items": [
+          {
+            "name": "alpha",
+            "value": "A"
+          },
+          {
+            "name": "beta",
+            "value": "B"
+          },
+          {
+            "name": "gamma",
+            "value": "C"
+          }
+        ]
+      },
+      "brackets": [
+        {
+          "key": "alpha",
+          "result": {
+            "value": {
+              "name": "alpha",
+              "value": "A"
+            }
+          }
+        },
+        {
+          "key": "beta",
+          "result": {
+            "value": {
+              "name": "beta",
+              "value": "B"
+            }
+          }
+        },
+        {
+          "key": "nonexistent",
+          "result": {
+            "value": null
+          }
+        },
+        {
+          "key": 0,
+          "result": {
+            "value": {
+              "name": "alpha",
+              "value": "A"
+            }
+          }
+        },
+        {
+          "key": 2,
+          "result": {
+            "value": {
+              "name": "gamma",
+              "value": "C"
+            }
+          }
+        },
+        {
+          "key": 99,
+          "result": {
+            "value": null
+          }
+        },
+        {
+          "key": -1,
+          "result": {
+            "value": {
+              "name": "gamma",
+              "value": "C"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "raw_specs": {
+    "widget": {
+      "label": "Sprocket",
+      "count": 3
+    },
+    "widget_absent": {
+      "label": null,
+      "count": null
+    },
+    "container": {
+      "title": "Box",
+      "detail": {
+        "color": "blue"
+      }
+    },
+    "item_container": {
+      "items": [
+        {
+          "name": "Alpha"
+        },
+        {
+          "name": "Beta"
+        }
+      ]
+    },
+    "mapped_widget": {
+      "path": "index.xml",
+      "source": "Hello"
+    },
+    "indexed_collection": {
+      "items": [
+        {
+          "name": "alpha",
+          "value": "A"
+        },
+        {
+          "name": "beta",
+          "value": "B"
+        },
+        {
+          "name": "gamma",
+          "value": "C"
+        }
+      ]
+    }
+  }
+}

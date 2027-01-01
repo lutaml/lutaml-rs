@@ -362,7 +362,118 @@ vformat = {
 }
 
 vcard_dir = File.join(root, "spec/fixtures/vcard")
+
+vobject["golden_cases"] = Dir.glob(File.join(vcard_dir, "*.vcf")).sort.map do |path|
+  input = File.binread(path).force_encoding("UTF-8").gsub(/\r?\n/, "\r\n")
+  document = Lutaml::Vobject::Parser.parse(input)
+  {
+    "name" => File.basename(path, ".vcf"),
+    "input" => input,
+    "document" => document_json(document),
+    "output" => Lutaml::Vobject::Serializer.serialize(document),
+  }
+end
+
+def card_case(name, input)
+  cards = Lutaml::Vcard::Card.from_vobject(input)
+  list = cards.is_a?(Array) ? cards : [cards]
+  {
+    "name" => name,
+    "input" => input,
+    "cards" => list.map { |card| vcard_json(card) },
+    "output" => if cards.is_a?(Array)
+                  Lutaml::Vcard::Card.to_vobject(cards)
+                else
+                  cards.to_vobject
+                end,
+  }
+end
+
+def type_case(label, input)
+  card = card_case("type_#{label}", input)
+  rewritten = Lutaml::Vcard::Card.from_vobject(input)
+  rewritten.tel.first.type = %w[voice home]
+  card.merge("rewritten_types" => rewritten.to_vobject)
+end
+
+spec_cases = [
+  card_case(
+    "altids",
+    "BEGIN:VCARD\r\nVERSION:4.0\r\n" \
+    "ADR;ALTID=1;LANGUAGE=en:;;1 Main;City;;;\r\n" \
+    "ADR;ALTID=1;LANGUAGE=fr:;;1 rue Main;Ville;;;\r\n" \
+    "ORG;ALTID=2;LANGUAGE=en:Example\r\n" \
+    "ORG;ALTID=2;LANGUAGE=fr:Exemple\r\nEND:VCARD\r\n",
+  ),
+  card_case(
+    "geo_tz_sort_as",
+    "BEGIN:VCARD\r\nVERSION:4.0\r\n" \
+    "ORG;SORT-AS=\"X,Y\":A;B\r\n" \
+    "ADR;GEO=\"geo:1,2\";TZ=-0500:;;s;c;;;\r\nEND:VCARD\r\n",
+  ),
+  type_case("quoted", "BEGIN:VCARD\r\nVERSION:4.0\r\nTEL;TYPE=\"voice,work\":+1\r\nEND:VCARD\r\n"),
+  type_case("bare", "BEGIN:VCARD\r\nVERSION:4.0\r\nTEL;TYPE=voice,work:+1\r\nEND:VCARD\r\n"),
+  type_case("repeated", "BEGIN:VCARD\r\nVERSION:4.0\r\nTEL;TYPE=voice;TYPE=work:+1\r\nEND:VCARD\r\n"),
+  card_case(
+    "org_literal",
+    "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:A\r\nORG:A\\;B\r\nEND:VCARD\r\n",
+  ),
+  card_case(
+    "org_structured",
+    "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:A\r\nORG:A;B\r\nEND:VCARD\r\n",
+  ),
+  card_case(
+    "repeated_fn",
+    "BEGIN:VCARD\r\nVERSION:4.0\r\n" \
+    "FN;LANGUAGE=en:A\r\nFN;LANGUAGE=fr:B\r\nEND:VCARD\r\n",
+  ),
+  card_case(
+    "inline_photos_keys",
+    "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:A\r\n" \
+    "PHOTO;ENCODING=b;TYPE=JPEG:AAEC\r\n" \
+    "KEY;ENCODING=b;TYPE=PGP:AwQF\r\nEND:VCARD\r\n",
+  ),
+  card_case(
+    "media_type_calscale_sort_as",
+    "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:A\r\n" \
+    "KEY;MEDIATYPE=application/pgp-keys:https://example.com/k\r\n" \
+    "BDAY;CALSCALE=gregorian:19900101\r\n" \
+    "N;SORT-AS=\"Doe,John\":Doe;John;;;\r\nEND:VCARD\r\n",
+  ),
+  card_case(
+    "alternate_structured_names_bdays",
+    "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:A\r\n" \
+    "N;ALTID=1;LANGUAGE=en:Doe;John;;;\r\n" \
+    "N;ALTID=1;LANGUAGE=fr:Doe;Jean;;;\r\n" \
+    "BDAY;ALTID=2:19900101\r\n" \
+    "BDAY;ALTID=2;VALUE=text:January 1\r\nEND:VCARD\r\n",
+  ),
+  card_case(
+    "repeated_anniversaries",
+    "BEGIN:VCARD\r\nVERSION:4.0\r\n" \
+    "ANNIVERSARY:2000\r\nANNIVERSARY;ALTID=1:2001\r\nEND:VCARD\r\n",
+  ),
+  card_case(
+    "extension_params",
+    "BEGIN:VCARD\r\nVERSION;X-V=4:4.0\r\n" \
+    "N;X-N=a,b:Doe;Jane;;;\r\n" \
+    "TEL;X-FOO=\"a,b\",c:+1\r\nEND:VCARD\r\n",
+  ),
+]
+
+vformat["document_fold_cases"] = [["vcard_edit_utf8", VOBJECT_SAMPLE]].map do |name, input|
+  document = Lutaml::Vformat::Adapter.parse(input)
+  document.objects.first[:properties]["fn"].first[:value] = "é" * 100
+  {
+    "name" => name,
+    "input" => input,
+    "value" => "é" * 100,
+    "output" => document.to_vformat,
+  }
+end
+
 vcard = {
+  "spec_cases" => spec_cases,
   "fixture_cases" => Dir.glob(File.join(vcard_dir, "*.vcf")).sort.map do |path|
     input = File.read(path)
     cards = Lutaml::Vcard::Card.from_vobject(input)

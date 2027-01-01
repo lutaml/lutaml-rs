@@ -6,7 +6,9 @@
 
 use lutaml_rs::contracts::ErrorReason;
 use lutaml_rs::portable::{
-    liquid_drop, liquid_fetch, DropMappings, LiquidBindings, PortableDeclaration,
+    dispatch_liquid_index_access, liquid_drop, liquid_fetch, liquid_fetch_key, liquid_index_fetch,
+    render_liquid_template, DropMappings, IndexedAccess, LiquidBindings, LiquidIndexAccess,
+    LiquidIndexBindings, LiquidKey, LiquidTemplateRenderer, PortableDeclaration,
 };
 use lutaml_rs::value::Value;
 use serde_json::json;
@@ -181,4 +183,313 @@ fn drop_mappings_reject_empty_keys_and_unknown_models() {
     .unwrap_err();
     assert_eq!(error.reason, ErrorReason::InvalidDocument);
     assert!(LiquidBindings::from_json("[]").is_err());
+}
+
+fn indexed_drop() -> Value {
+    let declaration = declaration();
+    let data =
+        Value::parse_json(r#"{"items":[{"name":"alpha"},{"name":"beta"},{"name":"gamma"}]}"#)
+            .unwrap();
+    liquid_drop(
+        &declaration,
+        &LiquidBindings::new(),
+        "ItemContainer@default",
+        &data,
+    )
+    .unwrap()
+}
+
+#[test]
+fn indexed_access_bindings_resolve_integer_and_string_keys() {
+    let declaration = declaration();
+    let bindings = LiquidIndexBindings::from_json(
+        r#"{"ItemContainer@default":{"collection":"items","key_attribute":"name"}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        bindings.get("ItemContainer@default"),
+        Some(&IndexedAccess::new("items").with_key_attribute("name"))
+    );
+    let drop = indexed_drop();
+    let fetch = |key: LiquidKey| {
+        liquid_index_fetch(
+            &declaration,
+            &bindings,
+            "ItemContainer@default",
+            &drop,
+            &key,
+        )
+        .unwrap()
+    };
+    // The Ruby indexed-access spec resolves string keys through [] and
+    // integer keys as collection indices.
+    assert_eq!(
+        liquid_fetch(&fetch(LiquidKey::name("alpha")), "name"),
+        Value::string("alpha")
+    );
+    assert_eq!(
+        liquid_fetch(&fetch(LiquidKey::index(0)), "name"),
+        Value::string("alpha")
+    );
+    assert_eq!(
+        liquid_fetch(&fetch(LiquidKey::index(2)), "name"),
+        Value::string("gamma")
+    );
+    assert_eq!(fetch(LiquidKey::name("nonexistent")), Value::null());
+    assert_eq!(fetch(LiquidKey::index(99)), Value::null());
+    assert_eq!(fetch(LiquidKey::index(-1)), fetch(LiquidKey::index(2)));
+    // Declared attributes remain directly accessible alongside indexed lookup.
+    assert_eq!(
+        liquid_fetch(&drop, "items")
+            .as_array()
+            .map(|items| items.len()),
+        Some(3)
+    );
+    // Bracket fetch by key over the projected drop: arrays take indices and
+    // objects take names; unknown keys yield nil.
+    let items = liquid_fetch(&drop, "items");
+    assert_eq!(
+        liquid_fetch_key(&items, &LiquidKey::index(1)),
+        Value::parse_json(r#"{"name":"beta"}"#).unwrap()
+    );
+    assert_eq!(
+        liquid_fetch_key(&items, &LiquidKey::index(9)),
+        Value::null()
+    );
+    assert_eq!(
+        liquid_fetch_key(&drop, &LiquidKey::name("missing")),
+        Value::null()
+    );
+}
+
+#[test]
+fn indexed_access_refuses_unbound_shapes_by_clause() {
+    let declaration = declaration();
+    let drop = indexed_drop();
+    // Without a binding the portable behaviour matches a plain Liquid drop:
+    // an unknown bracket key resolves to nil.
+    assert_eq!(
+        liquid_index_fetch(
+            &declaration,
+            &LiquidIndexBindings::new(),
+            "ItemContainer@default",
+            &drop,
+            &LiquidKey::name("alpha")
+        )
+        .unwrap(),
+        Value::null()
+    );
+
+    // String keys need a declared key attribute; a Ruby-defined [] method is
+    // a host callback.
+    let mut no_key = LiquidIndexBindings::new();
+    no_key.insert("ItemContainer@default", IndexedAccess::new("items"));
+    let error = liquid_index_fetch(
+        &declaration,
+        &no_key,
+        "ItemContainer@default",
+        &drop,
+        &LiquidKey::name("alpha"),
+    )
+    .unwrap_err();
+    assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+    let detail = error.detail.as_deref().unwrap();
+    assert!(
+        detail.contains("refused clause liquid.indexed-access:"),
+        "{detail}"
+    );
+    assert!(detail.contains("key_attribute"), "{detail}");
+    // Integer lookup still works without a key attribute.
+    assert_eq!(
+        liquid_fetch(
+            &liquid_index_fetch(
+                &declaration,
+                &no_key,
+                "ItemContainer@default",
+                &drop,
+                &LiquidKey::index(0)
+            )
+            .unwrap(),
+            "name"
+        ),
+        Value::string("alpha")
+    );
+
+    // A binding naming a missing/non-collection attribute is refused by name.
+    let mut widget = LiquidIndexBindings::new();
+    widget.insert("Widget@default", IndexedAccess::new("label"));
+    let widget_drop = liquid_drop(
+        &declaration,
+        &LiquidBindings::new(),
+        "Widget@default",
+        &Value::parse_json(r#"{"label":"x","count":1}"#).unwrap(),
+    )
+    .unwrap();
+    let error = liquid_index_fetch(
+        &declaration,
+        &widget,
+        "Widget@default",
+        &widget_drop,
+        &LiquidKey::index(0),
+    )
+    .unwrap_err();
+    assert!(error
+        .detail
+        .as_deref()
+        .unwrap()
+        .contains("refused clause liquid.indexed-access:"));
+    let mut missing = LiquidIndexBindings::new();
+    missing.insert("Widget@default", IndexedAccess::new("ghost"));
+    let error = liquid_index_fetch(
+        &declaration,
+        &missing,
+        "Widget@default",
+        &widget_drop,
+        &LiquidKey::index(0),
+    )
+    .unwrap_err();
+    assert!(error
+        .detail
+        .as_deref()
+        .unwrap()
+        .contains("refused clause liquid.indexed-access:"));
+
+    // Bindings parse strictly.
+    assert!(LiquidIndexBindings::from_json("[]").is_err());
+    assert!(LiquidIndexBindings::from_json(r#"{"M":{"key_attribute":"name"}}"#).is_err());
+    assert!(LiquidIndexBindings::from_json(r#"{"M":{"collection":"items","extra":1}}"#).is_err());
+    assert!(
+        LiquidIndexBindings::from_json(r#"{"M":{"collection":"items","key_attribute":1}}"#)
+            .is_err()
+    );
+}
+
+#[test]
+fn custom_drop_classes_refuse_with_the_named_clause() {
+    let declaration = declaration();
+    let mut bindings = LiquidBindings::new();
+    bindings.set_custom_drop("Widget@default", "MyWidgetDrop");
+    assert_eq!(bindings.custom_drop("Widget@default"), Some("MyWidgetDrop"));
+    let data = Value::parse_json(r#"{"label":"x","count":1}"#).unwrap();
+    let error = liquid_drop(&declaration, &bindings, "Widget@default", &data).unwrap_err();
+    assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+    let detail = error.detail.as_deref().unwrap();
+    assert!(
+        detail.contains("refused clause liquid.custom-drop:"),
+        "{detail}"
+    );
+    assert!(detail.contains("MyWidgetDrop"), "{detail}");
+    // The same model still projects with declarations only.
+    assert!(liquid_drop(
+        &declaration,
+        &LiquidBindings::new(),
+        "Widget@default",
+        &data
+    )
+    .is_ok());
+}
+
+/// A concrete host renderer implementing the callback contract: substitutes
+/// `{{ drop.attr }}` references from the projected context. Real Liquid
+/// template semantics (filters, tags, includes) belong to the Liquid host.
+struct FieldRenderer;
+
+impl LiquidTemplateRenderer for FieldRenderer {
+    fn render(&self, template: &str, context: &Value) -> Result<String, String> {
+        let mut out = template.to_owned();
+        if let Some(rest) = template.strip_prefix("{{ ") {
+            if let Some(field) = rest.strip_suffix(" }}") {
+                let mut parts = field.split('.');
+                let mut current = context;
+                for part in &mut parts {
+                    match current.get(part) {
+                        Some(value) => current = value,
+                        None => return Ok(String::new()),
+                    }
+                }
+                out = match current {
+                    Value::String(text) => text.clone(),
+                    Value::Number(number) => number.clone(),
+                    other => other.to_json_string(),
+                };
+            }
+        }
+        if template.contains("<error>") {
+            return Err("render failure".to_owned());
+        }
+        Ok(out)
+    }
+}
+
+/// A concrete host indexed-access callback for the Ruby-defined `[]` method.
+struct ItemsCallback;
+
+impl LiquidIndexAccess for ItemsCallback {
+    fn liquid_fetch(&self, drop: &Value, key: &LiquidKey) -> Result<Value, String> {
+        let items = drop
+            .get("items")
+            .and_then(Value::as_array)
+            .ok_or("missing items")?;
+        match key {
+            LiquidKey::Index(index) => Ok(array_lookup(items, *index)),
+            LiquidKey::Name(name) => Ok(items
+                .iter()
+                .find(|item| item.get("name").and_then(Value::as_str) == Some(name.as_str()))
+                .cloned()
+                .unwrap_or(Value::Null)),
+        }
+    }
+}
+
+fn array_lookup(items: &[Value], index: i64) -> Value {
+    let at = if index >= 0 {
+        usize::try_from(index).ok()
+    } else {
+        items
+            .len()
+            .checked_sub(usize::try_from(index.unsigned_abs()).unwrap_or(usize::MAX))
+    };
+    at.and_then(|at| items.get(at))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+#[test]
+fn template_rendering_dispatches_to_the_host_callback_or_refuses() {
+    let context = Value::parse_json(r#"{"drop":{"label":"Sprocket"}}"#).unwrap();
+    let error = render_liquid_template(None, "{{ drop.label }}", &context).unwrap_err();
+    assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+    let detail = error.detail.as_deref().unwrap();
+    assert!(
+        detail.contains("refused clause liquid.template:"),
+        "{detail}"
+    );
+
+    let rendered =
+        render_liquid_template(Some(&FieldRenderer), "{{ drop.label }}", &context).unwrap();
+    assert_eq!(rendered, "Sprocket");
+    let error = render_liquid_template(Some(&FieldRenderer), "<error>", &context).unwrap_err();
+    assert!(error
+        .detail
+        .as_deref()
+        .unwrap()
+        .contains("refused clause liquid.template:"));
+}
+
+#[test]
+fn indexed_access_callbacks_dispatch_or_refuse() {
+    let drop = indexed_drop();
+    let error = dispatch_liquid_index_access(None, &drop, &LiquidKey::name("alpha")).unwrap_err();
+    assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+    assert!(error
+        .detail
+        .as_deref()
+        .unwrap()
+        .contains("refused clause liquid.indexed-access:"));
+    let found = dispatch_liquid_index_access(Some(&ItemsCallback), &drop, &LiquidKey::name("beta"))
+        .unwrap();
+    assert_eq!(liquid_fetch(&found, "name"), Value::string("beta"));
+    let indexed =
+        dispatch_liquid_index_access(Some(&ItemsCallback), &drop, &LiquidKey::index(2)).unwrap();
+    assert_eq!(liquid_fetch(&indexed, "name"), Value::string("gamma"));
 }

@@ -4,9 +4,10 @@
 #![cfg(feature = "generator")]
 
 use lutaml_rs::capability::{
-    all_capabilities, clause_detail, execution_capabilities, format_capabilities, lookup,
-    model_capabilities, parse_refusal_clause, plan_format as capability_plan_format,
-    refusal_clause, refuse, require_format, supported_formats, CapabilityStatus,
+    all_capabilities, clause_detail, execution_capabilities, format_capabilities,
+    library_capabilities, lookup, model_capabilities, parse_refusal_clause,
+    plan_format as capability_plan_format, refusal_clause, refuse, require_format,
+    supported_formats, CapabilityStatus,
 };
 use lutaml_rs::contracts::{
     BuiltinType, Collection, ErrorReason, InputFormat, NeutralValue, TypeBinding, TypeBindings,
@@ -103,6 +104,25 @@ fn capability_matrices_are_complete_and_lookup_by_alias_and_clause() {
     assert!(model_capabilities().len() >= 25);
     assert!(format_capabilities().len() >= 15);
     assert!(execution_capabilities().len() >= 3);
+    assert!(library_capabilities().len() >= 20);
+    for (query, expected_status) in [
+        ("path.lens", CapabilityStatus::Supported),
+        ("path.model-extension", CapabilityStatus::RubyHostOnly),
+        ("store.protocol", CapabilityStatus::Supported),
+        ("store.adapter.filesystem", CapabilityStatus::RubyHostOnly),
+        ("store.database_store", CapabilityStatus::RubyHostOnly),
+        ("liquid.drops", CapabilityStatus::Supported),
+        ("liquid.indexed-binding", CapabilityStatus::Supported),
+        ("liquid.template", CapabilityStatus::RubyHostOnly),
+        ("liquid.custom-drop", CapabilityStatus::RubyHostOnly),
+        ("liquid.indexed-access", CapabilityStatus::RubyHostOnly),
+        ("vformat.mapping-dsl", CapabilityStatus::RubyHostOnly),
+        ("vobject.mapping-dsl", CapabilityStatus::RubyHostOnly),
+        ("vcard.host-classes", CapabilityStatus::RubyHostOnly),
+    ] {
+        let entry = lookup(query).unwrap_or_else(|| panic!("lookup failed for {query}"));
+        assert_eq!(entry.status, expected_status, "{query}");
+    }
 
     assert_eq!(
         supported_formats(),
@@ -147,6 +167,18 @@ fn capability_matrices_are_complete_and_lookup_by_alias_and_clause() {
         ("custom_adapters", "format.custom-adapter"),
         ("serialization_profiles", "format.serialization-profile"),
         ("adapters.engine-selection", "format.engine-selection"),
+        ("path.lens", "path.lens"),
+        ("path.model-extension", "path.model-extension"),
+        ("store.protocol", "store.protocol"),
+        ("store.adapter.filesystem", "store.adapter.filesystem"),
+        ("store.database_store", "store.database_store"),
+        ("liquid.template", "liquid.template"),
+        ("liquid.custom-drop", "liquid.custom-drop"),
+        ("liquid.indexed-binding", "liquid.indexed-binding"),
+        ("liquid.indexed-access", "liquid.indexed-access"),
+        ("vformat.mapping-dsl", "vformat.mapping-dsl"),
+        ("vobject.mapping-dsl", "vobject.mapping-dsl"),
+        ("vcard.host-classes", "vcard.host-classes"),
     ] {
         let entry = lookup(query).unwrap_or_else(|| panic!("lookup failed for {query}"));
         assert_eq!(entry.id, expected, "{query}");

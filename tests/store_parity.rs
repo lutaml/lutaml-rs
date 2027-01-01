@@ -12,7 +12,7 @@ use lutaml_rs::store::predicate::Predicate;
 use lutaml_rs::store::protocol::{Journal, ProtocolStore, StoreAdapter};
 use lutaml_rs::store::query::{Order, Query};
 use lutaml_rs::store::registry::{ModelRegistration, ModelRegistry, StorageKey};
-use lutaml_rs::store::{capability, refusal, StoreError};
+use lutaml_rs::store::{capability, refusal, refusal_clause, StoreError, REFUSED_SURFACES};
 use lutaml_rs::value::{ObjectMap, Value};
 use std::path::PathBuf;
 
@@ -700,12 +700,32 @@ fn query_filters_sorts_paginates_and_aggregates() {
     assert!((query.average(&adapter, "score") - 87.7).abs() < 1e-9);
     assert_eq!(query.sum(&adapter, "score"), 438.5);
     assert_eq!(
-        query.minimum(&adapter, "score"),
-        Some(Value::number("78.0"))
+        query
+            .minimum(&adapter, "score")
+            .as_ref()
+            .and_then(|record| record.get("score")),
+        Some(&Value::number("78.0"))
     );
     assert_eq!(
-        query.maximum(&adapter, "score"),
-        Some(Value::number("95.0"))
+        query
+            .minimum(&adapter, "score")
+            .as_ref()
+            .and_then(|record| record.get("name")),
+        Some(&Value::string("Gamma"))
+    );
+    assert_eq!(
+        query
+            .maximum(&adapter, "score")
+            .as_ref()
+            .and_then(|record| record.get("score")),
+        Some(&Value::number("95.0"))
+    );
+    assert_eq!(
+        query
+            .maximum(&adapter, "score")
+            .as_ref()
+            .and_then(|record| record.get("name")),
+        Some(&Value::string("Delta"))
     );
     assert_eq!(
         query.distinct(&adapter, Some("status")),
@@ -864,4 +884,35 @@ fn store_capabilities_and_refusals_are_classified() {
     assert!(refusal("store.adapter.filesystem").is_some());
     assert!(refusal("store.database_store").is_some());
     assert!(refusal("store.nope").is_none());
+    // Every named host boundary is a registered capability refusal clause
+    // and a library matrix entry, not a silent refusal.
+    for (surface, _) in REFUSED_SURFACES {
+        let clause = refusal_clause(surface)
+            .unwrap_or_else(|| panic!("missing capability clause for {surface}"));
+        assert_eq!(clause.id, *surface);
+        let entry = lutaml_rs::capability::lookup(surface)
+            .unwrap_or_else(|| panic!("missing library capability entry for {surface}"));
+        assert_eq!(
+            entry.status,
+            lutaml_rs::capability::CapabilityStatus::RubyHostOnly,
+            "{surface}"
+        );
+        assert_eq!(entry.clause.unwrap().id, *surface);
+        assert!(!entry.scope.is_empty());
+    }
+    for supported in [
+        "store.protocol",
+        "store.integrity",
+        "store.manifest",
+        "store.registry",
+        "store.predicate-query",
+        "store.memory-adapter",
+    ] {
+        let entry = lutaml_rs::capability::lookup(supported).unwrap();
+        assert_eq!(
+            entry.status,
+            lutaml_rs::capability::CapabilityStatus::Supported,
+            "{supported}"
+        );
+    }
 }
