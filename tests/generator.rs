@@ -18,6 +18,7 @@ fn attribute(name: &str, ty: TypeRef) -> Attribute {
         default: DefaultValue::Absent,
         initialize_empty: false,
         discriminator: None,
+        scalar_members: Vec::new(),
         reference: None,
         enumeration: None,
     }
@@ -630,6 +631,107 @@ fn polymorphism_sources_must_agree_and_the_tag_must_be_a_plain_string() {
         ErrorReason::UnsupportedMapping
     );
 }
+fn scalar_member_bundle(
+    scalar_members: Vec<TypeRef>,
+    discriminator: Option<Discriminator>,
+) -> Bundle {
+    let mut items = attribute(
+        "items",
+        TypeRef::Model {
+            id: "Animal@default".into(),
+        },
+    );
+    items.collection = Collection::Bounded {
+        min: 0,
+        max: None,
+        class_binding: None,
+        sort: None,
+    };
+    items.scalar_members = scalar_members;
+    items.discriminator = discriminator;
+    Bundle {
+        lml_bundle: 1,
+        roots: vec!["Kennel@default".into()],
+        models: BTreeMap::from([
+            ("Kennel@default".into(), model("Kennel", vec![items])),
+            (
+                "Animal@default".into(),
+                model("Animal", vec![string("name")]),
+            ),
+        ]),
+        value_types: BTreeMap::new(),
+        capabilities: vec![],
+        provenance: None,
+    }
+}
+
+#[test]
+fn scalar_members_without_discriminator_generate_an_untagged_union() {
+    let bundle = scalar_member_bundle(
+        vec![TypeRef::Builtin {
+            name: BuiltinType::String,
+        }],
+        None,
+    );
+    let sources = RustEmitter
+        .generate_models(&bundle, &TypeBindings::new())
+        .unwrap();
+    let models = &sources["models.rs"];
+    assert!(models.contains("pub enum Kennel_items_Union"), "{models}");
+    assert!(models.contains("Case0(Box<Animal>)"));
+    assert!(models.contains("Case1(String)"));
+    // No discriminator means the model case is untagged: no tag lookup is
+    // generated, so object items deserialize directly as the declared model.
+    assert!(!models.contains("missing discriminator"), "{models}");
+    assert!(!models.contains("payload.get("), "{models}");
+}
+
+#[test]
+fn scalar_members_require_a_model_attribute_and_a_single_scalar_type() {
+    let multi = scalar_member_bundle(
+        vec![
+            TypeRef::Builtin {
+                name: BuiltinType::String,
+            },
+            TypeRef::Builtin {
+                name: BuiltinType::Integer,
+            },
+        ],
+        None,
+    );
+    let error = RustEmitter
+        .generate_models(&multi, &TypeBindings::new())
+        .unwrap_err();
+    assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+    assert!(error
+        .detail
+        .unwrap()
+        .contains("multiple polymorphic scalar members"));
+
+    let mut scalar_attr = attribute(
+        "items",
+        TypeRef::Builtin {
+            name: BuiltinType::String,
+        },
+    );
+    scalar_attr.scalar_members = vec![TypeRef::Builtin {
+        name: BuiltinType::String,
+    }];
+    let bundle = Bundle {
+        lml_bundle: 1,
+        roots: vec!["Kennel@default".into()],
+        models: BTreeMap::from([("Kennel@default".into(), model("Kennel", vec![scalar_attr]))]),
+        value_types: BTreeMap::new(),
+        capabilities: vec![],
+        provenance: None,
+    };
+    let error = RustEmitter
+        .generate_models(&bundle, &TypeBindings::new())
+        .unwrap_err();
+    assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+    assert!(error.detail.unwrap().contains("plain model attribute"));
+}
+
 #[test]
 fn every_reserved_name_is_refused_with_the_name_in_the_detail() {
     for name in generator::RESERVED_NAMES {

@@ -1005,6 +1005,7 @@ pub struct MaterializedAttribute {
     pub initialize_empty: bool,
     pub enumeration: Option<Vec<NeutralValue>>,
     pub discriminator: Option<Discriminator>,
+    pub scalar_members: Vec<TypeRef>,
     pub reference: Option<ModelId>,
     pub facets: Option<PortableFacets>,
     pub document: Attribute,
@@ -1286,6 +1287,28 @@ impl MaterializedDeclaration {
                 ))
             }
         };
+        if !attribute.scalar_members.is_empty() {
+            if !matches!(attribute.value_type, TypeRef::Model { .. }) {
+                return Err(failure(
+                    ErrorReason::UnsupportedType,
+                    Some(id),
+                    Some(&attribute.name),
+                    &at,
+                    "polymorphic scalar members require a model attribute",
+                ));
+            }
+            for member in &attribute.scalar_members {
+                if !matches!(member, TypeRef::Builtin { .. } | TypeRef::Value { .. }) {
+                    return Err(failure(
+                        ErrorReason::UnsupportedType,
+                        Some(id),
+                        Some(&attribute.name),
+                        &at,
+                        "polymorphic scalar members must be builtin or value types",
+                    ));
+                }
+            }
+        }
         if let Collection::Bounded {
             min,
             max,
@@ -1352,6 +1375,7 @@ impl MaterializedDeclaration {
             initialize_empty: attribute.initialize_empty,
             enumeration: attribute.enumeration.clone(),
             discriminator: attribute.discriminator.clone(),
+            scalar_members: attribute.scalar_members.clone(),
             reference: attribute.reference.clone(),
             document: attribute.clone(),
         })

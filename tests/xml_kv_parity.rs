@@ -614,6 +614,7 @@ fn kv_refusal_clauses_are_named_and_exact() {
         plan: "p".into(),
         child_register: None,
         polymorphic_map: None,
+        scalar_members: Vec::new(),
         collection: false,
         absent_action: AbsentAction::Set,
         default: None,

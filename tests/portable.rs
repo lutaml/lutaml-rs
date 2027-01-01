@@ -1371,6 +1371,54 @@ fn class_level_polymorphic_map_resolves_concrete_members_and_rejects_unknown() {
     }
 }
 
+/// Attribute-level polymorphic scalar members (`polymorphic: [Type::String,
+/// TextElement]`, ceradoc-ruby#841): non-object items hydrate as scalars and
+/// emit back unchanged while object items keep discriminator dispatch. The
+/// bundle carries `scalar_members` on the model attribute and the expected
+/// JSON comes from the Ruby baseline (`polymorphic_scalar_cases.json`).
+#[test]
+fn polymorphic_scalar_members_round_trip_ruby_cases() {
+    let declaration =
+        PortableDeclaration::load_json(include_str!("fixtures/polymorphic_scalar_bundle.json"))
+            .unwrap();
+    let materialized = declaration.materialize().unwrap();
+    let paragraph = materialized
+        .model("Ceradoc::AsciiDoc::Model::Paragraph@default")
+        .unwrap();
+    let content = paragraph.attribute("content").unwrap();
+    assert_eq!(
+        content.scalar_members,
+        vec![TypeRef::Builtin {
+            name: BuiltinType::String
+        }]
+    );
+    let runtime = PortableRuntime::new(declaration, MaterializeOptions::default()).unwrap();
+    runtime.verify_materialization().unwrap();
+    let cases: Value =
+        serde_json::from_str(include_str!("fixtures/polymorphic_scalar_cases.json")).unwrap();
+    for case in cases["cases"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap();
+        let input = case["input"].as_str().unwrap();
+        let result = runtime.round_trip_json("Ceradoc::AsciiDoc::Model::Paragraph@default", input);
+        let output = result.unwrap_or_else(|error| panic!("{id}: {error}"));
+        let expected: Value = serde_json::from_str(case["json"].as_str().unwrap()).unwrap();
+        let actual: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(actual, expected, "{id}: {output}");
+    }
+    // Without a rule-level discriminator, object members still hydrate as the
+    // declared model and scalar members stay scalars.
+    for case in cases["plain_cases"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap();
+        let input = case["input"].as_str().unwrap();
+        let result =
+            runtime.round_trip_json("Ceradoc::AsciiDoc::Model::PlainContent@default", input);
+        let output = result.unwrap_or_else(|error| panic!("{id}: {error}"));
+        let expected: Value = serde_json::from_str(case["json"].as_str().unwrap()).unwrap();
+        let actual: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(actual, expected, "{id}: {output}");
+    }
+}
+
 /// `value_map` / `render` policy forms resolved by Ruby's v2 exporter:
 /// `render_nil: true`, `render_empty: true` and `value_map: { to: { empty: :nil } }`
 /// lower to KV plan render policies. Cases and expected JSON come from the

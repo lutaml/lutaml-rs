@@ -617,10 +617,35 @@ pub(crate) fn ruby_stream_value(graph: &PlanGraph, plan_id: &str, value: Value) 
             Some(crate::plan::KvRow::Model {
                 plan: child_plan,
                 collection,
+                scalar_members,
                 ..
             }) => {
                 let child_plan = child_plan.to_owned();
-                let convert = |item: Value| ruby_stream_value(graph, &child_plan, item);
+                let scalar_members = scalar_members.clone();
+                let convert = |item: Value| match item {
+                    Value::Object(_) => ruby_stream_value(graph, &child_plan, item),
+                    other if !scalar_members.is_empty() => {
+                        let member = crate::plan::select_scalar_member(&scalar_members, &other);
+                        match member {
+                            crate::plan::ScalarType::Builtin(
+                                crate::contracts::BuiltinType::Integer
+                                | crate::contracts::BuiltinType::PositiveInteger
+                                | crate::contracts::BuiltinType::NonNegativeInteger
+                                | crate::contracts::BuiltinType::Float,
+                            ) => match other {
+                                Value::String(text)
+                                    if serde_json::from_str::<serde_json::Value>(&text)
+                                        .is_ok_and(|parsed| parsed.is_number()) =>
+                                {
+                                    Value::Number(text)
+                                }
+                                other => other,
+                            },
+                            _ => other,
+                        }
+                    }
+                    other => other,
+                };
                 if *collection {
                     match item {
                         Value::Array(items) => {

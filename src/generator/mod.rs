@@ -647,7 +647,11 @@ fn plan_sort(bundle: &Bundle, id: &str, attr: &Attribute) -> ContractResult<Opti
     let TypeRef::Model { id: target } = &attr.value_type else {
         return Err(invalid("sort requires a model collection"));
     };
-    if attr.discriminator.is_some() || attr.reference.is_some() || attr.enumeration.is_some() {
+    if attr.discriminator.is_some()
+        || attr.reference.is_some()
+        || attr.enumeration.is_some()
+        || !attr.scalar_members.is_empty()
+    {
         return Err(invalid("sort requires a plain model collection"));
     }
     let key = bundle
@@ -682,15 +686,26 @@ fn plan_sort(bundle: &Bundle, id: &str, attr: &Attribute) -> ContractResult<Opti
 struct UnionPlan {
     ty: String,
     field: String,
-    tag_attribute: String,
+    /// JSON member name the model data carries the discriminator under: the
+    /// discriminator attribute's declared name on the case models (which may
+    /// differ from the wire key), or the wire key when no case model maps an
+    /// attribute for it. `None` for an untagged model case.
+    tag_field: Option<String>,
     cases: Vec<UnionCase>,
+    /// The single scalar member admitted alongside the model cases.
+    scalar: Option<UnionScalar>,
     base_index: Option<usize>,
     strict: bool,
 }
 struct UnionCase {
-    tag: String,
+    /// Wire discriminator value selecting this case; `None` for the untagged
+    /// model case of a scalar-member row without a discriminator.
+    tag: Option<String>,
     target_name: String,
     declared: Option<String>,
+}
+struct UnionScalar {
+    ty: String,
 }
 struct EnumPlan {
     name: String,
@@ -851,11 +866,31 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                 (ty, None)
             };
             let mut union = None;
-            if let Some(d) = &a.discriminator {
+            if !a.scalar_members.is_empty()
+                && (a.enumeration.is_some()
+                    || a.reference.is_some()
+                    || !matches!(a.value_type, TypeRef::Model { .. }))
+            {
+                return Err(error(
+                    ErrorReason::UnsupportedMapping,
+                    id,
+                    &a.name,
+                    "scalar members require a plain model attribute",
+                ));
+            }
+            if a.scalar_members.len() > 1 {
+                return Err(error(
+                    ErrorReason::UnsupportedMapping,
+                    id,
+                    &a.name,
+                    "multiple polymorphic scalar members have no generated model form",
+                ));
+            }
+            if a.discriminator.is_some() || !a.scalar_members.is_empty() {
                 if a.enumeration.is_some()
                     || a.reference.is_some()
                     || !matches!(a.value_type, TypeRef::Model { .. })
-                    || d.cases.is_empty()
+                    || a.discriminator.as_ref().is_some_and(|d| d.cases.is_empty())
                 {
                     return Err(error(
                         ErrorReason::InvalidDocument,
@@ -873,7 +908,7 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                         "union type collision",
                     ));
                 }
-                union = Some(plan_union(&ty, id, &a.name, d, &names, bundle)?);
+                union = Some(plan_union(&ty, id, a, &names, bundle, bindings)?);
             }
             let mut enumeration = None;
             if let Some(values) = &a.enumeration {
@@ -1784,18 +1819,158 @@ fn emit_type_union(
     let _ = (id, field);
 }
 
+/// The declared attribute on `model_id` that carries discriminator `wire`:
+/// the attribute name itself when it matches, else the target of a key-value
+/// mapping rule whose key names the wire key.
+pub(crate) fn discriminator_wire_member(
+    bundle: &Bundle,
+    model_id: &str,
+    wire: &str,
+) -> Option<String> {
+    let model = bundle.models.get(model_id)?;
+    if model.attributes.iter().any(|a| a.name == wire) {
+        return Some(wire.to_owned());
+    }
+    for mapping in [
+        model.mappings.json.as_ref(),
+        model.mappings.yaml.as_ref(),
+        model.mappings.toml.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        for rule in &mapping.rules {
+            if rule.key.iter().any(|key| key == wire)
+                && model.attributes.iter().any(|a| a.name == rule.to)
+            {
+                return Some(rule.to.clone());
+            }
+        }
+    }
+    None
+}
+
+/// The JSON member name generated models carry the discriminator under: the
+/// declared attribute name on the case models (which may differ from the wire
+/// key), or the wire key when no case model maps an attribute for it.
+pub(crate) fn discriminator_tag_key(
+    bundle: &Bundle,
+    declared_model: Option<&str>,
+    d: &Discriminator,
+) -> String {
+    let mut candidates: Vec<&str> = Vec::new();
+    if let Some(id) = declared_model {
+        candidates.push(id);
+    }
+    for target in d.cases.values() {
+        candidates.push(target.as_str());
+    }
+    for id in candidates {
+        if let Some(member) = discriminator_wire_member(bundle, id, &d.attribute) {
+            return member;
+        }
+    }
+    d.attribute.clone()
+}
+
+fn scalar_member_type(
+    member: &TypeRef,
+    id: &str,
+    field: &str,
+    bundle: &Bundle,
+    bindings: &TypeBindings,
+) -> ContractResult<String> {
+    match member {
+        TypeRef::Builtin { name } => match builtin_binding(name, bindings) {
+            Some(binding) => Ok(binding.rust_type.clone()),
+            None => builtin(name, id, field),
+        },
+        TypeRef::Value { id: target } => {
+            if let Some(binding) = bindings.get(target) {
+                return Ok(binding.rust_type.clone());
+            }
+            let base = bundle
+                .value_types
+                .get(target)
+                .map(|spec| spec.base.clone())
+                .ok_or_else(|| error(ErrorReason::UnknownType, id, field, "missing value type"))?;
+            builtin(&base, id, field)
+        }
+        TypeRef::Model { .. } | TypeRef::Union { .. } => Err(error(
+            ErrorReason::UnsupportedType,
+            id,
+            field,
+            "polymorphic scalar members must be builtin or value types",
+        )),
+    }
+}
+
 /// Validate one polymorphic attribute's cases and capture what emission needs.
 fn plan_union(
     ty: &str,
     id: &str,
-    field: &str,
-    d: &Discriminator,
+    attr: &Attribute,
     names: &BTreeMap<String, String>,
     bundle: &Bundle,
+    bindings: &TypeBindings,
 ) -> ContractResult<UnionPlan> {
+    let field = &attr.name;
+    let base_target = attr.reference.clone().or(match &attr.value_type {
+        TypeRef::Model { id } => Some(id.clone()),
+        _ => None,
+    });
     let mut cases = Vec::new();
-    for (tag, target) in &d.cases {
-        let target_name = names.get(target).ok_or_else(|| {
+    let mut tag_field = None;
+    let mut strict = false;
+    if let Some(d) = &attr.discriminator {
+        strict = d.strict;
+        tag_field = Some(discriminator_tag_key(bundle, base_target.as_deref(), d));
+        for (tag, target) in &d.cases {
+            let target_name = names.get(target).ok_or_else(|| {
+                error(
+                    ErrorReason::DanglingReference,
+                    id,
+                    field,
+                    "missing discriminator target",
+                )
+            })?;
+            let declared_attribute = discriminator_wire_member(bundle, target, &d.attribute)
+                .and_then(|member| {
+                    bundle.models.get(target).and_then(|model| {
+                        model
+                            .attributes
+                            .iter()
+                            .find(|a| a.name == member)
+                            .map(|a| (member, a))
+                    })
+                });
+            if let Some((_, a)) = &declared_attribute {
+                let plain = matches!(
+                    a.value_type,
+                    TypeRef::Builtin {
+                        name: BuiltinType::String | BuiltinType::Token | BuiltinType::Symbol
+                    }
+                ) && matches!(a.collection, Collection::Scalar(_))
+                    && a.enumeration.is_none()
+                    && a.discriminator.is_none()
+                    && a.reference.is_none();
+                if !plain {
+                    return Err(error(
+                        ErrorReason::UnsupportedMapping,
+                        id,
+                        field,
+                        "discriminator attribute on a case model must be a plain string member",
+                    ));
+                }
+            }
+            cases.push(UnionCase {
+                tag: Some(tag.clone()),
+                target_name: target_name.clone(),
+                declared: declared_attribute.map(|(member, _)| member_identifier(&member)),
+            });
+        }
+    } else if let Some(base) = &base_target {
+        let target_name = names.get(base).ok_or_else(|| {
             error(
                 ErrorReason::DanglingReference,
                 id,
@@ -1803,57 +1978,37 @@ fn plan_union(
                 "missing discriminator target",
             )
         })?;
-        let declared = bundle.models[target]
-            .attributes
-            .iter()
-            .find(|a| a.name == d.attribute);
-        if let Some(a) = declared {
-            let plain = matches!(
-                a.value_type,
-                TypeRef::Builtin {
-                    name: BuiltinType::String | BuiltinType::Token | BuiltinType::Symbol
-                }
-            ) && matches!(a.collection, Collection::Scalar(_))
-                && a.enumeration.is_none()
-                && a.discriminator.is_none()
-                && a.reference.is_none();
-            if !plain {
-                return Err(error(
-                    ErrorReason::UnsupportedMapping,
-                    id,
-                    field,
-                    "discriminator attribute on a case model must be a plain string member",
-                ));
-            }
-        }
         cases.push(UnionCase {
-            tag: tag.clone(),
+            tag: None,
             target_name: target_name.clone(),
-            declared: declared.map(|a| member_identifier(&a.name)),
+            declared: None,
         });
+    } else {
+        return Err(error(
+            ErrorReason::InvalidDocument,
+            id,
+            field,
+            "polymorphic attribute has no model target",
+        ));
     }
+    let scalar = match attr.scalar_members.first() {
+        Some(member) => Some(UnionScalar {
+            ty: scalar_member_type(member, id, field, bundle, bindings)?,
+        }),
+        None => None,
+    };
     // The field's declared model: the case an absent tag reads as.
-    let base = bundle.models[id]
-        .attributes
-        .iter()
-        .find(|a| a.name == field)
-        .and_then(|a| {
-            a.reference.clone().or(match &a.value_type {
-                TypeRef::Model { id } => Some(id.clone()),
-                _ => None,
-            })
-        });
-    let base_index = d
-        .cases
-        .iter()
-        .position(|(_, target)| Some(target) == base.as_ref());
+    let base_name = base_target.as_ref().and_then(|base| names.get(base));
+    let base_index =
+        base_name.and_then(|name| cases.iter().position(|case| &case.target_name == name));
     Ok(UnionPlan {
         ty: ty.to_owned(),
         field: field.to_owned(),
-        tag_attribute: d.attribute.clone(),
+        tag_field,
         cases,
+        scalar,
         base_index,
-        strict: d.strict,
+        strict,
     })
 }
 /// Emit the closed union for one polymorphic attribute. The wire form is the
@@ -1865,7 +2020,13 @@ fn emit_union(output: &mut String, union: &UnionPlan, id: &str, has_sort: bool) 
     let ty = &union.ty;
     let field = &union.field;
     let cases = &union.cases;
-    let tag_key = quote(&union.tag_attribute);
+    let scalar = union.scalar.as_ref();
+    let scalar_index = cases.len();
+    let tag_key = union
+        .tag_field
+        .as_deref()
+        .map(quote)
+        .unwrap_or_else(|| "\"\"".to_owned());
     writeln!(
         output,
         "#[allow(non_camel_case_types)]\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum {ty} {{"
@@ -1874,44 +2035,92 @@ fn emit_union(output: &mut String, union: &UnionPlan, id: &str, has_sort: bool) 
     for (index, case) in cases.iter().enumerate() {
         writeln!(output, "Case{index}(Box<{}>),", case.target_name).unwrap();
     }
+    if let Some(scalar) = scalar {
+        writeln!(output, "Case{scalar_index}({}),", scalar.ty).unwrap();
+    }
     output.push_str("}\n");
-    writeln!(output, "impl Serialize for {ty} {{ fn serialize<S:serde::Serializer>(&self,s:S)->Result<S::Ok,S::Error>{{ let (tag,payload)=match self {{").unwrap();
+    writeln!(output, "impl Serialize for {ty} {{ fn serialize<S:serde::Serializer>(&self,s:S)->Result<S::Ok,S::Error>{{ let value:serde_json::Value = match self {{").unwrap();
     for (index, case) in cases.iter().enumerate() {
-        // A declared member carries its own value: an absent tag stays absent (Ruby
-        // writes nil as no attribute). Only an undeclared case gets the tag added.
-        let tag_expr = if case.declared.is_some() {
-            "None::<&str>".to_string()
-        } else {
-            format!("Some({})", quote(&case.tag))
-        };
+        match &case.tag {
+            Some(tag) => {
+                // A declared member carries its own value: an absent tag stays
+                // absent (Ruby writes nil as no attribute). Only an undeclared
+                // case gets the tag added.
+                let tag_expr = if case.declared.is_some() {
+                    "None::<&str>".to_string()
+                } else {
+                    format!("Some({})", quote(tag))
+                };
+                writeln!(
+                    output,
+                    "Self::Case{index}(v) => {{ let tag={tag_expr}; let payload=serde_json::to_value(v).map_err(serde::ser::Error::custom)?; let mut payload=match payload {{ serde_json::Value::Object(m)=>m, _=>return Err(serde::ser::Error::custom(\"discriminator payload must be an object\")) }}; if let Some(tag)=tag {{ payload.insert({tag_key}.into(),serde_json::Value::String(tag.into())); }} serde_json::Value::Object(payload) }},"
+                )
+                .unwrap();
+            }
+            None => {
+                // An untagged model case serializes as its own object.
+                writeln!(
+                    output,
+                    "Self::Case{index}(v) => {{ let payload=serde_json::to_value(v).map_err(serde::ser::Error::custom)?; match payload {{ serde_json::Value::Object(_)=>payload, _=>return Err(serde::ser::Error::custom(\"discriminator payload must be an object\")) }} }},"
+                )
+                .unwrap();
+            }
+        }
+    }
+    if scalar.is_some() {
         writeln!(
             output,
-            "Self::Case{index}(v) => ({tag_expr}, serde_json::to_value(v)),"
+            "Self::Case{scalar_index}(v) => serde_json::to_value(v).map_err(serde::ser::Error::custom)?,"
         )
         .unwrap();
     }
-    writeln!(output, "}}; let mut payload=match payload.map_err(serde::ser::Error::custom)? {{ serde_json::Value::Object(m)=>m, _=>return Err(serde::ser::Error::custom(\"discriminator payload must be an object\")) }}; if let Some(tag)=tag {{ payload.insert({tag_key}.into(),serde_json::Value::String(tag.into())); }} serde_json::Value::Object(payload).serialize(s) }} }}").unwrap();
-    writeln!(output, "impl<'de> Deserialize<'de> for {ty} {{ fn deserialize<D:serde::Deserializer<'de>>(d:D)->Result<Self,D::Error>{{ let mut payload=match serde_json::Value::deserialize(d)? {{ serde_json::Value::Object(m)=>m, _=>return Err(serde::de::Error::custom(\"expected object\")) }}; let tag=match payload.get({tag_key}) {{ Some(serde_json::Value::String(t))=>Some(t.clone()), None=>None, _=>return Err(serde::de::Error::custom(\"missing discriminator\")) }}; match tag.as_deref() {{").unwrap();
-    for (index, case) in cases.iter().enumerate() {
-        let strip = if case.declared.is_some() {
-            ""
+    output.push_str("}; value.serialize(s) } }\n");
+    writeln!(output, "impl<'de> Deserialize<'de> for {ty} {{ fn deserialize<D:serde::Deserializer<'de>>(d:D)->Result<Self,D::Error>{{ let raw=serde_json::Value::deserialize(d)?;").unwrap();
+    if let Some(scalar) = scalar {
+        writeln!(
+            output,
+            "if !matches!(raw, serde_json::Value::Object(_)) {{ let scalar: {} = serde_json::from_value(raw).map_err(serde::de::Error::custom)?; return Ok(Self::Case{scalar_index}(scalar)); }}",
+            scalar.ty
+        )
+        .unwrap();
+    }
+    if union.tag_field.is_some() {
+        let payload_binding = if cases
+            .iter()
+            .any(|case| case.tag.is_some() && case.declared.is_none())
+        {
+            "let mut payload"
         } else {
-            &format!("payload.remove({tag_key}); ")
+            "let payload"
         };
-        writeln!(output, "Some({}) => {{ {strip}Ok(Self::Case{index}(Box::new(serde_json::from_value(serde_json::Value::Object(payload)).map_err(serde::de::Error::custom)?))) }},", quote(&case.tag)).unwrap();
-    }
-    // An absent tag reads as the base case, matching the XML reader and Ruby.
-    // A hoisted class-level polymorphic_map is strict: Ruby raises for a
-    // missing map key, even when the map also names the declared class.
-    if union.strict {
-        output.push_str("None => Err(serde::de::Error::custom(\"missing discriminator\")),\n");
-    } else {
-        match union.base_index {
-            Some(index) => writeln!(output, "None => {{ Ok(Self::Case{index}(Box::new(serde_json::from_value(serde_json::Value::Object(payload)).map_err(serde::de::Error::custom)?))) }},").unwrap(),
-            None => output.push_str("None => Err(serde::de::Error::custom(\"missing discriminator\")),\n"),
+        output.push_str(&format!("{payload_binding}=match raw {{ serde_json::Value::Object(m)=>m, _=>return Err(serde::de::Error::custom(\"expected object\")) }};"));
+        writeln!(output, " let tag=match payload.get({tag_key}) {{ Some(serde_json::Value::String(t))=>Some(t.clone()), None=>None, _=>return Err(serde::de::Error::custom(\"missing discriminator\")) }}; match tag.as_deref() {{").unwrap();
+        for (index, case) in cases.iter().enumerate() {
+            let tag = case.tag.as_deref().expect("tagged cases carry a tag");
+            let strip = if case.declared.is_some() {
+                ""
+            } else {
+                &format!("payload.remove({tag_key}); ")
+            };
+            writeln!(output, "Some({}) => {{ {strip}Ok(Self::Case{index}(Box::new(serde_json::from_value(serde_json::Value::Object(payload)).map_err(serde::de::Error::custom)?))) }},", quote(tag)).unwrap();
         }
+        // An absent tag reads as the base case, matching the XML reader and
+        // Ruby. A hoisted class-level polymorphic_map is strict: Ruby raises
+        // for a missing map key, even when the map also names the declared
+        // class.
+        if union.strict {
+            output.push_str("None => Err(serde::de::Error::custom(\"missing discriminator\")),\n");
+        } else {
+            match union.base_index {
+                Some(index) => writeln!(output, "None => {{ Ok(Self::Case{index}(Box::new(serde_json::from_value(serde_json::Value::Object(payload)).map_err(serde::de::Error::custom)?))) }},").unwrap(),
+                None => output.push_str("None => Err(serde::de::Error::custom(\"missing discriminator\")),\n"),
+            }
+        }
+        output.push_str("_ => Err(serde::de::Error::custom(\"unknown discriminator\")), } } }\n");
+    } else {
+        // An untagged model case: the single declared model is the object case.
+        output.push_str("let payload=match raw { serde_json::Value::Object(m)=>m, _=>return Err(serde::de::Error::custom(\"expected object\")) }; Ok(Self::Case0(Box::new(serde_json::from_value(serde_json::Value::Object(payload)).map_err(serde::de::Error::custom)?))) } }\n");
     }
-    output.push_str("_ => Err(serde::de::Error::custom(\"unknown discriminator\")), } } }\n");
     writeln!(
         output,
         "impl {ty} {{ pub fn validate(&self)->Result<(),ValidationError>{{self.validate_phase(true)}} pub fn validate_shape(&self)->Result<(),ValidationError>{{self.validate_phase(false)}} fn validate_phase(&self,choices:bool)->Result<(),ValidationError>{{ match self {{"
@@ -1923,10 +2132,13 @@ fn emit_union(output: &mut String, union: &UnionPlan, id: &str, has_sort: bool) 
             "Self::Case{index}(v) => {{ v.validate_phase(choices)?; "
         )
         .unwrap();
-        if let Some(member) = &case.declared {
-            write!(output, "if let Presence::Value(t)=&v.{member} {{ if t!={} {{ return Err(invalid({}, {}, \"unknown_discriminator\")); }} }} ", quote(&case.tag), quote(id), quote(field)).unwrap();
+        if let (Some(member), Some(tag)) = (&case.declared, &case.tag) {
+            write!(output, "if let Presence::Value(t)=&v.{member} {{ if t!={} {{ return Err(invalid({}, {}, \"unknown_discriminator\")); }} }} ", quote(tag), quote(id), quote(field)).unwrap();
         }
         output.push_str("Ok(()) },\n");
+    }
+    if scalar.is_some() {
+        writeln!(output, "Self::Case{scalar_index}(_) => Ok(()),").unwrap();
     }
     output.push_str("} } }\n");
     writeln!(
@@ -1936,6 +2148,9 @@ fn emit_union(output: &mut String, union: &UnionPlan, id: &str, has_sort: bool) 
     .unwrap();
     for index in 0..cases.len() {
         writeln!(output, "Self::Case{index}(v) => v.apply_defaults(),").unwrap();
+    }
+    if scalar.is_some() {
+        writeln!(output, "Self::Case{scalar_index}(_) => Ok(()),").unwrap();
     }
     output.push_str("} } }\n");
     if has_sort {
@@ -1950,6 +2165,9 @@ fn emit_union(output: &mut String, union: &UnionPlan, id: &str, has_sort: bool) 
                 "Self::Case{index}(v) => v.__lml_sort_collections(),"
             )
             .unwrap();
+        }
+        if scalar.is_some() {
+            writeln!(output, "Self::Case{scalar_index}(_) => {{}},").unwrap();
         }
         output.push_str("} } }\n");
     }

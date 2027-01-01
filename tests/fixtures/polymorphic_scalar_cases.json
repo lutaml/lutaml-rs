@@ -1,0 +1,87 @@
+{
+  "source": "lutaml Ruby baselines v0.12.52 and v0.12.82 (ceradoc-ruby#841 AsciiDoc Paragraph content shape: polymorphic [Type::String, TextElement])",
+  "cases": [
+    {
+      "id": "case-1",
+      "input": "{\"content\":[\"Docker\"]}",
+      "json": "{\"model\":\"Paragraph\",\"content\":[\"Docker\"]}"
+    },
+    {
+      "id": "case-2",
+      "input": "{\"content\":[\"text\",{\"model\":\"TextElement\",\"text\":\"hi\"}]}",
+      "json": "{\"model\":\"Paragraph\",\"content\":[\"text\",{\"model\":\"TextElement\",\"text\":\"hi\"}]}"
+    },
+    {
+      "id": "case-3",
+      "input": "{\"content\":[{\"model\":\"TextElement\",\"text\":\"hi\"}]}",
+      "json": "{\"model\":\"Paragraph\",\"content\":[{\"model\":\"TextElement\",\"text\":\"hi\"}]}"
+    },
+    {
+      "id": "case-4",
+      "input": "{\"content\":[{\"text\":\"bare\"}]}",
+      "json": "{\"model\":\"Paragraph\",\"content\":[{\"model\":\"TextElement\",\"text\":\"bare\"}]}"
+    },
+    {
+      "id": "case-5",
+      "input": "{\"content\":[]}",
+      "json": "{\"model\":\"Paragraph\",\"content\":[]}"
+    },
+    {
+      "id": "case-6",
+      "input": "{}",
+      "json": "{\"model\":\"Paragraph\",\"content\":[]}"
+    },
+    {
+      "id": "case-7",
+      "input": "{\"content\":\"Docker\"}",
+      "json": "{\"model\":\"Paragraph\",\"content\":[\"Docker\"]}"
+    },
+    {
+      "id": "case-8",
+      "input": "{\"content\":[\"a\",\"b\"]}",
+      "json": "{\"model\":\"Paragraph\",\"content\":[\"a\",\"b\"]}"
+    },
+    {
+      "id": "case-9",
+      "input": "{\"content\":[\"a\",{\"model\":\"TextElement\",\"text\":\"b\"},\"c\"]}",
+      "json": "{\"model\":\"Paragraph\",\"content\":[\"a\",{\"model\":\"TextElement\",\"text\":\"b\"},\"c\"]}"
+    },
+    {
+      "id": "case-10",
+      "input": "{\"content\":[{\"model\":\"TextElement\",\"text\":\"\"}]}",
+      "json": "{\"model\":\"Paragraph\",\"content\":[{\"model\":\"TextElement\",\"text\":\"\"}]}"
+    }
+  ],
+  "plain_cases": [
+    {
+      "id": "plain-1",
+      "input": "{\"content\":[\"Docker\"]}",
+      "json": "{\"model\":\"PlainContent\",\"content\":[\"Docker\"]}"
+    },
+    {
+      "id": "plain-2",
+      "input": "{\"content\":[\"text\",{\"model\":\"TextElement\",\"text\":\"hi\"}]}",
+      "json": "{\"model\":\"PlainContent\",\"content\":[\"text\",{\"model\":\"TextElement\",\"text\":\"hi\"}]}"
+    },
+    {
+      "id": "plain-3",
+      "input": "{\"content\":[{\"text\":\"bare\"}]}",
+      "json": "{\"model\":\"PlainContent\",\"content\":[{\"model\":\"TextElement\",\"text\":\"bare\"}]}"
+    },
+    {
+      "id": "plain-4",
+      "input": "{\"content\":[]}",
+      "json": "{\"model\":\"PlainContent\",\"content\":[]}"
+    },
+    {
+      "id": "plain-5",
+      "input": "{}",
+      "json": "{\"model\":\"PlainContent\",\"content\":[]}"
+    },
+    {
+      "id": "plain-6",
+      "input": "{\"content\":\"Docker\"}",
+      "json": "{\"model\":\"PlainContent\",\"content\":[\"Docker\"]}"
+    }
+  ]
+}

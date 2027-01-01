@@ -27,6 +27,7 @@ fn attribute(name: &str, t: BuiltinType) -> Attribute {
         default: DefaultValue::Absent,
         initialize_empty: false,
         discriminator: None,
+        scalar_members: Vec::new(),
         reference: None,
         enumeration: None,
     }
@@ -1709,6 +1710,118 @@ mod tests {{
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(stdout.contains("20 passed"), "{stdout}");
+}
+
+/// Generated key-value codecs admit scalar members in polymorphic model
+/// collections (`scalar_members`): a non-object item keeps its string value
+/// while object items dispatch by the discriminator (renamed onto a case
+/// model attribute). The case expectations are Ruby baseline output.
+#[test]
+fn generated_json_codecs_support_polymorphic_scalar_members() {
+    let bundle: Bundle =
+        serde_json::from_str(include_str!("fixtures/polymorphic_scalar_bundle.json")).unwrap();
+    let models = generator::RustEmitter
+        .generate_models(&bundle, &TypeBindings::new())
+        .unwrap();
+    let codecs = RustJsonEmitter
+        .generate_json_codecs(&bundle, &TypeBindings::new())
+        .unwrap();
+    assert!(
+        models["models.rs"].contains("pub enum Ceradoc_AsciiDoc_Model_Paragraph_content_Union"),
+        "{}",
+        models["models.rs"]
+    );
+    assert!(models["models.rs"].contains("Case0(Box<Ceradoc_AsciiDoc_Model_TextElement>)"));
+    assert!(models["models.rs"].contains("Case1(String)"));
+    assert!(models["models.rs"].contains("payload.get(\"model_type\")"));
+    assert!(
+        models["models.rs"].contains("pub enum Ceradoc_AsciiDoc_Model_PlainContent_content_Union"),
+        "{}",
+        models["models.rs"]
+    );
+    assert!(codecs["json_codecs.rs"].contains("decode_Ceradoc_AsciiDoc_Model_TextElement"));
+    let cases = include_str!("fixtures/polymorphic_scalar_cases.json");
+    let consumer = format!(
+        r##"
+const CASES: &str = {:?};
+#[cfg(test)]
+mod tests {{
+    use super::json_codecs::*;
+    use super::CASES;
+    use serde_json::Value;
+    #[test]
+    fn polymorphic_scalar_member_cases_match_ruby() {{
+        let cases: Value = serde_json::from_str(CASES).unwrap();
+        let paragraph = cases["cases"].as_array().unwrap();
+        for case in paragraph {{
+            let id = case["id"].as_str().unwrap();
+            let input = case["input"].as_str().unwrap();
+            let model = read_Ceradoc_AsciiDoc_Model_Paragraph_json_ruby(input)
+                .unwrap_or_else(|e| panic!("{{id}}: {{e}}"));
+            let out = write_Ceradoc_AsciiDoc_Model_Paragraph_json_ruby(&model)
+                .unwrap_or_else(|e| panic!("{{id}}: {{e}}"));
+            let expected: Value = serde_json::from_str(case["json"].as_str().unwrap()).unwrap();
+            let actual: Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(actual, expected, "{{id}}: {{out}}");
+        }}
+        for case in cases["plain_cases"].as_array().unwrap() {{
+            let id = case["id"].as_str().unwrap();
+            let input = case["input"].as_str().unwrap();
+            let model = read_Ceradoc_AsciiDoc_Model_PlainContent_json_ruby(input)
+                .unwrap_or_else(|e| panic!("{{id}}: {{e}}"));
+            let out = write_Ceradoc_AsciiDoc_Model_PlainContent_json_ruby(&model)
+                .unwrap_or_else(|e| panic!("{{id}}: {{e}}"));
+            let expected: Value = serde_json::from_str(case["json"].as_str().unwrap()).unwrap();
+            let actual: Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(actual, expected, "{{id}}: {{out}}");
+        }}
+    }}
+}}
+"##,
+        cases
+    );
+    let out = run_consumer(
+        "json-polymorphic-scalar-consumer",
+        &bundle,
+        &consumer,
+        &["test"],
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(stdout.contains("14 passed"), "{stdout}");
+}
+
+/// YAML and TOML generated codecs share the polymorphic scalar-member
+/// transform, so they generate for the same declaration without refusing it.
+#[cfg(any(feature = "yaml", feature = "toml"))]
+#[test]
+fn generated_yaml_and_toml_codecs_accept_polymorphic_scalar_members() {
+    let bundle: Bundle =
+        serde_json::from_str(include_str!("fixtures/polymorphic_scalar_bundle.json")).unwrap();
+    #[cfg(feature = "yaml")]
+    {
+        let sources = codecs::yaml::generate(&bundle, &TypeBindings::new()).unwrap();
+        let yaml = &sources["yaml_codecs.rs"];
+        assert!(
+            yaml.contains("Ceradoc_AsciiDoc_Model_Paragraph_content_Union"),
+            "{yaml}"
+        );
+        assert!(yaml.contains("decode_Ceradoc_AsciiDoc_Model_TextElement"));
+    }
+    #[cfg(feature = "toml")]
+    {
+        let sources = codecs::generate_toml_codecs(&bundle, &TypeBindings::new()).unwrap();
+        let toml = &sources["toml_codecs.rs"];
+        assert!(
+            toml.contains("Ceradoc_AsciiDoc_Model_Paragraph_content_Union"),
+            "{toml}"
+        );
+        assert!(toml.contains("decode_Ceradoc_AsciiDoc_Model_TextElement"));
+    }
 }
 
 /// Generated JSON codecs honor the resolved `render` policy (`render_nil`,

@@ -7,7 +7,7 @@ use super::{
 use crate::host::{HostCall, HostDirection, HostRefusal, HostReply};
 use crate::plan::{
     kv_partition_groups, ChildMapPath, ChildMapPlan, KvPartitionGroup, KvRow, KvValueMap, Plan,
-    PlanGraph, Refusal, RenderNil, ValueMapAction,
+    PlanGraph, Refusal, RenderNil, ScalarType, ValueMapAction,
 };
 use crate::value::{ObjectMap, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -438,6 +438,7 @@ fn advance_emit_frame(
                 collection,
                 render_nil,
                 render_empty,
+                scalar_members,
                 ..
             } => {
                 let field = frame.document.node(frame.node_id).field(attribute);
@@ -453,7 +454,8 @@ fn advance_emit_frame(
                         }
                     }
                     Some(value) => {
-                        let items = build_model_items(value, *collection, &plan_id)?;
+                        let items =
+                            build_model_items(value, *collection, scalar_members, &plan_id)?;
                         frame.pending = Some(EmitPending {
                             wire: wire.clone(),
                             collection: *collection,
@@ -546,6 +548,7 @@ pub(super) fn emit_scalar_value(
 pub(super) fn build_model_items(
     value: &HydratedValue,
     collection: bool,
+    scalar_members: &[ScalarType],
     plan_id: &str,
 ) -> Result<Vec<EmitItem>, ExecutionError> {
     match value {
@@ -563,6 +566,9 @@ pub(super) fn build_model_items(
                     HydratedValue::Model(node_id) => out.push(EmitItem::Model(*node_id)),
                     HydratedValue::Null => out.push(EmitItem::Immediate(Value::Null)),
                     HydratedValue::Raw(value) => out.push(EmitItem::Immediate(value.clone())),
+                    HydratedValue::Scalar(_) if !scalar_members.is_empty() => {
+                        out.push(EmitItem::Immediate(convert_field_value(item, plan_id)?))
+                    }
                     _ => {
                         return Err(ExecutionError::UnsupportedRow {
                             plan_id: plan_id.to_owned(),
@@ -574,6 +580,9 @@ pub(super) fn build_model_items(
             Ok(out)
         }
         HydratedValue::Raw(value) => Ok(vec![EmitItem::Immediate(value.clone())]),
+        HydratedValue::Scalar(_) if !scalar_members.is_empty() => Ok(vec![EmitItem::Immediate(
+            convert_field_value(value, plan_id)?,
+        )]),
         HydratedValue::Scalar(_) => Err(ExecutionError::UnsupportedRow {
             plan_id: plan_id.to_owned(),
             detail: "scalar value on a model row".into(),
@@ -911,6 +920,7 @@ fn partition_steps(
                 collection,
                 render_nil,
                 render_empty,
+                scalar_members,
                 ..
             } => match field.and_then(FieldValue::value) {
                 None | Some(HydratedValue::Null) => {
@@ -919,7 +929,7 @@ fn partition_steps(
                     }
                 }
                 Some(value) => {
-                    let items = build_model_items(value, *collection, plan_id)?;
+                    let items = build_model_items(value, *collection, scalar_members, plan_id)?;
                     if *collection && items.is_empty() {
                         if let Some(value) =
                             apply_render_empty(*render_empty, Value::Array(Vec::new()), true)

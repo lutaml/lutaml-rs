@@ -267,6 +267,13 @@ pub struct Attribute {
     pub initialize_empty: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub discriminator: Option<Discriminator>,
+    /// Scalar member types of an attribute-level polymorphic list
+    /// (`polymorphic: [Type::String, SomeModel]`), in declaration order. Each
+    /// member is a builtin or value type; a non-object document (or
+    /// non-object item in a collection) hydrates as a scalar of the matching
+    /// member type and emits back as that scalar.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scalar_members: Vec<TypeRef>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference: Option<ModelId>,
     #[serde(rename = "values", skip_serializing_if = "Option::is_none")]

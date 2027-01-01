@@ -459,3 +459,16 @@ fn invalid_xml_names_are_refused_at_generate_time_with_the_location() {
         assert!(e.location.ends_with(suffix), "{suffix}: {}", e.location);
     }
 }
+
+#[test]
+fn polymorphic_scalar_members_have_no_xml_form() {
+    let mut value = fixture();
+    value["models"][ID]["attributes"][1]["scalar_members"] =
+        json!([{"kind": "builtin", "name": "string"}]);
+    let error = compile_projection(&bundle(value), ID).unwrap_err();
+    assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+    assert!(error
+        .detail
+        .as_deref()
+        .is_some_and(|detail| detail.contains("no XML form")));
+}

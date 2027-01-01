@@ -99,6 +99,7 @@ fn model_row(wire: &str, attribute: &str, plan: &str) -> KvRow {
         plan: plan.into(),
         child_register: None,
         polymorphic_map: None,
+        scalar_members: Vec::new(),
         collection: false,
         absent_action: AbsentAction::Set,
         default: None,

@@ -6,8 +6,9 @@ use super::{
 };
 use crate::host::{HostCall, HostDirection, HostRefusal, HostReply};
 use crate::plan::{
-    kv_partition_groups, AbsentAction, ChildMapPath, ChildMapPlan, KvPartitionGroup, KvRow,
-    KvValueMap, Plan, PlanGraph, PlanId, PolymorphicMap, ScalarType, ValueMapAction,
+    kv_partition_groups, select_scalar_member, AbsentAction, ChildMapPath, ChildMapPlan,
+    KvPartitionGroup, KvRow, KvValueMap, Plan, PlanGraph, PlanId, PolymorphicMap, ScalarType,
+    ValueMapAction,
 };
 use crate::value::{ObjectMap, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -60,10 +61,19 @@ impl<'a> DocRef<'a> {
 struct Pending<'a> {
     attribute: String,
     collection: bool,
-    items: Vec<DocRef<'a>>,
-    plan_ids: Vec<PlanId>,
+    items: Vec<PendingItem<'a>>,
     cursor: usize,
     built: Vec<HydratedValue>,
+}
+
+/// One resolved item of a pending model row: a child model to hydrate on the
+/// frame stack, or a scalar member already cast from the wire.
+enum PendingItem<'a> {
+    Model {
+        plan_id: PlanId,
+        document: DocRef<'a>,
+    },
+    Value(HydratedValue),
 }
 
 struct Frame<'p, 'a> {
@@ -240,15 +250,29 @@ fn advance_frame<'p, 'a>(
 ) -> Result<Step<'p, 'a>, ExecutionError> {
     loop {
         // Finish any pending child request first.
-        if let Some(pending) = &frame.pending {
-            if pending.cursor < pending.items.len() {
-                return Ok(Step::NeedChild {
-                    plan_id: pending.plan_ids[pending.cursor].clone(),
-                    document: pending.items[pending.cursor].clone(),
-                });
+        let next = match frame.pending.as_mut() {
+            Some(pending) => {
+                let mut next = None;
+                while pending.cursor < pending.items.len() {
+                    match &pending.items[pending.cursor] {
+                        PendingItem::Value(value) => {
+                            pending.built.push(value.clone());
+                            pending.cursor += 1;
+                        }
+                        PendingItem::Model { plan_id, document } => {
+                            next = Some((plan_id.clone(), document.clone()));
+                            break;
+                        }
+                    }
+                }
+                next
             }
-            frame.complete_pending()?;
+            None => None,
+        };
+        if let Some((plan_id, document)) = next {
+            return Ok(Step::NeedChild { plan_id, document });
         }
+        frame.complete_pending()?;
 
         if frame.row_index >= frame.rows.len() {
             return finalize_frame(executor, frame).map(Step::Complete);
@@ -467,6 +491,7 @@ fn advance_frame<'p, 'a>(
                 plan: child_plan_id,
                 polymorphic_map,
                 collection,
+                scalar_members,
                 ..
             } => {
                 if document.value().is_null() {
@@ -474,7 +499,7 @@ fn advance_frame<'p, 'a>(
                     frame.present_attributes.insert(attribute);
                     continue;
                 }
-                let items: Vec<DocRef<'a>> = if *collection {
+                let raw_items: Vec<DocRef<'a>> = if *collection {
                     match &document {
                         DocRef::Borrowed(borrowed) => match borrowed.as_array() {
                             Some(array) => array.iter().map(DocRef::Borrowed).collect(),
@@ -488,7 +513,7 @@ fn advance_frame<'p, 'a>(
                 } else {
                     vec![document.clone()]
                 };
-                if items.is_empty() {
+                if raw_items.is_empty() {
                     frame.set_field(
                         attribute.clone(),
                         FieldValue::Value(HydratedValue::Array(Vec::new())),
@@ -496,27 +521,36 @@ fn advance_frame<'p, 'a>(
                     frame.present_attributes.insert(attribute);
                     continue;
                 }
-                let mut plan_ids = Vec::with_capacity(items.len());
-                for item in &items {
-                    if !item.is_object() {
+                let mut items = Vec::with_capacity(raw_items.len());
+                for item in &raw_items {
+                    if item.is_object() {
+                        let resolved = resolve_model_plan(
+                            child_plan_id,
+                            polymorphic_map.as_ref(),
+                            item.value(),
+                            &frame.plan_id,
+                        )?;
+                        items.push(PendingItem::Model {
+                            plan_id: resolved,
+                            document: item.clone(),
+                        });
+                    } else if !scalar_members.is_empty() {
+                        items.push(PendingItem::Value(cast_scalar_member(
+                            executor,
+                            scalar_members,
+                            item.value(),
+                        )?));
+                    } else {
                         return Err(ExecutionError::Fallback {
                             plan_id: frame.plan_id.clone(),
                             detail: "non-object document where a model was expected".into(),
                         });
                     }
-                    let resolved = resolve_model_plan(
-                        child_plan_id,
-                        polymorphic_map.as_ref(),
-                        item.value(),
-                        &frame.plan_id,
-                    )?;
-                    plan_ids.push(resolved);
                 }
                 frame.pending = Some(Pending {
                     attribute,
                     collection: *collection,
                     items,
-                    plan_ids,
                     cursor: 0,
                     built: Vec::new(),
                 });
@@ -566,7 +600,6 @@ fn advance_frame<'p, 'a>(
                         .iter()
                         .all(|(_, value)| value.as_object().is_some());
                 let mut items = Vec::with_capacity(object.len());
-                let mut plan_ids = Vec::with_capacity(object.len());
                 for (child_key, child_value) in object.entries() {
                     let mut child_hash = ObjectMap::new();
                     for attr_name in child_plan_view.child_mappings.keys() {
@@ -591,8 +624,10 @@ fn advance_frame<'p, 'a>(
                             }
                         }
                     }
-                    items.push(DocRef::Owned(Rc::new(Value::Object(child_hash))));
-                    plan_ids.push(child_plan_id.clone());
+                    items.push(PendingItem::Model {
+                        plan_id: child_plan_id.clone(),
+                        document: DocRef::Owned(Rc::new(Value::Object(child_hash))),
+                    });
                 }
                 if items.is_empty() {
                     frame.set_field(
@@ -606,7 +641,6 @@ fn advance_frame<'p, 'a>(
                     attribute,
                     collection: true,
                     items,
-                    plan_ids,
                     cursor: 0,
                     built: Vec::new(),
                 });
@@ -653,6 +687,21 @@ fn extract_child_path(path: &ChildMapPath, key: &str, value: &Value) -> Value {
             current.clone()
         }
     }
+}
+
+/// Cast a non-object wire value through the scalar member type that owns it
+/// (`polymorphic: [Type::String, SomeModel]`). A null item stays null, like
+/// Ruby's `Type::Value.cast(nil)`.
+fn cast_scalar_member(
+    executor: &Executor,
+    members: &[ScalarType],
+    value: &Value,
+) -> Result<HydratedValue, ExecutionError> {
+    if value.is_null() {
+        return Ok(HydratedValue::Null);
+    }
+    let member = select_scalar_member(members, value);
+    executor.cast_scalar_type(member, value)
 }
 
 fn resolve_model_plan(

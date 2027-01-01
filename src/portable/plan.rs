@@ -916,13 +916,16 @@ fn keyed_row(spec: KeyedRowSpec<'_>) -> ContractResult<KvRow> {
             "keyed mappings require a model-typed collection",
         ));
     };
-    if rule.discriminator.is_some() || attribute.discriminator.is_some() {
+    if rule.discriminator.is_some()
+        || attribute.discriminator.is_some()
+        || !attribute.scalar_members.is_empty()
+    {
         return Err(failure(
             ErrorReason::UnsupportedMapping,
             Some(id),
             Some(&attribute.name),
             "/mappings",
-            "keyed mappings cannot carry a discriminator",
+            "keyed mappings cannot carry a discriminator or scalar members",
         ));
     }
     let child = bundle.models.get(target).ok_or_else(|| {
@@ -1368,6 +1371,33 @@ fn compile_model(
                 default = Some(value);
             }
         }
+        let scalar_members = if attribute.scalar_members.is_empty() {
+            Vec::new()
+        } else if !matches!(attribute.value_type, TypeRef::Model { .. }) {
+            return Err(failure(
+                ErrorReason::UnsupportedType,
+                Some(id),
+                Some(&attribute.name),
+                "/mappings",
+                "polymorphic scalar members require a model attribute",
+            ));
+        } else {
+            attribute
+                .scalar_members
+                .iter()
+                .map(|member| match member {
+                    TypeRef::Builtin { name } => Ok(ScalarType::Builtin(name.clone())),
+                    TypeRef::Value { id: type_id } => Ok(ScalarType::Custom(type_id.clone())),
+                    TypeRef::Model { .. } | TypeRef::Union { .. } => Err(failure(
+                        ErrorReason::UnsupportedType,
+                        Some(id),
+                        Some(&attribute.name),
+                        "/mappings",
+                        "polymorphic scalar members must be builtin or value types",
+                    )),
+                })
+                .collect::<ContractResult<Vec<_>>>()?
+        };
         match &attribute.value_type {
             TypeRef::Model { id: target } => {
                 let discriminator = rule
@@ -1392,6 +1422,7 @@ fn compile_model(
                         .rsplit_once('@')
                         .map(|(_, register)| register.to_owned()),
                     polymorphic_map,
+                    scalar_members,
                     collection,
                     absent_action,
                     default,

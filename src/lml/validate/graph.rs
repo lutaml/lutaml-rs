@@ -291,7 +291,7 @@ pub(super) fn discriminator_refs(n: &Node, bundle: &Node, at: &str) -> ContractR
             .get(id.string().unwrap())
             .unwrap();
         let member = n.get("attribute").unwrap().string().unwrap();
-        if !target
+        let declared = target
             .get("attributes")
             .and_then(Node::array)
             .is_some_and(|attrs| {
@@ -299,7 +299,36 @@ pub(super) fn discriminator_refs(n: &Node, bundle: &Node, at: &str) -> ContractR
                     .iter()
                     .any(|attr| attr.get("name").and_then(Node::string) == Some(member))
             })
-        {
+            || target
+                .get("mappings")
+                .and_then(Node::object)
+                .is_some_and(|mappings| {
+                    mappings.iter().any(|(format, mapping)| {
+                        matches!(
+                            format.as_str(),
+                            "json" | "yaml" | "toml" | "hash" | "jsonl" | "yamls"
+                        ) && mapping
+                            .get("rules")
+                            .and_then(Node::array)
+                            .is_some_and(|rules| {
+                                rules.iter().any(|rule| {
+                                    rule.get("key").and_then(Node::array).is_some_and(|keys| {
+                                        keys.iter().any(|key| key.string() == Some(member))
+                                    }) && rule.get("to").and_then(Node::string).is_some_and(|to| {
+                                        target.get("attributes").and_then(Node::array).is_some_and(
+                                            |attrs| {
+                                                attrs.iter().any(|attr| {
+                                                    attr.get("name").and_then(Node::string)
+                                                        == Some(to)
+                                                })
+                                            },
+                                        )
+                                    })
+                                })
+                            })
+                    })
+                });
+        if !declared {
             return Err(failure(
                 ErrorReason::UnknownDiscriminator,
                 at,
@@ -410,6 +439,24 @@ pub(super) fn validate_refs(attr: &Node, bundle: &Node, at: &str) -> ContractRes
     }
     if let Some(d) = attr.get("discriminator") {
         discriminator_refs(d, bundle, &pointer(at, "discriminator"))?;
+    }
+    if let Some(members) = attr.get("scalar_members").and_then(Node::array) {
+        for (index, member) in members.iter().enumerate() {
+            if member.get("kind").and_then(Node::string) == Some("value") {
+                let id = member.get("id").and_then(Node::string).unwrap_or_default();
+                if bundle
+                    .get("value_types")
+                    .and_then(|types| types.get(id))
+                    .is_none()
+                {
+                    return Err(failure(
+                        ErrorReason::DanglingReference,
+                        &format!("{at}/scalar_members/{index}/id"),
+                        "unknown value type",
+                    ));
+                }
+            }
+        }
     }
     Ok(())
 }

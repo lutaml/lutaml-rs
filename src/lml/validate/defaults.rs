@@ -94,12 +94,37 @@ pub(super) fn attribute(n: &Node, at: &str) -> ContractResult<()> {
             "default",
             "initialize_empty",
             "discriminator",
+            "scalar_members",
             "values",
         ],
         at,
     )?;
     let typ = field(n, "type", at)?;
     type_ref(typ, &pointer(at, "type"))?;
+    if let Some(members) = n.get("scalar_members") {
+        let loc = pointer(at, "scalar_members");
+        if typ.get("kind").and_then(Node::string) != Some("model") {
+            return Err(failure(
+                ErrorReason::UnsupportedType,
+                &loc,
+                "polymorphic scalar members require a model attribute",
+            ));
+        }
+        for (index, member) in array(members, &loc)?.iter().enumerate() {
+            let member_loc = pointer(&loc, &index.to_string());
+            type_ref(member, &member_loc)?;
+            if !matches!(
+                member.get("kind").and_then(Node::string),
+                Some("builtin") | Some("value")
+            ) {
+                return Err(failure(
+                    ErrorReason::UnsupportedType,
+                    &pointer(&member_loc, "kind"),
+                    "polymorphic scalar members must be builtin or value types",
+                ));
+            }
+        }
+    }
     for key in ["required", "initialize_empty"] {
         if let Some(value) = n.get(key) {
             boolean(value, &pointer(at, key))?;
@@ -135,6 +160,7 @@ pub(super) fn attribute(n: &Node, at: &str) -> ContractResult<()> {
             if typ.get("kind").and_then(Node::string) != Some("model")
                 || collection.get("class").is_some()
                 || n.get("discriminator").is_some()
+                || n.get("scalar_members").is_some()
             {
                 return Err(invalid(&loc, "sort requires a plain model collection"));
             }
