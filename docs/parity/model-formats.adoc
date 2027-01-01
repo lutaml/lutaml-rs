@@ -711,15 +711,23 @@ leptris lane behind the `leptris` feature and the moxml codegen binding behind
 `xml` (including hash-attribute elements as child elements); document
 serialization options (declaration, encoding, standalone, doctype,
 omit_doctype, indentation and line endings) are implemented via
-XmlSerializeOptions and Ruby-verified. Parsed declaration/doctype state and
-mapping-level raw/processing-instruction declarations are outside the LML v2
-wire.
+XmlSerializeOptions and Ruby-verified. The portable wire also carries raw
+element rules (`raw: element|content`), `map_all` raw remainders,
+`processing_instructions` target mappings, namespace-class `schema_location`
+and form-default metadata, and the XmlDocumentState contract that preserves
+parsed declaration/encoding/standalone, minimal DOCTYPE, prolog/epilog residue
+and root `xsi:schemaLocation`. Parsed PUBLIC/SYSTEM DOCTYPE and external
+entity declarations await moxml-rs external-reference parsing in a
+Rust 1.85-compatible release (`xml.external-doctype-state`; moxml/moxml-rs#124); raw fragments
+with undeclared prefixes refuse with `xml.raw-unbound-prefix`, and the
+neutral XML plan lane refuses the new metadata with `xml.plan-lane`.
 Evidence: `src/plan/xml.rs`, `src/executor/xml.rs`,
 `src/lanes/leptris_lane.rs`, `src/xml/mod.rs`, `src/xml/moxml_binding.rs`,
-`src/xml/writer_emitter.rs`, `tests/serialization_lanes.rs`,
-`tests/xml_runtime.rs`, `tests/format_parity.rs`, `tests/xml_options_unit.rs`,
+`src/xml/reader_emitter.rs`, `src/xml/writer_emitter.rs`,
+`tests/serialization_lanes.rs`, `tests/xml_runtime.rs`,
+`tests/format_parity.rs`, `tests/xml_options_unit.rs`, `tests/xml_parity.rs`,
 `tests/fixtures/xml_document_options/cases.json`,
-`tests/capability_parity.rs`.
+`tests/fixtures/xml_parity/cases.json`, `tests/capability_parity.rs`.
 
 |`format.json`
 |`supported`
@@ -1041,17 +1049,25 @@ Evidence: `src/json_options.rs`, `src/codecs/mod.rs`,
 |—
 |Ruby to_xml document options implemented and Ruby byte-verified via
 XmlSerializeOptions and generated write_*_xml_with_options: declaration
-true/false/version, encoding (including declaration forcing), standalone
-yes/no/text, doctype name/public/system, omit_doctype, indentation including
-compact 0 and line endings on the declaration/doctype path. Parsed
-declaration/encoding/doctype preservation in model state, mapping-level raw
-rules, map_processing_instruction declarations and namespace-class
-schema_location/form metadata remain outside the LML v2 wire (ruby-host-only);
-root/no_root type-only models refuse as in Ruby and map_all_attributes travels
-as any_attribute.
-Evidence: `src/xml/moxml_binding.rs`, `src/xml/writer_emitter.rs`,
-`tests/xml_runtime.rs`, `tests/xml_options_unit.rs`,
-`tests/fixtures/xml_document_options/cases.json`.
+true/false/version/preserve, encoding (including declaration forcing),
+standalone yes/no/text/preserve, doctype name/public/system, omit_doctype,
+indentation including compact 0 and line endings on the declaration/doctype/
+document-residue path. Parsed document state round-trips through the
+XmlDocumentState contract and the generated `read_*_xml_with_document` /
+`write_*_xml_with_document` functions: declaration version/encoding/standalone,
+minimal DOCTYPE (Ruby's extractor ignores internal subsets), prolog/epilog
+comments and processing instructions, and root `xsi:schemaLocation`; the
+parsed DOCTYPE wins over the doctype option as in Ruby. Boundaries:
+PUBLIC/SYSTEM DOCTYPE and external entity declarations await moxml-rs
+external-reference parsing compatible with the Rust 1.85 floor
+(`xml.external-doctype-state`), Ruby's prefix/use_prefix default-namespace
+override heuristics remain host-side, and non-UTF-8 output byte transcoding is
+not performed; root/no_root type-only models refuse as in Ruby and
+map_all_attributes travels as any_attribute.
+Evidence: `src/xml/moxml_binding.rs`, `src/xml/reader_emitter.rs`,
+`src/xml/writer_emitter.rs`, `tests/xml_runtime.rs`, `tests/xml_options_unit.rs`,
+`tests/xml_parity.rs`, `tests/fixtures/xml_document_options/cases.json`,
+`tests/fixtures/xml_parity/cases.json`.
 
 |`format.engine-selection`
 |`supported`

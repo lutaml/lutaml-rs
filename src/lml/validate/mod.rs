@@ -336,6 +336,10 @@ fn model(n: &Node, id: Option<&str>, at: &str) -> ContractResult<()> {
     let mut names = BTreeSet::new();
     // Non-collection builtin `hash` attributes: the only `any_attribute` targets.
     let mut hashes = BTreeSet::new();
+    // Scalar builtin `string` attributes (raw mapping targets) and string
+    // collections (array-mode processing-instruction targets).
+    let mut scalar_strings = BTreeSet::new();
+    let mut collection_strings = BTreeSet::new();
     for (i, attr) in array(attrs, &pointer(at, "attributes"))?.iter().enumerate() {
         let loc = format!("{at}/attributes/{i}");
         let result = (|| {
@@ -364,6 +368,18 @@ fn model(n: &Node, id: Option<&str>, at: &str) -> ContractResult<()> {
                 .is_none_or(|c| c == &Node::Bool(false));
             if hash {
                 hashes.insert(name);
+            }
+            let is_string = attr.get("type").is_some_and(|t| {
+                t.get("kind").and_then(Node::string) == Some("builtin")
+                    && t.get("name").and_then(Node::string) == Some("string")
+            });
+            if is_string {
+                let collection = attr.get("collection");
+                if collection.is_none() || collection == Some(&Node::Bool(false)) {
+                    scalar_strings.insert(name);
+                } else {
+                    collection_strings.insert(name);
+                }
             }
             Ok(())
         })();
@@ -398,7 +414,7 @@ fn model(n: &Node, id: Option<&str>, at: &str) -> ContractResult<()> {
     for (format, mapping) in mappings.object().unwrap() {
         let loc = pointer(&pointer(at, "mappings"), format);
         let result = match format.as_str() {
-            "xml" => xml(mapping, &names, &hashes, &loc),
+            "xml" => xml(mapping, &names, &hashes, &scalar_strings, &collection_strings, &loc),
             // toml validates like json/yaml; the typed view refuses it by name.
             // hash/jsonl/yamls are separate derived-format mappings (Ruby's
             // `hsh`/`jsonl`/`yamls` DSLs) with the same key-value contract;

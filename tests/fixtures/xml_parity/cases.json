@@ -1,0 +1,2184 @@
+{
+  "generator": "tests/fixtures/xml_parity/generate.rb",
+  "adapter": "nokogiri",
+  "ruby_commit": "e8da9859c01dfe0634dd925493380293795aa9e3",
+  "cases": [
+    {
+      "id": "document/decl-full",
+      "feature_ids": [
+        "format.xml",
+        "xml.document-options"
+      ],
+      "model": "Simple",
+      "input": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<simple><name>Test</name><value>42</value></simple>",
+      "read": {
+        "name": "Test",
+        "value": "42"
+      },
+      "state": {
+        "declaration": {
+          "version": "1.0",
+          "encoding": "UTF-8",
+          "standalone": "yes"
+        }
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": false
+          },
+          "output": "<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>"
+        },
+        {
+          "options": {
+            "declaration": "preserve"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": "1.0"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": false,
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": false
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": "preserve"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "omit_doctype": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        }
+      ]
+    },
+    {
+      "id": "document/decl-v11-iso",
+      "feature_ids": [
+        "format.xml",
+        "xml.document-options"
+      ],
+      "model": "Simple",
+      "input": "<?xml version=\"1.1\" encoding=\"ISO-8859-1\"?>\n<simple><name>Test</name><value>42</value></simple>",
+      "read": {
+        "name": "Test",
+        "value": "42"
+      },
+      "state": {
+        "declaration": {
+          "version": "1.1",
+          "encoding": "ISO-8859-1"
+        }
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<?xml version=\"1.1\" encoding=\"ISO-8859-1\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": false
+          },
+          "output": "<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>"
+        },
+        {
+          "options": {
+            "declaration": "preserve"
+          },
+          "output": "<?xml version=\"1.1\" encoding=\"ISO-8859-1\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": "1.0"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": false,
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": false
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"ISO-8859-1\" standalone=\"no\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"ISO-8859-1\" standalone=\"yes\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": "preserve"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "omit_doctype": true
+          },
+          "output": "<?xml version=\"1.1\" encoding=\"ISO-8859-1\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        }
+      ]
+    },
+    {
+      "id": "document/decl-version-only",
+      "feature_ids": [
+        "format.xml",
+        "xml.document-options"
+      ],
+      "model": "Simple",
+      "input": "<?xml version=\"1.1\"?>\n<simple><name>Test</name><value>42</value></simple>",
+      "read": {
+        "name": "Test",
+        "value": "42"
+      },
+      "state": {
+        "declaration": {
+          "version": "1.1"
+        }
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<?xml version=\"1.1\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true
+          },
+          "output": "<?xml version=\"1.0\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": false
+          },
+          "output": "<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>"
+        },
+        {
+          "options": {
+            "declaration": "preserve"
+          },
+          "output": "<?xml version=\"1.1\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": "1.0"
+          },
+          "output": "<?xml version=\"1.0\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": false,
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": false
+          },
+          "output": "<?xml version=\"1.0\" standalone=\"no\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": true
+          },
+          "output": "<?xml version=\"1.0\" standalone=\"yes\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": "preserve"
+          },
+          "output": "<?xml version=\"1.0\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "omit_doctype": true
+          },
+          "output": "<?xml version=\"1.1\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        }
+      ]
+    },
+    {
+      "id": "document/no-declaration",
+      "feature_ids": [
+        "format.xml",
+        "xml.document-options"
+      ],
+      "model": "Simple",
+      "input": "<simple><name>Test</name><value>42</value></simple>",
+      "read": {
+        "name": "Test",
+        "value": "42"
+      },
+      "state": {},
+      "write": [
+        {
+          "options": {},
+          "output": "<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>"
+        },
+        {
+          "options": {
+            "declaration": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": false
+          },
+          "output": "<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>"
+        },
+        {
+          "options": {
+            "declaration": "preserve"
+          },
+          "output": "<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>"
+        },
+        {
+          "options": {
+            "declaration": "1.0"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": false,
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": false
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": "preserve"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "omit_doctype": true
+          },
+          "output": "<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>"
+        }
+      ]
+    },
+    {
+      "id": "document/doctype-minimal",
+      "feature_ids": [
+        "format.xml",
+        "xml.document-options"
+      ],
+      "model": "Simple",
+      "input": "<!DOCTYPE simple>\n<simple><name>Test</name><value>42</value></simple>",
+      "read": {
+        "name": "Test",
+        "value": "42"
+      },
+      "state": {
+        "doctype": {
+          "name": "simple"
+        }
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": false
+          },
+          "output": "<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": "preserve"
+          },
+          "output": "<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": "1.0"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": false,
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": false
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": "preserve"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "omit_doctype": true
+          },
+          "output": "<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "encoding": "UTF-8",
+            "standalone": "preserve",
+            "indent": 4,
+            "line_ending": "\r\n"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<!DOCTYPE simple>\r\n<simple>\r\n    <name>Test</name>\r\n    <value>42</value>\r\n</simple>\r\n"
+        }
+      ]
+    },
+    {
+      "id": "document/doctype-declaration",
+      "feature_ids": [
+        "format.xml",
+        "xml.document-options"
+      ],
+      "model": "Simple",
+      "input": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE simple>\n<simple><name>Test</name><value>42</value></simple>",
+      "read": {
+        "name": "Test",
+        "value": "42"
+      },
+      "state": {
+        "declaration": {
+          "version": "1.0",
+          "encoding": "UTF-8"
+        },
+        "doctype": {
+          "name": "simple"
+        }
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": false
+          },
+          "output": "<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": "preserve"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": "1.0"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": false,
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": false
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": "preserve"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "omit_doctype": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "encoding": "UTF-8",
+            "standalone": "preserve",
+            "indent": 4,
+            "line_ending": "\r\n"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<!DOCTYPE simple>\r\n<simple>\r\n    <name>Test</name>\r\n    <value>42</value>\r\n</simple>\r\n"
+        }
+      ]
+    },
+    {
+      "id": "document/prolog-comment",
+      "feature_ids": [
+        "format.xml",
+        "xml.document-options"
+      ],
+      "model": "Simple",
+      "input": "<!-- before -->\n<simple><name>Test</name><value>42</value></simple>",
+      "read": {
+        "name": "Test",
+        "value": "42"
+      },
+      "state": {
+        "prolog": [
+          {
+            "kind": "comment",
+            "text": " before "
+          }
+        ]
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": false
+          },
+          "output": "<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": "preserve"
+          },
+          "output": "<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": "1.0"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": false,
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": false
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": "preserve"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "omit_doctype": true
+          },
+          "output": "<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        }
+      ]
+    },
+    {
+      "id": "document/prolog-epilog-comments",
+      "feature_ids": [
+        "format.xml",
+        "xml.document-options"
+      ],
+      "model": "Simple",
+      "input": "<!-- before -->\n<simple><name>Test</name><value>42</value></simple>\n<!-- after -->\n",
+      "read": {
+        "name": "Test",
+        "value": "42"
+      },
+      "state": {
+        "prolog": [
+          {
+            "kind": "comment",
+            "text": " before "
+          }
+        ],
+        "epilog": [
+          {
+            "kind": "comment",
+            "text": " after "
+          }
+        ]
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<!-- after -->\n"
+        },
+        {
+          "options": {
+            "declaration": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<!-- after -->\n"
+        },
+        {
+          "options": {
+            "declaration": false
+          },
+          "output": "<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<!-- after -->\n"
+        },
+        {
+          "options": {
+            "declaration": "preserve"
+          },
+          "output": "<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<!-- after -->\n"
+        },
+        {
+          "options": {
+            "declaration": "1.0"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<!-- after -->\n"
+        },
+        {
+          "options": {
+            "declaration": false,
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<!-- after -->\n"
+        },
+        {
+          "options": {
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<!-- after -->\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": false
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<!-- after -->\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<!-- after -->\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": "preserve"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<!-- after -->\n"
+        },
+        {
+          "options": {
+            "omit_doctype": true
+          },
+          "output": "<!-- before -->\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<!-- after -->\n"
+        }
+      ]
+    },
+    {
+      "id": "document/prolog-epilog-pis",
+      "feature_ids": [
+        "format.xml",
+        "xml.document-options"
+      ],
+      "model": "Simple",
+      "input": "<?pi-top target?>\n<simple><name>Test</name><value>42</value></simple>\n<?pi-bottom data?>\n",
+      "read": {
+        "name": "Test",
+        "value": "42"
+      },
+      "state": {
+        "prolog": [
+          {
+            "kind": "processing_instruction",
+            "target": "pi-top",
+            "data": "target"
+          }
+        ],
+        "epilog": [
+          {
+            "kind": "processing_instruction",
+            "target": "pi-bottom",
+            "data": "data"
+          }
+        ]
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<?pi-top target?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi-bottom data?>\n"
+        },
+        {
+          "options": {
+            "declaration": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<?pi-top target?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi-bottom data?>\n"
+        },
+        {
+          "options": {
+            "declaration": false
+          },
+          "output": "<?pi-top target?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi-bottom data?>\n"
+        },
+        {
+          "options": {
+            "declaration": "preserve"
+          },
+          "output": "<?pi-top target?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi-bottom data?>\n"
+        },
+        {
+          "options": {
+            "declaration": "1.0"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<?pi-top target?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi-bottom data?>\n"
+        },
+        {
+          "options": {
+            "declaration": false,
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<?pi-top target?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi-bottom data?>\n"
+        },
+        {
+          "options": {
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<?pi-top target?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi-bottom data?>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": false
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<?pi-top target?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi-bottom data?>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<?pi-top target?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi-bottom data?>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": "preserve"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<?pi-top target?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi-bottom data?>\n"
+        },
+        {
+          "options": {
+            "omit_doctype": true
+          },
+          "output": "<?pi-top target?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi-bottom data?>\n"
+        }
+      ]
+    },
+    {
+      "id": "document/prolog-epilog-multiple",
+      "feature_ids": [
+        "format.xml",
+        "xml.document-options"
+      ],
+      "model": "Simple",
+      "input": "<!-- b1 --><!-- b2 --><?p1 a?><simple><name>T</name></simple><?p2 b?><!-- a1 --><!-- a2 -->",
+      "read": {
+        "name": "T",
+        "value": null
+      },
+      "state": {
+        "prolog": [
+          {
+            "kind": "comment",
+            "text": " b1 "
+          },
+          {
+            "kind": "comment",
+            "text": " b2 "
+          },
+          {
+            "kind": "processing_instruction",
+            "target": "p1",
+            "data": "a"
+          }
+        ],
+        "epilog": [
+          {
+            "kind": "processing_instruction",
+            "target": "p2",
+            "data": "b"
+          },
+          {
+            "kind": "comment",
+            "text": " a1 "
+          },
+          {
+            "kind": "comment",
+            "text": " a2 "
+          }
+        ]
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<!-- b1 -->\n<!-- b2 -->\n<?p1 a?>\n<simple>\n  <name>T</name>\n</simple>\n<!-- a2 -->\n<!-- a1 -->\n<?p2 b?>\n"
+        },
+        {
+          "options": {
+            "declaration": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- b1 -->\n<!-- b2 -->\n<?p1 a?>\n<simple>\n  <name>T</name>\n</simple>\n<!-- a2 -->\n<!-- a1 -->\n<?p2 b?>\n"
+        },
+        {
+          "options": {
+            "declaration": false
+          },
+          "output": "<!-- b1 -->\n<!-- b2 -->\n<?p1 a?>\n<simple>\n  <name>T</name>\n</simple>\n<!-- a2 -->\n<!-- a1 -->\n<?p2 b?>\n"
+        },
+        {
+          "options": {
+            "declaration": "preserve"
+          },
+          "output": "<!-- b1 -->\n<!-- b2 -->\n<?p1 a?>\n<simple>\n  <name>T</name>\n</simple>\n<!-- a2 -->\n<!-- a1 -->\n<?p2 b?>\n"
+        },
+        {
+          "options": {
+            "declaration": "1.0"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- b1 -->\n<!-- b2 -->\n<?p1 a?>\n<simple>\n  <name>T</name>\n</simple>\n<!-- a2 -->\n<!-- a1 -->\n<?p2 b?>\n"
+        },
+        {
+          "options": {
+            "declaration": false,
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- b1 -->\n<!-- b2 -->\n<?p1 a?>\n<simple>\n  <name>T</name>\n</simple>\n<!-- a2 -->\n<!-- a1 -->\n<?p2 b?>\n"
+        },
+        {
+          "options": {
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- b1 -->\n<!-- b2 -->\n<?p1 a?>\n<simple>\n  <name>T</name>\n</simple>\n<!-- a2 -->\n<!-- a1 -->\n<?p2 b?>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": false
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!-- b1 -->\n<!-- b2 -->\n<?p1 a?>\n<simple>\n  <name>T</name>\n</simple>\n<!-- a2 -->\n<!-- a1 -->\n<?p2 b?>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<!-- b1 -->\n<!-- b2 -->\n<?p1 a?>\n<simple>\n  <name>T</name>\n</simple>\n<!-- a2 -->\n<!-- a1 -->\n<?p2 b?>\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": "preserve"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- b1 -->\n<!-- b2 -->\n<?p1 a?>\n<simple>\n  <name>T</name>\n</simple>\n<!-- a2 -->\n<!-- a1 -->\n<?p2 b?>\n"
+        },
+        {
+          "options": {
+            "omit_doctype": true
+          },
+          "output": "<!-- b1 -->\n<!-- b2 -->\n<?p1 a?>\n<simple>\n  <name>T</name>\n</simple>\n<!-- a2 -->\n<!-- a1 -->\n<?p2 b?>\n"
+        }
+      ]
+    },
+    {
+      "id": "document/comment-and-pi",
+      "feature_ids": [
+        "format.xml",
+        "xml.document-options"
+      ],
+      "model": "Simple",
+      "input": "<!-- c --><?pi x?>\n<simple><name>Test</name><value>42</value></simple>\n<!-- d -->\n<?pi2 y?>\n",
+      "read": {
+        "name": "Test",
+        "value": "42"
+      },
+      "state": {
+        "prolog": [
+          {
+            "kind": "comment",
+            "text": " c "
+          },
+          {
+            "kind": "processing_instruction",
+            "target": "pi",
+            "data": "x"
+          }
+        ],
+        "epilog": [
+          {
+            "kind": "comment",
+            "text": " d "
+          },
+          {
+            "kind": "processing_instruction",
+            "target": "pi2",
+            "data": "y"
+          }
+        ]
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<!-- c -->\n<?pi x?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi2 y?>\n<!-- d -->\n"
+        },
+        {
+          "options": {
+            "declaration": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- c -->\n<?pi x?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi2 y?>\n<!-- d -->\n"
+        },
+        {
+          "options": {
+            "declaration": false
+          },
+          "output": "<!-- c -->\n<?pi x?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi2 y?>\n<!-- d -->\n"
+        },
+        {
+          "options": {
+            "declaration": "preserve"
+          },
+          "output": "<!-- c -->\n<?pi x?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi2 y?>\n<!-- d -->\n"
+        },
+        {
+          "options": {
+            "declaration": "1.0"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- c -->\n<?pi x?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi2 y?>\n<!-- d -->\n"
+        },
+        {
+          "options": {
+            "declaration": false,
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- c -->\n<?pi x?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi2 y?>\n<!-- d -->\n"
+        },
+        {
+          "options": {
+            "encoding": "UTF-8"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- c -->\n<?pi x?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi2 y?>\n<!-- d -->\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": false
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!-- c -->\n<?pi x?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi2 y?>\n<!-- d -->\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<!-- c -->\n<?pi x?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi2 y?>\n<!-- d -->\n"
+        },
+        {
+          "options": {
+            "declaration": true,
+            "standalone": "preserve"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- c -->\n<?pi x?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi2 y?>\n<!-- d -->\n"
+        },
+        {
+          "options": {
+            "omit_doctype": true
+          },
+          "output": "<!-- c -->\n<?pi x?>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n<?pi2 y?>\n<!-- d -->\n"
+        }
+      ]
+    },
+    {
+      "id": "document/prolog-epilog-combined",
+      "feature_ids": [
+        "format.xml",
+        "xml.document-options"
+      ],
+      "model": "Simple",
+      "input": "<!-- c --><?pi x?>\n<simple><name>Test</name><value>42</value></simple>\n<!-- d -->\n<?pi2 y?>\n",
+      "read": {
+        "name": "Test",
+        "value": "42"
+      },
+      "state": {
+        "prolog": [
+          {
+            "kind": "comment",
+            "text": " c "
+          },
+          {
+            "kind": "processing_instruction",
+            "target": "pi",
+            "data": "x"
+          }
+        ],
+        "epilog": [
+          {
+            "kind": "comment",
+            "text": " d "
+          },
+          {
+            "kind": "processing_instruction",
+            "target": "pi2",
+            "data": "y"
+          }
+        ]
+      },
+      "write": [
+        {
+          "options": {
+            "declaration": true,
+            "encoding": "UTF-8",
+            "standalone": "preserve",
+            "indent": 4,
+            "line_ending": "\r\n"
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<!-- c -->\r\n<?pi x?>\r\n<simple>\r\n    <name>Test</name>\r\n    <value>42</value>\r\n</simple>\r\n<?pi2 y?>\r\n<!-- d -->\r\n"
+        },
+        {
+          "options": {
+            "indent": 0
+          },
+          "output": "<!-- c -->\n<?pi x?>\n<simple><name>Test</name><value>42</value></simple>\n<?pi2 y?>\n<!-- d -->\n"
+        }
+      ]
+    },
+    {
+      "id": "document/doctype-override-attempt",
+      "feature_ids": [
+        "format.xml",
+        "xml.document-options"
+      ],
+      "model": "Simple",
+      "input": "<!DOCTYPE simple>\n<simple><name>Test</name><value>42</value></simple>",
+      "read": {
+        "name": "Test",
+        "value": "42"
+      },
+      "state": {
+        "doctype": {
+          "name": "simple"
+        }
+      },
+      "write": [
+        {
+          "options": {
+            "doctype": {
+              "name": "other",
+              "system_id": "other.dtd"
+            }
+          },
+          "output": "<!DOCTYPE simple>\n<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>\n"
+        },
+        {
+          "options": {
+            "declaration": false,
+            "omit_doctype": true
+          },
+          "output": "<simple>\n  <name>Test</name>\n  <value>42</value>\n</simple>"
+        }
+      ]
+    },
+    {
+      "id": "raw/element-namespaced",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawEl",
+      "input": "<container><name>n</name><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><rect x=\"0\" y=\"0\"/></svg></container>",
+      "read": {
+        "name": "n",
+        "svg_data": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><rect x=\"0\" y=\"0\"/></svg>"
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<container>\n  <name>n</name>\n  <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\">\n    <rect x=\"0\" y=\"0\"/>\n  </svg>\n</container>"
+        }
+      ]
+    },
+    {
+      "id": "raw/element-empty",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawEl",
+      "input": "<container><name>n</name><svg/></container>",
+      "read": {
+        "name": "n",
+        "svg_data": "<svg/>"
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<container>\n  <name>n</name>\n  <svg/>\n</container>"
+        }
+      ]
+    },
+    {
+      "id": "raw/element-missing",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawEl",
+      "input": "<container><name>n</name></container>",
+      "read": {
+        "name": "n",
+        "svg_data": null
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<container>\n  <name>n</name>\n</container>"
+        }
+      ]
+    },
+    {
+      "id": "raw/element-whitespace",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawEl",
+      "input": "<container><name>n</name><svg>  spaced  text  </svg></container>",
+      "read": {
+        "name": "n",
+        "svg_data": "<svg>  spaced  text  </svg>"
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<container>\n  <name>n</name>\n  <svg>  spaced  text  </svg>\n</container>"
+        }
+      ]
+    },
+    {
+      "id": "raw/element-open-close-empty",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawEl",
+      "input": "<container><svg></svg></container>",
+      "read": {
+        "name": null,
+        "svg_data": "<svg/>"
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<container>\n  <svg/>\n</container>"
+        }
+      ]
+    },
+    {
+      "id": "raw/element-collection",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawElCollection",
+      "input": "<container><name>n</name><fragment id=\"1\">first</fragment><fragment id=\"2\"><n>second</n></fragment></container>",
+      "read": {
+        "name": "n",
+        "fragments": [
+          "<fragment id=\"1\">first</fragment>",
+          "<fragment id=\"2\"><n>second</n></fragment>"
+        ]
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<container>\n  <name>n</name>\n  <fragment id=\"1\">first</fragment>\n  <fragment id=\"2\">\n    <n>second</n>\n  </fragment>\n</container>"
+        }
+      ]
+    },
+    {
+      "id": "raw/content-inner",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawContent",
+      "input": "<container><name>n</name><payload>hello <b>bold</b> &amp; text</payload></container>",
+      "read": {
+        "name": "n",
+        "payload": "hello <b>bold</b> &amp; text"
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<container>\n  <name>n</name>\n  <payload>hello <b>bold</b> &amp; text</payload>\n</container>"
+        }
+      ]
+    },
+    {
+      "id": "raw/content-whitespace",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawContent",
+      "input": "<container><payload>  a  <b x='1'/>  c  </payload></container>",
+      "read": {
+        "name": null,
+        "payload": "  a  <b x=\"1\"/>  c  "
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<container>\n  <payload>  a  <b x=\"1\"/>  c  </payload>\n</container>"
+        }
+      ]
+    },
+    {
+      "id": "raw/content-empty",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawContent",
+      "input": "<container><payload/></container>",
+      "read": {
+        "name": null,
+        "payload": ""
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<container/>"
+        }
+      ]
+    },
+    {
+      "id": "raw/all-scoped",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawAll",
+      "input": "<container><name>n</name><payload a='1'>hello <b>x</b></payload></container>",
+      "read": {
+        "name": "n",
+        "rest": "<payload a=\"1\">hello <b>x</b></payload>"
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<container>\n  <name>n</name>\n  <payload a=\"1\">hello <b>x</b></payload>\n</container>"
+        }
+      ]
+    },
+    {
+      "id": "raw/all-only-mapped",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawAll",
+      "input": "<container><name>n</name></container>",
+      "read": {
+        "name": "n",
+        "rest": ""
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<container>\n  <name>n</name>\n</container>"
+        }
+      ]
+    },
+    {
+      "id": "raw/all-one-element",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawAll",
+      "input": "<container><name>n</name><x a='1'/><!--c--></container>",
+      "read": {
+        "name": "n",
+        "rest": "<x a=\"1\"/><!--c-->"
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<container>\n  <name>n</name>\n  <x a=\"1\"/>\n  <!--c-->\n</container>"
+        }
+      ]
+    },
+    {
+      "id": "raw/all-only-content",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawAllOnly",
+      "input": "<container>hello <b>world</b></container>",
+      "read": {
+        "rest": "hello <b>world</b>"
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<container>hello <b>world</b></container>"
+        }
+      ]
+    },
+    {
+      "id": "raw/all-only-empty",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawAllOnly",
+      "input": "<container/>",
+      "read": {
+        "rest": ""
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<container/>"
+        }
+      ]
+    },
+    {
+      "id": "pi/hash-two",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiHash",
+      "input": "<?rfc strict=\"yes\"?>\n<?rfc compact=\"no\"?>\n<rfc><title>T</title></rfc>",
+      "read": {
+        "title": "T",
+        "pi_settings": {
+          "strict": "yes",
+          "compact": "no"
+        }
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<?rfc strict=\"yes\"?>\n<?rfc compact=\"no\"?>\n<?rfc strict=\"yes\"?>\n<?rfc compact=\"no\"?>\n<rfc>\n  <title>T</title>\n</rfc>\n"
+        }
+      ]
+    },
+    {
+      "id": "pi/hash-multiple-pseudo-attributes",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiHash",
+      "input": "<?rfc toc=\"yes\" oxy-markup=\"no\"?><rfc><title>T</title></rfc>",
+      "read": {
+        "title": "T",
+        "pi_settings": {
+          "toc": "yes",
+          "oxy-markup": "no"
+        }
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<?rfc toc=\"yes\" oxy-markup=\"no\"?>\n<?rfc toc=\"yes\"?>\n<?rfc oxy-markup=\"no\"?>\n<rfc>\n  <title>T</title>\n</rfc>\n"
+        }
+      ]
+    },
+    {
+      "id": "pi/hash-single-quoted",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiHash",
+      "input": "<?rfc strict='yes'?><rfc><title>T</title></rfc>",
+      "read": {
+        "title": "T",
+        "pi_settings": {
+          "strict": "yes"
+        }
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<?rfc strict='yes'?>\n<?rfc strict=\"yes\"?>\n<rfc>\n  <title>T</title>\n</rfc>\n"
+        }
+      ]
+    },
+    {
+      "id": "pi/hash-no-pi",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiHash",
+      "input": "<rfc><title>T</title></rfc>",
+      "read": {
+        "title": "T",
+        "pi_settings": null
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<rfc>\n  <title>T</title>\n</rfc>"
+        }
+      ]
+    },
+    {
+      "id": "pi/hash-nonmatching-target",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiHash",
+      "input": "<?other x=\"1\"?><rfc><title>T</title></rfc>",
+      "read": {
+        "title": "T",
+        "pi_settings": null
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<?other x=\"1\"?>\n<rfc>\n  <title>T</title>\n</rfc>\n"
+        }
+      ]
+    },
+    {
+      "id": "pi/hash-no-pseudo-attributes",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiHash",
+      "input": "<?rfc data?><rfc><title>T</title></rfc>",
+      "read": {
+        "title": "T",
+        "pi_settings": null
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<?rfc data?>\n<rfc>\n  <title>T</title>\n</rfc>\n"
+        }
+      ]
+    },
+    {
+      "id": "pi/hash-comment-and-pi",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiHash",
+      "input": "<!-- c --><?rfc strict=\"yes\"?><rfc><title>T</title></rfc><!-- after -->",
+      "read": {
+        "title": "T",
+        "pi_settings": {
+          "strict": "yes"
+        }
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<!-- c -->\n<?rfc strict=\"yes\"?>\n<?rfc strict=\"yes\"?>\n<rfc>\n  <title>T</title>\n</rfc>\n<!-- after -->\n"
+        }
+      ]
+    },
+    {
+      "id": "pi/hash-after-root",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiHash",
+      "input": "<rfc><title>T</title></rfc><?rfc after=\"yes\"?>",
+      "read": {
+        "title": "T",
+        "pi_settings": null
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<rfc>\n  <title>T</title>\n</rfc>\n<?rfc after=\"yes\"?>\n"
+        }
+      ]
+    },
+    {
+      "id": "pi/array-two",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiArray",
+      "input": "<?rfc strict=\"yes\"?>\n<?rfc compact=\"no\"?>\n<rfc><title>T</title></rfc>",
+      "read": {
+        "title": "T",
+        "rfc_pis": [
+          "strict=\"yes\"",
+          "compact=\"no\""
+        ]
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<?rfc strict=\"yes\"?>\n<?rfc compact=\"no\"?>\n<?rfc strict=\"yes\"?>\n<?rfc compact=\"no\"?>\n<rfc>\n  <title>T</title>\n</rfc>\n"
+        }
+      ]
+    },
+    {
+      "id": "pi/array-none",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiArray",
+      "input": "<rfc><title>T</title></rfc>",
+      "read": {
+        "title": "T",
+        "rfc_pis": null
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<rfc>\n  <title>T</title>\n</rfc>"
+        }
+      ]
+    },
+    {
+      "id": "pi/multi-targets",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiMulti",
+      "input": "<?rfc strict=\"yes\"?>\n<?xml-stylesheet href=\"style.xsl\"?>\n<doc><title>Multi</title></doc>",
+      "read": {
+        "title": "Multi",
+        "rfc_pis": {
+          "strict": "yes"
+        },
+        "xml_pis": {
+          "href": "style.xsl"
+        }
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<?rfc strict=\"yes\"?>\n<?xml-stylesheet href=\"style.xsl\"?>\n<?rfc strict=\"yes\"?>\n<?xml-stylesheet href=\"style.xsl\"?>\n<doc>\n  <title>Multi</title>\n</doc>\n"
+        }
+      ]
+    },
+    {
+      "id": "pi/hash-declaration",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiHash",
+      "input": "<rfc><title>T</title></rfc>",
+      "read": {
+        "title": "T",
+        "pi_settings": null
+      },
+      "write": [
+        {
+          "options": {
+            "declaration": true
+          },
+          "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rfc>\n  <title>T</title>\n</rfc>\n"
+        }
+      ]
+    },
+    {
+      "id": "namespace/read-write-NsModel",
+      "feature_ids": [
+        "format.xml",
+        "xml.namespaces"
+      ],
+      "model": "NsModel",
+      "input": "<ex:item xmlns:ex=\"http://example.com/ns\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"http://example.com/ns http://example.com/ns/ns.xsd\" ex:id=\"1\"><ex:child>x</ex:child></ex:item>",
+      "read": {
+        "id": "1",
+        "child": "x"
+      },
+      "state": {
+        "schema_location": {
+          "prefix": "xsi",
+          "namespace": "http://www.w3.org/2001/XMLSchema-instance",
+          "value": "http://example.com/ns http://example.com/ns/ns.xsd"
+        }
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<ex:item xmlns:ex=\"http://example.com/ns\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"http://example.com/ns http://example.com/ns/ns.xsd\" ex:id=\"1\">\n  <ex:child>x</ex:child>\n</ex:item>",
+          "prefix": true
+        }
+      ]
+    },
+    {
+      "id": "namespace/read-write-NsAttrUnqual",
+      "feature_ids": [
+        "format.xml",
+        "xml.namespaces"
+      ],
+      "model": "NsAttrUnqual",
+      "input": "<ex:item xmlns:ex=\"http://example.com/ns\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"http://example.com/ns http://example.com/ns/ns.xsd\" id=\"1\"><ex:child>x</ex:child></ex:item>",
+      "read": {
+        "id": "1",
+        "child": "x"
+      },
+      "state": {
+        "schema_location": {
+          "prefix": "xsi",
+          "namespace": "http://www.w3.org/2001/XMLSchema-instance",
+          "value": "http://example.com/ns http://example.com/ns/ns.xsd"
+        }
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<ex:item xmlns:ex=\"http://example.com/ns\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"http://example.com/ns http://example.com/ns/ns.xsd\" id=\"1\">\n  <ex:child>x</ex:child>\n</ex:item>",
+          "prefix": true
+        }
+      ]
+    },
+    {
+      "id": "namespace/read-write-NsElemUnqual",
+      "feature_ids": [
+        "format.xml",
+        "xml.namespaces"
+      ],
+      "model": "NsElemUnqual",
+      "input": "<u:item xmlns:u=\"http://example.com/uns\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"http://example.com/uns http://example.com/uns/u.xsd\" id=\"1\"><child>x</child></u:item>",
+      "read": {
+        "id": "1",
+        "child": "x"
+      },
+      "state": {
+        "schema_location": {
+          "prefix": "xsi",
+          "namespace": "http://www.w3.org/2001/XMLSchema-instance",
+          "value": "http://example.com/uns http://example.com/uns/u.xsd"
+        }
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<u:item xmlns:u=\"http://example.com/uns\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"http://example.com/uns http://example.com/uns/u.xsd\" id=\"1\">\n  <child>x</child>\n</u:item>",
+          "prefix": true
+        }
+      ]
+    },
+    {
+      "id": "namespace/read-write-NsSchemaOnly",
+      "feature_ids": [
+        "format.xml",
+        "xml.namespaces"
+      ],
+      "model": "NsSchemaOnly",
+      "input": "<sc:item xmlns:sc=\"http://example.com/schema\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"http://example.com/schema http://example.com/schema/s.xsd\" id=\"1\"><sc:child>x</sc:child></sc:item>",
+      "read": {
+        "id": "1",
+        "child": "x"
+      },
+      "state": {
+        "schema_location": {
+          "prefix": "xsi",
+          "namespace": "http://www.w3.org/2001/XMLSchema-instance",
+          "value": "http://example.com/schema http://example.com/schema/s.xsd"
+        }
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<sc:item xmlns:sc=\"http://example.com/schema\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"http://example.com/schema http://example.com/schema/s.xsd\" id=\"1\">\n  <sc:child>x</sc:child>\n</sc:item>",
+          "prefix": true
+        }
+      ]
+    },
+    {
+      "id": "namespace/read-write-NsDefault",
+      "feature_ids": [
+        "format.xml",
+        "xml.namespaces"
+      ],
+      "model": "NsDefault",
+      "input": "<item xmlns=\"http://example.com/default\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"http://example.com/default http://example.com/default/d.xsd\" id=\"1\"><child>x</child></item>",
+      "read": {
+        "id": "1",
+        "child": "x"
+      },
+      "write": [
+        {
+          "options": {},
+          "output": "<item xmlns=\"http://example.com/default\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"http://example.com/default http://example.com/default/d.xsd\" id=\"1\">\n  <child xmlns=\"\">x</child>\n</item>",
+          "prefix": false
+        }
+      ]
+    },
+    {
+      "id": "namespace/metadata-schema-location",
+      "feature_ids": [
+        "format.xml",
+        "xml.namespaces"
+      ],
+      "model": "NsModel",
+      "input": "<ex:item xmlns:ex=\"http://example.com/ns\" ex:id=\"1\"><ex:child>x</ex:child></ex:item>",
+      "read": {
+        "id": "1",
+        "child": "x"
+      },
+      "state": {},
+      "write": [
+        {
+          "options": {},
+          "output": "<ex:item xmlns:ex=\"http://example.com/ns\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" ex:id=\"1\" xsi:schemaLocation=\"http://example.com/ns http://example.com/ns/ns.xsd\">\n  <ex:child>x</ex:child>\n</ex:item>",
+          "prefix": true
+        }
+      ]
+    }
+  ],
+  "writes": [
+    {
+      "id": "raw/write-element",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawEl",
+      "data": {
+        "name": "n",
+        "svg_data": "<svg xmlns=\"http://www.w3.org/2000/svg\"><circle r=\"5\"/></svg>"
+      },
+      "options": {},
+      "output": "<container>\n  <name>n</name>\n  <svg xmlns=\"http://www.w3.org/2000/svg\">\n    <circle r=\"5\"/>\n  </svg>\n</container>"
+    },
+    {
+      "id": "raw/write-element-plain",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawEl",
+      "data": {
+        "name": "n",
+        "svg_data": "<svg><rect/></svg>"
+      },
+      "options": {},
+      "output": "<container>\n  <name>n</name>\n  <svg>\n    <rect/>\n  </svg>\n</container>"
+    },
+    {
+      "id": "raw/write-element-two-fragments",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawEl",
+      "data": {
+        "name": "n",
+        "svg_data": "<a>1</a><b>2</b>"
+      },
+      "options": {},
+      "output": "<container>\n  <name>n</name>\n  <a>1</a>\n  <b>2</b>\n</container>"
+    },
+    {
+      "id": "raw/write-element-nil",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawEl",
+      "data": {
+        "name": "n",
+        "svg_data": null
+      },
+      "options": {},
+      "output": "<container>\n  <name>n</name>\n</container>"
+    },
+    {
+      "id": "raw/write-element-empty",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawEl",
+      "data": {
+        "name": "n",
+        "svg_data": ""
+      },
+      "options": {},
+      "output": "<container>\n  <name>n</name>\n</container>"
+    },
+    {
+      "id": "raw/write-element-malformed-text",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawEl",
+      "data": {
+        "name": "n",
+        "svg_data": "<svg><rect></svg>"
+      },
+      "options": {},
+      "output": "<container><name>n</name>&lt;svg&gt;&lt;rect&gt;&lt;/svg&gt;</container>"
+    },
+    {
+      "id": "raw/write-collection",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawElCollection",
+      "data": {
+        "name": "n",
+        "fragments": [
+          "<fragment id=\"1\">first</fragment>",
+          "<fragment id=\"2\"/>"
+        ]
+      },
+      "options": {},
+      "output": "<container>\n  <name>n</name>\n  <fragment id=\"1\">first</fragment>\n  <fragment id=\"2\"/>\n</container>"
+    },
+    {
+      "id": "raw/write-content",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawContent",
+      "data": {
+        "name": "n",
+        "payload": "hello <b>bold</b> &amp; text"
+      },
+      "options": {},
+      "output": "<container>\n  <name>n</name>\n  <payload>hello <b>bold</b> &amp; text</payload>\n</container>"
+    },
+    {
+      "id": "raw/write-content-malformed-text",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawContent",
+      "data": {
+        "name": "n",
+        "payload": "a < b & c"
+      },
+      "options": {},
+      "output": "<container>\n  <name>n</name>\n  <payload>a &lt; b &amp; c</payload>\n</container>"
+    },
+    {
+      "id": "raw/write-content-multi",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawContent",
+      "data": {
+        "name": "n",
+        "payload": "<a>1</a><b>2</b>"
+      },
+      "options": {},
+      "output": "<container>\n  <name>n</name>\n  <payload>\n    <a>1</a>\n    <b>2</b>\n  </payload>\n</container>"
+    },
+    {
+      "id": "raw/write-content-empty",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawContent",
+      "data": {
+        "name": "n",
+        "payload": ""
+      },
+      "options": {},
+      "output": "<container>\n  <name>n</name>\n</container>"
+    },
+    {
+      "id": "raw/write-all-tail",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawAll",
+      "data": {
+        "name": "n",
+        "rest": "raw <b>content</b>"
+      },
+      "options": {},
+      "output": "<container><name>n</name>raw <b>content</b></container>"
+    },
+    {
+      "id": "raw/write-all-only",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawAllOnly",
+      "data": {
+        "rest": "<a>1</a><b>2</b>"
+      },
+      "options": {},
+      "output": "<container>\n  <a>1</a>\n  <b>2</b>\n</container>"
+    },
+    {
+      "id": "raw/write-all-empty",
+      "feature_ids": [
+        "format.xml"
+      ],
+      "model": "RawAllOnly",
+      "data": {
+        "rest": ""
+      },
+      "options": {},
+      "output": "<container/>"
+    },
+    {
+      "id": "pi/write-hash",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiHash",
+      "data": {
+        "title": "T",
+        "pi_settings": {
+          "strict": "yes",
+          "compact": "yes"
+        }
+      },
+      "options": {},
+      "output": "<?rfc strict=\"yes\"?>\n<?rfc compact=\"yes\"?>\n<rfc>\n  <title>T</title>\n</rfc>\n"
+    },
+    {
+      "id": "pi/write-hash-nil-value",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiHash",
+      "data": {
+        "title": "T",
+        "pi_settings": {
+          "strict": "yes",
+          "compact": null
+        }
+      },
+      "options": {},
+      "output": "<?rfc strict=\"yes\"?>\n<rfc>\n  <title>T</title>\n</rfc>\n"
+    },
+    {
+      "id": "pi/write-hash-empty",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiHash",
+      "data": {
+        "title": "T",
+        "pi_settings": {}
+      },
+      "options": {},
+      "output": "<rfc>\n  <title>T</title>\n</rfc>"
+    },
+    {
+      "id": "pi/write-hash-nil",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiHash",
+      "data": {
+        "title": "T",
+        "pi_settings": null
+      },
+      "options": {},
+      "output": "<rfc>\n  <title>T</title>\n</rfc>"
+    },
+    {
+      "id": "pi/write-array",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiArray",
+      "data": {
+        "title": "T",
+        "rfc_pis": [
+          "strict=\"yes\"",
+          "compact=\"no\""
+        ]
+      },
+      "options": {},
+      "output": "<?rfc strict=\"yes\"?>\n<?rfc compact=\"no\"?>\n<rfc>\n  <title>T</title>\n</rfc>\n"
+    },
+    {
+      "id": "pi/write-multi",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiMulti",
+      "data": {
+        "title": "M",
+        "rfc_pis": {
+          "strict": "yes"
+        },
+        "xml_pis": {
+          "href": "style.xsl"
+        }
+      },
+      "options": {},
+      "output": "<?rfc strict=\"yes\"?>\n<?xml-stylesheet href=\"style.xsl\"?>\n<doc>\n  <title>M</title>\n</doc>\n"
+    },
+    {
+      "id": "pi/write-hash-declaration",
+      "feature_ids": [
+        "format.xml",
+        "xml.processing-instructions"
+      ],
+      "model": "PiHash",
+      "data": {
+        "title": "T",
+        "pi_settings": {
+          "strict": "yes"
+        }
+      },
+      "options": {
+        "declaration": true
+      },
+      "output": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<?rfc strict=\"yes\"?>\n<rfc>\n  <title>T</title>\n</rfc>\n"
+    },
+    {
+      "id": "namespace/write-NsModel",
+      "feature_ids": [
+        "format.xml",
+        "xml.namespaces"
+      ],
+      "model": "NsModel",
+      "data": {
+        "id": "1",
+        "child": "x"
+      },
+      "options": {},
+      "output": "<ex:item xmlns:ex=\"http://example.com/ns\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" ex:id=\"1\" xsi:schemaLocation=\"http://example.com/ns http://example.com/ns/ns.xsd\">\n  <ex:child>x</ex:child>\n</ex:item>",
+      "prefix": true
+    },
+    {
+      "id": "namespace/write-NsAttrUnqual",
+      "feature_ids": [
+        "format.xml",
+        "xml.namespaces"
+      ],
+      "model": "NsAttrUnqual",
+      "data": {
+        "id": "1",
+        "child": "x"
+      },
+      "options": {},
+      "output": "<ex:item xmlns:ex=\"http://example.com/ns\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" id=\"1\" xsi:schemaLocation=\"http://example.com/ns http://example.com/ns/ns.xsd\">\n  <ex:child>x</ex:child>\n</ex:item>",
+      "prefix": true
+    },
+    {
+      "id": "namespace/write-NsElemUnqual",
+      "feature_ids": [
+        "format.xml",
+        "xml.namespaces"
+      ],
+      "model": "NsElemUnqual",
+      "data": {
+        "id": "1",
+        "child": "x"
+      },
+      "options": {},
+      "output": "<u:item xmlns:u=\"http://example.com/uns\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" id=\"1\" xsi:schemaLocation=\"http://example.com/uns http://example.com/uns/u.xsd\">\n  <child>x</child>\n</u:item>",
+      "prefix": true
+    },
+    {
+      "id": "namespace/write-NsSchemaOnly",
+      "feature_ids": [
+        "format.xml",
+        "xml.namespaces"
+      ],
+      "model": "NsSchemaOnly",
+      "data": {
+        "id": "1",
+        "child": "x"
+      },
+      "options": {},
+      "output": "<sc:item xmlns:sc=\"http://example.com/schema\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" id=\"1\" xsi:schemaLocation=\"http://example.com/schema http://example.com/schema/s.xsd\">\n  <sc:child>x</sc:child>\n</sc:item>",
+      "prefix": true
+    },
+    {
+      "id": "namespace/write-NsDefault",
+      "feature_ids": [
+        "format.xml",
+        "xml.namespaces"
+      ],
+      "model": "NsDefault",
+      "data": {
+        "id": "1",
+        "child": "x"
+      },
+      "options": {},
+      "output": "<item xmlns=\"http://example.com/default\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" id=\"1\" xsi:schemaLocation=\"http://example.com/default http://example.com/default/d.xsd\">\n  <child xmlns=\"\">x</child>\n</item>",
+      "prefix": false
+    }
+  ]
+}

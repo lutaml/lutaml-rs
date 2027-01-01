@@ -87,6 +87,30 @@ Tests:: `tests/xml_kv_parity.rs`, `tests/serialization_lanes.rs`, and `tests/pla
 | `lanes::capability`, `LaneCapability::{supports_row,refuses}`
 | parity
 | Every advertised refusal is a stable clause identifier parseable by `RefusalClause::named`.
+
+| XML raw element rules (`raw: :element`, `raw: :content`) and `map_all`
+| `map_element ..., raw:`, `map_all to:`
+| `XmlRawMode`, `XmlRuleKind::Element` raw lowering, generated `read_*_xml` / `write_*_xml`, `moxml_binding::parse_raw_fragment`, `raw_scoped_inner`
+| parity
+| Raw element rules capture compact re-serialized outer XML (any source prefix) or inner XML and inject fragments without wrapping; `raw: :content` injects inside the rule wrapper; `map_all` captures the unclaimed element/comment remainder and emits it as tail content. Malformed fragments fall back to escaped text like Ruby; undeclared-prefix fragments refuse with `xml.raw-unbound-prefix`; ancestor-scoped prefix capture follows moxml-rs subtree serialization (documented engine boundary `xml.raw-ancestor-prefix`). Ruby LML v2 exporter does not yet project `raw` fields.
+
+| XML processing-instruction mappings
+| `map_processing_instruction "target", to:`
+| `XmlMapping::processing_instructions`, `parse_pseudo_attributes`, generated reader/writer PI expansion, `Doc::document_pis`
+| parity
+| Hash mode merges pseudo-attributes (`key="value"` / `key='value'`) across matching document-level PIs; string-collection mode collects the stripped PI data strings; writing expands hash pairs (skipping nil values) or array strings as PIs before the root after parsed prolog residue, matching Ruby's residual-duplication behavior. Undefined targets, `xml` targets and non-hash/non-string-collection attributes refuse in the wire validator. Ruby LML v2 exporter does not yet project `processing_instructions`.
+
+| XML namespace-class metadata
+| `Xml::Namespace` `schema_location`, `element_form_default`, `attribute_form_default`
+| `Namespace::Uri` metadata fields, projection form-default resolution, `apply_root_schema_location`, `XmlDocumentState::schema_location`
+| parity
+| Namespace-class `schema_location` emits root `xsi:schemaLocation` with `xmlns:xsi`; `attribute_form_default: qualified` places inherited attributes in the namespace with its prefix; `element_form_default: unqualified` leaves inherited local elements unqualified (including `xmlns=""` under a default-namespace root); parsed root `xsi:schemaLocation` is preserved and re-emitted. Ruby's `prefix:`/`use_prefix` default-namespace override heuristics remain host-side.
+
+| XML document state and option combinations
+| parsed `xml_declaration`, `doctype`, document residue, `to_xml` options
+| `XmlDocumentState`, `read_*_xml_with_document`, `write_*_xml_with_document`, `XmlSerializeOptions::with_document`, `to_xml_document_with_options`
+| parity
+| The JSON contract preserves parsed declaration version/encoding/standalone, minimal DOCTYPE (Ruby's extractor ignores internal subsets), prolog/epilog comments and PIs, and root `xsi:schemaLocation`. Option combinations cover declaration true/false/version/preserve, encoding forcing, standalone yes/no/text/preserve, omit_doctype, parsed DOCTYPE precedence over `doctype:`, indent and line endings across prolog/epilog/doctype; epilog emission follows Ruby's builder ordering. PUBLIC/SYSTEM DOCTYPE parsing and external entities refuse with `xml.external-doctype-state` pending a Rust 1.85-compatible moxml-rs external-reference release; non-UTF-8 output byte transcoding is not performed.
 |===
 
 == Parity fixtures
@@ -116,6 +140,18 @@ maps (`omitted` and `nil`), and polymorphic dispatch.
 == Named refusal clauses
 
 XML:
+
+* `xml.external-doctype-state` — parsed PUBLIC/SYSTEM DOCTYPE and external
+  entity declaration state await moxml-rs non-validating external-reference
+  parsing in a Rust 1.85-compatible engine release (moxml/moxml-rs#124); minimal DOCTYPE,
+  internal-subset parsing and explicit `to_xml(doctype:)` emission are
+  supported.
+* `xml.raw-unbound-prefix` — a raw fragment or `map_all` content uses a
+  namespace prefix not declared in the fragment or an enclosing model
+  namespace and cannot be represented by moxml-rs.
+* `xml.plan-lane` — raw rules, `map_all`, `processing_instructions` and
+  namespace `schema_location` metadata execute on the generated XML codecs and
+  the document-state API; the neutral XML plan lane has no row for them.
 
 * `xml.collection_cb_row`, `xml.child_deferred_row`, `xml.custom_method_row`,
   `xml.polymorphic_row`, `xml.wildcard_any_row` — row kinds that require Ruby
@@ -175,3 +211,18 @@ Key-value:
   shape (each child local name is a key with text value, recursively); the
   complex Ruby shape with attributes, mixed content or repeated keys refuses
   by name.
+* Ruby's LML v2 exporter currently drops raw rules, `map_processing_instruction`
+  declarations and namespace-class metadata instead of projecting them; the
+  Rust portable wire and generated codecs execute the portable forms, verified
+  by the Ruby-generated `tests/fixtures/xml_parity/cases.json` fixture. Rows
+  that depend on exporter projection stay `partial` until the Ruby exporter
+  projects the fields (the same boundary recorded for RDF mappings).
+* Parsed ancestor-scoped namespace prefixes in raw captures follow moxml-rs
+  subtree serialization (`xml.raw-ancestor-prefix`): moxml-rs emits the
+  inherited declaration on the captured root, while Ruby's Nokogiri lane omits
+  it; fragments that declare their own namespaces or use no prefix are
+  byte-identical.
+* Ruby `to_xml(prefix: false/'custom'/:default)` namespace-format override
+  heuristics remain host-side; the portable wire's explicit namespace
+  mode/prefix is authoritative (fixture namespace cases record Ruby
+  `prefix: true`/`prefix: false` modes matching the wire).

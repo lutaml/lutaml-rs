@@ -205,14 +205,20 @@ fn effective_xml_namespaces_match_the_serialized_namespaces() {
         mode("typedElement"),
         Namespace::Uri {
             uri: "urn:lml:other".into(),
-            prefix: Some("o".into())
+            prefix: Some("o".into()),
+            schema_location: None,
+            element_form_default: None,
+            attribute_form_default: None,
         }
     );
     assert_eq!(
         mode("typedAttribute"),
         Namespace::Uri {
             uri: "urn:lml:other".into(),
-            prefix: Some("o".into())
+            prefix: Some("o".into()),
+            schema_location: None,
+            element_form_default: None,
+            attribute_form_default: None,
         }
     );
     assert_eq!(
@@ -221,6 +227,9 @@ fn effective_xml_namespaces_match_the_serialized_namespaces() {
             declared: Namespace::Uri {
                 uri: "http://www.w3.org/XML/1998/namespace".into(),
                 prefix: Some("xml".into()),
+                schema_location: None,
+                element_form_default: None,
+                attribute_form_default: None,
             },
             uri: Some("http://www.w3.org/XML/1998/namespace".into()),
             prefix: Some("xml".into()),

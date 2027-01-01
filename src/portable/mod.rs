@@ -504,16 +504,33 @@ impl MaterializedModel {
     /// Resolve the effective XML namespace of one declared rule.
     pub fn effective_xml_namespace(&self, rule: &XmlRule) -> Option<EffectiveXmlNamespace> {
         let mapping = self.mappings.xml.as_ref()?;
-        let (owner_uri, owner_prefix) = match &mapping.namespace {
-            Namespace::Uri { uri, prefix } => (Some(uri.clone()), prefix.clone()),
-            _ => (None, None),
+        let (owner_uri, owner_prefix, attr_default, elem_default) = match &mapping.namespace {
+            Namespace::Uri {
+                uri,
+                prefix,
+                attribute_form_default,
+                element_form_default,
+                ..
+            } => (
+                Some(uri.clone()),
+                prefix.clone(),
+                *attribute_form_default,
+                *element_form_default,
+            ),
+            _ => (None, None, None, None),
         };
         let declared = rule.namespace.clone();
         let (uri, prefix) = match &declared {
-            Namespace::Uri { uri, prefix } => (Some(uri.clone()), prefix.clone()),
+            Namespace::Uri { uri, prefix, .. } => (Some(uri.clone()), prefix.clone()),
             Namespace::Unqualified => (None, None),
             Namespace::Inherit => {
                 if rule.kind == XmlRuleKind::Attribute {
+                    if attr_default == Some(crate::contracts::XmlFormDefault::Qualified) {
+                        (owner_uri, owner_prefix)
+                    } else {
+                        (None, None)
+                    }
+                } else if elem_default == Some(crate::contracts::XmlFormDefault::Unqualified) {
                     (None, None)
                 } else {
                     (owner_uri, owner_prefix)

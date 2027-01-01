@@ -357,6 +357,15 @@ pub enum ContentToken {
         index: u64,
     },
 }
+/// W3C `elementFormDefault` / `attributeFormDefault` value of a namespace
+/// class declaration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum XmlFormDefault {
+    Qualified,
+    Unqualified,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum Namespace {
@@ -365,8 +374,21 @@ pub enum Namespace {
     Unqualified,
     Uri {
         uri: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         prefix: Option<String>,
+        /// Ruby namespace-class `schema_location`: the XSD hint emitted as
+        /// root `xsi:schemaLocation` (`"<uri> <schema_location>"`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        schema_location: Option<String>,
+        /// Ruby namespace-class `element_form_default`: `unqualified`
+        /// leaves inherited local elements unqualified; absent keeps the
+        /// wire's explicit-inherit behavior.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        element_form_default: Option<XmlFormDefault>,
+        /// Ruby namespace-class `attribute_form_default`: `qualified`
+        /// places inherited attributes in this namespace with its prefix.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attribute_form_default: Option<XmlFormDefault>,
     },
 }
 /// Ruby accepts boolean and string policies. Unknown strings remain data and
@@ -491,6 +513,43 @@ impl UnmatchedPolicy {
         }
     }
 }
+/// Ruby `map_element ..., raw: :element | :content`. `element` carries a
+/// complete XML element string (captured outer XML, injected as fragments);
+/// `content` carries the element's inner XML (captured children, injected
+/// inside the mapped element wrapper). Legacy `raw: true` is `element`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum XmlRawMode {
+    Element,
+    Content,
+}
+
+fn deserialize_optional_raw<'de, D>(deserializer: D) -> Result<Option<XmlRawMode>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Wire {
+        Bool(bool),
+        Text(String),
+    }
+    Ok(match Option::<Wire>::deserialize(deserializer)? {
+        None => None,
+        Some(Wire::Bool(true)) => Some(XmlRawMode::Element),
+        Some(Wire::Bool(false)) => None,
+        Some(Wire::Text(text)) => match text.as_str() {
+            "element" => Some(XmlRawMode::Element),
+            "content" => Some(XmlRawMode::Content),
+            other => {
+                return Err(serde::de::Error::custom(format!(
+                    "raw must be \"element\" or \"content\", got {other:?}"
+                )))
+            }
+        },
+    })
+}
+
 /// Shared declarative rule shape: XML groups recursively carry full rules,
 /// while JSON/YAML rules carry ordered key aliases. Defaults retain old callers.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -509,6 +568,13 @@ pub struct XmlRule {
     pub prefix: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cdata: Option<bool>,
+    /// Ruby `raw: :element | :content` (element rules only).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_optional_raw",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub raw: Option<XmlRawMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub render: Option<RenderPolicy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -627,6 +693,26 @@ impl From<Compositor> for XmlRule {
         }
     }
 }
+/// Ruby `map_processing_instruction "target", to: :member`: reads
+/// document-level processing instructions with this target into the mapped
+/// attribute (hash pseudo-attributes or a string collection) and expands the
+/// attribute back into processing instructions before the root element.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XmlProcessingInstruction {
+    pub target: String,
+    pub to: String,
+}
+
+/// Ruby `map_all to: :member`: captures the unclaimed inner XML of the mapped
+/// element (or the whole inner XML when no element rules exist) and re-emits
+/// the value as raw tail content.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XmlRawMapping {
+    pub to: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub render: Option<RenderPolicy>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct XmlMapping {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -639,6 +725,10 @@ pub struct XmlMapping {
     pub ordered: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mixed_content: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub processing_instructions: Vec<XmlProcessingInstruction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<XmlRawMapping>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub root_mappings: Option<BTreeMap<String, NeutralValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -663,6 +753,9 @@ impl<'de> Deserialize<'de> for XmlMapping {
             choice: Option<Compositor>,
             ordered: Option<bool>,
             mixed_content: Option<bool>,
+            #[serde(default)]
+            processing_instructions: Vec<XmlProcessingInstruction>,
+            raw: Option<XmlRawMapping>,
             root_mappings: Option<BTreeMap<String, NeutralValue>>,
             child_mappings: Option<BTreeMap<String, NeutralValue>>,
         }
@@ -681,6 +774,8 @@ impl<'de> Deserialize<'de> for XmlMapping {
             sequence,
             ordered: w.ordered,
             mixed_content: w.mixed_content,
+            processing_instructions: w.processing_instructions,
+            raw: w.raw,
             root_mappings: w.root_mappings,
             child_mappings: w.child_mappings,
         })

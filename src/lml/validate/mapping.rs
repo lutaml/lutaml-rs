@@ -8,7 +8,27 @@ fn mapping_keys(n: &Node, allowed: &[&str], at: &str) -> ContractResult<()> {
     })
 }
 pub(super) fn namespace(n: &Node, at: &str) -> ContractResult<()> {
-    mapping_keys(n, &["mode", "uri", "prefix"], at)?;
+    namespace_with(n, at, false)
+}
+
+/// `metadata`: the mapping-level namespace carries Ruby namespace-class
+/// `schema_location` and form defaults; rule and key-value namespaces do not.
+fn namespace_with(n: &Node, at: &str, metadata: bool) -> ContractResult<()> {
+    let mut allowed = vec!["mode", "uri", "prefix"];
+    if metadata {
+        allowed.extend(["schema_location", "element_form_default", "attribute_form_default"]);
+    } else {
+        for key in ["schema_location", "element_form_default", "attribute_form_default"] {
+            if n.get(key).is_some() {
+                return Err(failure(
+                    ErrorReason::UnsupportedMapping,
+                    &pointer(at, key),
+                    "namespace metadata applies to the mapping namespace only",
+                ));
+            }
+        }
+    }
+    mapping_keys(n, &allowed, at)?;
     let mode = text(n, "mode", at)?;
     if !matches!(mode, "inherit" | "unqualified" | "uri") {
         return Err(failure(
@@ -20,14 +40,45 @@ pub(super) fn namespace(n: &Node, at: &str) -> ContractResult<()> {
     if let Some(v) = n.get("prefix") {
         prefix(v, &pointer(at, "prefix"))?;
     }
+    if metadata {
+        if let Some(v) = n.get("schema_location") {
+            let location = &pointer(at, "schema_location");
+            if !string(v, location)?.is_empty() {
+                // Non-empty schema location hint.
+            } else {
+                return Err(failure(
+                    ErrorReason::UnsupportedMapping,
+                    location,
+                    "schema_location must not be empty",
+                ));
+            }
+        }
+        for key in ["element_form_default", "attribute_form_default"] {
+            if let Some(v) = n.get(key) {
+                let at_key = pointer(at, key);
+                if !matches!(v.string(), Some("qualified" | "unqualified")) {
+                    return Err(failure(
+                        ErrorReason::UnsupportedMapping,
+                        &at_key,
+                        format!("{key} must be qualified or unqualified"),
+                    ));
+                }
+            }
+        }
+    }
     if mode == "uri" {
         text(n, "uri", at)?;
         Ok(())
-    } else if n.get("uri").is_some() || n.get("prefix").is_some() {
+    } else if n.get("uri").is_some()
+        || n.get("prefix").is_some()
+        || n.get("schema_location").is_some()
+        || n.get("element_form_default").is_some()
+        || n.get("attribute_form_default").is_some()
+    {
         Err(failure(
             ErrorReason::UnsupportedMapping,
             at,
-            "uri/prefix only with mode uri",
+            "uri/prefix/metadata only with mode uri",
         ))
     } else {
         Ok(())
@@ -78,7 +129,7 @@ pub(super) fn render(n: &Node, at: &str) -> ContractResult<()> {
     }
     Ok(())
 }
-fn flags(n: &Node, at: &str) -> ContractResult<()> {
+fn flags(n: &Node, at: &str, xml: bool) -> ContractResult<()> {
     for key in ["ordered", "mixed_content"] {
         if let Some(value) = n.get(key) {
             boolean(value, &pointer(at, key)).map_err(|mut e| {
@@ -88,7 +139,7 @@ fn flags(n: &Node, at: &str) -> ContractResult<()> {
         }
     }
     if let Some(ns) = n.get("namespace") {
-        namespace(ns, &pointer(at, "namespace"))?;
+        namespace_with(ns, &pointer(at, "namespace"), xml)?;
     }
     Ok(())
 }
@@ -139,6 +190,7 @@ fn rule(n: &Node, names: &BTreeSet<&str>, at: &str, xml: bool) -> ContractResult
             "namespace",
             "prefix",
             "cdata",
+            "raw",
             "render",
             "discriminator",
             "members",
@@ -212,6 +264,51 @@ fn rule(n: &Node, names: &BTreeSet<&str>, at: &str, xml: bool) -> ContractResult
     for key in ["child_mappings", "root_mappings"] {
         if let Some(value) = n.get(key) {
             object(value, &pointer(at, key))?;
+        }
+    }
+    if let Some(raw) = n.get("raw") {
+        let at_raw = pointer(at, "raw");
+        let mode = match raw.string() {
+            Some(mode @ ("element" | "content")) => mode,
+            _ if raw == &Node::Bool(true) => "element",
+            _ if raw == &Node::Bool(false) => "",
+            _ => {
+                return Err(failure(
+                    ErrorReason::UnsupportedMapping,
+                    &at_raw,
+                    "raw must be \"element\" or \"content\"",
+                ))
+            }
+        };
+        if !mode.is_empty() {
+            if !xml || n.get("kind").and_then(Node::string) != Some("element") {
+                return Err(failure(
+                    ErrorReason::UnsupportedMapping,
+                    &at_raw,
+                    "raw applies to XML element rules only",
+                ));
+            }
+            if n.get("custom").is_some() {
+                return Err(failure(
+                    ErrorReason::UnsupportedMapping,
+                    &at_raw,
+                    "raw cannot be combined with custom hooks",
+                ));
+            }
+            if n.get("discriminator").is_some() {
+                return Err(failure(
+                    ErrorReason::UnsupportedMapping,
+                    &at_raw,
+                    "raw cannot be combined with a discriminator",
+                ));
+            }
+            if n.get("cdata") == Some(&Node::Bool(true)) {
+                return Err(failure(
+                    ErrorReason::UnsupportedMapping,
+                    &at_raw,
+                    "raw cannot be combined with cdata",
+                ));
+            }
         }
     }
     when_attribute(n, at, xml)?;
@@ -396,10 +493,21 @@ pub(super) fn hook_directions(mappings: &Node, at: &str) -> ContractResult<()> {
     }
     Ok(())
 }
+pub(super) fn pi_target_ok(target: &str) -> bool {
+    let mut chars = target.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        && !target.eq_ignore_ascii_case("xml")
+}
+
 pub(super) fn xml(
     n: &Node,
     names: &BTreeSet<&str>,
     hashes: &BTreeSet<&str>,
+    scalar_strings: &BTreeSet<&str>,
+    collection_strings: &BTreeSet<&str>,
     at: &str,
 ) -> ContractResult<()> {
     mapping_keys(
@@ -413,10 +521,63 @@ pub(super) fn xml(
             "ordered",
             "mixed_content",
             "sequence",
+            "processing_instructions",
+            "raw",
         ],
         at,
     )?;
-    flags(n, at)?;
+    flags(n, at, true)?;
+    if let Some(pis) = n.get("processing_instructions") {
+        for (i, item) in array(pis, &pointer(at, "processing_instructions"))?.iter().enumerate() {
+            let loc = format!("{at}/processing_instructions/{i}");
+            mapping_keys(item, &["target", "to"], &loc)?;
+            let target = text(item, "target", &loc)?;
+            if !pi_target_ok(target) {
+                return Err(failure(
+                    ErrorReason::UnsupportedMapping,
+                    &pointer(&loc, "target"),
+                    "processing instruction target must be an XML name that is not xml",
+                ));
+            }
+            let to = text(item, "to", &loc)?;
+            if !names.contains(to) {
+                return Err(failure(
+                    ErrorReason::DanglingReference,
+                    &pointer(&loc, "to"),
+                    "mapping target attribute missing",
+                ));
+            }
+            if !hashes.contains(to) && !collection_strings.contains(to) {
+                return Err(failure(
+                    ErrorReason::UnsupportedMapping,
+                    &pointer(&loc, "to"),
+                    "processing instruction target must be a hash attribute or a string collection",
+                ));
+            }
+        }
+    }
+    if let Some(raw) = n.get("raw") {
+        let loc = pointer(at, "raw");
+        mapping_keys(raw, &["to", "render"], &loc)?;
+        let to = text(raw, "to", &loc)?;
+        if !names.contains(to) {
+            return Err(failure(
+                ErrorReason::DanglingReference,
+                &pointer(&loc, "to"),
+                "mapping target attribute missing",
+            ));
+        }
+        if !scalar_strings.contains(to) {
+            return Err(failure(
+                ErrorReason::UnsupportedMapping,
+                &pointer(&loc, "to"),
+                "raw mapping target must be a scalar string attribute",
+            ));
+        }
+        if let Some(policy) = raw.get("render") {
+            render(policy, &pointer(&loc, "render"))?;
+        }
+    }
     // Root metadata (including mixed) is kept by the typed root instead of
     // throwing away fields the Ruby validator deliberately leaves declarative.
     if let Some(value) = n.get("root") {
@@ -433,6 +594,21 @@ pub(super) fn xml(
         }
     }
     if let Some(rules) = n.get("rules") {
+        for (i, rule) in array(rules, &pointer(at, "rules"))?.iter().enumerate() {
+            if let Some(raw) = rule.get("raw") {
+                if raw == &Node::Bool(false) {
+                    continue;
+                }
+                let to = rule.get("to").and_then(Node::string).unwrap_or("");
+                if !scalar_strings.contains(to) && !collection_strings.contains(to) {
+                    return Err(failure(
+                        ErrorReason::UnsupportedMapping,
+                        &format!("{at}/rules/{i}/raw"),
+                        "raw rules require a string attribute",
+                    ));
+                }
+            }
+        }
         any_attribute_rules(rules.array().unwrap_or(&[]), hashes, at, true)?;
         let ordered = n.get("ordered") == Some(&Node::Bool(true))
             || n.get("mixed_content") == Some(&Node::Bool(true))
@@ -482,7 +658,7 @@ pub(super) fn key_mapping(n: &Node, names: &BTreeSet<&str>, at: &str) -> Contrac
         ],
         at,
     )?;
-    flags(n, at)?;
+    flags(n, at, false)?;
     if let Some(value) = n.get("root") {
         root(value, &pointer(at, "root"))?;
     }

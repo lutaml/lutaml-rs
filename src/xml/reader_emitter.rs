@@ -39,7 +39,7 @@ pub(super) type Ns = Option<(String, Option<String>)>;
 
 fn ns_of(spec: &Namespace) -> Ns {
     match spec {
-        Namespace::Uri { uri, prefix } => Some((uri.clone(), prefix.clone())),
+        Namespace::Uri { uri, prefix, .. } => Some((uri.clone(), prefix.clone())),
         _ => None,
     }
 }
@@ -183,6 +183,8 @@ pub(super) struct UnionPlan {
 pub(super) enum Child {
     Scalar(Kind),
     Union(UnionPlan),
+    /// Ruby `raw: :element | :content`: the member holds raw XML.
+    Raw(XmlRawMode),
     /// A `hash` attribute mapped to an element: its child elements become
     /// key/value entries (Ruby's `map_element ... to: <hash>` shape).
     Hash,
@@ -222,6 +224,10 @@ pub(super) struct ElemPlan {
     pub absent_list: bool,
     pub skip_empty_collection: bool,
     pub child: Child,
+    /// Ruby `raw: :element`: matches by local name regardless of prefix.
+    pub any_ns: bool,
+    /// An unqualified rule's lenient unprefixed match namespace URIs.
+    pub unprefixed_accept: Vec<String>,
     pub cdata: bool,
     pub nil: Pol,
     pub empty: Pol,
@@ -264,6 +270,22 @@ pub(super) struct SeqGroupPlan {
     pub choices: Vec<SeqChoicePlan>,
 }
 
+/// Ruby `map_processing_instruction "target", to: :member`.
+pub(super) struct PiPlan {
+    pub target: String,
+    pub ident: String,
+    /// A string collection; otherwise a hash of pseudo-attributes.
+    pub collection: bool,
+}
+
+/// Ruby `map_all to: :member`.
+pub(super) struct RawPlan {
+    pub member: String,
+    pub ident: String,
+    /// Element rule names excluded from the raw remainder.
+    pub claimed: Vec<String>,
+}
+
 pub(super) struct Plan {
     pub id: String,
     pub name: String,
@@ -282,6 +304,12 @@ pub(super) struct Plan {
     pub hooked: bool,
     /// The `any_attribute` target: `(member, ident)`.
     pub any: Option<(String, String)>,
+    /// Root namespace-class `schema_location` value (`"<uri> <location>"`).
+    pub schema_location: Option<String>,
+    /// `map_processing_instruction` declarations in mapping order.
+    pub pis: Vec<PiPlan>,
+    /// `map_all` raw remainder mapping.
+    pub raw: Option<RawPlan>,
     /// Reasons the writer refuses this mapping by name.
     pub writer_refusals: Vec<String>,
     /// XML sequence compositors in declaration order (empty when the model
@@ -387,9 +415,13 @@ fn scalar_kind(
     }
 }
 
-fn policy(id: &str, field: &Field) -> ContractResult<(Pol, Pol)> {
+fn render_policies(
+    id: &str,
+    member: &str,
+    render: Option<&RenderPolicy>,
+) -> ContractResult<(Pol, Pol)> {
     let default = RenderPolicy::default();
-    let p = field.render.as_ref().unwrap_or(&default);
+    let p = render.unwrap_or(&default);
     // Ruby's XML mapping validator refuses `:as_empty` for render_nil.
     if matches!(&p.nil, RenderAction::AsEmpty)
         || matches!(&p.nil, RenderAction::Other(name) if name == "as_empty" || name == "empty")
@@ -397,7 +429,7 @@ fn policy(id: &str, field: &Field) -> ContractResult<(Pol, Pol)> {
         return Err(refuse(
             id,
             ErrorReason::UnsupportedMapping,
-            &field.member,
+            &member,
             ":as_empty is not supported for XML mappings. Use :as_blank instead to create blank XML elements.",
         ));
     }
@@ -405,7 +437,7 @@ fn policy(id: &str, field: &Field) -> ContractResult<(Pol, Pol)> {
         return Err(refuse(
             id,
             ErrorReason::UnsupportedMapping,
-            &field.member,
+            member,
             "render default must be boolean",
         ));
     }
@@ -421,13 +453,37 @@ fn policy(id: &str, field: &Field) -> ContractResult<(Pol, Pol)> {
                 return Err(refuse(
                     id,
                     ErrorReason::UnsupportedMapping,
-                    &field.member,
+                    member,
                     &format!("render policy {name:?} is not an XML render policy"),
                 ))
             }
         })
     };
     Ok((lower(&p.nil, Pol::AsNil)?, lower(&p.empty, Pol::AsBlank)?))
+}
+
+fn policy(id: &str, field: &Field) -> ContractResult<(Pol, Pol)> {
+    render_policies(id, &field.member, field.render.as_ref())
+}
+
+/// Element rule names (every declared spelling) claimed by the mapping; the
+/// `map_all` raw remainder excludes them.
+fn collect_element_names(rules: &[XmlRule], out: &mut Vec<String>) {
+    for rule in rules {
+        if matches!(rule.kind, XmlRuleKind::Sequence | XmlRuleKind::Choice) {
+            if let Some(members) = &rule.members {
+                collect_element_names(members, out);
+            }
+            continue;
+        }
+        if rule.kind == XmlRuleKind::Element {
+            for name in rule.name.iter().flatten() {
+                if !out.contains(name) {
+                    out.push(name.clone());
+                }
+            }
+        }
+    }
 }
 
 fn model_ns(bundle: &Bundle, id: &str, target: &str, member: &str) -> ContractResult<Ns> {
@@ -796,6 +852,108 @@ pub(super) fn plan(
         .expect("caller checks the xml mapping");
     let projection = compile_projection(bundle, id)?;
     let own = ns_of(&mapping.namespace);
+    let mut pis = Vec::new();
+    for pi in &mapping.processing_instructions {
+        let attribute = model
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == pi.to)
+            .ok_or_else(|| {
+                refuse(
+                    id,
+                    ErrorReason::DanglingReference,
+                    &pi.to,
+                    "processing instruction target attribute is not declared",
+                )
+            })?;
+        let collection = matches!(attribute.collection, Collection::Bounded { .. });
+        let shape_ok = if collection {
+            matches!(
+                attribute.value_type,
+                TypeRef::Builtin {
+                    name: BuiltinType::String
+                }
+            )
+        } else {
+            matches!(
+                attribute.value_type,
+                TypeRef::Builtin {
+                    name: BuiltinType::Hash
+                }
+            )
+        };
+        if !shape_ok {
+            return Err(refuse(
+                id,
+                ErrorReason::UnsupportedMapping,
+                &pi.to,
+                "processing instruction target must be a hash attribute or a string collection",
+            ));
+        }
+        pis.push(PiPlan {
+            target: pi.target.clone(),
+            ident: member_identifier(&pi.to),
+            collection,
+        });
+    }
+    let mut writer_refusals = Vec::new();
+    let raw = match &mapping.raw {
+        None => None,
+        Some(raw_mapping) => {
+            let attribute = model
+                .attributes
+                .iter()
+                .find(|attribute| attribute.name == raw_mapping.to)
+                .ok_or_else(|| {
+                    refuse(
+                        id,
+                        ErrorReason::DanglingReference,
+                        &raw_mapping.to,
+                        "raw mapping target attribute is not declared",
+                    )
+                })?;
+            let is_string = matches!(
+                attribute.value_type,
+                TypeRef::Builtin {
+                    name: BuiltinType::String
+                }
+            ) && matches!(attribute.collection, Collection::Scalar(_));
+            if !is_string {
+                return Err(refuse(
+                    id,
+                    ErrorReason::UnsupportedMapping,
+                    &raw_mapping.to,
+                    "raw mapping target must be a scalar string attribute",
+                ));
+            }
+            let (nil, empty) =
+                render_policies(id, &raw_mapping.to, raw_mapping.render.as_ref())?;
+            if nil != Pol::Omit || empty != Pol::Omit {
+                writer_refusals.push(format!(
+                    "raw mapping {}: render policies other than omit are not implemented",
+                    raw_mapping.to
+                ));
+            }
+            let mut claimed = Vec::new();
+            collect_element_names(&mapping.rules, &mut claimed);
+            if let Some(sequence) = &mapping.sequence {
+                collect_element_names(sequence, &mut claimed);
+            }
+            Some(RawPlan {
+                member: raw_mapping.to.clone(),
+                ident: member_identifier(&raw_mapping.to),
+                claimed,
+            })
+        }
+    };
+    let schema_location = match &mapping.namespace {
+        Namespace::Uri {
+            uri,
+            schema_location: Some(location),
+            ..
+        } if !location.is_empty() => Some(format!("{uri} {location}")),
+        _ => None,
+    };
     let mut out = Plan {
         id: id.into(),
         name: names[id].clone(),
@@ -817,6 +975,9 @@ pub(super) fn plan(
         content: None,
         hooked: bundle_has_xml_hooks(bundle),
         any: None,
+        schema_location,
+        pis,
+        raw,
         writer_refusals: Vec::new(),
         sequence: sequence_plan(model, id)?,
     };
@@ -916,7 +1077,7 @@ fn field_plan(
             }
             let kind = scalar_kind(bundle, bindings, id, &field.attribute)?;
             let (accept, outns) = match &field.namespace {
-                Namespace::Uri { uri, prefix } => (
+                Namespace::Uri { uri, prefix, .. } => (
                     accept_list(&[Some(uri)]),
                     Some((uri.clone(), field.prefix.clone().or(prefix.clone()))),
                 ),
@@ -954,7 +1115,26 @@ fn field_plan(
                     }
                 )
                 && attribute.reference.is_none();
-            let (child, target_ns) = if hash_attribute {
+            if let Some(raw) = field.raw {
+                let is_string = matches!(
+                    attribute.value_type,
+                    TypeRef::Builtin {
+                        name: BuiltinType::String
+                    }
+                );
+                if !is_string {
+                    return Err(refuse(
+                        id,
+                        ErrorReason::UnsupportedMapping,
+                        &field.member,
+                        "raw rules require a string attribute",
+                    ));
+                }
+                let _ = raw;
+            }
+            let (child, target_ns) = if let Some(raw) = field.raw {
+                (Child::Raw(raw), own.clone())
+            } else if hash_attribute {
                 (Child::Hash, own.clone())
             } else {
                 match &target {
@@ -1030,7 +1210,7 @@ fn field_plan(
                 }
             };
             let (accept, outns) = match &field.namespace {
-                Namespace::Uri { uri, prefix } => (
+                Namespace::Uri { uri, prefix, .. } => (
                     accept_list(&[Some(uri)]),
                     Some((uri.clone(), field.prefix.clone().or(prefix.clone()))),
                 ),
@@ -1055,6 +1235,13 @@ fn field_plan(
                 collection,
                 absent_list: repeated_sequence
                     && matches!(field.attribute.default, DefaultValue::Absent),
+                any_ns: field.raw == Some(XmlRawMode::Element)
+                    && !matches!(field.namespace, Namespace::Uri { .. }),
+                unprefixed_accept: if field.namespace == Namespace::Unqualified {
+                    accept_list(&[own.as_ref().map(|(uri, _)| uri.as_str())])
+                } else {
+                    Vec::new()
+                },
                 child,
                 cdata: field.cdata,
                 nil,
@@ -1120,14 +1307,16 @@ pub(super) fn emit_reader(out: &mut String, p: &Plan) {
                 .collect::<Vec<_>>()
                 .join(", ");
             format!(
-                "rt::ElemRule {{ to: {}, names: {}, ns: {}, collection: {}, nullable: {}, scalar: {}, cdata: {}, when: &[{when}], raise: {} }}, ",
+                "rt::ElemRule {{ to: {}, names: {}, ns: {}, unprefixed_ns: {}, collection: {}, nullable: {}, scalar: {}, cdata: {}, any_ns: {}, when: &[{when}], raise: {} }}, ",
                 q(&e.member),
                 str_list(&e.names),
                 str_list(&e.accept),
+                str_list(&e.unprefixed_accept),
                 e.collection || e.hooks.only,
                 nullable(&e.child),
                 is_scalar_child(&e.child),
                 e.cdata,
+                e.any_ns,
                 e.raise
             )
         })
@@ -1140,9 +1329,20 @@ pub(super) fn emit_reader(out: &mut String, p: &Plan) {
             c.cdata
         )
     });
+    let raw_rule = p.raw.as_ref().map_or("None".to_string(), |raw| {
+        format!(
+            "Some(rt::RawRule {{ to: {}, claimed: &[{}] }})",
+            q(&raw.member),
+            raw.claimed
+                .iter()
+                .map(|name| q(name))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    });
     writeln!(
         out,
-        "const RS_{name}: rt::ModelSpec = rt::ModelSpec {{ id: {id}, ordered: {}, mixed: {}, tokens: {}, attrs: &[{attrs}], elems: &[{elems}], content: {content}, any: {}, sequence: {} }};",
+        "const RS_{name}: rt::ModelSpec = rt::ModelSpec {{ id: {id}, ordered: {}, mixed: {}, tokens: {}, attrs: &[{attrs}], elems: &[{elems}], content: {content}, any: {}, sequence: {}, raw: {raw_rule} }};",
         p.ordered, p.mixed, p.tokens, p.any.is_some(), !p.sequence.is_empty()
     )
     .unwrap();
@@ -1248,6 +1448,13 @@ pub(super) fn emit_reader(out: &mut String, p: &Plan) {
                     format!("__lml_xml_read_{name}_{i}_union(doc, hit, &at{ca})?"),
                     true,
                 ),
+                Child::Raw(mode) => {
+                    let call = match mode {
+                        XmlRawMode::Element => format!("doc.raw_outer({id}, hit.ord)?"),
+                        XmlRawMode::Content => format!("doc.raw_inner({id}, hit.ord)?"),
+                    };
+                    (at.clone(), call, false)
+                }
                 Child::Hash => (
                     at.clone(),
                     "xml_hash_node(doc.element_hash_node(hit.ord), &at)?".into(),
@@ -1425,6 +1632,14 @@ pub(super) fn emit_reader(out: &mut String, p: &Plan) {
     if let Some((_, ident)) = &p.any {
         writeln!(out, " if !s.any.is_empty() {{ m.{ident} = Presence::Value(NeutralHash::from_string_pairs(s.any)); }}").unwrap();
     }
+    if let Some(raw) = &p.raw {
+        let ident = &raw.ident;
+        writeln!(
+            out,
+            " if let Some(raw) = s.raw {{ m.{ident} = Presence::Value(raw); }}"
+        )
+        .unwrap();
+    }
     if p.tokens {
         writeln!(
             out,
@@ -1455,16 +1670,60 @@ pub(super) fn emit_reader(out: &mut String, p: &Plan) {
     }));
     let (mutable, sort) = if p.sort {
         ("mut ", "m.__lml_sort_collections();")
-    } else {
+    } else if p.pis.is_empty() {
         ("", "")
+    } else {
+        ("mut ", "")
     };
+    let validate = "m.validate_shape().map_err(|e| rt::fail(ErrorReason::InvalidDocument, e.model_id, (!e.attribute.is_empty()).then_some(e.attribute), None, \"/input\", e.reason))?;";
+    let pi_call = if p.pis.is_empty() {
+        String::new()
+    } else {
+        format!(" __lml_xml_read_{name}_pis(&doc, m.as_mut())?;")
+    };
+    if !p.pis.is_empty() {
+        writeln!(
+            out,
+            "fn __lml_xml_read_{name}_pis(doc: &rt::Doc, m: &mut {name}) -> ContractResult<()> {{\n let pis = doc.document_pis();"
+        )
+        .unwrap();
+        for pi in &p.pis {
+            let target = q(&pi.target);
+            let ident = &pi.ident;
+            if pi.collection {
+                writeln!(
+                    out,
+                    " {{ let mut values = Vec::new(); for (target, data) in &pis {{ if target == {target} {{ values.push(data.clone()); }} }} if !values.is_empty() {{ m.{ident} = Presence::Value(values); }} }}"
+                )
+                .unwrap();
+            } else {
+                writeln!(
+                    out,
+                    " {{ let mut pairs: Vec<(String, String)> = Vec::new(); for (target, data) in &pis {{ if target == {target} {{ for (key, value) in rt::parse_pseudo_attributes(data) {{ match pairs.iter_mut().find(|(existing, _)| *existing == key) {{ Some(entry) => entry.1 = value, None => pairs.push((key, value)), }} }} }} }} if !pairs.is_empty() {{ m.{ident} = Presence::Value(NeutralHash::from_string_pairs(pairs)); }} }}"
+                )
+                .unwrap();
+            }
+        }
+        out.push_str(" Ok(())\n}\n");
+    }
+    let schema_location_mapped = p.attrs.iter().any(|a| {
+        a.names
+            .iter()
+            .any(|name| name == "schemaLocation" || name == "xsi:schemaLocation")
+    });
+    let clear_schema = if schema_location_mapped {
+        " state.schema_location = None;"
+    } else {
+        ""
+    };
+    let state_mut = if schema_location_mapped { "mut " } else { "" };
     let entry = if p.hooked {
         format!(
-            "pub fn read_{name}_xml(input: &[u8]) -> ContractResult<{name}> {{\n read_{name}_xml_with(input, &NoXmlHooks, &mut ())\n}}\npub fn read_{name}_xml_with<S, H: XmlHooks<S>>(input: &[u8], hooks: &H, state: &mut S) -> ContractResult<{name}> {{\n let mut cx = XmlCx {{ hooks, state }};\n let doc = rt::parse({id}, input)?;\n doc.check_root({id}, {root}, {accept})?;\n let loc = format!(\"/{{}}\", doc.root_local());\n let {mutable}m = read_{name}_el(&doc, 0, &loc, &mut cx)?;\n {sort}m.validate_shape().map_err(|e| rt::fail(ErrorReason::InvalidDocument, e.model_id, (!e.attribute.is_empty()).then_some(e.attribute), None, \"/input\", e.reason))?;\n Ok(*m)\n}}"
+            "pub fn read_{name}_xml(input: &[u8]) -> ContractResult<{name}> {{\n read_{name}_xml_with(input, &NoXmlHooks, &mut ())\n}}\npub fn read_{name}_xml_with<S, H: XmlHooks<S>>(input: &[u8], hooks: &H, state: &mut S) -> ContractResult<{name}> {{\n let mut cx = XmlCx {{ hooks, state }};\n let doc = rt::parse({id}, input)?;\n doc.check_root({id}, {root}, {accept})?;\n let loc = format!(\"/{{}}\", doc.root_local());\n let {mutable}m = read_{name}_el(&doc, 0, &loc, &mut cx)?;{pi_call}\n {sort}{validate}\n Ok(*m)\n}}\npub fn read_{name}_xml_with_document(input: &[u8]) -> ContractResult<({name}, rt::XmlDocumentState)> {{\n read_{name}_xml_with_document_using(input, &NoXmlHooks, &mut ())\n}}\npub fn read_{name}_xml_with_document_using<S, H: XmlHooks<S>>(input: &[u8], hooks: &H, state: &mut S) -> ContractResult<({name}, rt::XmlDocumentState)> {{\n let mut cx = XmlCx {{ hooks, state }};\n let doc = rt::parse({id}, input)?;\n doc.check_root({id}, {root}, {accept})?;\n let loc = format!(\"/{{}}\", doc.root_local());\n let {mutable}m = read_{name}_el(&doc, 0, &loc, &mut cx)?;{pi_call}\n {sort}{validate}\n let {state_mut}state = doc.document_state();{clear_schema}\n Ok((*m, state))\n}}"
         )
     } else {
         format!(
-            "pub fn read_{name}_xml(input: &[u8]) -> ContractResult<{name}> {{\n let doc = rt::parse({id}, input)?;\n doc.check_root({id}, {root}, {accept})?;\n let loc = format!(\"/{{}}\", doc.root_local());\n let {mutable}m = read_{name}_el(&doc, 0, &loc)?;\n {sort}m.validate_shape().map_err(|e| rt::fail(ErrorReason::InvalidDocument, e.model_id, (!e.attribute.is_empty()).then_some(e.attribute), None, \"/input\", e.reason))?;\n Ok(*m)\n}}"
+            "pub fn read_{name}_xml(input: &[u8]) -> ContractResult<{name}> {{\n let doc = rt::parse({id}, input)?;\n doc.check_root({id}, {root}, {accept})?;\n let loc = format!(\"/{{}}\", doc.root_local());\n let {mutable}m = read_{name}_el(&doc, 0, &loc)?;{pi_call}\n {sort}{validate}\n Ok(*m)\n}}\npub fn read_{name}_xml_with_document(input: &[u8]) -> ContractResult<({name}, rt::XmlDocumentState)> {{\n let doc = rt::parse({id}, input)?;\n doc.check_root({id}, {root}, {accept})?;\n let loc = format!(\"/{{}}\", doc.root_local());\n let {mutable}m = read_{name}_el(&doc, 0, &loc)?;{pi_call}\n {sort}{validate}\n let {state_mut}state = doc.document_state();{clear_schema}\n Ok((*m, state))\n}}"
         )
     };
     writeln!(out, "{entry}").unwrap();

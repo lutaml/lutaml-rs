@@ -383,6 +383,18 @@ pub static FORMAT_ENGINE_SELECTION_RUBY_ENGINE: RefusalClause = RefusalClause::n
     "format.engine-selection.ruby-engine",
     "Ruby-gem-only adapter engines (oj, multi_json, tomlib, toml_rb, nokogiri, rexml) run only inside the Ruby host; Rust selects a compiled native lane or host codec",
 );
+pub static XML_EXTERNAL_DOCTYPE_STATE: RefusalClause = RefusalClause::new(
+    "xml.external-doctype-state",
+    "parsed PUBLIC/SYSTEM DOCTYPE and external entity declaration state require non-validating external-reference parsing from moxml-rs, which is not available in the Rust 1.85-compatible engine release (moxml/moxml-rs#124); explicit to_xml(doctype:) emission, minimal DOCTYPE and internal-subset parsing are supported",
+);
+pub static XML_RAW_UNBOUND_PREFIX: RefusalClause = RefusalClause::new(
+    "xml.raw-unbound-prefix",
+    "raw fragments whose namespace prefix is not declared in the fragment or an enclosing model namespace cannot be represented by moxml-rs; declare the namespace in the fragment",
+);
+pub static XML_PLAN_LANE: RefusalClause = RefusalClause::new(
+    "xml.plan-lane",
+    "raw rules, map_all raw mappings, processing_instruction mappings and namespace schema_location metadata execute on the generated XML codecs and the document-state API; the neutral XML plan lane has no row for them",
+);
 
 pub static STREAM_FULL_TREE_REQUIRED: RefusalClause = RefusalClause::new(
     "stream.full-tree-required",
@@ -506,6 +518,9 @@ pub static REFUSAL_CLAUSES: &[&RefusalClause] = &[
     &FORMAT_YAMLLD_REPRESENTATION_OPTIONS,
     &FORMAT_YAML_REPRESENTATION_OPTIONS,
     &FORMAT_ENGINE_SELECTION_RUBY_ENGINE,
+    &XML_EXTERNAL_DOCTYPE_STATE,
+    &XML_RAW_UNBOUND_PREFIX,
+    &XML_PLAN_LANE,
     &STREAM_FULL_TREE_REQUIRED,
     &STREAM_LANE_UNAVAILABLE,
     &STREAM_XML_UNSUPPORTED_ROOT_CONTENT,
@@ -1413,10 +1428,13 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
             "tests/xml_runtime.rs",
             "tests/format_parity.rs",
             "tests/xml_options_unit.rs",
+            "tests/xml_parity.rs",
             "tests/fixtures/xml_document_options/cases.json",
+            "tests/fixtures/xml_parity/cases.json",
+            "tests/fixtures/xml_parity/generate.rb",
             "tests/capability_parity.rs",
         ],
-        scope: "XML mapping declarations, XML plan rows on both the host tree executor and the LML XML executor (including multi-spelling rows, which hydrate in spelling-group order and emit the first declared spelling like Ruby), the leptris lane behind the `leptris` feature and the moxml codegen binding behind `xml` (including hash-attribute elements as child elements); document serialization options (declaration, encoding, standalone, doctype, omit_doctype, indentation and line endings) are implemented via XmlSerializeOptions and Ruby-verified. Parsed declaration/doctype state and mapping-level raw/processing-instruction declarations are outside the LML v2 wire.",
+        scope: "XML mapping declarations, XML plan rows on both the host tree executor and the LML XML executor (including multi-spelling rows, which hydrate in spelling-group order and emit the first declared spelling like Ruby), the leptris lane behind the `leptris` feature and the moxml codegen binding behind `xml` (including hash-attribute elements as child elements); document serialization options (declaration, encoding, standalone, doctype, omit_doctype, indentation and line endings) are implemented via XmlSerializeOptions and Ruby-verified. The portable XML wire also carries raw element rules (`raw: element|content`), `map_all` raw remainders, `processing_instructions` target mappings, namespace-class `schema_location` and form-default metadata, and a JSON document-state contract (`XmlDocumentState`) that preserves parsed declaration/encoding/standalone, minimal DOCTYPE, prolog/epilog residue and root `xsi:schemaLocation` through generated `read_*_xml_with_document` / `write_*_xml_with_document` functions, verified against the Ruby fixture (tests/fixtures/xml_parity). Parsed PUBLIC/SYSTEM DOCTYPE and external entity declarations await moxml-rs non-validating external-reference parsing in a Rust 1.85-compatible release (moxml/moxml-rs#124) and refuse with clause xml.external-doctype-state; raw fragments with undeclared prefixes refuse with xml.raw-unbound-prefix and the neutral XML plan lane refuses the new metadata with xml.plan-lane.",
         aliases: &["xml"],
     },
     CapabilityEntry {
@@ -1786,11 +1804,15 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
         evidence: &[
             "src/xml/moxml_binding.rs",
             "src/xml/writer_emitter.rs",
+            "src/xml/reader_emitter.rs",
             "tests/xml_runtime.rs",
             "tests/xml_options_unit.rs",
+            "tests/xml_parity.rs",
             "tests/fixtures/xml_document_options/cases.json",
+            "tests/fixtures/xml_parity/cases.json",
+            "tests/fixtures/xml_parity/generate.rb",
         ],
-        scope: "Ruby to_xml document options implemented and Ruby byte-verified via XmlSerializeOptions and generated write_*_xml_with_options: declaration true/false/version, encoding (including declaration forcing), standalone yes/no/text, doctype name/public/system, omit_doctype, indentation including compact 0 and line endings on the declaration/doctype path. Parsed declaration/encoding/doctype preservation in model state, mapping-level raw rules, map_processing_instruction declarations and namespace-class schema_location/form metadata remain outside the LML v2 wire (ruby-host-only); root/no_root type-only models refuse as in Ruby and map_all_attributes travels as any_attribute.",
+        scope: "Ruby to_xml document options implemented and Ruby byte-verified via XmlSerializeOptions and generated write_*_xml_with_options: declaration true/false/version/preserve, encoding (including declaration forcing), standalone yes/no/text/preserve, doctype name/public/system, omit_doctype, indentation including compact 0 and line endings on the declaration/doctype/document-residue path. Parsed document state round-trips through the XmlDocumentState contract and the generated read_*_xml_with_document / write_*_xml_with_document functions: declaration version/encoding/standalone, minimal DOCTYPE (Ruby's extractor ignores internal subsets), prolog/epilog comments and processing instructions in source order (epilog emission follows Ruby's builder ordering), and root xsi:schemaLocation; the parsed DOCTYPE wins over the doctype option as in Ruby. Remaining boundaries: PUBLIC/SYSTEM DOCTYPE and external entity declarations await moxml-rs external-reference parsing compatible with the Rust 1.85 floor (clause xml.external-doctype-state), Ruby's prefix/use_prefix default-namespace override heuristics remain host-side, and non-UTF-8 output byte transcoding is not performed (declaration labels and UTF-8 string content only).",
         aliases: &[
             "xml.document-options",
             "xml-document-options",

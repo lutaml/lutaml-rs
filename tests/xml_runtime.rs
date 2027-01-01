@@ -672,10 +672,16 @@ fn ordered_writer_refuses_a_token_list_that_drops_a_mapped_value() {
 }
 
 #[test]
-fn doctype_and_external_entities_are_refused() {
+fn doctype_internal_subsets_parse_and_external_references_are_refused() {
     let plain = "XmlOracle::Plain@default";
+    // A DOCTYPE with an internal general-entity subset is accepted and its
+    // entity expanded (Ruby's default lane); the DOCTYPE itself is not model
+    // state (Ruby's extractor ignores internal subsets).
+    let internal = read(plain, r#"<!DOCTYPE plain [<!ENTITY e "x">]><plain><v>&e;</v></plain>"#);
+    assert_eq!(ok(&internal)["v"], json!("x"));
+    // External entity declarations and external DTD subsets remain refused by
+    // the pinned engine and are never resolved.
     for input in [
-        r#"<!DOCTYPE plain [<!ENTITY e "x">]><plain><v>&e;</v></plain>"#,
         r#"<!DOCTYPE plain [<!ENTITY x SYSTEM "file:///etc/passwd">]><plain><v>&x;</v></plain>"#,
         r#"<!DOCTYPE plain SYSTEM "http://127.0.0.1:9/evil.dtd"><plain/>"#,
     ] {
@@ -683,10 +689,21 @@ fn doctype_and_external_entities_are_refused() {
         let e = err(&r);
         assert_eq!(e["reason"], "invalid_document", "{input}");
         assert_eq!(e["format"], "xml");
-        assert!(e["detail"].as_str().unwrap().contains("DOCTYPE"), "{e}");
+        let detail = e["detail"].as_str().unwrap();
+        assert!(detail.contains("DOCTYPE"), "{e}");
+        assert!(
+            lutaml_rs::capability::parse_refusal_clause(detail)
+                == Some("xml.external-doctype-state"),
+            "{e}"
+        );
     }
-    let e = rt::parse(PERSON, b"<!DOCTYPE a><a/>").err().unwrap();
+    let minimal = rt::parse(PERSON, b"<!DOCTYPE a><a/>").err();
+    assert!(minimal.is_none());
+    let e = rt::parse(PERSON, b"<!DOCTYPE a SYSTEM \"a.dtd\"><a/>")
+        .err()
+        .unwrap();
     assert_eq!(e.reason, ErrorReason::InvalidDocument);
+    assert_eq!(e.refusal_clause(), Some("xml.external-doctype-state"));
     let big = vec![b' '; rt::MAX_INPUT + 1];
     assert_eq!(
         rt::parse(PERSON, &big).err().unwrap().reason,
