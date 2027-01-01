@@ -21,8 +21,8 @@ use crate::executor::{
     HydratedValue, ScalarValue,
 };
 use crate::plan::{
-    ChildMapPath, KvRow, Plan, PlanError, PlanFormat, PlanGraph, PolymorphicMap, RenderNil,
-    ScalarType, XmlNamespaceForm, XmlRow, XmlRowKind,
+    boxed_when_attribute, ChildMapPath, KvRow, Plan, PlanError, PlanFormat, PlanGraph,
+    PolymorphicMap, RenderNil, ScalarType, XmlNamespaceForm, XmlRow, XmlRowKind,
 };
 use crate::value::Value as DocValue;
 use serde::{Deserialize, Serialize};
@@ -385,7 +385,7 @@ fn when_attribute_refusal(
 }
 
 fn rule_declares_when_attribute(rule: &XmlRule) -> bool {
-    !rule.when_attribute.is_empty()
+    !rule.when_attribute().is_empty()
         || !rule.unmatched.is_drop()
         || rule
             .members
@@ -552,7 +552,7 @@ fn compile_xml_rules(
                 ns,
                 custom: rule.custom.clone(),
                 cdata: rule.cdata,
-                when_attribute: rule.when_attribute.clone(),
+                when_attribute: boxed_when_attribute(rule.when_attribute()),
                 unmatched: rule.unmatched,
                 ..XmlRow::default()
             });
@@ -566,7 +566,7 @@ fn compile_xml_rules(
                 ns,
                 collection,
                 cdata: rule.cdata,
-                when_attribute: rule.when_attribute.clone(),
+                when_attribute: boxed_when_attribute(rule.when_attribute()),
                 unmatched: rule.unmatched,
                 ..XmlRow::default()
             });
@@ -582,7 +582,7 @@ fn compile_xml_rules(
                     ns,
                     collection,
                     cdata: rule.cdata,
-                    when_attribute: rule.when_attribute.clone(),
+                    when_attribute: boxed_when_attribute(rule.when_attribute()),
                     unmatched: rule.unmatched,
                     ..XmlRow::default()
                 });
@@ -601,7 +601,7 @@ fn compile_xml_rules(
                     collection,
                     custom: rule.custom.clone(),
                     cdata: rule.cdata,
-                    when_attribute: rule.when_attribute.clone(),
+                    when_attribute: boxed_when_attribute(rule.when_attribute()),
                     unmatched: rule.unmatched,
                     ..XmlRow::default()
                 });
@@ -620,7 +620,7 @@ fn compile_xml_rules(
                     collection,
                     custom: rule.custom.clone(),
                     cdata: rule.cdata,
-                    when_attribute: rule.when_attribute.clone(),
+                    when_attribute: boxed_when_attribute(rule.when_attribute()),
                     unmatched: rule.unmatched,
                     ..XmlRow::default()
                 });
@@ -1359,7 +1359,7 @@ fn compile_model(
                     render_default: false,
                     custom: rule.custom.clone(),
                     value_map: None,
-                    when_attribute: rule.when_attribute.clone(),
+                    when_attribute: boxed_when_attribute(rule.when_attribute()),
                     unmatched: rule.unmatched,
                 });
             }
@@ -1377,7 +1377,7 @@ fn compile_model(
                     render_default: false,
                     custom: rule.custom.clone(),
                     value_map: None,
-                    when_attribute: rule.when_attribute.clone(),
+                    when_attribute: boxed_when_attribute(rule.when_attribute()),
                     unmatched: rule.unmatched,
                 });
             }
@@ -1395,7 +1395,7 @@ fn compile_model(
                     render_default: false,
                     custom: rule.custom.clone(),
                     value_map: None,
-                    when_attribute: rule.when_attribute.clone(),
+                    when_attribute: boxed_when_attribute(rule.when_attribute()),
                     unmatched: rule.unmatched,
                 });
             }

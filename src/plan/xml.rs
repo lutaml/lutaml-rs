@@ -440,9 +440,10 @@ pub struct XmlRow {
     )]
     pub attribute_row: bool,
     /// Discriminator pairs of a `when_attribute` partition row (wire sibling
-    /// attribute name => expected value). Empty on ordinary rows.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub when_attribute: std::collections::BTreeMap<String, String>,
+    /// attribute name => expected value). Absent on ordinary rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[allow(clippy::box_collection)] // null-pointer storage keeps ordinary rows small
+    pub when_attribute: Option<Box<std::collections::BTreeMap<String, String>>>,
     /// Policy for occurrences of the shared element name that no partition
     /// row claims; absent is Ruby's `:drop`.
     #[serde(default, skip_serializing_if = "UnmatchedPolicy::is_drop")]
@@ -464,7 +465,7 @@ impl Default for XmlRow {
             ns: None,
             collection: false,
             attribute_row: false,
-            when_attribute: std::collections::BTreeMap::new(),
+            when_attribute: None,
             unmatched: UnmatchedPolicy::Drop,
         }
     }
@@ -475,16 +476,24 @@ impl XmlRow {
         self.kind
     }
 
+    /// The row's `when_attribute` discriminator pairs (empty for an ordinary
+    /// rule).
+    pub fn when_attribute(&self) -> &std::collections::BTreeMap<String, String> {
+        self.when_attribute
+            .as_deref()
+            .unwrap_or(&super::EMPTY_WHEN_ATTRIBUTE)
+    }
+
     /// The row belongs to a `when_attribute` partition (it declares at least
     /// one discriminator pair).
     pub fn is_partition(&self) -> bool {
-        !self.when_attribute.is_empty()
+        !self.when_attribute().is_empty()
     }
 
     /// Whether a child element carrying `attributes` satisfies every declared
     /// discriminator pair. A missing attribute never matches.
     pub fn matches_when_attribute(&self, attribute: impl Fn(&str) -> Option<String>) -> bool {
-        self.when_attribute
+        self.when_attribute()
             .iter()
             .all(|(name, expected)| attribute(name).is_some_and(|value| value == *expected))
     }

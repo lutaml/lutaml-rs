@@ -528,7 +528,7 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
                 "cdata on attribute",
             ));
         }
-        if !rule.when_attribute.is_empty() || !rule.unmatched.is_drop() {
+        if !rule.when_attribute().is_empty() || !rule.unmatched.is_drop() {
             if rule.kind != XmlRuleKind::Element {
                 return Err(error(
                     id,
@@ -537,7 +537,7 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
                     &when_attribute_refusal("when_attribute applies only to XML element rules"),
                 ));
             }
-            if rule.unmatched.is_raise() && rule.when_attribute.is_empty() {
+            if rule.unmatched.is_raise() && rule.when_attribute().is_empty() {
                 return Err(error(
                     id,
                     ErrorReason::UnsupportedMapping,
@@ -580,7 +580,7 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
             render: rule.render.clone(),
             discriminator: selected.cloned(),
             custom: rule.custom.clone(),
-            when_attribute: rule.when_attribute.clone(),
+            when_attribute: rule.when_attribute().clone(),
             unmatched: rule.unmatched,
         })));
     }

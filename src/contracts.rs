@@ -497,19 +497,30 @@ pub struct XmlRule {
     /// occurrences whose sibling attribute (XML) or object key (key-value)
     /// carries every expected value. Several same-name rules partition the
     /// occurrences; a rule without the pairs claims the unclaimed complement.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub when_attribute: BTreeMap<String, String>,
+    /// Boxed only when the rule declares pairs so ordinary rules stay compact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[allow(clippy::box_collection)] // null-pointer storage keeps ordinary rules small
+    pub when_attribute: Option<Box<BTreeMap<String, String>>>,
     /// Policy for occurrences no `when_attribute` rule claims; absent is
     /// Ruby's `:drop`.
     #[serde(default, skip_serializing_if = "UnmatchedPolicy::is_drop")]
     pub unmatched: UnmatchedPolicy,
 }
 impl XmlRule {
+    /// The rule's `when_attribute` discriminator pairs (empty for an ordinary
+    /// rule).
+    pub fn when_attribute(&self) -> &BTreeMap<String, String> {
+        self.when_attribute
+            .as_deref()
+            .unwrap_or(&EMPTY_RULE_WHEN_ATTRIBUTE)
+    }
+
     /// Whether the rule declares a `when_attribute` partition.
     pub fn is_partition(&self) -> bool {
-        !self.when_attribute.is_empty()
+        !self.when_attribute().is_empty()
     }
 }
+static EMPTY_RULE_WHEN_ATTRIBUTE: BTreeMap<String, String> = BTreeMap::new();
 /// `to` is the WRITE hook `(model, document)`, `from` the READ hook `(model, value)`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

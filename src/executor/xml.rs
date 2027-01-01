@@ -622,7 +622,7 @@ fn xml_attribute_text<'a>(element: &'a XmlElement, name: &str) -> Option<&'a str
 /// Whether a parsed child satisfies every discriminator pair of a
 /// `when_attribute` partition row.
 fn row_matches_partition(row: &XmlRow, child: &XmlElement) -> bool {
-    row.when_attribute
+    row.when_attribute()
         .iter()
         .all(|(name, expected)| xml_attribute_text(child, name) == Some(expected.as_str()))
 }
@@ -893,7 +893,7 @@ fn hydrate_element(
                 if !has_plain {
                     let mut tested: Vec<String> = Vec::new();
                     for sibling in &siblings {
-                        for name in sibling.when_attribute.keys() {
+                        for name in sibling.when_attribute().keys() {
                             if !tested.contains(name) {
                                 tested.push(name.clone());
                             }
@@ -1195,7 +1195,7 @@ fn row_element_name(row: &XmlRow) -> XmlName {
 /// for its value, keeping any attribute the value's own mapping already wrote
 /// (Ruby `apply_when_attribute`).
 fn apply_when_attribute_row(row: &XmlRow, element: &mut XmlElement) {
-    for (name, expected) in &row.when_attribute {
+    for (name, expected) in row.when_attribute() {
         if element
             .attributes
             .iter()

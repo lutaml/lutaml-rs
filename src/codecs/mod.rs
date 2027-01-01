@@ -241,7 +241,10 @@ fn hook_methods(rules: &[KeyRule]) -> Vec<(String, bool, String)> {
 /// declares `when_attribute`.
 fn partition_groups(rules: &[KeyRule]) -> BTreeMap<String, Vec<usize>> {
     let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    for rule in rules.iter().filter(|rule| !rule.when_attribute.is_empty()) {
+    for rule in rules
+        .iter()
+        .filter(|rule| !rule.when_attribute().is_empty())
+    {
         let wire = rule.key.first().cloned().unwrap_or_else(|| rule.to.clone());
         groups.entry(wire).or_default();
     }
@@ -261,7 +264,7 @@ fn partition_groups(rules: &[KeyRule]) -> BTreeMap<String, Vec<usize>> {
 fn when_pairs_literal(rule: &KeyRule) -> String {
     format!(
         "&[{}]",
-        rule.when_attribute
+        rule.when_attribute()
             .iter()
             .map(|(name, value)| format!("({}, {})", q(name), q(value)))
             .collect::<Vec<_>>()
@@ -282,7 +285,7 @@ fn partition_strip_keys(
     for members in groups.values() {
         let mut names: Vec<String> = Vec::new();
         for &index in members {
-            for name in model_rules[index].when_attribute.keys() {
+            for name in model_rules[index].when_attribute().keys() {
                 if !names.contains(name) {
                     names.push(name.clone());
                 }
@@ -1356,19 +1359,19 @@ fn emit_partition_decode(
     out.push_str("if let Some(v)=selected {\n");
     let has_plain = members
         .iter()
-        .any(|&index| rules[index].when_attribute.is_empty());
+        .any(|&index| rules[index].when_attribute().is_empty());
     let raise = members
         .iter()
         .any(|&index| rules[index].unmatched.is_raise());
     let discriminators: Vec<String> = members
         .iter()
-        .filter(|&&index| !rules[index].when_attribute.is_empty())
+        .filter(|&&index| !rules[index].when_attribute().is_empty())
         .map(|&index| when_pairs_literal(&rules[index]))
         .collect();
     if raise && !has_plain {
         let mut tested: Vec<String> = Vec::new();
         for &index in members {
-            for name in rules[index].when_attribute.keys() {
+            for name in rules[index].when_attribute().keys() {
                 if !tested.iter().any(|existing| existing == name) {
                     tested.push(name.clone());
                 }

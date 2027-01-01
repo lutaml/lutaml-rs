@@ -108,7 +108,7 @@ fn lml_bundle_round_trips_through_parse_validate_plan_and_generate() {
     assert_eq!(
         xml_rules
             .iter()
-            .map(|rule| rule.when_attribute.clone())
+            .map(|rule| rule.when_attribute().clone())
             .collect::<Vec<_>>(),
         vec![
             std::collections::BTreeMap::from([("type".to_owned(), "guidance".to_owned())]),
@@ -120,7 +120,10 @@ fn lml_bundle_round_trips_through_parse_validate_plan_and_generate() {
     let json_rules = &requirement.mappings.json.as_ref().unwrap().rules;
     assert_eq!(json_rules.len(), 3);
     assert_eq!(
-        json_rules[0].when_attribute.get("type").map(String::as_str),
+        json_rules[0]
+            .when_attribute()
+            .get("type")
+            .map(String::as_str),
         Some("guidance")
     );
     let strict = &bundle.models["WhenAttrParity::Strict@default"];
@@ -156,7 +159,7 @@ fn lml_bundle_round_trips_through_parse_validate_plan_and_generate() {
             assert_eq!(rows.len(), 3);
             assert!(rows.iter().all(|row| row.is_partition()));
             assert_eq!(
-                rows[0].when_attribute.get("type").map(String::as_str),
+                rows[0].when_attribute().get("type").map(String::as_str),
                 Some("guidance")
             );
         } else {

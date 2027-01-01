@@ -333,7 +333,17 @@ fn default_true() -> bool {
     true
 }
 
-static EMPTY_WHEN_ATTRIBUTE: BTreeMap<String, String> = BTreeMap::new();
+pub(crate) static EMPTY_WHEN_ATTRIBUTE: BTreeMap<String, String> = BTreeMap::new();
+
+/// Store a row's discriminator pairs only when the rule declares a partition,
+/// keeping ordinary rows free of the empty-map payload (and the plan struct
+/// compact on allocation-gated workloads).
+#[allow(clippy::box_collection)] // null-pointer storage keeps ordinary rows small
+pub(crate) fn boxed_when_attribute(
+    pairs: &BTreeMap<String, String>,
+) -> Option<Box<BTreeMap<String, String>>> {
+    (!pairs.is_empty()).then(|| Box::new(pairs.clone()))
+}
 
 /// One compiled key-value row.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -376,9 +386,10 @@ pub enum KvRow {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         value_map: Option<BTreeMap<String, Value>>,
         /// Discriminator pairs of a `when_attribute` partition row: wire
-        /// object key => expected value. Empty on ordinary rows.
-        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-        when_attribute: BTreeMap<String, String>,
+        /// object key => expected value. Absent on ordinary rows.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[allow(clippy::box_collection)] // null-pointer storage keeps ordinary rows small
+        when_attribute: Option<Box<BTreeMap<String, String>>>,
         /// Policy for occurrences of the shared wire key that no partition
         /// row claims; absent is Ruby's `:drop`.
         #[serde(default, skip_serializing_if = "UnmatchedPolicy::is_drop")]
@@ -430,9 +441,10 @@ pub enum KvRow {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         value_map: Option<BTreeMap<String, Value>>,
         /// Discriminator pairs of a `when_attribute` partition row: wire
-        /// object key => expected value. Empty on ordinary rows.
-        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-        when_attribute: BTreeMap<String, String>,
+        /// object key => expected value. Absent on ordinary rows.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[allow(clippy::box_collection)] // null-pointer storage keeps ordinary rows small
+        when_attribute: Option<Box<BTreeMap<String, String>>>,
         /// Policy for occurrences of the shared wire key that no partition
         /// row claims; absent is Ruby's `:drop`.
         #[serde(default, skip_serializing_if = "UnmatchedPolicy::is_drop")]
@@ -698,7 +710,7 @@ impl KvRow {
     pub fn when_attribute(&self) -> &BTreeMap<String, String> {
         match self {
             Self::Scalar { when_attribute, .. } | Self::Model { when_attribute, .. } => {
-                when_attribute
+                when_attribute.as_deref().unwrap_or(&EMPTY_WHEN_ATTRIBUTE)
             }
             Self::ChildMap { .. } | Self::Unmapped { .. } => &EMPTY_WHEN_ATTRIBUTE,
         }
@@ -810,6 +822,9 @@ pub(crate) struct KvPartitionGroup {
 /// Returns `(row index -> group index, groups)` in first-row order. Empty when
 /// no row declares `when_attribute`.
 pub(crate) fn kv_partition_groups(rows: &[KvRow]) -> (Vec<Option<usize>>, Vec<KvPartitionGroup>) {
+    if !rows.iter().any(KvRow::is_partition) {
+        return (Vec::new(), Vec::new());
+    }
     let mut groups: Vec<KvPartitionGroup> = Vec::new();
     let mut group_of: Vec<Option<usize>> = vec![None; rows.len()];
     for row in rows {

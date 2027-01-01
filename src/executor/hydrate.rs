@@ -265,7 +265,7 @@ fn advance_frame<'p, 'a>(
             .to_owned();
         // A root mapping row (`root_mappings:`) reads the whole document as
         // its keyed map; the wire key is not looked up.
-        let filtered = if let Some(gid) = frame.partition_group_of[index] {
+        let filtered = if let Some(gid) = frame.partition_group_of.get(index).copied().flatten() {
             if !frame.partition_values.contains_key(&index) {
                 if let Some(source) = frame.document.child(&wire) {
                     let rows = frame.rows;
