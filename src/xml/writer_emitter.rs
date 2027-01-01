@@ -30,6 +30,7 @@ pub(super) fn cxa(hooked: bool) -> &'static str {
     }
 }
 
+#[allow(clippy::format_collect)]
 pub(super) fn emit_writer(out: &mut String, p: &Plan) {
     // Each element rule writes through its own non-inlined helper, so the
     // recursive `write_*_el` frame stays small in unoptimised builds.

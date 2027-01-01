@@ -1090,6 +1090,7 @@ fn push(ident: &str, value: &str) -> String {
 }
 
 /// The reader for one model: a `const` rule table and a typed element reader.
+#[allow(clippy::format_collect)]
 pub(super) fn emit_reader(out: &mut String, p: &Plan) {
     // Each element rule reads through its own non-inlined helper, so the
     // recursive `read_*_el` frame stays small in unoptimised builds.
