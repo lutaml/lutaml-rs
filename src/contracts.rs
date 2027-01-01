@@ -727,8 +727,10 @@ pub struct XmlMapping {
     pub mixed_content: Option<bool>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub processing_instructions: Vec<XmlProcessingInstruction>,
+    /// Boxed so bundles without `map_all` keep their per-model footprint
+    /// under the runtime ledger.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw: Option<XmlRawMapping>,
+    pub raw: Option<Box<XmlRawMapping>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub root_mappings: Option<BTreeMap<String, NeutralValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -755,7 +757,7 @@ impl<'de> Deserialize<'de> for XmlMapping {
             mixed_content: Option<bool>,
             #[serde(default)]
             processing_instructions: Vec<XmlProcessingInstruction>,
-            raw: Option<XmlRawMapping>,
+            raw: Option<Box<XmlRawMapping>>,
             root_mappings: Option<BTreeMap<String, NeutralValue>>,
             child_mappings: Option<BTreeMap<String, NeutralValue>>,
         }
