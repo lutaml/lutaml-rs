@@ -628,9 +628,10 @@ pub struct Mappings {
     pub toml: Option<KeyMapping>,
     /// Portable RDF/linked-data mapping declaration (`mappings.rdf`). One
     /// declaration serves every RDF format (JSON-LD, YAML-LD and Turtle),
-    /// mirroring Ruby's `rdf do ... end` DSL.
+    /// mirroring Ruby's `rdf do ... end` DSL. Boxed so bundles without RDF
+    /// mappings keep their per-model footprint under the runtime ledger.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub rdf: Option<RdfMappingDeclaration>,
+    pub rdf: Option<Box<RdfMappingDeclaration>>,
 }
 
 /// The portable RDF mapping wire version carried by `mappings.rdf`.
