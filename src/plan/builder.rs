@@ -197,9 +197,15 @@ impl KvRow {
     /// Attach a static `value_map` (scalar, model and child-map rows).
     pub fn with_value_map(mut self, value_map: BTreeMap<String, Value>) -> Self {
         match &mut self {
-            Self::Scalar { value_map: slot, .. }
-            | Self::Model { value_map: slot, .. }
-            | Self::ChildMap { value_map: slot, .. } => *slot = Some(value_map),
+            Self::Scalar {
+                value_map: slot, ..
+            }
+            | Self::Model {
+                value_map: slot, ..
+            }
+            | Self::ChildMap {
+                value_map: slot, ..
+            } => *slot = Some(value_map),
             Self::Unmapped { .. } => {}
         }
         self
@@ -328,7 +334,8 @@ impl PlanBuilder {
         attribute: impl Into<String>,
         scalar_type: impl Into<ScalarType>,
     ) -> Self {
-        self.kv_rows.push(KvRow::scalar(wire, attribute, scalar_type));
+        self.kv_rows
+            .push(KvRow::scalar(wire, attribute, scalar_type));
         self
     }
 

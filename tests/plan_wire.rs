@@ -1,9 +1,9 @@
 use lutaml_rs::contracts::{BuiltinType, CustomSerialization, UnmatchedPolicy};
 use lutaml_rs::plan::{
-    inspect_wire, ChildMapPath, KvRow, Plan, PlanBlob, PlanCache, PlanError, PlanFormat, PlanGraph,
-    PlanGraphBuilder, PlanBuilder, PlanWireFormat, PolymorphicMap, RenderNil, ScalarType,
+    inspect_wire, ChildMapPath, KvRow, Plan, PlanBlob, PlanBuilder, PlanCache, PlanError,
+    PlanFormat, PlanGraph, PlanGraphBuilder, PlanWireFormat, PolymorphicMap, RenderNil, ScalarType,
     UnmappedRow, XmlNamespaceForm, XmlRow, XmlRowKind, PLAN_BINARY_MAGIC, PLAN_GRAPH_WIRE_SCHEMA,
-    PLAN_WIRE_SCHEMA, PLAN_WIRE_VERSION, PLAN_VERSION,
+    PLAN_VERSION, PLAN_WIRE_SCHEMA, PLAN_WIRE_VERSION,
 };
 use lutaml_rs::value::Value as DocValue;
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,12 +23,18 @@ fn rich_graph() -> PlanGraph {
     let mut scalar = KvRow::scalar("name", "name", BuiltinType::String)
         .with_collection(true)
         .with_default(DocValue::object([
-            ("b", DocValue::number("123456789012345678901234567890.000100")),
-            ("a", DocValue::array([
-                DocValue::null(),
-                DocValue::boolean(true),
-                DocValue::string("exact \"quoted\"\nvalue"),
-            ])),
+            (
+                "b",
+                DocValue::number("123456789012345678901234567890.000100"),
+            ),
+            (
+                "a",
+                DocValue::array([
+                    DocValue::null(),
+                    DocValue::boolean(true),
+                    DocValue::string("exact \"quoted\"\nvalue"),
+                ]),
+            ),
         ]))
         .with_render_nil(RenderNil::AsEmpty)
         .with_render_empty(RenderNil::AsNil)
@@ -76,38 +82,41 @@ fn rich_graph() -> PlanGraph {
     let mut graph = PlanGraphBuilder::new();
     graph
         .add(
-            PlanBuilder::new("Rich::Doc@default", PlanFormat::Json, "Rich::Doc", Some("default".into()))
-                .row(scalar)
-                .row(long_scalar)
-                .row(model)
-                .row(child_map)
-                .row(KvRow::unmapped("rest", ["name", "children"]))
-                .hook_only_rows([3]),
+            PlanBuilder::new(
+                "Rich::Doc@default",
+                PlanFormat::Json,
+                "Rich::Doc",
+                Some("default".into()),
+            )
+            .row(scalar)
+            .row(long_scalar)
+            .row(model)
+            .row(child_map)
+            .row(KvRow::unmapped("rest", ["name", "children"]))
+            .hook_only_rows([3]),
         )
         .unwrap();
-    graph
-        .insert(
-            "Rich::Alpha@default",
-            Plan::kv(
-                PlanFormat::Hash,
-                "Rich::Alpha",
-                Some("default".into()),
-                vec![KvRow::scalar("name", "name", BuiltinType::String)],
-                Some(unmapped),
-            )
-            .with_hook_only_rows(vec![0]),
-        );
-    graph
-        .insert(
-            "Rich::Beta@default",
-            Plan::kv(
-                PlanFormat::Hash,
-                "Rich::Beta",
-                Some("default".into()),
-                vec![KvRow::scalar("name", "name", BuiltinType::String)],
-                None,
-            ),
-        );
+    graph.insert(
+        "Rich::Alpha@default",
+        Plan::kv(
+            PlanFormat::Hash,
+            "Rich::Alpha",
+            Some("default".into()),
+            vec![KvRow::scalar("name", "name", BuiltinType::String)],
+            Some(unmapped),
+        )
+        .with_hook_only_rows(vec![0]),
+    );
+    graph.insert(
+        "Rich::Beta@default",
+        Plan::kv(
+            PlanFormat::Hash,
+            "Rich::Beta",
+            Some("default".into()),
+            vec![KvRow::scalar("name", "name", BuiltinType::String)],
+            None,
+        ),
+    );
 
     let xml_rows = vec![
         XmlRow {
@@ -164,18 +173,23 @@ fn rich_graph() -> PlanGraph {
     ];
     graph
         .add(
-            PlanBuilder::new("Rich::Xml@default", PlanFormat::Xml, "Rich::Xml", Some("default".into()))
-                .xml_row(xml_rows[0].clone())
-                .xml_row(xml_rows[1].clone())
-                .xml_row(xml_rows[2].clone())
-                .xml_row(xml_rows[3].clone())
-                .xml_row(xml_rows[4].clone())
-                .xml_row(xml_rows[5].clone())
-                .with_root("doc")
-                .with_namespace("urn:example:rich", Some("r".into()))
-                .with_mixed_content(true)
-                .ordered(true)
-                .element_order(["name", "body"]),
+            PlanBuilder::new(
+                "Rich::Xml@default",
+                PlanFormat::Xml,
+                "Rich::Xml",
+                Some("default".into()),
+            )
+            .xml_row(xml_rows[0].clone())
+            .xml_row(xml_rows[1].clone())
+            .xml_row(xml_rows[2].clone())
+            .xml_row(xml_rows[3].clone())
+            .xml_row(xml_rows[4].clone())
+            .xml_row(xml_rows[5].clone())
+            .with_root("doc")
+            .with_namespace("urn:example:rich", Some("r".into()))
+            .with_mixed_content(true)
+            .ordered(true)
+            .element_order(["name", "body"]),
         )
         .unwrap();
     graph.build().unwrap()
@@ -279,7 +293,10 @@ fn rich_graph_round_trips_exact_values_and_all_row_shapes() {
     let default = rows[0].default_value().unwrap();
     let object = default.as_object().unwrap();
     assert_eq!(object.keys().collect::<Vec<_>>(), vec!["b", "a"]);
-    assert_eq!(object.get("b").unwrap().as_number(), Some("123456789012345678901234567890.000100"));
+    assert_eq!(
+        object.get("b").unwrap().as_number(),
+        Some("123456789012345678901234567890.000100")
+    );
     assert_eq!(
         rows[1].default_value().unwrap().as_number(),
         Some("-9007199254740993.5e+10")
@@ -330,11 +347,16 @@ fn builder_produces_the_same_graph_as_the_direct_constructors() {
     let mut graph = PlanGraphBuilder::new();
     graph
         .add(
-            PlanBuilder::new("node@default", PlanFormat::Json, "Node", Some("default".into()))
-                .scalar("name", "name", BuiltinType::String)
-                .model("child", "child", "node@default")
-                .row(KvRow::model("children", "children", "node@default").with_collection(true))
-                .unmapped("rest", ["name", "child", "children"]),
+            PlanBuilder::new(
+                "node@default",
+                PlanFormat::Json,
+                "Node",
+                Some("default".into()),
+            )
+            .scalar("name", "name", BuiltinType::String)
+            .model("child", "child", "node@default")
+            .row(KvRow::model("children", "children", "node@default").with_collection(true))
+            .unmapped("rest", ["name", "child", "children"]),
         )
         .unwrap();
     let built = graph.build().unwrap();
@@ -368,7 +390,10 @@ fn plan_cache_blobs_and_cross_process_files_round_trip() {
         }
     );
     assert_eq!(blob.decode().unwrap(), graph);
-    assert_eq!(PlanBlob::from_bytes(blob.as_bytes().to_vec()).unwrap(), blob);
+    assert_eq!(
+        PlanBlob::from_bytes(blob.as_bytes().to_vec()).unwrap(),
+        blob
+    );
     assert_eq!(blob.info().unwrap().plan_ids.len(), 11);
 
     let compact_blob = PlanBlob::with_format(&graph, PlanWireFormat::CompactJson).unwrap();
@@ -377,20 +402,26 @@ fn plan_cache_blobs_and_cross_process_files_round_trip() {
 
     let cache = PlanCache::new();
     assert!(cache.is_empty());
-    let registered = cache.register_blob("Expressir::Repository@default", &blob).unwrap();
+    let registered = cache
+        .register_blob("Expressir::Repository@default", &blob)
+        .unwrap();
     assert_eq!(*registered, graph);
     assert_eq!(cache.len(), 1);
-    assert_eq!(cache.get("Expressir::Repository@default").unwrap(), registered);
-    assert_eq!(cache.keys(), vec!["Expressir::Repository@default".to_owned()]);
+    assert_eq!(
+        cache.get("Expressir::Repository@default").unwrap(),
+        registered
+    );
+    assert_eq!(
+        cache.keys(),
+        vec!["Expressir::Repository@default".to_owned()]
+    );
     let from_wire = cache
         .register_wire("from-json", graph.to_json().unwrap().as_bytes())
         .unwrap();
     assert_eq!(*from_wire, graph);
 
     let before = cache.len();
-    let error = cache
-        .register_wire("bad", b"not a plan wire")
-        .unwrap_err();
+    let error = cache.register_wire("bad", b"not a plan wire").unwrap_err();
     assert!(matches!(
         error,
         PlanError::InvalidWire { detail, .. } if detail.contains("unrecognized plan wire")
@@ -429,10 +460,22 @@ fn large_graph(classes: usize) -> PlanGraph {
         let children = format!("Core::Model{}@default", (index + 2) % classes);
         let labels = format!("Core::Model{}@default", (index + 9) % classes);
         let cases = BTreeMap::from([
-            ("case0".to_owned(), format!("Core::Model{}@default", (index + 1) % classes)),
-            ("case1".to_owned(), format!("Core::Model{}@default", (index + 3) % classes)),
-            ("case2".to_owned(), format!("Core::Model{}@default", (index + 5) % classes)),
-            ("case3".to_owned(), format!("Core::Model{}@default", (index + 11) % classes)),
+            (
+                "case0".to_owned(),
+                format!("Core::Model{}@default", (index + 1) % classes),
+            ),
+            (
+                "case1".to_owned(),
+                format!("Core::Model{}@default", (index + 3) % classes),
+            ),
+            (
+                "case2".to_owned(),
+                format!("Core::Model{}@default", (index + 5) % classes),
+            ),
+            (
+                "case3".to_owned(),
+                format!("Core::Model{}@default", (index + 11) % classes),
+            ),
         ]);
         let polymorphic = PolymorphicMap {
             discriminator: "kind".into(),
@@ -530,9 +573,10 @@ fn malformed_and_version_mismatched_wires_are_rejected() {
     let compact = graph.to_compact_json().unwrap();
 
     // Wrong wire version.
-    let future_wire = compact.replace(
-        r#""wire_version":1"#,
-        &format!(r#""wire_version":{}"#, PLAN_WIRE_VERSION + 1),
+    let future_wire = compact.replacen(
+        r#"["lutaml.plan.wire",1,1,"#,
+        &format!(r#"["lutaml.plan.wire",{},1,"#, PLAN_WIRE_VERSION + 1),
+        1,
     );
     assert!(matches!(
         PlanGraph::from_compact_json(&future_wire),
@@ -540,9 +584,10 @@ fn malformed_and_version_mismatched_wires_are_rejected() {
             if found == PLAN_WIRE_VERSION + 1 && supported == PLAN_WIRE_VERSION
     ));
     // Wrong plan version in the envelope.
-    let future_plan = compact.replace(
-        r#""plan_version":1"#,
-        &format!(r#""plan_version":{}"#, PLAN_VERSION + 1),
+    let future_plan = compact.replacen(
+        r#"["lutaml.plan.wire",1,1,"#,
+        &format!(r#"["lutaml.plan.wire",1,{},"#, PLAN_VERSION + 1),
+        1,
     );
     assert!(matches!(
         PlanGraph::from_compact_json(&future_plan),
@@ -554,11 +599,11 @@ fn malformed_and_version_mismatched_wires_are_rejected() {
         PlanGraph::from_compact_json(&other_schema),
         Err(PlanError::InvalidWire { detail, .. }) if detail.contains("unsupported plan wire schema")
     ));
-    // Missing schema / root / truncated input.
-    let missing_schema = r#"{"wire_version":1,"plan_version":1,"strings":[],"root":null}"#;
+    // Missing elements / truncated input.
     assert!(matches!(
-        PlanGraph::from_compact_json(missing_schema),
-        Err(PlanError::InvalidWire { detail, .. }) if detail.contains("missing the schema")
+        PlanGraph::from_compact_json(r#"["lutaml.plan.wire"]"#),
+        Err(PlanError::InvalidWire { detail, .. })
+            if detail.contains("missing the wire_version element")
     ));
     assert!(matches!(
         PlanGraph::from_compact_json(&compact[..compact.len() / 2]),
@@ -588,14 +633,15 @@ fn malformed_and_version_mismatched_wires_are_rejected() {
         ));
     }
     // Exact number tokens are validated.
-    let bad_number = r#"{"schema":"lutaml.plan.wire","wire_version":1,"plan_version":1,"strings":["plan_version","plans"],"root":[1,0,"not-a-number",1,[1]]}"#;
+    let bad_number =
+        r#"["lutaml.plan.wire",1,1,["plan_version","plans"],[1,0,"not-a-number",1,[1]]]"#;
     assert!(matches!(
         PlanGraph::from_compact_json(bad_number),
         Err(PlanError::InvalidWire { detail, .. })
             if detail.contains("root.plan_version") && detail.contains("invalid exact number token")
     ));
     // Duplicate decoded object keys are rejected.
-    let duplicate = r#"{"schema":"lutaml.plan.wire","wire_version":1,"plan_version":1,"strings":["plan_version"],"root":[1,0,"1",0,"2"]}"#;
+    let duplicate = r#"["lutaml.plan.wire",1,1,["plan_version"],[1,0,"1",0,"2"]]"#;
     assert!(matches!(
         PlanGraph::from_compact_json(duplicate),
         Err(PlanError::InvalidWire { detail, .. }) if detail.contains("duplicate object key")
@@ -626,10 +672,7 @@ fn diagnostics_report_every_graph_problem() {
                 KvRow::model("a", "a", "missing-a"),
                 KvRow::model("b", "b", "root").with_polymorphic_map(PolymorphicMap {
                     discriminator: "kind".into(),
-                    cases: BTreeMap::from([(
-                        "x".to_owned(),
-                        "missing-case".to_owned(),
-                    )]),
+                    cases: BTreeMap::from([("x".to_owned(), "missing-case".to_owned())]),
                     fallthrough: Some("missing-fallback".into()),
                 }),
                 KvRow::child_map("c", "c").with_child_plan("missing-child", "Child"),
@@ -691,16 +734,27 @@ fn diagnostics_report_every_graph_problem() {
 }
 
 #[test]
+fn benchmark_binary_self_check_runs() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_plan-wire-bench"))
+        .arg("--self-check")
+        .output()
+        .expect("plan-wire-bench must launch");
+    assert!(
+        output.status.success(),
+        "self-check failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("self-check ok"));
+}
+
+#[test]
 fn wire_format_names_and_availability() {
     assert_eq!(PlanWireFormat::parse("json"), Some(PlanWireFormat::Json));
     assert_eq!(
         PlanWireFormat::parse("compact-json"),
         Some(PlanWireFormat::CompactJson)
     );
-    assert_eq!(
-        PlanWireFormat::parse("cbor"),
-        Some(PlanWireFormat::Binary)
-    );
+    assert_eq!(PlanWireFormat::parse("cbor"), Some(PlanWireFormat::Binary));
     assert_eq!(PlanWireFormat::parse("unknown"), None);
     assert!("binary".parse::<PlanWireFormat>().is_ok());
     assert!("nope".parse::<PlanWireFormat>().is_err());

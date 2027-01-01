@@ -1,0 +1,395 @@
+= Compact plan wire, precompiled blobs and direct plan construction
+
+This document describes the compact/versioned plan wire, the precompiled
+plan blob cache and the direct plan graph builder added for
+https://github.com/lutaml/lutaml-rs/issues/250[issue #250]. The existing JSON
+plan graph wire is unchanged and remains fully supported.
+
+== Scope and compatibility guarantees
+
+The plan graph (`lutaml_rs::plan::PlanGraph`) keeps its existing JSON wire as
+the reference representation:
+
+* `PlanGraph::to_json`, `PlanGraph::from_json`, `PlanGraph::from_json_bytes`,
+  `PlanGraph::from_value`, and the `Serialize`/`Deserialize` implementations
+  are unchanged; no existing consumer observes a different JSON shape, plan
+  field name, default, or validation error.
+* A leading `{` in `PlanGraph::from_wire` always selects the existing JSON
+  wire. `PlanGraph::from_json` continues to accept only the JSON wire.
+
+The compact encodings are additive and version-pinned:
+
+* The envelope carries the fixed schema identifier `lutaml.plan.wire`
+  (`PLAN_WIRE_SCHEMA`), the envelope/value encoding version `wire_version`
+  (`PLAN_WIRE_VERSION`, currently `1`), and the plan row vocabulary version
+  `plan_version` (`PLAN_VERSION`, currently `1`).
+* A change to the plan row vocabulary increments `plan_version`; a change to
+  the envelope or compact value tree increments `wire_version`. Decoding a
+  blob with an unsupported wire version fails with
+  `PlanError::UnsupportedWireVersion` and an unsupported plan version fails
+  with `PlanError::UnsupportedVersion`; neither is ever approximated.
+* Decoding always validates the graph through the same structural rules as
+  `PlanGraph::validate` (version, format/row lane match, and graph closure).
+* Encoding is deterministic for a given graph and crate version: plans are
+  ordered by the graph's `BTreeMap` key order, the string table is assigned
+  in first-appearance traversal order, object member order is preserved
+  explicitly, and binary encoding uses the canonical CBOR profile of the
+  yeptris engine (`moxml::yeptris::cbor`, RFC 8949 canonical map ordering,
+  minimal integer widths).
+* Blobs are not portable across a `wire_version` or `plan_version` change.
+  A version mismatch is always refused with the named version error, so a
+  cached blob must be recompiled rather than interpreted under a new schema.
+* The compact wire serializes the existing serde model of `PlanGraph` and
+  rebuilds the graph through `PlanGraph::from_value`. Fields added to the
+  plan graph are therefore carried by the compact wire without a parallel
+  field-by-field wire model.
+* Compact tagged JSON is available in every build. The binary CBOR wire is
+  compiled whenever the `moxml` dependency is present (`generator` and
+  `runtime`, including the default build); a build without it reports the
+  binary wire as unavailable through `PlanError::InvalidWire` instead of
+  silently producing another format.
+
+== Wire format (wire_version 1)
+
+Both compact encodings carry the same five-element envelope array:
+
+[source,text]
+----
+[ schema, wire_version, plan_version, strings, root ]
+----
+
+* `schema` is the string `lutaml.plan.wire`.
+* `wire_version` is the unsigned integer `1`.
+* `plan_version` is the unsigned integer `PLAN_VERSION` (`1`).
+* `strings` is an array of unique strings in first-appearance order.
+* `root` is the compact tagged value tree of the JSON plan graph.
+
+The compact tagged value tree encodes values as follows.
+
+[cols="1,3",options="header"]
+|===
+|JSON value |Compact encoding
+
+|null
+|`null`
+
+|boolean
+|the boolean
+
+|string
+|an unsigned integer index into `strings`
+
+|number
+|the exact JSON number token as a string (lexical spelling, including
+arbitrary-precision numbers, is preserved)
+
+|array
+|`[0, element, ...]`
+
+|object
+|`[1, key_index, value, ...]` in member order; `key_index` is an index into
+`strings`
+|===
+
+The explicit container tags keep object member order stable through canonical
+CBOR encoding, which would otherwise sort map keys. Decoding resolves string
+references, exact number tokens, duplicate object keys, container tags and
+nesting depth (`MAX_WIRE_VALUE_DEPTH`, 512 levels) in a single pass. Failures
+carry the JSON-pointer style location of the offending value (for example
+`root.plans[2].rows[1].wire`) or the plan id reported by `PlanGraph::from_value`.
+
+The compact tagged JSON encoding (`PlanWireFormat::CompactJson`) is this
+envelope serialized as compact JSON. It starts with the byte `[`, which is
+disjoint from the existing JSON wire's `{`.
+
+The binary encoding (`PlanWireFormat::Binary`) is the fixed eight-byte magic
+prefix `LTPLAN01` (`PLAN_BINARY_MAGIC`) followed by the canonical CBOR
+encoding of the same envelope array. The magic is checked first, so
+misidentified or truncated binary input is diagnosed without invoking the
+CBOR decoder.
+
+== API
+
+=== Wire encoding and loading
+
+`PlanWireFormat` names the encodings (`Json`, `CompactJson`, `Binary`), with
+`as_str`, `parse`, `Display`, `FromStr`, and `is_available`.
+
+[source,rust]
+----
+impl PlanGraph {
+    pub fn to_wire(&self, format: PlanWireFormat) -> Result<Vec<u8>, PlanError>;
+    pub fn from_wire(bytes: &[u8]) -> Result<PlanGraph, PlanError>;
+    pub fn to_compact_json(&self) -> Result<String, PlanError>;
+    pub fn to_compact_json_bytes(&self) -> Result<Vec<u8>, PlanError>;
+    pub fn from_compact_json(input: &str) -> Result<PlanGraph, PlanError>;
+    pub fn from_compact_json_bytes(bytes: &[u8]) -> Result<PlanGraph, PlanError>;
+    pub fn to_binary(&self) -> Result<Vec<u8>, PlanError>;
+    pub fn from_binary(bytes: &[u8]) -> Result<PlanGraph, PlanError>;
+}
+----
+
+`PlanGraph::from_wire` detects the encoding from the bytes: `LTPLAN01`
+selects the binary wire, a JSON array selects the compact tagged JSON
+envelope, and a JSON object selects the existing JSON wire. Host bindings can
+therefore pass registration bytes straight through without branching on the
+wire kind.
+
+`inspect_wire(bytes) -> Result<PlanWireInfo, PlanError>` returns the format,
+schema identifier, `wire_version`, `plan_version`, byte length, string table
+length and sorted plan ids without requiring the caller to keep the decoded
+graph.
+
+=== Precompiled plan blobs
+
+`PlanBlob` owns validated deterministic bytes and can travel across processes.
+
+[source,rust]
+----
+impl PlanBlob {
+    pub fn compile(graph: &PlanGraph) -> Result<PlanBlob, PlanError>;
+    pub fn with_format(graph: &PlanGraph, format: PlanWireFormat)
+        -> Result<PlanBlob, PlanError>;
+    pub fn from_bytes(bytes: impl Into<Vec<u8>>) -> Result<PlanBlob, PlanError>;
+    pub fn decode(&self) -> Result<PlanGraph, PlanError>;
+    pub fn info(&self) -> Result<PlanWireInfo, PlanError>;
+    pub fn format(&self) -> PlanWireFormat;
+    pub fn as_bytes(&self) -> &[u8];
+    pub fn into_bytes(self) -> Vec<u8>;
+    pub fn write_to(&self, path: impl AsRef<Path>) -> Result<(), PlanError>;
+    pub fn read_from(path: impl AsRef<Path>) -> Result<PlanBlob, PlanError>;
+}
+----
+
+`PlanBlob::compile` selects binary CBOR when the native engine is available
+and compact tagged JSON otherwise. `from_bytes` and `read_from` validate the
+bytes through the full decode before returning a blob.
+
+=== Registration cache
+
+`PlanCache` is a thread-safe in-memory cache keyed by a caller-supplied
+registration key (for hosts, typically the model/format/register identity).
+
+[source,rust]
+----
+impl PlanCache {
+    pub fn new() -> PlanCache;
+    pub fn register(&self, key: impl Into<String>, graph: PlanGraph) -> Arc<PlanGraph>;
+    pub fn register_shared(&self, key: impl Into<String>, graph: Arc<PlanGraph>)
+        -> Arc<PlanGraph>;
+    pub fn register_wire(&self, key: impl Into<String>, bytes: &[u8])
+        -> Result<Arc<PlanGraph>, PlanError>;
+    pub fn register_blob(&self, key: impl Into<String>, blob: &PlanBlob)
+        -> Result<Arc<PlanGraph>, PlanError>;
+    pub fn load_file(&self, key: impl Into<String>, path: impl AsRef<Path>)
+        -> Result<Arc<PlanGraph>, PlanError>;
+    pub fn get(&self, key: &str) -> Option<Arc<PlanGraph>>;
+    pub fn remove(&self, key: &str) -> Option<Arc<PlanGraph>>;
+    pub fn clear(&self);
+    pub fn len(&self) -> usize;
+    pub fn is_empty(&self) -> bool;
+    pub fn keys(&self) -> Vec<String>;
+}
+----
+
+A decode failure leaves the cache unchanged. A blob decoded once is shared
+through an `Arc`, so repeated lookups do not decode the wire again.
+
+=== Direct construction
+
+`PlanGraphBuilder`, `PlanBuilder`, `KvRow` associated constructors and
+`with_*` setters, and `XmlRow::of_kind` build typed plan rows directly without
+an intermediate wire text round trip:
+
+[source,rust]
+----
+let mut graph = PlanGraphBuilder::new();
+graph.add(
+    PlanBuilder::new("Node@default", PlanFormat::Json, "Node", Some("default".into()))
+        .scalar("name", "name", BuiltinType::String)
+        .row(KvRow::model("child", "child", "node@default").with_collection(false))
+        .unmapped("rest", ["name", "child"]),
+)?;
+let graph = graph.build()?;
+----
+
+`PlanBuilder::build` refuses rows from the other format lane. The row
+constructors use the same defaults as the serde wire (scalar and model rows
+default to `absent_action: set`, child-map rows to `absent_action: skip` and
+`collection: true`), and the resulting graph is equal to the graph loaded
+from the equivalent JSON wire.
+
+=== Validation diagnostics
+
+`PlanGraph::validate` keeps its first-error contract and error variants.
+`PlanGraph::diagnose() -> Vec<PlanDiagnostic>` is the diagnostic companion: it
+collects every structural error in one pass (unsupported graph or plan
+version, format/row lane mismatch, missing plan references from model rows,
+polymorphic cases and fallthrough, child-map rows and XML rows) with the plan
+id and row index, and emits warnings for an empty model name or a plan with no
+rows. Each diagnostic carries `PlanDiagnosticSeverity`, a stable `code`
+(`graph.unsupported_version`, `plan.unsupported_version`,
+`plan.format_row_mismatch`, `plan.missing_reference`, `plan.empty_model`,
+`plan.empty_rows`), the plan id, optional row index, and a detail string.
+
+=== Error variants
+
+`PlanError` gains two additive variants used by this module:
+
+* `PlanError::UnsupportedWireVersion { found, supported }` for an unsupported
+  compact/binary envelope version.
+* `PlanError::Io { path, detail }` for precompiled blob file I/O failures.
+
+All other wire failures remain `PlanError::InvalidWire` (with the value path
+or plan id in the detail), `PlanError::UnsupportedVersion` (wrong
+`plan_version`), or `PlanError::MissingPlan` (dangling graph references).
+
+== Benchmarks
+
+The benchmark binary compares the JSON wire, the compact tagged JSON
+envelope and the binary CBOR wire on wire size, encode time, decode time,
+peak live allocation during decode, `PlanCache::register_wire` cost, warm
+cache lookup cost and direct builder construction cost:
+
+[source,text]
+----
+cargo run --release --bin plan-wire-bench -- --iterations 9 --warmup 2 --classes 250
+----
+
+The measurements below were taken on 2027-01-02 with `rustc 1.85.0` on an
+Apple M1 Max (arm64) using nine iterations and two warm-up runs. Timings are
+the minimum observation; allocations are measured with the counting
+allocator used by the performance ledger.
+
+=== `bench/fixtures/expressir_plan.json` (11 plans, 25 rows)
+
+[cols="1,1,1,1,1,1",options="header"]
+|===
+|Format |Bytes |Ratio |Encode (µs) |Decode (µs) |Peak live (bytes)
+
+|json
+|5,128
+|1.00x
+|17.88
+|68.08
+|77,717
+
+|compact-json
+|2,578
+|0.50x
+|49.71
+|77.08
+|77,733
+
+|binary
+|1,580
+|0.31x
+|123.63
+|113.33
+|77,733
+|===
+
+`PlanCache::register_wire` took 71.00 µs (JSON), 78.00 µs (compact JSON) and
+115.25 µs (binary); a warm `get` was below 0.01 µs for every format.
+
+=== Compiled `bench/fixtures/portable_expressir_bundle.json` (11 plans, 25 rows)
+
+[cols="1,1,1,1,1,1",options="header"]
+|===
+|Format |Bytes |Ratio |Encode (µs) |Decode (µs) |Peak live (bytes)
+
+|json
+|5,090
+|1.00x
+|18.12
+|69.21
+|77,688
+
+|compact-json
+|2,526
+|0.50x
+|50.83
+|77.83
+|77,704
+
+|binary
+|1,562
+|0.31x
+|126.58
+|115.42
+|77,704
+|===
+
+=== Synthetic multi-class graph (250 classes, 3,750 rows, 4 polymorphic cases per class)
+
+The synthetic graph is generated by `plan-wire-bench` with scalar, model,
+child-map and `when_attribute` rows and a four-case polymorphic map per class,
+matching the row shapes of a multi-hundred-class generated bundle.
+
+[cols="1,1,1,1,1,1",options="header"]
+|===
+|Format |Bytes |Ratio |Encode (µs) |Decode (µs) |Peak live (bytes)
+
+|json
+|566,538
+|1.00x
+|2,705.46
+|10,714.29
+|9,438,310
+
+|compact-json
+|209,297
+|0.37x
+|7,177.79
+|11,452.54
+|9,438,326
+
+|binary
+|98,171
+|0.17x
+|15,855.46
+|16,391.75
+|9,438,326
+|===
+
+`PlanCache::register_wire` took 11,148.33 µs (JSON), 11,634.29 µs (compact
+JSON) and 16,340.17 µs (binary) for the large graph. Direct construction of
+the same graph through `PlanGraphBuilder` and `PlanBuilder` took 830.71 µs
+with a peak of 1,747,730 bytes, avoiding the wire decode entirely.
+
+The results establish the following trade-offs:
+
+* Wire size drops by half for compact tagged JSON on the small graph and by
+  63% on the large graph; binary CBOR drops size by 69% and 83%
+  respectively. Binary is the smallest encoding for persisted or
+  cross-process blobs.
+* Decode time and peak live memory of compact tagged JSON are within 8% of
+  the existing JSON wire, which makes it a drop-in host wire with half the
+  payload.
+* Binary decode currently pays for the CBOR document pass in addition to the
+  plan graph build, so its decode time is roughly 1.5–1.7x the JSON wire on
+  these graphs even though its payload is 5–6x smaller. Peak live memory is
+  identical to the JSON wire because the decoded graph dominates the
+  measurement. Binary is therefore recommended for persisted precompiled
+  blobs and size-constrained transfers, while compact tagged JSON is
+  recommended when registration latency dominates.
+* Direct construction avoids the wire entirely and is about 13x faster than
+  JSON registration on the large graph, with about one fifth of the peak
+  live allocation.
+
+== Tests
+
+* `src/plan/wire.rs` unit tests cover the compact and binary round trips,
+  deterministic bytes, trailing-byte rejection, schema and version pinning
+  for both envelope encodings, malformed JSON/CBOR diagnostics, out-of-range
+  string table references with value paths, exact number token validation,
+  duplicate object keys and trailing envelope elements.
+* `tests/plan_wire.rs` covers the committed expressir fixture and the
+  compiled portable bundle graph across all three wires, a rich graph with
+  every key-value and XML row shape (arbitrary-precision numbers, ordered
+  object defaults, custom hooks, `value_map`, `when_attribute`, polymorphic
+  maps, child maps, unmapped rows, XML namespace forms and plan metadata),
+  builder equivalence with wire-loaded graphs, `PlanBlob` file round trips,
+  `PlanCache` registration and failure isolation, a 250-class polymorphic
+  graph, malformed and version-mismatched wires, `PlanGraph::diagnose`, and
+  the `plan-wire-bench --self-check` command.
