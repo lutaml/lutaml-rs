@@ -3885,7 +3885,8 @@ fn apply_offset_time(
     let mut h = hour;
     let mut mi = min;
     let mut s = sec;
-    if off < 0 {
+    match off.cmp(&0) {
+        std::cmp::Ordering::Less => {
         let mut remaining = -off;
         let (q, r) = (remaining.div_euclid(60), remaining.rem_euclid(60));
         remaining = q;
@@ -3924,7 +3925,8 @@ fn apply_offset_time(
                 }
             }
         }
-    } else if off > 0 {
+        }
+        std::cmp::Ordering::Greater => {
         let mut remaining = off;
         let (q, r) = (remaining.div_euclid(60), remaining.rem_euclid(60));
         remaining = q;
@@ -3961,6 +3963,8 @@ fn apply_offset_time(
                 d = time_month_days(&y, mo).unwrap_or(31);
             }
         }
+        }
+        std::cmp::Ordering::Equal => {}
     }
     (y, mo, d, h, mi, s)
 }
