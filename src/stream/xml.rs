@@ -58,9 +58,7 @@ use crate::executor::xml::{
 };
 use crate::executor::{ExecutionError, Executor, HydratedDocument};
 use crate::plan::{PlanFormat, PlanGraph};
-use crate::xml::engine::{
-    self, EngineSerializeOptions, LeptrisSaxHandler, RawSaxParser,
-};
+use crate::xml::engine::{self, EngineSerializeOptions, LeptrisSaxHandler, RawSaxParser};
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
@@ -102,10 +100,7 @@ impl XmlStreamSpec {
 
     /// Derive the record shape from an XML plan: the plan's root element name
     /// (explicit `root`, else the model name) and its declared root namespace.
-    pub fn from_plan(
-        graph: &PlanGraph,
-        plan_id: impl Into<String>,
-    ) -> Result<Self, StreamError> {
+    pub fn from_plan(graph: &PlanGraph, plan_id: impl Into<String>) -> Result<Self, StreamError> {
         let plan_id = plan_id.into();
         let plan = graph.plan(&plan_id).ok_or_else(|| {
             StreamError::Execution(ExecutionError::UnknownPlan {
@@ -122,7 +117,10 @@ impl XmlStreamSpec {
         }
         Ok(Self {
             record_element: plan.root_element_name(),
-            record_namespace: plan.namespace.as_ref().map(|namespace| namespace.uri.clone()),
+            record_namespace: plan
+                .namespace
+                .as_ref()
+                .map(|namespace| namespace.uri.clone()),
             record_plan: plan_id,
         })
     }
@@ -155,7 +153,7 @@ pub struct XmlWrapperSpec {
 /// declaration, short empty elements and no indentation. The engine serializer
 /// owns escaping, namespace declarations and indentation; nothing is rendered
 /// as XML strings in this crate.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct XmlEmitOptions {
     /// Include the `<?xml ...?>` declaration on each emitted record document.
     pub declaration: bool,
@@ -170,17 +168,6 @@ pub struct XmlEmitOptions {
     pub expand_empty: bool,
 }
 
-impl Default for XmlEmitOptions {
-    fn default() -> Self {
-        Self {
-            declaration: false,
-            encoding: None,
-            indent: None,
-            indent_unit: None,
-            expand_empty: false,
-        }
-    }
-}
 
 impl XmlEmitOptions {
     pub fn with_declaration(mut self, declaration: bool) -> Self {
@@ -553,6 +540,8 @@ impl<'a, D: RecordDelivery> RecordState<'a, D> {
         };
         if self.delivery.counts_on_hydrate() {
             self.run.record_delivered();
+        } else {
+            self.run.record_accepted();
         }
         match self.delivery.deliver(hydrated) {
             Ok(Flow::Continue) => {}
@@ -668,8 +657,8 @@ unsafe fn sax_attributes(attrs: *const *const c_char) -> Vec<(String, String)> {
     pairs
 }
 
-fn store_panic<'a, D: RecordDelivery>(
-    state: &RefCell<RecordState<'a, D>>,
+fn store_panic<D: RecordDelivery>(
+    state: &RefCell<RecordState<'_, D>>,
     payload: Box<dyn Any + Send>,
 ) {
     if let Ok(mut guard) = state.try_borrow_mut() {
@@ -679,14 +668,14 @@ fn store_panic<'a, D: RecordDelivery>(
     }
 }
 
-unsafe extern "C" fn tr_start_element<'a, D: RecordDelivery>(
+unsafe extern "C" fn tr_start_element<D: RecordDelivery>(
     data: *mut c_void,
     name: *const c_char,
     attrs: *const *const c_char,
 ) {
     // SAFETY: `data` is the Rc-backed RefCell pointer registered with the
     // parser, which outlives the parse call.
-    let state = unsafe { &*(data as *const RefCell<RecordState<'a, D>>) };
+    let state = unsafe { &*(data as *const RefCell<RecordState<'_, D>>) };
     let name = unsafe { cstr_to_string(name) };
     let attrs = unsafe { sax_attributes(attrs) };
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -697,11 +686,8 @@ unsafe extern "C" fn tr_start_element<'a, D: RecordDelivery>(
     }
 }
 
-unsafe extern "C" fn tr_end_element<'a, D: RecordDelivery>(
-    data: *mut c_void,
-    name: *const c_char,
-) {
-    let state = unsafe { &*(data as *const RefCell<RecordState<'a, D>>) };
+unsafe extern "C" fn tr_end_element<D: RecordDelivery>(data: *mut c_void, name: *const c_char) {
+    let state = unsafe { &*(data as *const RefCell<RecordState<'_, D>>) };
     let name = unsafe { cstr_to_string(name) };
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         state.borrow_mut().on_end(&name);
@@ -711,7 +697,7 @@ unsafe extern "C" fn tr_end_element<'a, D: RecordDelivery>(
     }
 }
 
-unsafe extern "C" fn tr_characters<'a, D: RecordDelivery>(
+unsafe extern "C" fn tr_characters<D: RecordDelivery>(
     data: *mut c_void,
     text: *const c_char,
     len: usize,
@@ -719,7 +705,7 @@ unsafe extern "C" fn tr_characters<'a, D: RecordDelivery>(
     if text.is_null() || len == 0 {
         return;
     }
-    let state = unsafe { &*(data as *const RefCell<RecordState<'a, D>>) };
+    let state = unsafe { &*(data as *const RefCell<RecordState<'_, D>>) };
     // SAFETY: the engine provides `len` readable bytes for this callback.
     let bytes = unsafe { std::slice::from_raw_parts(text as *const u8, len) };
     let text = String::from_utf8_lossy(bytes).into_owned();
@@ -731,11 +717,8 @@ unsafe extern "C" fn tr_characters<'a, D: RecordDelivery>(
     }
 }
 
-unsafe extern "C" fn tr_cdata<'a, D: RecordDelivery>(
-    data: *mut c_void,
-    text: *const c_char,
-) {
-    let state = unsafe { &*(data as *const RefCell<RecordState<'a, D>>) };
+unsafe extern "C" fn tr_cdata<D: RecordDelivery>(data: *mut c_void, text: *const c_char) {
+    let state = unsafe { &*(data as *const RefCell<RecordState<'_, D>>) };
     let text = unsafe { cstr_to_string(text) };
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         state.borrow_mut().on_text(&text, true);
@@ -745,11 +728,8 @@ unsafe extern "C" fn tr_cdata<'a, D: RecordDelivery>(
     }
 }
 
-unsafe extern "C" fn tr_comment<'a, D: RecordDelivery>(
-    data: *mut c_void,
-    text: *const c_char,
-) {
-    let state = unsafe { &*(data as *const RefCell<RecordState<'a, D>>) };
+unsafe extern "C" fn tr_comment<D: RecordDelivery>(data: *mut c_void, text: *const c_char) {
+    let state = unsafe { &*(data as *const RefCell<RecordState<'_, D>>) };
     let text = unsafe { cstr_to_string(text) };
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         state.borrow_mut().on_comment(&text);
@@ -759,12 +739,12 @@ unsafe extern "C" fn tr_comment<'a, D: RecordDelivery>(
     }
 }
 
-unsafe extern "C" fn tr_pi<'a, D: RecordDelivery>(
+unsafe extern "C" fn tr_pi<D: RecordDelivery>(
     data: *mut c_void,
     target: *const c_char,
     data_text: *const c_char,
 ) {
-    let state = unsafe { &*(data as *const RefCell<RecordState<'a, D>>) };
+    let state = unsafe { &*(data as *const RefCell<RecordState<'_, D>>) };
     let target = unsafe { cstr_to_string(target) };
     let data_text = unsafe { cstr_to_string(data_text) };
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -775,12 +755,12 @@ unsafe extern "C" fn tr_pi<'a, D: RecordDelivery>(
     }
 }
 
-unsafe extern "C" fn tr_start_prefix_mapping<'a, D: RecordDelivery>(
+unsafe extern "C" fn tr_start_prefix_mapping<D: RecordDelivery>(
     data: *mut c_void,
     prefix: *const c_char,
     uri: *const c_char,
 ) {
-    let state = unsafe { &*(data as *const RefCell<RecordState<'a, D>>) };
+    let state = unsafe { &*(data as *const RefCell<RecordState<'_, D>>) };
     let prefix = unsafe { cstr_to_string(prefix) };
     let uri = unsafe { cstr_to_string(uri) };
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -791,13 +771,13 @@ unsafe extern "C" fn tr_start_prefix_mapping<'a, D: RecordDelivery>(
     }
 }
 
-unsafe extern "C" fn tr_error<'a, D: RecordDelivery>(
+unsafe extern "C" fn tr_error<D: RecordDelivery>(
     data: *mut c_void,
     message: *const c_char,
     line: std::os::raw::c_int,
     column: std::os::raw::c_int,
 ) {
-    let state = unsafe { &*(data as *const RefCell<RecordState<'a, D>>) };
+    let state = unsafe { &*(data as *const RefCell<RecordState<'_, D>>) };
     let message = unsafe { cstr_to_string(message) };
     if let Ok(mut guard) = state.try_borrow_mut() {
         guard.sax_error = Some(format!("{message} (line {line}, column {column})"));
@@ -852,12 +832,7 @@ impl<'a, D: RecordDelivery> SaxDriver<'a, D> {
         // `self`, `pointer` is valid for `chunk.len()` bytes, and the engine
         // copies/consumes chunk bytes before returning.
         let status = unsafe {
-            engine::leptris_sax_parser_feed(
-                self.parser,
-                pointer,
-                chunk.len(),
-                i32::from(is_final),
-            )
+            engine::leptris_sax_parser_feed(self.parser, pointer, chunk.len(), i32::from(is_final))
         };
         let mut state = self.state.borrow_mut();
         if let Some(payload) = state.panic.take() {
@@ -934,12 +909,10 @@ where
     let mut driver = SaxDriver::new(Rc::clone(&state))?;
     let mut offset = 0usize;
     loop {
-        if let Err(error) = state.borrow().run.check_control() {
-            return Err(error);
-        }
         if state.borrow().stop {
             break;
         }
+        state.borrow().run.check_control()?;
         let end = (offset + XML_CHUNK_BYTES).min(input.len());
         let is_final = end >= input.len();
         driver.feed(&input[offset..end], is_final)?;
@@ -1026,7 +999,7 @@ impl<R: Read> XmlRecordReader<'_, R> {
     fn pop_queued(&self) -> Option<HydratedDocument> {
         let mut state = self.state.borrow_mut();
         let document = state.delivery.pop_queued()?;
-        state.run.record_delivered();
+        state.run.record_popped();
         Some(document)
     }
 

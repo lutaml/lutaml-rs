@@ -390,7 +390,7 @@ pub static STREAM_FULL_TREE_REQUIRED: RefusalClause = RefusalClause::new(
 );
 pub static STREAM_LANE_UNAVAILABLE: RefusalClause = RefusalClause::new(
     "stream.lane-unavailable",
-    "the format's native streaming lane is not compiled into this build (enable the yaml or leptris feature)",
+    "the format's native streaming lane is not compiled into this build (enable the yaml feature for YAMLS streams; XML streams need a native build with the moxml-backed XML engine)",
 );
 pub static STREAM_XML_UNSUPPORTED_ROOT_CONTENT: RefusalClause = RefusalClause::new(
     "stream.xml.unsupported-root-content",
@@ -398,7 +398,7 @@ pub static STREAM_XML_UNSUPPORTED_ROOT_CONTENT: RefusalClause = RefusalClause::n
 );
 pub static STREAM_XML_WRAPPER_EMIT: RefusalClause = RefusalClause::new(
     "stream.xml.wrapper-emit",
-    "wrapper-framed xml emission requires whole-document assembly; the engine serializer emits one complete tree at a time",
+    "wrapper-framed xml emission requires whole-document assembly; the engine serializer emits one complete tree at a time and has no incremental push writer yet (moxml-rs#129, leptris-rs#215)",
 );
 
 // ---- Library host-only boundaries (#226) ------------------------------------
@@ -1924,11 +1924,13 @@ pub static EXECUTION_CAPABILITIES: &[CapabilityEntry] = &[
             "src/stream/jsonl.rs",
             "src/stream/yamls.rs",
             "src/stream/xml.rs",
+            "src/xml/engine.rs",
             "src/bin/stream-report.rs",
             "tests/streaming.rs",
+            "tests/streaming_memory_xml.rs",
             "docs/streaming.adoc",
         ],
-        scope: "Record-at-a-time plan execution with explicit record/byte/time bounds, cooperative cancellation, pull backpressure and per-record complement preservation: JSONL streams incrementally from any BufRead; YAMLS streams document-at-a-time over the yeptris stream iterator and XML streams repeated record elements over the leptris SAX parser (both slice-based engines buffer the caller's input). Single-document formats and wrapper-framed XML emission refuse with named clauses.",
+        scope: "Record-at-a-time plan execution with explicit record/byte/time bounds, cooperative cancellation, pull backpressure and per-record complement preservation: JSONL streams incrementally from any BufRead; YAMLS streams document-at-a-time over the yeptris stream iterator (slice-based); XML streams repeated record elements incrementally through the libleptris chunk-feed SAX parser from any Read, with pull (RecordStream) and push readers, inherited namespace resolution, text/CDATA/comment/PI preservation and bounded chunk-plus-record memory. Single-document formats and wrapper-framed XML emission refuse with named clauses.",
         aliases: &["streaming", "bounded-streaming", "stream", "record-stream"],
     },
     CapabilityEntry {
@@ -1948,7 +1950,7 @@ pub static EXECUTION_CAPABILITIES: &[CapabilityEntry] = &[
         status: CapabilityStatus::Refused,
         clause: Some(&STREAM_LANE_UNAVAILABLE),
         evidence: &["src/stream/mod.rs", "src/portable/wasm.rs", "tests/streaming.rs"],
-        scope: "Refused by name when the format's streaming lane is not compiled into the build (yaml for YAMLS, leptris for XML); the WASM surface reports the same refusal.",
+        scope: "Refused by name only when the format's streaming lane is not compiled into the build: YAMLS without the yaml feature, and XML on WebAssembly builds (native builds link the moxml-backed XML engine in the default and runtime feature sets, so XML streaming is advertised there). The WASM surface reports the same refusal.",
         aliases: &["lane-unavailable"],
     },
     CapabilityEntry {
@@ -1967,8 +1969,8 @@ pub static EXECUTION_CAPABILITIES: &[CapabilityEntry] = &[
         title: "Wrapper-framed XML stream emission",
         status: CapabilityStatus::Refused,
         clause: Some(&STREAM_XML_WRAPPER_EMIT),
-        evidence: &["src/stream/xml.rs", "tests/streaming.rs", "docs/streaming.adoc"],
-        scope: "Refused by name: the leptris serializer emits one complete document tree at a time, so a wrapper root spanning all records requires whole-document assembly. Records emit as standalone XML documents or through the batch lane.",
+        evidence: &["src/stream/xml.rs", "src/xml/engine.rs", "tests/streaming.rs", "docs/streaming.adoc"],
+        scope: "Refused by name: the engine serializer emits one complete document tree at a time and has no incremental push writer yet (moxml-rs#129, leptris-rs#215), so a wrapper root spanning all records requires whole-document assembly. Records emit as standalone XML documents (with declaration/indent/empty-form options) or through the batch lane.",
         aliases: &["wrapper-emit"],
     },
 ];

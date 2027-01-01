@@ -38,12 +38,15 @@ dependencies require a newer compiler than the 1.85 baseline.
 record/byte/time bounds, cooperative cancellation, pull backpressure and
 per-record complement preservation: JSONL streams incrementally from any
 `BufRead`; YAMLS streams document-at-a-time over the yeptris stream iterator
-(feature `yaml`); XML streams repeated record elements over the leptris SAX
-parser (feature `leptris`). Single-document formats and wrapper-framed XML
-emission refuse with named clauses (`stream.full-tree-required`,
+(feature `yaml`); XML streams repeated record elements incrementally through
+the libleptris chunk-feed SAX parser from any `Read` (native builds link the
+engine through `moxml`, so no `leptris` feature is required for streaming).
+Single-document formats, wrapper-framed XML emission (no incremental push
+writer in the engine yet; moxml-rs#129, leptris-rs#215) and uncompiled lanes
+refuse with named clauses (`stream.full-tree-required`,
 `stream.lane-unavailable`, `stream.xml.unsupported-root-content`,
 `stream.xml.wrapper-emit`). The WASM surface exposes JSONL/YAMLS streaming and
-the same refusals. See
+the same refusals (WebAssembly builds do not link the XML engine). See
 https://github.com/lutaml/lutaml-rs/blob/main/docs/streaming.adoc[`docs/streaming.adoc`]
 for the supported shapes, engine envelope, bounds semantics and the
 `cargo run --release --bin stream-report` benchmark/report command.

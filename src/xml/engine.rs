@@ -94,7 +94,7 @@ extern "C" {
 /// The defaults reproduce the batch plan lane's compact bytes (no XML
 /// declaration, short empty elements, no indentation), which keeps streaming
 /// record emission byte-identical to batch emission.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct EngineSerializeOptions {
     /// `0` = compact, `> 0` = pretty-print with N spaces per level.
     pub indent: i32,
@@ -106,18 +106,6 @@ pub(crate) struct EngineSerializeOptions {
     pub indent_unit: Option<String>,
     /// Emit `<a></a>` instead of `<a/>` for empty elements.
     pub expand_empty: bool,
-}
-
-impl Default for EngineSerializeOptions {
-    fn default() -> Self {
-        Self {
-            indent: 0,
-            xml_declaration: false,
-            encoding: None,
-            indent_unit: None,
-            expand_empty: false,
-        }
-    }
 }
 
 fn cstring(text: &str) -> Result<CString, ExecutionError> {
@@ -135,10 +123,7 @@ impl Drop for DocumentGuard {
     }
 }
 
-fn append_child(
-    parent: *mut RawElement,
-    child: *mut c_void,
-) -> Result<(), ExecutionError> {
+fn append_child(parent: *mut RawElement, child: *mut c_void) -> Result<(), ExecutionError> {
     let status = unsafe {
         leptris_element_add_child_addr_installed(
             parent as usize,
@@ -270,13 +255,9 @@ pub(crate) fn serialize_document_with(
     };
     let encoding_ptr = match &encoding {
         Some(text) => text.as_ptr(),
-        None => b"UTF-8\0".as_ptr() as *const c_char,
+        None => c"UTF-8".as_ptr(),
     };
-    let indent_unit = options
-        .indent_unit
-        .as_deref()
-        .map(cstring)
-        .transpose()?;
+    let indent_unit = options.indent_unit.as_deref().map(cstring).transpose()?;
     let raw_options = SerializeOptions {
         indent: options.indent,
         xml_declaration: c_int::from(options.xml_declaration),
@@ -337,27 +318,16 @@ pub(crate) struct LeptrisSaxHandler {
             attrs: *const *const c_char,
         ),
     >,
-    pub end_element:
-        Option<unsafe extern "C" fn(user_data: *mut c_void, name: *const c_char)>,
-    pub characters: Option<
-        unsafe extern "C" fn(user_data: *mut c_void, text: *const c_char, len: usize),
-    >,
-    pub comment:
-        Option<unsafe extern "C" fn(user_data: *mut c_void, comment: *const c_char)>,
+    pub end_element: Option<unsafe extern "C" fn(user_data: *mut c_void, name: *const c_char)>,
+    pub characters:
+        Option<unsafe extern "C" fn(user_data: *mut c_void, text: *const c_char, len: usize)>,
+    pub comment: Option<unsafe extern "C" fn(user_data: *mut c_void, comment: *const c_char)>,
     pub cdata: Option<unsafe extern "C" fn(user_data: *mut c_void, cdata: *const c_char)>,
     pub processing_instruction: Option<
-        unsafe extern "C" fn(
-            user_data: *mut c_void,
-            target: *const c_char,
-            data: *const c_char,
-        ),
+        unsafe extern "C" fn(user_data: *mut c_void, target: *const c_char, data: *const c_char),
     >,
     pub start_prefix_mapping: Option<
-        unsafe extern "C" fn(
-            user_data: *mut c_void,
-            prefix: *const c_char,
-            uri: *const c_char,
-        ),
+        unsafe extern "C" fn(user_data: *mut c_void, prefix: *const c_char, uri: *const c_char),
     >,
     pub end_prefix_mapping:
         Option<unsafe extern "C" fn(user_data: *mut c_void, prefix: *const c_char)>,

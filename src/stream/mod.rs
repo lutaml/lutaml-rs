@@ -109,8 +109,9 @@ pub struct StreamOptions {
     /// Maximum records delivered or written in one run. Encountering one more
     /// record fails with [`StreamError::RecordLimit`].
     pub max_records: Option<usize>,
-    /// Maximum cumulative input bytes: bytes read from the JSONL reader, or
-    /// the supplied input slice length for YAMLS and XML.
+    /// Maximum cumulative input bytes: bytes read from a JSONL or XML record
+    /// reader (enforced as chunks arrive), or the supplied input slice length
+    /// for YAMLS and the slice-based XML push path.
     pub max_total_bytes: Option<usize>,
     /// Wall-clock bound checked between records.
     pub max_duration: Option<Duration>,
@@ -651,6 +652,11 @@ pub(crate) struct RunState {
     options: StreamOptions,
     started: Instant,
     stats: StreamStats,
+    /// Records accepted for delivery so far. Pull readers count a record when
+    /// it is hydrated into their bounded queue, so `max_records` bounds the
+    /// producer even when several records complete within one input chunk;
+    /// `stats.records` still counts records handed to the consumer.
+    accepted_records: usize,
 }
 
 impl RunState {
@@ -659,6 +665,7 @@ impl RunState {
             options,
             started: Instant::now(),
             stats: StreamStats::default(),
+            accepted_records: 0,
         }
     }
 
@@ -677,6 +684,18 @@ impl RunState {
     }
 
     pub(crate) fn record_delivered(&mut self) {
+        self.accepted_records += 1;
+        self.stats.records += 1;
+    }
+
+    /// Count a record hydrated into a pull reader's queue (`stats.records` is
+    /// incremented when the consumer pulls it).
+    pub(crate) fn record_accepted(&mut self) {
+        self.accepted_records += 1;
+    }
+
+    /// Count a queued record handed to the pull consumer.
+    pub(crate) fn record_popped(&mut self) {
         self.stats.records += 1;
     }
 
@@ -704,7 +723,7 @@ impl RunState {
     pub(crate) fn check_record_start(&self) -> Result<(), StreamError> {
         self.check_control()?;
         if let Some(limit) = self.options.max_records {
-            if self.stats.records >= limit {
+            if self.accepted_records >= limit {
                 return Err(StreamError::RecordLimit { limit });
             }
         }
