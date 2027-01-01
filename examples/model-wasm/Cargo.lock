@@ -293,14 +293,21 @@ dependencies = [
 
 [[package]]
 name = "leptris"
-version = "1.10.22"
+version = "1.10.41"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d68148042fe236d8f5d10e11ac188fe2a3c5d0d0014215e54fc4b4d92e433301"
+checksum = "1efb4e09ad8a65f5c1e6585e3733cb3068744f7a1688ce7dcfb1e2ddd21b2ec6"
 dependencies = [
  "cc",
  "js-sys",
+ "leptris-descriptor",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "leptris-descriptor"
+version = "1.9.381"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "884b873390fd3b5b0751a749c38a2f53f5a6b9a569a33e1ef691347f2b6150e8"
 
 [[package]]
 name = "libc"
@@ -324,6 +331,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 name = "lutaml-rs"
 version = "0.1.11"
 dependencies = [
+ "leptris",
  "moxml",
  "num-bigint",
  "num-rational",
