@@ -623,7 +623,7 @@ fn compile_xml_rules(
                 plan: base_plan,
                 collection,
                 cdata: rule.cdata,
-                discriminator: rule.discriminator.clone(),
+                discriminator: rule.discriminator.clone().map(Box::new),
                 when_attribute: boxed_when_attribute(rule.when_attribute()),
                 unmatched: rule.unmatched,
                 ..XmlRow::default()

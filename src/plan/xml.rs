@@ -443,7 +443,7 @@ pub struct XmlRow {
     /// instance and the wire tag => child plan case map). Only populated on
     /// `Polymorphic` rows compiled from a rule `discriminator`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub discriminator: Option<Discriminator>,
+    pub discriminator: Option<Box<Discriminator>>,
     /// Discriminator pairs of a `when_attribute` partition row (wire sibling
     /// attribute name => expected value). Absent on ordinary rows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
