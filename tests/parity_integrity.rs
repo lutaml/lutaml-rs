@@ -143,6 +143,26 @@ fn passing_rows_record_verifiable_promotion_evidence() {
     for case in choices["cases"].as_array().unwrap() {
         corpus.insert(format!("model-choices/{}", case["id"].as_str().unwrap()));
     }
+    for (package, path) in [
+        (
+            "builtin-scalars",
+            "tests/fixtures/builtin_scalars_corpus.json",
+        ),
+        (
+            "builtin-parity",
+            "tests/fixtures/builtin_parity_corpus.json",
+        ),
+        (
+            "temporal-scalars",
+            "tests/fixtures/temporal_scalars_corpus.json",
+        ),
+    ] {
+        let fixture: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(root.join(path)).unwrap()).unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            corpus.insert(format!("{package}/{}", case["id"].as_str().unwrap()));
+        }
+    }
     for id in [
         "collection-sorting/descending-id",
         "polymorphic-kennel/tagged",

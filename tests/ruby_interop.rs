@@ -54,6 +54,11 @@ fn rust_reads_ruby_portable_output() {
     )
     .unwrap();
     std::fs::write(
+        dir.join("src/values/temporal_codec.rs.txt"),
+        include_str!("../src/values/temporal_codec.rs.txt"),
+    )
+    .unwrap();
+    std::fs::write(
         dir.join("src/values/facets.rs"),
         include_str!("../src/values/facets.rs"),
     )

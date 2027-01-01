@@ -856,6 +856,20 @@ fn replay_corpus() {
     {
         assert_eq!(row["status"], "passing", "builtin parity regression: {row}");
     }
+    for row in report["cases"].as_array().unwrap().iter().filter(|row| {
+        row["package"] == "temporal-scalars"
+            && match row["format"].as_str() {
+                Some("json" | "xml" | "lml") => true,
+                Some("toml") => cfg!(feature = "toml"),
+                Some("yaml") => cfg!(feature = "yaml"),
+                _ => false,
+            }
+    }) {
+        assert_eq!(
+            row["status"], "passing",
+            "temporal parity regression: {row}"
+        );
+    }
     #[cfg(feature = "yaml")]
     for id in [
         "parity/vase-yamls",

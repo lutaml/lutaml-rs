@@ -827,6 +827,18 @@ fn yaml_plain_allowed(s: &str) -> bool {
     if s == "y" || s == "Y" || s == "n" || s == "N" {
         return false;
     }
+    // Psych quotes strings that begin like an invalid octal integer
+    // (\A0[0-7]*[89]) even when the resolver would return a string.
+    let bytes = s.as_bytes();
+    if bytes[0] == b'0' {
+        let mut index = 1;
+        while bytes.get(index).is_some_and(|b| (b'0'..=b'7').contains(b)) {
+            index += 1;
+        }
+        if matches!(bytes.get(index), Some(b'8' | b'9')) {
+            return false;
+        }
+    }
     let chars: Vec<char> = s.chars().collect();
     let first = chars[0];
     if !(first.is_alphanumeric() || first == '_') {

@@ -58,5 +58,24 @@ pub(super) fn packages(inventory: &Value) -> Vec<Package> {
             "cases": parity_cases
         }),
     };
-    vec![scalar_package, parity_package]
+    let temporal: Value =
+        serde_json::from_str(include_str!("../fixtures/temporal_scalars_corpus.json")).unwrap();
+    let temporal_cases = temporal["cases"].as_array().unwrap().clone();
+    for case in &temporal_cases {
+        for id in case["feature_ids"].as_array().unwrap() {
+            assert!(
+                known.contains(id.as_str().unwrap()),
+                "unknown temporal parity feature ID {id}"
+            );
+        }
+    }
+    let temporal_package = Package {
+        name: "temporal-scalars".into(),
+        schema: temporal["bundle"].clone(),
+        index: json!({
+            "source_revision": temporal["source_revision"],
+            "cases": temporal_cases
+        }),
+    };
+    vec![scalar_package, parity_package, temporal_package]
 }

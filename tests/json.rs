@@ -587,6 +587,11 @@ fn emitted_consumer_compiles_and_executes_json_behavior() {
     )
     .unwrap();
     std::fs::write(
+        dir.join("src/values/temporal_codec.rs.txt"),
+        include_str!("../src/values/temporal_codec.rs.txt"),
+    )
+    .unwrap();
+    std::fs::write(
         dir.join("src/values/facets.rs"),
         include_str!("../src/values/facets.rs"),
     )
@@ -688,6 +693,11 @@ fn run_consumer(
     std::fs::write(
         dir.join("src/values/lexical.rs"),
         include_str!("../src/values/lexical.rs"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/values/temporal_codec.rs.txt"),
+        include_str!("../src/values/temporal_codec.rs.txt"),
     )
     .unwrap();
     std::fs::write(
@@ -825,6 +835,7 @@ fn every_capitalized_name_in_emitted_code_is_reserved_or_known_to_be_scoped() {
         "Object",
         "NEUTRAL_NUMBERS",
         "RUBY_JSON_FORMAT",
+        "RUBY_JSON_TEXT",
         // `impl Drop for ProvenanceWire`: a prelude trait, never declared.
         "Drop",
         // The empty-model mark declared next to `AppliedDefaults` in the model runtime.

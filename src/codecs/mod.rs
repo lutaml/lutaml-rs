@@ -544,6 +544,38 @@ fn transformed(
                     writeln!(out,"if ruby {{ v=match &v {{ Value::String(text) => match lutaml_rs::values::facets::ruby_symbol_name(text) {{ Some(name)=>Value::String(name), None=>Value::Null }}, other => {{ let text=lutaml_rs::values::facets::ruby_to_s(other); match lutaml_rs::values::facets::ruby_symbol_name(&text) {{ Some(name)=>Value::String(name), None=>Value::Null }} }} }}; }}").unwrap();
                 }
             }
+            BuiltinType::Date
+            | BuiltinType::DateWithTimezone
+            | BuiltinType::DateTime
+            | BuiltinType::DateTimeWithTimezone
+            | BuiltinType::Time
+            | BuiltinType::TimeWithoutDate => {
+                if !encode {
+                    let variant = match &base {
+                        BuiltinType::Date => "Date",
+                        BuiltinType::DateWithTimezone => "DateWithTimezone",
+                        BuiltinType::DateTime => "DateTime",
+                        BuiltinType::DateTimeWithTimezone => "DateTimeWithTimezone",
+                        BuiltinType::Time => "Time",
+                        _ => "TimeWithoutDate",
+                    };
+                    let integer_time = if variant == "Time" {
+                        "if let Value::Number(number) = &v { let text = number.to_string(); if !text.contains('.') && !text.contains('e') && !text.contains('E') { return Err(failure(ErrorReason::InvalidDocument, {qi}, {qn}, \"/input\", \"host-date-dependent: Ruby Time.cast(Integer) fills the host date; not portable\")); } }"
+                            .replace("{qi}", &qi)
+                            .replace("{qn}", &qn)
+                    } else {
+                        String::new()
+                    };
+                    writeln!(out,"if ruby && !v.is_null() {{ {integer_time} let __lml_was_string = matches!(&v, Value::String(_)); let __lml_text = match &v {{ Value::String(text) => text.clone(), other => lutaml_rs::values::facets::ruby_to_s(other) }}; match lutaml_rs::values::lexical::ruby_temporal_cast(&lutaml_rs::contracts::BuiltinType::{variant}, &__lml_text) {{ Some(lutaml_rs::values::lexical::RubyCast::Text(canonical)) => {{ if !__lml_was_string {{ v = Value::String(canonical); }} }}, Some(lutaml_rs::values::lexical::RubyCast::Nil) => v = Value::Null, Some(lutaml_rs::values::lexical::RubyCast::HostDependent(detail)) => return Err(failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/input\", detail)), None => {{}} }} }}").unwrap();
+                } else if !matches!(
+                    a.value_type,
+                    TypeRef::Builtin {
+                        name: BuiltinType::String
+                    }
+                ) {
+                    writeln!(out,"if ruby && RUBY_JSON_TEXT && !v.is_null() {{ if let Value::String(text)=&v {{ if let Ok(parsed)=serde_json::from_str::<Value>(text) {{ v=parsed; }} }} }}").unwrap();
+                }
+            }
             other if is_text_coercible(other) => {
                 if !encode {
                     writeln!(out,"if ruby && !v.is_null() && !v.is_string() {{ v=Value::String(lutaml_rs::values::facets::ruby_to_s(&v)); }}").unwrap();
@@ -557,7 +589,7 @@ fn transformed(
                     // wrapped Value subclass as JSON data when it is valid
                     // JSON (lutaml#1394); the plain builtin string takes the
                     // native fast path and stays text.
-                    writeln!(out,"if ruby && !v.is_null() {{ if let Value::String(text)=&v {{ if let Ok(parsed)=serde_json::from_str::<Value>(text) {{ v=parsed; }} }} }}").unwrap();
+                    writeln!(out,"if ruby && RUBY_JSON_TEXT && !v.is_null() {{ if let Value::String(text)=&v {{ if let Ok(parsed)=serde_json::from_str::<Value>(text) {{ v=parsed; }} }} }}").unwrap();
                 }
             }
             _ => {}
@@ -811,6 +843,7 @@ impl RustJsonEmitter {
         });
         writeln!(out, "const NEUTRAL_NUMBERS: bool = {has_hash};").unwrap();
         writeln!(out, "const RUBY_JSON_FORMAT: bool = {};", !(toml || yaml)).unwrap();
+        writeln!(out, "const RUBY_JSON_TEXT: bool = {};", !(toml || yaml)).unwrap();
         // Role prefixes (read_, write_, decode_, hydrate_, unkey_, encode_, key_)
         // never prefix one another, so model names cannot alias across roles;
         // this check proves it for the emitted set instead of assuming it.
@@ -2026,7 +2059,32 @@ pub(crate) fn generate_toml_codecs(
         if bundle.models[&id].mappings.toml.is_none() {
             continue;
         }
+        let mut projections = String::new();
+        for attribute in &bundle.models[&id].attributes {
+            let helper = match &attribute.value_type {
+                TypeRef::Builtin {
+                    name: BuiltinType::Time,
+                } => "ruby_time_toml_text",
+                TypeRef::Builtin {
+                    name: BuiltinType::TimeWithoutDate,
+                } => "ruby_time_without_date_toml_text",
+                _ => continue,
+            };
+            let key = q(&attribute.name);
+            writeln!(
+                projections,
+                "            if let Some(serde_json::Value::String(text)) = map.get_mut({key}) {{ if let Some(projected) = lutaml_rs::values::lexical::{helper}(text) {{ *text = projected; }} }}"
+            )
+            .unwrap();
+        }
         let id = q(&id);
+        let projection = if projections.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "let projected = serde_json::from_str::<serde_json::Value>(&wire).ok().and_then(|value| {{\n        let serde_json::Value::Object(mut map) = value else {{ return None; }};\n{projections}        serde_json::to_string(&serde_json::Value::Object(map)).ok()\n    }});\n    let wire = projected.unwrap_or(wire);"
+            )
+        };
         writeln!(
             source,
             r#"
@@ -2038,6 +2096,7 @@ pub fn read_{name}_toml(input: &str) -> ContractResult<{name}> {{
 #[allow(non_snake_case)]
 pub fn write_{name}_toml(model: &{name}) -> ContractResult<String> {{
     let wire = mapping::write_{name}_json_ruby(model).map_err(toml::toml_error)?;
+    {projection}
     toml::dump(&wire, {id})
 }}
 "#
