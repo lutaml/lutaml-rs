@@ -256,10 +256,10 @@ fn advance_emit_frame(
     frame: &mut EmitFrame<'_, '_>,
 ) -> Result<EmitStep, ExecutionError> {
     loop {
-        let plan_id = frame.document.node(frame.node_id).plan_id.clone();
         let completed_partition = if let Some(partition) = frame.partition_pending.as_mut() {
             let rows = frame.rows;
             if partition.keyed {
+                let plan_id = frame.document.node(frame.node_id).plan_id.clone();
                 while partition.cursor < partition.steps.len() {
                     let step_rule = partition.steps[partition.cursor].rule;
                     if partition.current_rule != Some(step_rule) {
