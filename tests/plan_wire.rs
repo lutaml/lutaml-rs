@@ -144,6 +144,7 @@ fn rich_graph() -> PlanGraph {
                 "verbose".to_owned(),
             )]))),
             unmatched: UnmatchedPolicy::Raise,
+            discriminator: None,
         },
         XmlRow {
             kind: XmlRowKind::Attribute,
