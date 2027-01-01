@@ -8,8 +8,10 @@
 //! recover the clause from a [`ContractError`] with
 //! [`ContractError::refusal_clause`] instead of parsing free-form prose.
 //!
-//! `docs/parity/model-formats.adoc` renders the same matrices for reviewers;
-//! `docs/parity/inventory.yaml` remains the separate reviewed inventory.
+//! `docs/parity/model-formats.adoc` renders the model/format/execution
+//! matrices and `docs/parity/libraries.adoc` renders the library matrix for
+//! reviewers; `docs/parity/inventory.yaml` remains the separate reviewed
+//! inventory.
 
 use crate::contracts::{ContractError, ErrorReason};
 use crate::plan::PlanFormat;
@@ -59,6 +61,9 @@ pub enum CapabilityArea {
     Model,
     Format,
     Execution,
+    /// Non-format library surfaces (path, store, vformat/vcard/vobject DSL
+    /// boundaries and Liquid drops).
+    Library,
 }
 
 impl CapabilityArea {
@@ -67,6 +72,7 @@ impl CapabilityArea {
             Self::Model => "model",
             Self::Format => "format",
             Self::Execution => "execution",
+            Self::Library => "library",
         }
     }
 }
@@ -311,6 +317,69 @@ pub static STREAM_XML_WRAPPER_EMIT: RefusalClause = RefusalClause::new(
     "wrapper-framed xml emission requires whole-document assembly; the engine serializer emits one complete tree at a time",
 );
 
+// ---- Library host-only boundaries (#226) ------------------------------------
+
+pub static LIQUID_TEMPLATE: RefusalClause = RefusalClause::new(
+    "liquid.template",
+    "Liquid template rendering requires a host Liquid engine; the portable subset projects drop values and renders through a LiquidTemplateRenderer callback",
+);
+pub static LIQUID_CUSTOM_DROP: RefusalClause = RefusalClause::new(
+    "liquid.custom-drop",
+    "custom Liquid drop classes (liquid_class) are Ruby host classes; declare portable drop mappings instead",
+);
+pub static LIQUID_INDEXED_ACCESS: RefusalClause = RefusalClause::new(
+    "liquid.indexed-access",
+    "Liquid::IndexedAccess delegates bracket lookup to a Ruby-defined [] method; declare a portable indexed-access binding or supply the host callback",
+);
+pub static PATH_MODEL_EXTENSION: RefusalClause = RefusalClause::new(
+    "path.model-extension",
+    "Lutaml::Path::ModelExtensions#at mutates live Lutaml::Serializable Ruby instances; the portable Lens/View operates on neutral Value documents",
+);
+pub static FORMAT_VFORMAT_MAPPING_DSL: RefusalClause = RefusalClause::new(
+    "vformat.mapping-dsl",
+    "the vformat do mapping DSL, Transform and Adapter are Ruby model declarations; portable codecs read and write the content-line document graph",
+);
+pub static FORMAT_VOBJECT_MAPPING_DSL: RefusalClause = RefusalClause::new(
+    "vobject.mapping-dsl",
+    "the vobject do mapping DSL compiler and Transform are Ruby model declarations; portable codecs read and write the component tree",
+);
+pub static FORMAT_VCARD_HOST_CLASSES: RefusalClause = RefusalClause::new(
+    "vcard.host-classes",
+    "Ruby Lutaml::Vcard model classes are host-side model definitions; the portable typed Card/Property/Name/Organization/Address models cover the shipped mappings",
+);
+pub static STORE_ADAPTER_FILESYSTEM: RefusalClause = RefusalClause::new(
+    "store.adapter.filesystem",
+    "the filesystem adapter uses host flock/locking and percent-encoded host paths",
+);
+pub static STORE_ADAPTER_SQLITE: RefusalClause = RefusalClause::new(
+    "store.adapter.sqlite",
+    "the SQLite adapter binds the host sqlite3 driver",
+);
+pub static STORE_DATABASE_STORE: RefusalClause = RefusalClause::new(
+    "store.database_store",
+    "DatabaseStore materializes Ruby Serializable classes and polymorphic constants",
+);
+pub static STORE_PACKAGE_STORE: RefusalClause = RefusalClause::new(
+    "store.package_store",
+    "PackageStore and package transports use rubyzip and archive host IO",
+);
+pub static STORE_HTTP_CACHE: RefusalClause = RefusalClause::new(
+    "store.http_cache",
+    "HttpCache is an HTTP client integration around the Ruby Net/HTTP stack",
+);
+pub static STORE_SOURCE_REPOSITORY: RefusalClause = RefusalClause::new(
+    "store.source.repository",
+    "Source, Repository and Mirror read host HTTP, directory and zip transports",
+);
+pub static STORE_FORMAT_SERIALIZERS: RefusalClause = RefusalClause::new(
+    "store.format_serializers",
+    "format serializers dispatch over Ruby Marshal/YAML/XML model adapters",
+);
+pub static STORE_COMPRESSION: RefusalClause = RefusalClause::new(
+    "store.compression",
+    "compression binds host zlib/gzip stream helpers",
+);
+
 /// Every named clause in the catalogue, for enumeration and tests.
 pub static REFUSAL_CLAUSES: &[&RefusalClause] = &[
     &MODEL_EXECUTABLE_DEFAULT,
@@ -338,6 +407,21 @@ pub static REFUSAL_CLAUSES: &[&RefusalClause] = &[
     &STREAM_LANE_UNAVAILABLE,
     &STREAM_XML_UNSUPPORTED_ROOT_CONTENT,
     &STREAM_XML_WRAPPER_EMIT,
+    &LIQUID_TEMPLATE,
+    &LIQUID_CUSTOM_DROP,
+    &LIQUID_INDEXED_ACCESS,
+    &PATH_MODEL_EXTENSION,
+    &FORMAT_VFORMAT_MAPPING_DSL,
+    &FORMAT_VOBJECT_MAPPING_DSL,
+    &FORMAT_VCARD_HOST_CLASSES,
+    &STORE_ADAPTER_FILESYSTEM,
+    &STORE_ADAPTER_SQLITE,
+    &STORE_DATABASE_STORE,
+    &STORE_PACKAGE_STORE,
+    &STORE_HTTP_CACHE,
+    &STORE_SOURCE_REPOSITORY,
+    &STORE_FORMAT_SERIALIZERS,
+    &STORE_COMPRESSION,
 ];
 
 // ---- Model and validation capability matrix ---------------------------------
@@ -786,9 +870,12 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
             "src/lml/validate/mod.rs",
             "src/portable/liquid.rs",
             "tests/liquid_drop.rs",
+            "tests/liquid_parity.rs",
+            "tests/fixtures/liquid_parity/cases.json",
             "tests/model_semantics_parity.rs",
+            "docs/parity/libraries.adoc",
         ],
-        scope: "Portable subset (#138): declared attributes project into drop values, nested models and collections liquefy recursively, declarative attribute-only drop mappings add keys, and bracket fetch returns the exposed value or nil. Ruby custom drop classes, liquid_class, mappings to arbitrary Ruby methods, Liquid::IndexedAccess and Liquid template rendering are Ruby host-only; liquid declarations refuse with clause model.liquid.",
+        scope: "Portable subset (#138, #226): declared attributes project into drop values, nested models and collections liquefy recursively, declarative attribute-only drop mappings add keys, bracket fetch returns the exposed value or nil, declarative indexed-access bindings resolve integer/string keys, and host template/indexed-access callbacks dispatch through LiquidTemplateRenderer/LiquidIndexAccess. Ruby custom drop classes (liquid.custom-drop), mappings to arbitrary Ruby methods, Liquid::IndexedAccess user-defined [] (liquid.indexed-access) and Liquid template rendering without a renderer (liquid.template) are Ruby host boundaries; liquid declarations refuse with clause model.liquid.",
         aliases: &[
             "liquid",
             "liquid-drops",
@@ -1220,7 +1307,7 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
             "tests/content_lines_parity.rs",
             "tests/fixtures/content_lines_parity/cases.json",
         ],
-        scope: "Portable vObject content-line tokenizer/serializer and VFormat codec (RFC 6868 parameters, text/list escaping, structured fields, 75-octet folding, source-byte preservation) with Ruby-matched fixtures. The Ruby `vformat do` mapping DSL registers lml_export: false, so generic model mapping declarations are host-side; typed vCard models cover the shipped mappings.",
+        scope: "Portable vObject content-line tokenizer/serializer and VFormat codec (RFC 6868 parameters, text/list escaping, structured fields, 75-octet folding, source-byte preservation, standalone properties and edit invalidation) with Ruby-generated fixtures, including golden vObject byte round trips. The Ruby `vformat do` mapping DSL, Transform and Adapter register lml_export: false and stay host-side (clause vformat.mapping-dsl); typed vCard models cover the shipped mappings.",
         aliases: &["vformat", "v-format"],
     },
     CapabilityEntry {
@@ -1326,7 +1413,7 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
             "tests/content_lines_parity.rs",
             "tests/fixtures/content_lines_parity/cases.json",
         ],
-        scope: "Portable vCard 3.0/4.0 models (Card, Property, Name, Organization, Address) with from_vobject/to_vobject over the vObject codec, structured fields, parameter preservation, scalar metadata and Ruby-verified fixtures. Ruby vCard classes and the vobject DSL mapping registration are host-side model definitions.",
+        scope: "Portable vCard 3.0/4.0 models (Card, Property, Name, Organization, Address) with from_vobject/to_vobject over the vObject codec, structured fields, parameter preservation, scalar metadata, multiple cards and Ruby-verified golden fixtures including the vCard spec cases. Ruby vCard classes and the vobject DSL mapping registration are host-side model definitions (clause vcard.host-classes).",
         aliases: &["vcard"],
     },
     CapabilityEntry {
@@ -1340,7 +1427,7 @@ pub static FORMAT_CAPABILITIES: &[CapabilityEntry] = &[
             "tests/content_lines_parity.rs",
             "tests/fixtures/content_lines_parity/cases.json",
         ],
-        scope: "Portable vObject parser/serializer (line unfolding, grouped properties, quoted parameters, nested components in document order, 75-octet folding, escape-preserving text values and Ruby-matching error messages) with Ruby-matched fixtures. The Ruby vobject DSL mapping compiler is host-side; the shipped vCard mappings are implemented as typed models.",
+        scope: "Portable vObject parser/serializer (line unfolding, grouped properties, quoted parameters, nested components in document order, 75-octet folding, escape-preserving text values and Ruby-matching error messages) with Ruby-generated fixtures and golden byte round trips. The Ruby vobject DSL mapping compiler is host-side (clause vobject.mapping-dsl); the shipped vCard mappings are implemented as typed models.",
         aliases: &["vobject"],
     },
 ];
@@ -1456,6 +1543,324 @@ pub static EXECUTION_CAPABILITIES: &[CapabilityEntry] = &[
     },
 ];
 
+/// Library feature entries for path, store, content-line models and Liquid
+/// boundaries (issue #226). Supported rows carry the portable implementation
+/// and its evidence; `ruby-host-only` rows carry the stable clause that names
+/// the host boundary.
+pub static LIBRARY_CAPABILITIES: &[CapabilityEntry] = &[
+    CapabilityEntry {
+        id: "path.expression",
+        area: CapabilityArea::Library,
+        title: "Path expression grammar and resolution",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/graph/query.rs",
+            "tests/edit_path_patch.rs",
+            "tests/graph_bindings.rs",
+        ],
+        scope: "Lutaml::Path parser, condition AST and evaluator, globs, charsets, brace alternation, deep wildcards and neutral/instance-graph resolution.",
+        aliases: &["path-expression", "path-query"],
+    },
+    CapabilityEntry {
+        id: "path.lens",
+        area: CapabilityArea::Library,
+        title: "Path Lens and View over neutral values",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/graph/lens.rs",
+            "tests/neutral_path_lens.rs",
+            "tests/fixtures/path_lens_parity/cases.json",
+        ],
+        scope: "Ruby Lutaml::Path::Lens/View get/put/delete/insert/append/merge and subviews with concrete missing-final-key and array-append targets, dynamic single-address matching and Ruby-matched error kinds over neutral Value objects/arrays; Ruby-generated fixture replay.",
+        aliases: &["path-lens", "path-view"],
+    },
+    CapabilityEntry {
+        id: "path.patch",
+        area: CapabilityArea::Library,
+        title: "Path Patch wire, composition and diff",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/edit/patch.rs",
+            "tests/edit_path_patch.rs",
+        ],
+        scope: "Ruby Lutaml::Path::Patch version-1 JSON wire with tagged values, from_entries, compose, apply and structural diff over neutral values.",
+        aliases: &["path-patch"],
+    },
+    CapabilityEntry {
+        id: "path.model-extension",
+        area: CapabilityArea::Library,
+        title: "Serializable model.at extension",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&PATH_MODEL_EXTENSION),
+        evidence: &["src/graph/lens.rs", "src/graph/query.rs"],
+        scope: "Ruby-host-only: Lutaml::Path::ModelExtensions#at and Lens/View attribute reads and writes over live Lutaml::Serializable instances, plus ComparableModel StructuralDiff model-valued patch entries rehydrated by the host. The portable PathLens/PathView cover the same rules over neutral Value documents.",
+        aliases: &["model-extension", "serializable-at"],
+    },
+    CapabilityEntry {
+        id: "store.protocol",
+        area: CapabilityArea::Library,
+        title: "Store protocol digest, journal and revisions",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/store/protocol.rs",
+            "tests/store_parity.rs",
+            "tests/store_oracle.rs",
+            "tests/fixtures/store_parity/cases.json",
+            "docs/parity/store.adoc",
+        ],
+        scope: "Canonical digest, NDJSON journal wire, revision stamps, conditional operations, tombstones, generations and replay.",
+        aliases: &["store-protocol"],
+    },
+    CapabilityEntry {
+        id: "store.integrity",
+        area: CapabilityArea::Library,
+        title: "Store integrity metadata and repair",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/store/integrity.rs",
+            "tests/store_parity.rs",
+            "tests/store_oracle.rs",
+            "tests/fixtures/store_parity/cases.json",
+            "docs/parity/store.adoc",
+        ],
+        scope: "Checksums (sha256/sha512/sha1/md5), integrity metadata verification and corruption repair.",
+        aliases: &["store-integrity"],
+    },
+    CapabilityEntry {
+        id: "store.manifest",
+        area: CapabilityArea::Library,
+        title: "Store manifest enumeration",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &["src/store/manifest.rs", "tests/store_parity.rs", "docs/parity/store.adoc"],
+        scope: "Manifest parse/build/JSON/YAML, key lookup and entry digest matching.",
+        aliases: &["store-manifest"],
+    },
+    CapabilityEntry {
+        id: "store.registry",
+        area: CapabilityArea::Library,
+        title: "Store storage keys and model registry",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/store/registry.rs",
+            "tests/store_parity.rs",
+            "tests/store_oracle.rs",
+            "tests/fixtures/store_parity/cases.json",
+            "docs/parity/store.adoc",
+        ],
+        scope: "StorageKey splitting, registration metadata, neutral-record key and polymorphic extraction and exact-name lookup.",
+        aliases: &["store-registry", "store-storage-key"],
+    },
+    CapabilityEntry {
+        id: "store.predicate-query",
+        area: CapabilityArea::Library,
+        title: "Store predicates and queries",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/store/predicate.rs",
+            "src/store/query.rs",
+            "tests/store_parity.rs",
+            "tests/store_oracle.rs",
+            "tests/fixtures/store_parity/cases.json",
+            "docs/parity/store.adoc",
+        ],
+        scope: "Ruby Predicate matching/building and lazy chainable Query filtering, ordering, pagination and aggregation over neutral records.",
+        aliases: &["store-predicate", "store-query"],
+    },
+    CapabilityEntry {
+        id: "store.memory-adapter",
+        area: CapabilityArea::Library,
+        title: "Store memory adapter, cache and BasicStore",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/store/adapter.rs",
+            "src/store/cache.rs",
+            "src/store/basic_store.rs",
+            "tests/store_parity.rs",
+            "docs/parity/store.adoc",
+        ],
+        scope: "In-memory adapter with bounds/TTL/bulk operations, LRU cache with TTL and read-through BasicStore with model-scoped query execution.",
+        aliases: &["store-memory-adapter", "store-cache", "store-basic-store"],
+    },
+    CapabilityEntry {
+        id: "store.adapter.filesystem",
+        area: CapabilityArea::Library,
+        title: "Store filesystem adapter",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&STORE_ADAPTER_FILESYSTEM),
+        evidence: &["src/store/mod.rs", "docs/parity/store.adoc"],
+        scope: "Ruby-host-only transport: host flock/locking and percent-encoded host paths.",
+        aliases: &["store-filesystem"],
+    },
+    CapabilityEntry {
+        id: "store.adapter.sqlite",
+        area: CapabilityArea::Library,
+        title: "Store SQLite adapter",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&STORE_ADAPTER_SQLITE),
+        evidence: &["src/store/mod.rs", "docs/parity/store.adoc"],
+        scope: "Ruby-host-only transport: binds the host sqlite3 driver.",
+        aliases: &["store-sqlite"],
+    },
+    CapabilityEntry {
+        id: "store.database_store",
+        area: CapabilityArea::Library,
+        title: "Store DatabaseStore",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&STORE_DATABASE_STORE),
+        evidence: &["src/store/mod.rs", "docs/parity/store.adoc"],
+        scope: "Ruby-host-only: DatabaseStore materializes Ruby Serializable classes and polymorphic constants.",
+        aliases: &["store-database"],
+    },
+    CapabilityEntry {
+        id: "store.package_store",
+        area: CapabilityArea::Library,
+        title: "Store PackageStore and package transports",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&STORE_PACKAGE_STORE),
+        evidence: &["src/store/mod.rs", "docs/parity/store.adoc"],
+        scope: "Ruby-host-only transport: rubyzip and archive host IO.",
+        aliases: &["store-package"],
+    },
+    CapabilityEntry {
+        id: "store.http_cache",
+        area: CapabilityArea::Library,
+        title: "Store HttpCache",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&STORE_HTTP_CACHE),
+        evidence: &["src/store/mod.rs", "docs/parity/store.adoc"],
+        scope: "Ruby-host-only transport: HTTP client integration around the Ruby Net/HTTP stack.",
+        aliases: &["store-http-cache"],
+    },
+    CapabilityEntry {
+        id: "store.source.repository",
+        area: CapabilityArea::Library,
+        title: "Store sources, repositories and mirrors",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&STORE_SOURCE_REPOSITORY),
+        evidence: &["src/store/mod.rs", "docs/parity/store.adoc"],
+        scope: "Ruby-host-only transport: Source, Repository and Mirror read host HTTP, directory and zip transports.",
+        aliases: &["store-source", "store-repository", "store-mirror"],
+    },
+    CapabilityEntry {
+        id: "store.format_serializers",
+        area: CapabilityArea::Library,
+        title: "Store format serializers",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&STORE_FORMAT_SERIALIZERS),
+        evidence: &["src/store/mod.rs", "docs/parity/store.adoc"],
+        scope: "Ruby-host-only serializer registry: dispatches over Ruby Marshal/YAML/XML model adapters.",
+        aliases: &["store-format-serializers"],
+    },
+    CapabilityEntry {
+        id: "store.compression",
+        area: CapabilityArea::Library,
+        title: "Store compression",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&STORE_COMPRESSION),
+        evidence: &["src/store/mod.rs", "docs/parity/store.adoc"],
+        scope: "Ruby-host-only: compression binds host zlib/gzip stream helpers.",
+        aliases: &["store-compression"],
+    },
+    CapabilityEntry {
+        id: "liquid.drops",
+        area: CapabilityArea::Library,
+        title: "Liquid drop projection",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/portable/liquid.rs",
+            "tests/liquid_drop.rs",
+            "tests/model_semantics_parity.rs",
+        ],
+        scope: "Declared attributes project into drop values, nested models and collections liquefy recursively, declarative attribute-only mappings add keys, and bracket fetch resolves exposed keys or nil.",
+        aliases: &["liquid-drop-projection"],
+    },
+    CapabilityEntry {
+        id: "liquid.indexed-binding",
+        area: CapabilityArea::Library,
+        title: "Liquid indexed-access bindings and host callbacks",
+        status: CapabilityStatus::Supported,
+        clause: None,
+        evidence: &[
+            "src/portable/liquid.rs",
+            "tests/liquid_drop.rs",
+            "tests/liquid_parity.rs",
+            "tests/fixtures/liquid_parity/cases.json",
+        ],
+        scope: "Declarative indexed-access bindings over a collection attribute (integer index with Ruby Array#[] semantics or string lookup through an optional key attribute), bracket fetch by string or integer key, and the LiquidTemplateRenderer/LiquidIndexAccess callback contracts.",
+        aliases: &["liquid-indexed-binding", "liquid-indexed"],
+    },
+    CapabilityEntry {
+        id: "liquid.template",
+        area: CapabilityArea::Library,
+        title: "Liquid template rendering",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&LIQUID_TEMPLATE),
+        evidence: &["src/portable/liquid.rs", "docs/parity/libraries.adoc"],
+        scope: "Ruby-host-only: Liquid template parsing and rendering require the Liquid gem host. The portable render_liquid_template dispatches through a LiquidTemplateRenderer callback and refuses without one.",
+        aliases: &["liquid-template-rendering"],
+    },
+    CapabilityEntry {
+        id: "liquid.custom-drop",
+        area: CapabilityArea::Library,
+        title: "Liquid custom drop classes",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&LIQUID_CUSTOM_DROP),
+        evidence: &["src/portable/liquid.rs", "docs/parity/libraries.adoc"],
+        scope: "Ruby-host-only: liquid_class custom drop classes and LiquidDropAlreadyRegisteredError/LiquidClassNotFoundError registration are Ruby host mechanisms; declarative drop mappings cover the portable subset.",
+        aliases: &["liquid-custom-drop-classes"],
+    },
+    CapabilityEntry {
+        id: "liquid.indexed-access",
+        area: CapabilityArea::Library,
+        title: "Liquid::IndexedAccess custom [] lookup",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&LIQUID_INDEXED_ACCESS),
+        evidence: &["src/portable/liquid.rs", "docs/parity/libraries.adoc"],
+        scope: "Ruby-host-only: the IndexedAccess module delegates liquid_fetch to a user-defined Ruby [] method; portable callers declare a LiquidIndexBindings entry or implement the host callback.",
+        aliases: &["liquid-indexed-access-module"],
+    },
+    CapabilityEntry {
+        id: "vformat.mapping-dsl",
+        area: CapabilityArea::Library,
+        title: "VFormat mapping DSL and transform",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&FORMAT_VFORMAT_MAPPING_DSL),
+        evidence: &["src/vformat/mod.rs", "src/vcard/mod.rs", "docs/parity/libraries.adoc"],
+        scope: "Ruby-host-only model declarations: vformat do mappings, FormatRegistry registration and Transform over Ruby model classes; portable codecs read and write the content-line document graph.",
+        aliases: &["vformat-dsl", "vformat-host-mapping"],
+    },
+    CapabilityEntry {
+        id: "vobject.mapping-dsl",
+        area: CapabilityArea::Library,
+        title: "vObject mapping DSL and transform",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&FORMAT_VOBJECT_MAPPING_DSL),
+        evidence: &["src/vobject/mod.rs", "docs/parity/libraries.adoc"],
+        scope: "Ruby-host-only model declarations: the vobject do mapping DSL compiler, Mapping/MappingRule and Transform over Ruby model classes; portable codecs and typed models cover the shipped mappings.",
+        aliases: &["vobject-dsl", "vobject-host-mapping"],
+    },
+    CapabilityEntry {
+        id: "vcard.host-classes",
+        area: CapabilityArea::Library,
+        title: "vCard host model classes",
+        status: CapabilityStatus::RubyHostOnly,
+        clause: Some(&FORMAT_VCARD_HOST_CLASSES),
+        evidence: &["src/vcard/mod.rs", "tests/content_lines_parity.rs", "docs/parity/libraries.adoc"],
+        scope: "Ruby-host-only model definitions: Lutaml::Vcard::Card/Property/Name/Organization/Address classes and adapter resolver registration; the portable typed models cover the shipped mappings.",
+        aliases: &["vcard-host-models"],
+    },
+];
+
 /// The supported plan formats in stable display order.
 pub static SUPPORTED_PLAN_FORMATS: &[&str] =
     &["xml", "json", "yaml", "yamls", "jsonl", "toml", "hash"];
@@ -1532,7 +1937,12 @@ pub fn lookup(query: &str) -> Option<&'static CapabilityEntry> {
     if let Some(entry) = model_capability(query) {
         return Some(entry);
     }
-    format_capability(query)
+    if let Some(entry) = format_capability(query) {
+        return Some(entry);
+    }
+    LIBRARY_CAPABILITIES
+        .iter()
+        .find(|entry| entry_matches(entry, query))
 }
 
 /// Projection of the model matrix.
@@ -1550,12 +1960,19 @@ pub fn execution_capabilities() -> &'static [CapabilityEntry] {
     EXECUTION_CAPABILITIES
 }
 
-/// All matrix entries in model, format, execution order.
+/// Projection of the library matrix (path, store, content-line models and
+/// Liquid boundaries).
+pub fn library_capabilities() -> &'static [CapabilityEntry] {
+    LIBRARY_CAPABILITIES
+}
+
+/// All matrix entries in model, format, execution, library order.
 pub fn all_capabilities() -> Vec<&'static CapabilityEntry> {
     MODEL_CAPABILITIES
         .iter()
         .chain(FORMAT_CAPABILITIES.iter())
         .chain(EXECUTION_CAPABILITIES.iter())
+        .chain(LIBRARY_CAPABILITIES.iter())
         .collect()
 }
 

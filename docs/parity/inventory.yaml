@@ -801,8 +801,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/138"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/138"
-    scope: "Portable subset implemented in src/portable/liquid.rs: declared attributes project into drop values, nested models and collections liquefy recursively, declarative attribute-only drop mappings expose extra keys, and bracket fetch resolves exposed keys or nil. Ruby custom drop classes (liquid_class), mappings to arbitrary Ruby methods, Liquid::IndexedAccess user-defined [] overrides and Liquid template rendering remain ruby-host-only; liquid declarations refuse with clause model.liquid."
-    rust_evidence: ["src/portable/liquid.rs", "src/lml/validate/mod.rs", "tests/liquid_drop.rs", "tests/model_semantics_parity.rs"]
+    scope: "Portable subset implemented in src/portable/liquid.rs: declared attributes project into drop values, nested models and collections liquefy recursively, declarative attribute-only drop mappings expose extra keys, bracket fetch by string or integer key resolves exposed keys or nil, LiquidIndexBindings declares the portable IndexedAccess lookup (integer collection index with Ruby Array#[] semantics; string lookup through an optional key_attribute), and LiquidTemplateRenderer/LiquidIndexAccess host callback contracts dispatch or refuse by name. The Ruby-generated tests/fixtures/liquid_parity/cases.json fixture replays Ruby to_liquid drops and IndexedAccess bracket lookups. Ruby custom drop classes (liquid_class), mappings to arbitrary Ruby methods, Liquid::IndexedAccess user-defined [] and Liquid template rendering remain Ruby-host boundaries named by clauses liquid.custom-drop, liquid.indexed-access and liquid.template (declaration keys still refuse with model.liquid); docs/parity/libraries.adoc renders the library matrix."
+    rust_evidence: ["src/portable/liquid.rs", "src/lml/validate/mod.rs", "src/capability.rs", "tests/liquid_drop.rs", "tests/liquid_parity.rs", "tests/fixtures/liquid_parity/cases.json", "tests/fixtures/liquid_parity/generate.rb", "tests/model_semantics_parity.rs", "tests/capability_parity.rs", "docs/parity/libraries.adoc"]
 
   - id: "custom-adapters"
     area: "adapters"
@@ -1068,8 +1068,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/158"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/158"
-    scope: "Rust ports the Ruby Path parser, condition AST and evaluator, globs/charsets/braces and deep wildcards, neutral and instance-graph resolution, the Path::Patch version-1 JSON wire with tagged values/compose/from_entries/apply, structural diffing over neutral values, and host delta-put exposure plus YAML/TOML delta rendering adapters. Ruby-host-only boundaries: ModelExtensions#at on Serializable and Lens/View imperative mutation over Ruby model classes."
-    rust_evidence: ["src/graph/path.rs", "src/graph/query.rs", "src/edit/patch.rs", "src/edit/mod.rs", "tests/graph.rs", "tests/graph_bindings.rs", "tests/edit_path_patch.rs"]
+    scope: "Rust ports the Ruby Path parser, condition AST and evaluator, globs/charsets/braces and deep wildcards, neutral and instance-graph resolution, the Path::Patch version-1 JSON wire with tagged values/compose/from_entries/apply, structural diffing over neutral values, and host delta-put exposure plus YAML/TOML delta rendering adapters. The neutral-value Lutaml::Path::Lens/View port (src/graph/lens.rs) implements get/put/delete/insert/append/merge/subview with concrete missing-final-key and array-append targets, dynamic single-address matching, structural lens equality and Ruby-matched error messages, verified by the Ruby-generated tests/fixtures/path_lens_parity/cases.json fixture. Ruby-host-only boundaries: ModelExtensions#at and Lens/View reads/writes over live Lutaml::Serializable instances (clause path.model-extension), and ComparableModel StructuralDiff model-valued patch entries (tagged wire values rehydrated by the host; docs/parity/libraries.adoc)."
+    rust_evidence: ["src/graph/path.rs", "src/graph/query.rs", "src/graph/lens.rs", "src/edit/patch.rs", "src/edit/mod.rs", "tests/graph.rs", "tests/graph_bindings.rs", "tests/edit_path_patch.rs", "tests/neutral_path_lens.rs", "tests/fixtures/path_lens_parity/cases.json", "tests/fixtures/path_lens_parity/generate.rb", "docs/parity/libraries.adoc"]
     ruby_directory: "lib/lutaml/path"
 
   - id: "library.native-bridge"
@@ -1088,8 +1088,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/160"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/160"
-    scope: "Portable Rust Store subset implemented (docs/parity/store.adoc): protocol canonical digest, NDJSON journal, revision stamps, conditional operations, tombstones and generation epochs, journal replay; Integrity checksums/metadata/repair; Manifest enumeration; StorageKey; neutral-record ModelRegistry; predicates and chainable queries; Memory adapter, LRU cache and BasicStore. Explicit Ruby-host boundaries: filesystem/sqlite/database/package/HTTP transports, Source/Repository/Mirror, format serializer registry and compression."
-    rust_evidence: ["src/store/mod.rs", "src/store/protocol.rs", "src/store/integrity.rs", "src/store/manifest.rs", "src/store/registry.rs", "src/store/predicate.rs", "src/store/query.rs", "src/store/adapter.rs", "src/store/cache.rs", "src/store/basic_store.rs", "tests/store_parity.rs", "docs/parity/store.adoc"]
+    scope: "Portable Rust Store subset implemented (docs/parity/store.adoc): protocol canonical digest, NDJSON journal, revision stamps, conditional operations, tombstones and generation epochs, journal replay; Integrity checksums/metadata/repair; Manifest enumeration; StorageKey; neutral-record ModelRegistry; predicates and chainable queries; Memory adapter, LRU cache and BasicStore. The Ruby-generated tests/fixtures/store_parity/cases.json fixture replays protocol digests, storage keys, integrity checks/repair/validity, predicate match/negation matrices and chainable query results. Explicit Ruby-host boundaries are registered as named capability refusal clauses in src/capability.rs (store.adapter.filesystem, store.adapter.sqlite, store.database_store, store.package_store, store.http_cache, store.source.repository, store.format_serializers, store.compression) and exposed by store::REFUSED_SURFACES/store::refusal_clause: filesystem/sqlite/database/package/HTTP transports, Source/Repository/Mirror, format serializer registry and compression."
+    rust_evidence: ["src/store/mod.rs", "src/store/protocol.rs", "src/store/integrity.rs", "src/store/manifest.rs", "src/store/registry.rs", "src/store/predicate.rs", "src/store/query.rs", "src/store/adapter.rs", "src/store/cache.rs", "src/store/basic_store.rs", "src/capability.rs", "tests/store_parity.rs", "tests/store_oracle.rs", "tests/fixtures/store_parity/cases.json", "tests/fixtures/store_parity/generate.rb", "tests/capability_parity.rs", "docs/parity/store.adoc", "docs/parity/libraries.adoc"]
     ruby_directory: "lib/lutaml/store"
 
   - id: "library.vformat"
@@ -1098,8 +1098,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/152"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/152"
-    scope: "Portable VFormat content-line codec and document parser/serializer (RFC 6868 parameters, text/list escaping, structured fields, 75-octet folding, source-byte preservation, standalone properties) with Ruby-matched fixtures. The Ruby vformat do mapping DSL registers lml_export: false and remains host-side; shipped mappings are covered by typed vCard models."
-    rust_evidence: ["src/vobject/mod.rs", "src/vformat/mod.rs", "src/vcard/mod.rs", "tests/content_lines_parity.rs", "tests/fixtures/content_lines_parity/cases.json"]
+    scope: "Portable VFormat content-line codec and document parser/serializer (RFC 6868 parameters, text/list escaping, structured fields, 75-octet folding, source-byte preservation until edit, standalone properties and folding after edit) with Ruby-generated fixtures including golden vObject byte round trips. The Ruby vformat do mapping DSL, Transform and Adapter remain host-side and are named by clause vformat.mapping-dsl (docs/parity/libraries.adoc); shipped mappings are covered by typed vCard models."
+    rust_evidence: ["src/vobject/mod.rs", "src/vobject/parser.rs", "src/vobject/serializer.rs", "src/vobject/text_value.rs", "src/vformat/mod.rs", "src/vformat/codec.rs", "src/vformat/document.rs", "src/vcard/mod.rs", "src/capability.rs", "tests/content_lines_parity.rs", "tests/fixtures/content_lines_parity/cases.json", "tests/fixtures/content_lines_parity/generate.rb", "docs/parity/libraries.adoc"]
     ruby_directory: "lib/lutaml/vformat"
 
   - id: "library.vcard"
@@ -1108,8 +1108,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/152"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/152"
-    scope: "Portable vCard 3.0/4.0 models (Card, Property, Name, Organization, Address) with from_vobject/to_vobject, structured fields, parameter preservation and scalar metadata, verified against the Ruby golden fixtures and card spec cases. The Ruby vCard classes themselves are host-side model definitions."
-    rust_evidence: ["src/vcard/mod.rs", "src/vobject/mod.rs", "tests/content_lines_parity.rs", "tests/fixtures/content_lines_parity/cases.json"]
+    scope: "Portable vCard 3.0/4.0 models (Card, Property, Name, Organization, Address) with from_vobject/to_vobject, parse_cards/serialize_cards, structured fields, parameter preservation (extension parameters, comma-list TYPE quoting, ALTID/GEO/TZ/SORT-AS/MEDIATYPE/CALSCALE), scalar metadata and multiple cards, verified against the Ruby-generated golden fixtures and vCard spec cases (altids, geo/tz/sort-as, TYPE variants, escaped vs structured organizations, repeated FN/ANNIVERSARY/N/BDAY, inline PHOTO/KEY encodings, mutations and errors). Ruby vCard host classes and resolver registration remain host-side and are named by clause vcard.host-classes (docs/parity/libraries.adoc)."
+    rust_evidence: ["src/vcard/mod.rs", "src/vobject/mod.rs", "src/capability.rs", "tests/content_lines_parity.rs", "tests/fixtures/content_lines_parity/cases.json", "tests/fixtures/content_lines_parity/generate.rb", "docs/parity/libraries.adoc"]
     ruby_directory: "lib/lutaml/vcard"
 
   - id: "library.vobject"
@@ -1118,8 +1118,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/152"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/152"
-    scope: "Portable vObject parser/serializer (line unfolding, grouped properties, quoted parameters, nested components in document order, 75-octet folding, text escaping and Ruby-matching error messages) with Ruby-matched fixtures. The Ruby vobject do mapping DSL compiler remains host-side; shipped vCard mappings are typed Rust models."
-    rust_evidence: ["src/vobject/mod.rs", "tests/content_lines_parity.rs", "tests/fixtures/content_lines_parity/cases.json"]
+    scope: "Portable vObject parser/serializer (line unfolding, grouped properties, quoted parameters, nested components in document order, 75-octet UTF-8-safe folding, text escaping and Ruby-matching error messages) with Ruby-generated fixtures including all seven golden spec/fixtures/vcard/*.vcf byte-for-byte round trips. The Ruby vobject do mapping DSL compiler, Mapping/MappingRule and Transform remain host-side and are named by clause vobject.mapping-dsl (docs/parity/libraries.adoc); shipped vCard mappings are typed Rust models."
+    rust_evidence: ["src/vobject/mod.rs", "src/vobject/parser.rs", "src/vobject/serializer.rs", "src/vobject/text_value.rs", "src/capability.rs", "tests/content_lines_parity.rs", "tests/fixtures/content_lines_parity/cases.json", "tests/fixtures/content_lines_parity/generate.rb", "docs/parity/libraries.adoc"]
     ruby_directory: "lib/lutaml/vobject"
 
   - id: "xml.namespaces"

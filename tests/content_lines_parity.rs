@@ -121,6 +121,19 @@ fn vobject_parser_and_serializer_match_ruby() {
         let error = serialize(&document).unwrap_err();
         assert_eq!(error.to_string(), case["error"].as_str().unwrap());
     }
+    // Ruby `spec/vcard/round_trip_spec.rb`: every golden fixture parses to
+    // the Ruby component tree and writes back byte-for-byte, including
+    // folding, parameters, groups and verbatim escaped values.
+    for case in fixture["vobject"]["golden_cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let input = case["input"].as_str().unwrap();
+        let document = parse(input).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let actual: Value = json!(document.iter().map(vobject_json).collect::<Vec<_>>());
+        assert_eq!(actual, case["document"], "{name}: document");
+        let output = serialize(&document).unwrap();
+        assert_eq!(output, case["output"].as_str().unwrap(), "{name}: output");
+        assert_eq!(output, input, "{name}: golden round trip");
+    }
 }
 
 fn vformat_property_json(property: &lutaml_rs::vformat::VformatProperty) -> Value {
@@ -281,6 +294,29 @@ fn vformat_documents_match_ruby() {
             Err(error) => assert_eq!(error.to_string(), expected),
         }
     }
+    // Editing a parsed vFormat document invalidates its source bytes and
+    // re-serializes folded UTF-8 at octet boundaries.
+    for case in fixture["vformat"]["document_fold_cases"]
+        .as_array()
+        .unwrap()
+    {
+        let name = case["name"].as_str().unwrap();
+        let mut document = VFormatDocument::parse(case["input"].as_str().unwrap()).unwrap();
+        for object in &mut document.objects {
+            if let VformatObject::Component { properties, .. } = object {
+                if let Some((_, entries)) = properties.iter_mut().find(|(key, _)| key == "fn") {
+                    entries[0].value = case["value"].as_str().unwrap().to_owned();
+                }
+            }
+        }
+        let output = document.to_vformat().unwrap();
+        assert_eq!(output, case["output"].as_str().unwrap(), "{name}");
+        assert_eq!(
+            parse_objects(&output).unwrap(),
+            document.objects,
+            "{name}: round trip"
+        );
+    }
 }
 
 fn optional_list(values: &[String]) -> Value {
@@ -427,4 +463,45 @@ fn vcard_fixtures_match_ruby() {
             "expected error for {input:?}"
         );
     }
+}
+
+#[test]
+fn vcard_spec_cases_match_ruby() {
+    let fixture = fixture();
+    for case in fixture["vcard"]["spec_cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let input = case["input"].as_str().unwrap();
+        let cards = parse_cards(input).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let actual: Value = json!(cards.iter().map(card_json).collect::<Vec<_>>());
+        assert_eq!(actual, case["cards"], "{name}: cards");
+        assert_eq!(
+            serialize_cards(&cards).unwrap(),
+            case["output"].as_str().unwrap(),
+            "{name}: output"
+        );
+        if let Some(rewritten) = case.get("rewritten_types").and_then(|value| value.as_str()) {
+            let mut card = Card::from_vobject(input).unwrap();
+            card.tel[0].types = vec!["voice".to_owned(), "home".to_owned()];
+            assert_eq!(
+                card.to_vobject().unwrap(),
+                rewritten,
+                "{name}: rewritten types"
+            );
+        }
+    }
+}
+
+#[test]
+fn multibyte_content_lines_are_not_split_at_ascii_marker_boundaries() {
+    // A content line whose byte offset 6 falls inside a multibyte character
+    // must not be sliced when testing for BEGIN:/END: markers.
+    let input = "BEGIN:VCARD\r\nNOTE:éééééé\r\nEND:VCARD\r\n";
+    let document = parse(input).unwrap();
+    assert_eq!(serialize(&document).unwrap(), input);
+
+    let input = "FN:éééééé\r\n";
+    let objects = parse_objects(input).unwrap();
+    assert_eq!(serialize_objects(&objects).unwrap(), input);
+    let objects = parse_objects("NOTE:éééééé\r\n").unwrap();
+    assert_eq!(serialize_objects(&objects).unwrap(), "NOTE:éééééé\r\n");
 }

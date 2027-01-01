@@ -153,3 +153,14 @@ pub fn refusal(surface: &str) -> Option<&'static str> {
         .find(|(name, _)| *name == surface)
         .map(|(_, reason)| *reason)
 }
+
+/// The registered capability refusal clause for an unsupported store surface.
+///
+/// Every entry in [`REFUSED_SURFACES`] has a matching [`RefusalClause`] in
+/// `crate::capability`; the clause id is the surface name, so callers can
+/// build structured `refused clause <id>: <detail>` details or look the entry
+/// up with `capability::lookup(surface)`.
+pub fn refusal_clause(surface: &str) -> Option<&'static crate::capability::RefusalClause> {
+    refusal(surface)?;
+    crate::capability::clause_by_id(surface)
+}

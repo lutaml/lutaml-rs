@@ -366,18 +366,30 @@ impl Query {
         values.iter().sum::<f64>() / values.len() as f64
     }
 
+    /// The record whose `field` is minimal (Ruby `Query#minimum`: returns the
+    /// matching model, not the scalar field value).
     pub fn minimum(&self, source: &dyn QuerySource, field: &str) -> Option<Value> {
-        self.pluck(source, field)
+        self.to_a(source)
             .into_iter()
-            .filter(|value| !value.is_null())
-            .min_by(|a, b| compare(a, b).unwrap_or(Ordering::Equal))
+            .filter(|record| field_value(record, field).is_some_and(|value| !value.is_null()))
+            .min_by(|a, b| {
+                let left = field_value(a, field).unwrap_or(Value::Null);
+                let right = field_value(b, field).unwrap_or(Value::Null);
+                compare(&left, &right).unwrap_or(Ordering::Equal)
+            })
     }
 
+    /// The record whose `field` is maximal (Ruby `Query#maximum`: returns the
+    /// matching model, not the scalar field value).
     pub fn maximum(&self, source: &dyn QuerySource, field: &str) -> Option<Value> {
-        self.pluck(source, field)
+        self.to_a(source)
             .into_iter()
-            .filter(|value| !value.is_null())
-            .max_by(|a, b| compare(a, b).unwrap_or(Ordering::Equal))
+            .filter(|record| field_value(record, field).is_some_and(|value| !value.is_null()))
+            .max_by(|a, b| {
+                let left = field_value(a, field).unwrap_or(Value::Null);
+                let right = field_value(b, field).unwrap_or(Value::Null);
+                compare(&left, &right).unwrap_or(Ordering::Equal)
+            })
     }
 }
 

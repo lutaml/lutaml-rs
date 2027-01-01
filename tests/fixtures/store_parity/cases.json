@@ -1,0 +1,688 @@
+{
+  "generator": "tests/fixtures/store_parity/generate.rb",
+  "ruby_commit": "f58b3e3ce87f1a995807e5d66524782d39651053",
+  "storage_keys": [
+    {
+      "input": "Item:abc",
+      "class_name": "Item",
+      "key_value": "abc",
+      "to_s": "Item:abc"
+    },
+    {
+      "input": "a::b:c:d",
+      "class_name": "a::b",
+      "key_value": "c:d",
+      "to_s": "a::b:c:d"
+    },
+    {
+      "input": "nocolon",
+      "class_name": "",
+      "key_value": "nocolon",
+      "to_s": ":nocolon"
+    },
+    {
+      "input": ":leading",
+      "class_name": "",
+      "key_value": "leading",
+      "to_s": ":leading"
+    },
+    {
+      "input": "Class:",
+      "class_name": "Class",
+      "key_value": "",
+      "to_s": "Class:"
+    },
+    {
+      "input": "::OnlyClass",
+      "class_name": "",
+      "key_value": "::OnlyClass",
+      "to_s": ":::OnlyClass"
+    },
+    {
+      "input": "Item:key:with:colons",
+      "class_name": "Item",
+      "key_value": "key:with:colons",
+      "to_s": "Item:key:with:colons"
+    }
+  ],
+  "digests": [
+    {
+      "value": "RFC 8446",
+      "canonical": "RFC 8446",
+      "digest": "sha256:d3e6f7c82b68c7deb80d118a11e97882b3d9f227d84c79f2954dd6bc80d5a0c0"
+    },
+    {
+      "value": "",
+      "canonical": "",
+      "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "value": null,
+      "canonical": "",
+      "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "value": 42,
+      "canonical": "42",
+      "digest": "sha256:73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049"
+    },
+    {
+      "value": true,
+      "canonical": "true",
+      "digest": "sha256:b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+    },
+    {
+      "value": [
+        1,
+        "x",
+        null,
+        {
+          "b": 2,
+          "a": 1
+        }
+      ],
+      "canonical": "[1,\"x\",null,{\"a\":1,\"b\":2}]",
+      "digest": "sha256:22705f4dfa365d8f102794e6d7799523b055118520f331b950e0242aa0a655e4"
+    },
+    {
+      "value": {
+        "z": [
+          3,
+          2,
+          1
+        ],
+        "a": "text",
+        "n": {
+          "y": 1,
+          "b": 2
+        }
+      },
+      "canonical": "{\"a\":\"text\",\"n\":{\"b\":2,\"y\":1},\"z\":[3,2,1]}",
+      "digest": "sha256:87792d1ff44718424b52da872118f522c753bfda8199c33afc5cc4e088a52a1d"
+    }
+  ],
+  "integrity": {
+    "data": "hello world",
+    "checksums": {
+      "md5": "5eb63bbbe01eeed093cb22bb8f5acdc3",
+      "sha1": "2aae6c35c94fcfb415dbe95f408b9ce91ee846ed",
+      "sha256": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",
+      "sha512": "309ecc489c12d6eb4cc40f50c902f2b4d0ed77ee511a7c7a9bcd3ca86d4cd86f989dd35bc5ff499670da34255b45b0cfd830e81f605dcf7dc5542e93ae9cd76f"
+    },
+    "repairs": [
+      {
+        "corrupted": "{\"a\": 1",
+        "backup": null,
+        "result": "{\"a\": 1}"
+      },
+      {
+        "corrupted": "[1, 2",
+        "backup": null,
+        "result": "[1, 2]"
+      },
+      {
+        "corrupted": "ab\u0000cd",
+        "backup": null,
+        "result": "abcd"
+      },
+      {
+        "corrupted": "broken",
+        "backup": "backup",
+        "result": "backup"
+      },
+      {
+        "corrupted": "data",
+        "backup": "backup",
+        "result": "backup"
+      }
+    ],
+    "validity": [
+      {
+        "input": "hello",
+        "valid": true
+      },
+      {
+        "input": "",
+        "valid": false
+      },
+      {
+        "input": "with\u0000null",
+        "valid": false
+      },
+      {
+        "input": "é",
+        "valid": true
+      }
+    ]
+  },
+  "predicate_targets": [
+    {
+      "status": "published",
+      "year": 2023,
+      "score": 95.0,
+      "name": "ISO 9001"
+    },
+    {
+      "status": "draft",
+      "year": 2019,
+      "score": 70.0,
+      "name": "IEC 60068"
+    },
+    {
+      "status": "draft"
+    },
+    {
+      "status": null,
+      "year": null,
+      "score": null,
+      "name": null
+    }
+  ],
+  "predicates": [
+    {
+      "spec": {
+        "kind": "equal",
+        "field": "status",
+        "value": "published"
+      },
+      "matches": [
+        true,
+        false,
+        false,
+        false
+      ],
+      "negated_matches": [
+        false,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "spec": {
+        "kind": "not_equal",
+        "field": "status",
+        "value": "published"
+      },
+      "matches": [
+        false,
+        true,
+        true,
+        true
+      ],
+      "negated_matches": [
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "spec": {
+        "kind": "greater_than",
+        "field": "year",
+        "value": 2020
+      },
+      "matches": [
+        true,
+        false,
+        false,
+        false
+      ],
+      "negated_matches": [
+        false,
+        true,
+        false,
+        false
+      ]
+    },
+    {
+      "spec": {
+        "kind": "less_than",
+        "field": "year",
+        "value": 2020
+      },
+      "matches": [
+        false,
+        true,
+        false,
+        false
+      ],
+      "negated_matches": [
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "spec": {
+        "kind": "greater_than_or_equal",
+        "field": "year",
+        "value": 2023
+      },
+      "matches": [
+        true,
+        false,
+        false,
+        false
+      ],
+      "negated_matches": [
+        false,
+        true,
+        false,
+        false
+      ]
+    },
+    {
+      "spec": {
+        "kind": "less_than_or_equal",
+        "field": "year",
+        "value": 2019
+      },
+      "matches": [
+        false,
+        true,
+        false,
+        false
+      ],
+      "negated_matches": [
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "spec": {
+        "kind": "between",
+        "field": "year",
+        "min": 2020,
+        "max": 2024
+      },
+      "matches": [
+        true,
+        false,
+        false,
+        false
+      ],
+      "negated_matches": [
+        false,
+        true,
+        false,
+        false
+      ]
+    },
+    {
+      "spec": {
+        "kind": "not_between",
+        "field": "year",
+        "min": 2020,
+        "max": 2024
+      },
+      "matches": [
+        false,
+        true,
+        false,
+        false
+      ],
+      "negated_matches": [
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "spec": {
+        "kind": "in",
+        "field": "status",
+        "values": [
+          "draft",
+          "archived"
+        ]
+      },
+      "matches": [
+        false,
+        true,
+        true,
+        false
+      ],
+      "negated_matches": [
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "spec": {
+        "kind": "not_in",
+        "field": "status",
+        "values": [
+          "draft",
+          "archived"
+        ]
+      },
+      "matches": [
+        true,
+        false,
+        false,
+        false
+      ],
+      "negated_matches": [
+        false,
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "spec": {
+        "kind": "matches",
+        "field": "name",
+        "pattern": "ISO"
+      },
+      "matches": [
+        true,
+        false,
+        false,
+        false
+      ],
+      "negated_matches": [
+        false,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "spec": {
+        "kind": "not_matches",
+        "field": "name",
+        "pattern": "ISO"
+      },
+      "matches": [
+        false,
+        true,
+        true,
+        true
+      ],
+      "negated_matches": [
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "spec": {
+        "kind": "nil",
+        "field": "year"
+      },
+      "matches": [
+        false,
+        false,
+        true,
+        true
+      ],
+      "negated_matches": [
+        true,
+        true,
+        false,
+        false
+      ]
+    },
+    {
+      "spec": {
+        "kind": "not_nil",
+        "field": "year"
+      },
+      "matches": [
+        true,
+        true,
+        false,
+        false
+      ],
+      "negated_matches": [
+        false,
+        false,
+        true,
+        true
+      ]
+    }
+  ],
+  "queries": {
+    "records": [
+      {
+        "id": "1",
+        "name": "Alpha",
+        "status": "published",
+        "year": 2020,
+        "score": 85.0
+      },
+      {
+        "id": "2",
+        "name": "Beta",
+        "status": "draft",
+        "year": 2021,
+        "score": 92.5
+      },
+      {
+        "id": "3",
+        "name": "Gamma",
+        "status": "published",
+        "year": 2023,
+        "score": 78.0
+      },
+      {
+        "id": "4",
+        "name": "Delta",
+        "status": "archived",
+        "year": 2019,
+        "score": 95.0
+      },
+      {
+        "id": "5",
+        "name": "Epsilon",
+        "status": "published",
+        "year": 2024,
+        "score": 88.0
+      }
+    ],
+    "cases": [
+      {
+        "name": "where_equal",
+        "result": [
+          "Alpha",
+          "Gamma",
+          "Epsilon"
+        ]
+      },
+      {
+        "name": "where_range",
+        "result": [
+          "Alpha",
+          "Beta",
+          "Gamma"
+        ]
+      },
+      {
+        "name": "where_in",
+        "result": [
+          "Beta",
+          "Delta"
+        ]
+      },
+      {
+        "name": "chained_where",
+        "result": [
+          "Gamma",
+          "Epsilon"
+        ]
+      },
+      {
+        "name": "where_gt",
+        "result": [
+          "Gamma",
+          "Epsilon"
+        ]
+      },
+      {
+        "name": "not_equal",
+        "result": [
+          "Beta",
+          "Delta"
+        ]
+      },
+      {
+        "name": "order_score_desc",
+        "result": [
+          "Delta",
+          "Beta",
+          "Epsilon",
+          "Alpha",
+          "Gamma"
+        ]
+      },
+      {
+        "name": "order_name_asc",
+        "result": [
+          "Alpha",
+          "Beta",
+          "Delta",
+          "Epsilon",
+          "Gamma"
+        ]
+      },
+      {
+        "name": "order_name_desc",
+        "result": [
+          "Gamma",
+          "Epsilon",
+          "Delta",
+          "Beta",
+          "Alpha"
+        ]
+      },
+      {
+        "name": "reverse_order",
+        "result": [
+          "Gamma",
+          "Epsilon",
+          "Delta",
+          "Beta",
+          "Alpha"
+        ]
+      },
+      {
+        "name": "limit_offset",
+        "result": [
+          "Beta",
+          "Delta"
+        ]
+      },
+      {
+        "name": "count",
+        "result": 3
+      },
+      {
+        "name": "exists",
+        "result": true
+      },
+      {
+        "name": "empty",
+        "result": true
+      },
+      {
+        "name": "one",
+        "result": true
+      },
+      {
+        "name": "many",
+        "result": true
+      },
+      {
+        "name": "first",
+        "result": "Alpha"
+      },
+      {
+        "name": "last",
+        "result": "Gamma"
+      },
+      {
+        "name": "find_by",
+        "result": "Beta"
+      },
+      {
+        "name": "find_by_missing",
+        "result": null
+      },
+      {
+        "name": "pluck",
+        "result": [
+          "Alpha",
+          "Beta",
+          "Delta",
+          "Epsilon",
+          "Gamma"
+        ]
+      },
+      {
+        "name": "pluck_pair",
+        "result": [
+          [
+            "Alpha",
+            2020
+          ],
+          [
+            "Beta",
+            2021
+          ],
+          [
+            "Gamma",
+            2023
+          ],
+          [
+            "Delta",
+            2019
+          ],
+          [
+            "Epsilon",
+            2024
+          ]
+        ]
+      },
+      {
+        "name": "distinct",
+        "result": [
+          "published",
+          "draft",
+          "archived"
+        ]
+      },
+      {
+        "name": "sum",
+        "result": 10107
+      },
+      {
+        "name": "average",
+        "result": 87.7
+      },
+      {
+        "name": "minimum",
+        "result": {
+          "name": "Delta",
+          "year": 2019
+        }
+      },
+      {
+        "name": "maximum",
+        "result": {
+          "name": "Epsilon",
+          "year": 2024
+        }
+      }
+    ]
+  }
+}

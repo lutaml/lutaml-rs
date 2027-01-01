@@ -1,0 +1,372 @@
+= Library parity: Path, Store, VFormat, vCard, vObject and Liquid
+
+Status:: Active parity record for lutaml/lutaml-rs issue #226
+Ruby reference:: `lib/lutaml/path.rb`, `lib/lutaml/path/{lens,view,patch,parser,resolver}.rb`, `lib/lutaml/store/**`, `lib/lutaml/vobject/**`, `lib/lutaml/vformat/**`, `lib/lutaml/vcard/**`, `lib/lutaml/model/liquefiable.rb` and `lib/lutaml/model/liquid/**` in the pinned Ruby lutaml checkout.
+Rust surface:: `src/graph/{query,lens,path}.rs`, `src/edit/patch.rs`, `src/store/**`, `src/vobject/**`, `src/vformat/**`, `src/vcard/mod.rs`, `src/portable/liquid.rs`, `src/capability.rs`.
+Fixtures:: `tests/fixtures/path_lens_parity/cases.json`, `tests/fixtures/content_lines_parity/cases.json`, `tests/fixtures/liquid_parity/cases.json`, `tests/fixtures/store_parity/cases.json`, `tests/fixtures/graph/ruby_path_parity.json`, `tests/fixtures/graph/editing_parity.json`.
+Tests:: `tests/neutral_path_lens.rs`, `tests/edit_path_patch.rs`, `tests/graph_bindings.rs`, `tests/store_parity.rs`, `tests/store_oracle.rs`, `tests/content_lines_parity.rs`, `tests/liquid_drop.rs`, `tests/liquid_parity.rs`, `tests/model_semantics_parity.rs`, `tests/capability_parity.rs`.
+Machine-readable source:: `crate::capability::LIBRARY_CAPABILITIES` (`src/capability.rs`).
+
+This record renders the `library` capability matrix and the named refusal
+clauses for the six library rows (`library.path`, `library.store`,
+`library.vformat`, `library.vcard`, `library.vobject`, `liquid`). Portable
+behaviour is implemented and pinned by Ruby-generated fixtures; executable
+Ruby host mechanisms refuse by clause id rather than being approximated.
+`docs/parity/inventory.yaml` remains the separate reviewed inventory.
+
+== Library capability matrix
+
+[cols="1.5,1,2.4,4",options="header"]
+|===
+|Capability ID |Status |Refusal clause |Scope and evidence
+
+|`path.expression`
+|`supported`
+|—
+|`Lutaml::Path` parser, condition AST and evaluator, globs, charsets, brace
+alternation, deep wildcards, and neutral/instance-graph resolution.
+Evidence: `src/graph/query.rs`, `tests/edit_path_patch.rs`,
+`tests/graph_bindings.rs`.
+
+|`path.lens`
+|`supported`
+|—
+|`Lutaml::Path::Lens`/`View` `get`/`put`/`delete`/`insert`/`append`/`merge` and
+subviews over neutral `Value` objects, arrays and scalars: concrete paths
+create a missing final object key or append at an array's end, missing
+intermediate containers and missing deletes refuse with Ruby's messages,
+dynamic paths (filters/globs/deep wildcards) require a single match or raise
+the ambiguous-path error, and `Lens#join`/`==`/`to_s` follow Ruby's structure.
+Evidence: `src/graph/lens.rs`, `tests/neutral_path_lens.rs`,
+`tests/fixtures/path_lens_parity/cases.json`.
+
+|`path.patch`
+|`supported`
+|—
+|`Lutaml::Path::Patch` version-1 JSON wire with tagged values, `from_entries`,
+`compose`, `apply`, and structural diff over neutral values.
+Evidence: `src/edit/patch.rs`, `tests/edit_path_patch.rs`.
+
+|`path.model-extension`
+|`ruby-host-only`
+|`path.model-extension`
+|`Lutaml::Path::ModelExtensions#at` and `Lens`/`View` attribute reads and writes
+over live `Lutaml::Serializable` instances use Ruby class reflection; the
+portable `PathLens`/`PathView` cover the same rules over neutral documents.
+Evidence: `src/graph/lens.rs`, `src/graph/query.rs`.
+
+|`store.protocol`
+|`supported`
+|—
+|Canonical digest, NDJSON journal wire, revision stamps, conditional
+operations, tombstones, generation epochs, and journal replay.
+Evidence: `src/store/protocol.rs`, `tests/store_parity.rs`,
+`docs/parity/store.adoc`.
+
+|`store.integrity`
+|`supported`
+|—
+|Checksums (`sha256`, `sha512`, `sha1`, `md5`), integrity metadata
+verification, and corruption repair.
+Evidence: `src/store/integrity.rs`, `tests/store_parity.rs`.
+
+|`store.manifest`
+|`supported`
+|—
+|Manifest parse/build/JSON/YAML, key lookup, and entry digest matching.
+Evidence: `src/store/manifest.rs`, `tests/store_parity.rs`.
+
+|`store.registry`
+|`supported`
+|—
+|`StorageKey` splitting, registration metadata, neutral-record key extraction,
+polymorphic class extraction, and exact-name lookup.
+Evidence: `src/store/registry.rs`, `tests/store_parity.rs`.
+
+|`store.predicate-query`
+|`supported`
+|—
+|Ruby `Predicate` matching and `Query` filtering, ordering, pagination, and
+aggregation over neutral records.
+Evidence: `src/store/predicate.rs`, `src/store/query.rs`,
+`tests/store_parity.rs`.
+
+|`store.memory-adapter`
+|`supported`
+|—
+|In-memory adapter bounds/eviction/TTL/bulk operations, LRU cache with TTL,
+and read-through `BasicStore` with model-scoped queries.
+Evidence: `src/store/adapter.rs`, `src/store/cache.rs`,
+`src/store/basic_store.rs`, `tests/store_parity.rs`.
+
+|`store.adapter.filesystem`
+|`ruby-host-only`
+|`store.adapter.filesystem`
+|Host flock/locking and percent-encoded host paths.
+Evidence: `src/store/mod.rs`, `docs/parity/store.adoc`.
+
+|`store.adapter.sqlite`
+|`ruby-host-only`
+|`store.adapter.sqlite`
+|Binds the host `sqlite3` driver.
+Evidence: `src/store/mod.rs`, `docs/parity/store.adoc`.
+
+|`store.database_store`
+|`ruby-host-only`
+|`store.database_store`
+|Materializes Ruby `Serializable` classes and polymorphic constants.
+Evidence: `src/store/mod.rs`, `docs/parity/store.adoc`.
+
+|`store.package_store`
+|`ruby-host-only`
+|`store.package_store`
+|`rubyzip` and archive host IO.
+Evidence: `src/store/mod.rs`, `docs/parity/store.adoc`.
+
+|`store.http_cache`
+|`ruby-host-only`
+|`store.http_cache`
+|HTTP client integration around the Ruby Net/HTTP stack.
+Evidence: `src/store/mod.rs`, `docs/parity/store.adoc`.
+
+|`store.source.repository`
+|`ruby-host-only`
+|`store.source.repository`
+|`Source`/`Repository`/`Mirror` host HTTP, directory and zip transports.
+Evidence: `src/store/mod.rs`, `docs/parity/store.adoc`.
+
+|`store.format_serializers`
+|`ruby-host-only`
+|`store.format_serializers`
+|Serializer registry dispatch over Ruby Marshal/YAML/XML model adapters.
+Evidence: `src/store/mod.rs`, `docs/parity/store.adoc`.
+
+|`store.compression`
+|`ruby-host-only`
+|`store.compression`
+|Host zlib/gzip stream helpers.
+Evidence: `src/store/mod.rs`, `docs/parity/store.adoc`.
+
+|`liquid.drops`
+|`supported`
+|—
+|Declared attributes project into drop values, nested models and collections
+liquefy recursively, declarative attribute-only mappings add keys, and bracket
+fetch resolves exposed keys or nil.
+Evidence: `src/portable/liquid.rs`, `tests/liquid_drop.rs`,
+`tests/model_semantics_parity.rs`.
+
+|`liquid.indexed-binding`
+|`supported`
+|—
+|Declarative indexed-access bindings over a collection attribute (integer
+index with Ruby `Array#[]` semantics or string lookup through an optional key
+attribute), bracket fetch by string or integer key, and the
+`LiquidTemplateRenderer`/`LiquidIndexAccess` host callback contracts.
+Evidence: `src/portable/liquid.rs`, `tests/liquid_drop.rs`.
+
+|`liquid.template`
+|`ruby-host-only`
+|`liquid.template`
+|Liquid template parsing and rendering require the Liquid gem host.
+`render_liquid_template` dispatches through a `LiquidTemplateRenderer`
+callback and refuses without one.
+Evidence: `src/portable/liquid.rs`, `docs/parity/libraries.adoc`.
+
+|`liquid.custom-drop`
+|`ruby-host-only`
+|`liquid.custom-drop`
+|`liquid_class` custom drop classes and the Ruby drop registration errors are
+host mechanisms; a custom-drop binding refuses during projection.
+Evidence: `src/portable/liquid.rs`, `docs/parity/libraries.adoc`.
+
+|`liquid.indexed-access`
+|`ruby-host-only`
+|`liquid.indexed-access`
+|The `IndexedAccess` module delegates `liquid_fetch` to a user-defined Ruby
+`[]` method; portable callers declare a `LiquidIndexBindings` entry or supply
+the host callback. Unsupported shapes (missing key attribute, non-collection
+attribute) and callback dispatch without a callback refuse by this clause.
+Evidence: `src/portable/liquid.rs`, `docs/parity/libraries.adoc`.
+
+|`vformat.mapping-dsl`
+|`ruby-host-only`
+|`vformat.mapping-dsl`
+|The `vformat do` mappings, `FormatRegistry` registration and `Transform` are
+Ruby model declarations; portable codecs read and write the content-line
+document graph.
+Evidence: `src/vformat/mod.rs`, `src/vcard/mod.rs`,
+`docs/parity/libraries.adoc`.
+
+|`vobject.mapping-dsl`
+|`ruby-host-only`
+|`vobject.mapping-dsl`
+|The `vobject do` mapping DSL compiler, `Mapping`/`MappingRule` and `Transform`
+are Ruby model declarations; portable codecs and typed models cover the
+shipped mappings.
+Evidence: `src/vobject/mod.rs`, `docs/parity/libraries.adoc`.
+
+|`vcard.host-classes`
+|`ruby-host-only`
+|`vcard.host-classes`
+|Ruby `Lutaml::Vcard` model classes and adapter resolver registration are host
+model definitions; the portable typed models cover the shipped mappings.
+Evidence: `src/vcard/mod.rs`, `tests/content_lines_parity.rs`,
+`docs/parity/libraries.adoc`.
+|===
+
+== Path Lens/View over neutral values
+
+`graph::lens::Lens` compiles a `Lutaml::Path` expression once and resolves it
+against neutral `Value` documents; `graph::lens::View` binds a lens to a
+mutable root and adds `at` subviews. The behaviour mirrors the Ruby
+`spec/lutaml/path/view_spec.rb` plain Hash/Array cases and the compiled-lens
+cases:
+
+* concrete paths write a missing final object key and append at an array's
+  end (`items.1` on a one-element array); missing intermediate containers
+  (`ghost.name`, `items.9.name`) refuse with the missing-address message;
+* deletes remove object keys and array elements and refuse missing keys;
+* collection operations append/insert (`0..=len`, including the negative index
+  refusal) and refuse non-collections;
+* shallow `merge` replaces object keys and refuses non-object targets with the
+  Ruby `cannot merge <value> into <current> at path <path>` message;
+* paths with filters, glob patterns or deep wildcards resolve dynamically and
+  must match exactly one node; a read with no match returns nil while
+  ambiguous reads/writes refuse with the ambiguous-path message;
+* `Lens#join`, structural `==`, and `#to_s` normalization match Ruby.
+
+`tests/fixtures/path_lens_parity/cases.json` is generated by
+`tests/fixtures/path_lens_parity/generate.rb` from Ruby `Lutaml::Path` over
+plain JSON-loaded data; every case records per-step results or named error
+messages and the final root.
+
+Live Ruby `Serializable` objects (`ModelExtensions#at`) remain host-only under
+`path.model-extension`. The instance-graph kernel's `GraphPath` lens and
+`InstanceGraph::query_path` remain the structural graph surfaces.
+
+== Content-line codecs (vObject, vFormat, vCard)
+
+`src/vobject` parses and serializes the component tree: line unfolding
+(`\r?\n[ \t]` removal), grouped properties, quoted/repeated parameters,
+nested components in document order, 75-octet UTF-8-safe folding,
+escape-preserving text values, and Ruby-matching error messages.
+
+`src/vformat` adds standalone properties, RFC 6868 parameter encoding/decoding,
+text/list splitting, structured fields, folding, and the source-preserving
+`VFormatDocument`: unchanged documents return the original bytes and any edit
+re-serializes in mapping order with CRLF and folding.
+
+`src/vcard` implements the typed vCard 3.0/4.0 models (`Card`, `Property`,
+`Name`, `Organization`, `Address`): structured fields, escaped delimiters,
+parameter preservation (including extension parameters, comma-list TYPE
+quoting and ALTID/GEO/TZ/SORT-AS/MEDIATYPE/CALSCALE), scalar metadata, repeated
+properties, multiple cards in document order, and mutation round trips.
+
+`tests/fixtures/content_lines_parity/cases.json` is generated by
+`tests/fixtures/content_lines_parity/generate.rb` from Ruby
+`Lutaml::Vobject`, `Lutaml::Vformat` and `Lutaml::Vcard`:
+
+* vObject parse/serialize cases, error cases, and the seven golden
+  `spec/fixtures/vcard/*.vcf` round trips (byte-for-byte);
+* vFormat codec helper, split, RFC 6868 parameter, fold, document parse,
+  source-preservation, edit (including UTF-8 folding) and error cases;
+* vCard spec cases (ALTID, GEO/TZ/SORT-AS, quoted/unquoted/repeated TYPE
+  lists and type rewrites, escaped vs structured organizations, repeated FN,
+  inline PHOTO/KEY encodings, MEDIATYPE/CALSCALE/SORT-AS, alternate N/BDAY,
+  repeated anniversaries, extension parameters), golden fixture model round
+  trips, mutations and error cases.
+
+The Ruby mapping DSLs (`vformat do`, `vobject do`) and the Ruby vCard model
+classes are host declarations and remain named boundaries
+(`vformat.mapping-dsl`, `vobject.mapping-dsl`, `vcard.host-classes`);
+`docs/parity/model-formats.adoc` keeps the format rows for
+`format.vformat`, `format.vcard` and `format.vobject`.
+
+== Liquid drops, indexed access and templates
+
+`src/portable/liquid.rs` projects materialized declarations into drop values:
+
+* every declared attribute is exposed under its name (absent values become
+  null), nested models liquefy recursively, and collections become arrays of
+  drops;
+* declarative `DropMappings` expose extra keys only for declared attributes;
+  mapping to an undeclared method refuses with `model.liquid`;
+* `liquid_fetch` reads an exposed key (nil for unknown keys);
+* `LiquidIndexBindings` declares the portable equivalent of Ruby
+  `Liquid::IndexedAccess` over a collection attribute: integer keys index the
+  collection with Ruby `Array#[]` semantics (negative indices count from the
+  end) and string keys match an optional declared `key_attribute`; malformed
+  bindings and unavailable shapes refuse with `liquid.indexed-access`;
+* `set_custom_drop` records a Ruby `liquid_class`; projecting that model
+  refuses with `liquid.custom-drop`;
+* `render_liquid_template` dispatches to a host `LiquidTemplateRenderer`
+  callback and refuses with `liquid.template` when none is installed;
+* `dispatch_liquid_index_access` dispatches an arbitrary Ruby `[]` lookup to a
+  host `LiquidIndexAccess` callback and refuses with `liquid.indexed-access`
+  when none is installed.
+
+Template parsing/rendering and user-defined `[]`/drop classes are not
+hand-rolled; they stay Ruby host mechanisms behind those named clauses and
+callbacks. Liquid declarations (`liquid`/`liquid_class` mapping members) keep
+refusing with `model.liquid`.
+
+`tests/fixtures/liquid_parity/cases.json` is generated by
+`tests/fixtures/liquid_parity/generate.rb` from Ruby `to_liquid` drops and
+`Liquid::IndexedAccess` bracket lookups over plain attribute maps; it pins
+the projected drop values, declarative alias keys, and string/integer bracket
+results (including negative indices and unknown keys) replayed by
+`tests/liquid_parity.rs`.
+
+`docs/parity/libraries.adoc` records `liquid.drops` and
+`liquid.indexed-binding` as supported and the three host mechanisms as
+`ruby-host-only` entries (`liquid.template`, `liquid.custom-drop`,
+`liquid.indexed-access`). `model.liquid` remains the declaration refusal.
+
+== Named refusal clauses
+
+* `path.model-extension` — `Lutaml::Path::ModelExtensions#at` over live Ruby
+  `Serializable` instances.
+* `store.adapter.filesystem` — host flock/locking and percent-encoded paths.
+* `store.adapter.sqlite` — host sqlite3 driver.
+* `store.database_store` — Ruby class materialization and polymorphic
+  constants.
+* `store.package_store` — rubyzip and archive host IO.
+* `store.http_cache` — HTTP client integration.
+* `store.source.repository` — host HTTP, directory and zip transports.
+* `store.format_serializers` — Ruby Marshal/YAML/XML serializer dispatch.
+* `store.compression` — host zlib/gzip helpers.
+* `liquid.template` — Liquid template parsing/rendering (host renderer
+  callback).
+* `liquid.custom-drop` — `liquid_class` custom drop classes.
+* `liquid.indexed-access` — user-defined Ruby `[]` / `IndexedAccess`.
+* `vformat.mapping-dsl` — `vformat do` mappings and transform.
+* `vobject.mapping-dsl` — `vobject do` mapping DSL and transform.
+* `vcard.host-classes` — Ruby vCard model classes and adapter registration.
+
+`store::REFUSED_SURFACES` and `store::refusal_clause` expose the store
+boundary clauses; `capability::lookup` resolves every id above to its matrix
+entry and `capability::parse_refusal_clause` recovers the clause id from a
+structured `refused clause <id>: <detail>` line.
+
+== Verification
+
+[source,sh]
+----
+cargo test --test neutral_path_lens
+cargo test --test content_lines_parity
+cargo test --test liquid_drop --test liquid_parity
+cargo test --test store_parity --test store_oracle
+cargo test --test capability_parity
+cargo test --test edit_path_patch --test graph_bindings
+----
+
+The Ruby oracles are regenerated from a lutaml checkout with:
+
+[source,sh]
+----
+bundle exec ruby -I lib tests/fixtures/path_lens_parity/generate.rb /path/to/lutaml
+bundle exec ruby -I lib tests/fixtures/content_lines_parity/generate.rb /path/to/lutaml > tests/fixtures/content_lines_parity/cases.json
+bundle exec ruby -I lib tests/fixtures/liquid_parity/generate.rb /path/to/lutaml
+bundle exec ruby -I lib tests/fixtures/store_parity/generate.rb /path/to/lutaml
+----

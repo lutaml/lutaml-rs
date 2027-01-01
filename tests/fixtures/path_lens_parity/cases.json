@@ -1,0 +1,1547 @@
+{
+  "generator": "tests/fixtures/path_lens_parity/generate.rb",
+  "ruby_commit": "f58b3e3ce87f1a995807e5d66524782d39651053",
+  "cases": [
+    {
+      "name": "view_reads_and_writes",
+      "root": {
+        "title": "Standard X",
+        "meta": {
+          "owner": "ISO"
+        },
+        "tags": [
+          "first",
+          "second"
+        ],
+        "items": [
+          {
+            "name": "one",
+            "qty": 1
+          },
+          {
+            "name": "two",
+            "qty": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "get",
+          "path": "title",
+          "result": "Standard X"
+        },
+        {
+          "op": "get",
+          "path": "items.1.name",
+          "result": "two"
+        },
+        {
+          "op": "get",
+          "path": "items.0.qty",
+          "result": 1
+        },
+        {
+          "op": "get",
+          "path": "tags.1",
+          "result": "second"
+        },
+        {
+          "op": "get",
+          "path": "meta.owner",
+          "result": "ISO"
+        },
+        {
+          "op": "get",
+          "path": "meta.missing",
+          "result": null
+        },
+        {
+          "op": "set",
+          "path": "title",
+          "value": "Changed",
+          "result": "Changed"
+        },
+        {
+          "op": "set",
+          "path": "items.1.name",
+          "value": "updated",
+          "result": "updated"
+        },
+        {
+          "op": "set",
+          "path": "items.0.qty",
+          "value": 11,
+          "result": 11
+        },
+        {
+          "op": "set",
+          "path": "meta.owner",
+          "value": "IEC",
+          "result": "IEC"
+        },
+        {
+          "op": "set",
+          "path": "tags.0",
+          "value": "only",
+          "result": "only"
+        }
+      ],
+      "final_root": {
+        "title": "Changed",
+        "meta": {
+          "owner": "IEC"
+        },
+        "tags": [
+          "only",
+          "second"
+        ],
+        "items": [
+          {
+            "name": "one",
+            "qty": 11
+          },
+          {
+            "name": "updated",
+            "qty": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "subview_projection",
+      "root": {
+        "title": "Standard X",
+        "meta": {
+          "owner": "ISO"
+        },
+        "tags": [
+          "first",
+          "second"
+        ],
+        "items": [
+          {
+            "name": "one",
+            "qty": 1
+          },
+          {
+            "name": "two",
+            "qty": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "subview_get",
+          "path": "items.0",
+          "subpath": "name",
+          "result": "one"
+        },
+        {
+          "op": "subview_set",
+          "path": "items.0",
+          "subpath": "name",
+          "value": "projected",
+          "result": "projected"
+        },
+        {
+          "op": "subview_get",
+          "path": "meta",
+          "subpath": "owner",
+          "result": "ISO"
+        }
+      ],
+      "final_root": {
+        "title": "Standard X",
+        "meta": {
+          "owner": "ISO"
+        },
+        "tags": [
+          "first",
+          "second"
+        ],
+        "items": [
+          {
+            "name": "projected",
+            "qty": 1
+          },
+          {
+            "name": "two",
+            "qty": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "missing_final_hash_key",
+      "root": {
+        "items": [
+          {
+            "name": "a"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "get",
+          "path": "items.0.qty",
+          "result": null
+        },
+        {
+          "op": "set",
+          "path": "items.0.qty",
+          "value": 3,
+          "result": 3
+        }
+      ],
+      "final_root": {
+        "items": [
+          {
+            "name": "a",
+            "qty": 3
+          }
+        ]
+      }
+    },
+    {
+      "name": "missing_final_hash_key_strings",
+      "root": {
+        "meta": {
+          "owner": "ISO"
+        }
+      },
+      "steps": [
+        {
+          "op": "set",
+          "path": "meta.region",
+          "value": "CH",
+          "result": "CH"
+        },
+        {
+          "op": "get",
+          "path": "meta.region",
+          "result": "CH"
+        }
+      ],
+      "final_root": {
+        "meta": {
+          "owner": "ISO",
+          "region": "CH"
+        }
+      }
+    },
+    {
+      "name": "deletes_keys_and_elements",
+      "root": {
+        "title": "Standard X",
+        "meta": {
+          "owner": "ISO"
+        },
+        "tags": [
+          "first",
+          "second"
+        ],
+        "items": [
+          {
+            "name": "one",
+            "qty": 1
+          },
+          {
+            "name": "two",
+            "qty": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "delete",
+          "path": "title",
+          "result": "Standard X"
+        },
+        {
+          "op": "delete",
+          "path": "meta.owner",
+          "result": "ISO"
+        },
+        {
+          "op": "delete",
+          "path": "items.0",
+          "result": {
+            "name": "one",
+            "qty": 1
+          }
+        }
+      ],
+      "final_root": {
+        "meta": {},
+        "tags": [
+          "first",
+          "second"
+        ],
+        "items": [
+          {
+            "name": "two",
+            "qty": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "delete_missing_hash_key",
+      "root": {},
+      "steps": [
+        {
+          "op": "delete",
+          "path": "missing",
+          "error": {
+            "kind": "missing",
+            "message": "path missing does not resolve to an existing node"
+          }
+        }
+      ],
+      "final_root": {}
+    },
+    {
+      "name": "collection_mutations",
+      "root": {
+        "title": "Standard X",
+        "meta": {
+          "owner": "ISO"
+        },
+        "tags": [
+          "first",
+          "second"
+        ],
+        "items": [
+          {
+            "name": "one",
+            "qty": 1
+          },
+          {
+            "name": "two",
+            "qty": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "append",
+          "path": "items",
+          "value": {
+            "name": "three",
+            "qty": 3
+          },
+          "result": null
+        },
+        {
+          "op": "insert",
+          "path": "items",
+          "at": 0,
+          "value": {
+            "name": "zero",
+            "qty": 0
+          },
+          "result": null
+        },
+        {
+          "op": "insert",
+          "path": "items",
+          "at": 1,
+          "value": {
+            "name": "mid",
+            "qty": 9
+          },
+          "result": null
+        },
+        {
+          "op": "delete_at",
+          "path": "items",
+          "index": 1,
+          "result": {
+            "name": "mid",
+            "qty": 9
+          }
+        }
+      ],
+      "final_root": {
+        "title": "Standard X",
+        "meta": {
+          "owner": "ISO"
+        },
+        "tags": [
+          "first",
+          "second"
+        ],
+        "items": [
+          {
+            "name": "zero",
+            "qty": 0
+          },
+          {
+            "name": "one",
+            "qty": 1
+          },
+          {
+            "name": "two",
+            "qty": 2
+          },
+          {
+            "name": "three",
+            "qty": 3
+          }
+        ]
+      }
+    },
+    {
+      "name": "positional_collection_forms",
+      "root": {
+        "items": [
+          1,
+          2
+        ]
+      },
+      "steps": [
+        {
+          "op": "insert_indexed",
+          "path": "items",
+          "index": 0,
+          "value": 9,
+          "result": null
+        },
+        {
+          "op": "insert_indexed",
+          "path": "items",
+          "index": 1,
+          "value": 8,
+          "result": null
+        },
+        {
+          "op": "push",
+          "path": "items",
+          "value": 3,
+          "result": null
+        },
+        {
+          "op": "delete_index",
+          "path": "items",
+          "index": 1,
+          "result": 8
+        },
+        {
+          "op": "get",
+          "path": "items",
+          "result": [
+            9,
+            1,
+            2,
+            3
+          ]
+        }
+      ],
+      "final_root": {
+        "items": [
+          9,
+          1,
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "name": "plain_hash_and_array_structures",
+      "root": {
+        "items": [
+          {
+            "name": "a"
+          },
+          {
+            "name": "b"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "set",
+          "path": "items.0.name",
+          "value": "z",
+          "result": "z"
+        },
+        {
+          "op": "append",
+          "path": "items",
+          "value": {
+            "name": "c"
+          },
+          "result": null
+        },
+        {
+          "op": "delete",
+          "path": "items.1",
+          "result": {
+            "name": "b"
+          }
+        },
+        {
+          "op": "get",
+          "path": "items",
+          "result": [
+            {
+              "name": "z"
+            },
+            {
+              "name": "c"
+            }
+          ]
+        }
+      ],
+      "final_root": {
+        "items": [
+          {
+            "name": "z"
+          },
+          {
+            "name": "c"
+          }
+        ]
+      }
+    },
+    {
+      "name": "root_array_operations",
+      "root": [
+        {
+          "name": "a"
+        },
+        {
+          "name": "b"
+        }
+      ],
+      "steps": [
+        {
+          "op": "set",
+          "path": "1",
+          "value": {
+            "name": "changed",
+            "qty": 2
+          },
+          "result": {
+            "name": "changed",
+            "qty": 2
+          }
+        },
+        {
+          "op": "merge",
+          "path": "1",
+          "value": {
+            "qty": 2
+          },
+          "result": null
+        },
+        {
+          "op": "get",
+          "path": "1",
+          "result": {
+            "name": "changed",
+            "qty": 2
+          }
+        }
+      ],
+      "final_root": [
+        {
+          "name": "a"
+        },
+        {
+          "name": "changed",
+          "qty": 2
+        }
+      ]
+    },
+    {
+      "name": "escaped_literal_key",
+      "root": {
+        "a.b": {
+          "c:d": 1
+        }
+      },
+      "steps": [
+        {
+          "op": "get",
+          "path": "a\\.b.c:d",
+          "result": 1
+        },
+        {
+          "op": "set",
+          "path": "a\\.b.c:d",
+          "value": 2,
+          "result": 2
+        },
+        {
+          "op": "get",
+          "path": "a\\.b.c:d",
+          "result": 2
+        }
+      ],
+      "final_root": {
+        "a.b": {
+          "c:d": 2
+        }
+      }
+    },
+    {
+      "name": "shallow_merge_hashes",
+      "root": {
+        "meta": {
+          "a": 1
+        }
+      },
+      "steps": [
+        {
+          "op": "merge",
+          "path": "meta",
+          "value": {
+            "b": 2,
+            "a": 9
+          },
+          "result": null
+        },
+        {
+          "op": "get",
+          "path": "meta",
+          "result": {
+            "a": 9,
+            "b": 2
+          }
+        }
+      ],
+      "final_root": {
+        "meta": {
+          "a": 9,
+          "b": 2
+        }
+      }
+    },
+    {
+      "name": "merge_into_non_object",
+      "root": {
+        "a": 1
+      },
+      "steps": [
+        {
+          "op": "merge",
+          "path": "a",
+          "value": {
+            "b": 2
+          },
+          "error": {
+            "kind": "write",
+            "message": "cannot merge Hash into Integer at path a"
+          }
+        }
+      ],
+      "final_root": {
+        "a": 1
+      }
+    },
+    {
+      "name": "filtered_unique_read_and_write",
+      "root": {
+        "contributor": [
+          {
+            "role": {
+              "type": "publisher"
+            },
+            "organization": {
+              "name": "ISO"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "ACME"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "IEC"
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "get",
+          "path": "contributor[role.type='publisher'].organization.name",
+          "result": "ISO"
+        },
+        {
+          "op": "set",
+          "path": "contributor[role.type='publisher'].organization.name",
+          "value": "IEC",
+          "result": "IEC"
+        },
+        {
+          "op": "get",
+          "path": "contributor[role.type='publisher'].organization.name",
+          "result": "IEC"
+        }
+      ],
+      "final_root": {
+        "contributor": [
+          {
+            "role": {
+              "type": "publisher"
+            },
+            "organization": {
+              "name": "IEC"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "ACME"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "IEC"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "deep_wildcard_unique_read",
+      "root": {
+        "contributor": [
+          {
+            "role": {
+              "type": "publisher"
+            },
+            "organization": {
+              "name": "ISO"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "ACME"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "IEC"
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "get",
+          "path": "contributor.**[name='ACME']",
+          "result": {
+            "name": "ACME"
+          }
+        }
+      ],
+      "final_root": {
+        "contributor": [
+          {
+            "role": {
+              "type": "publisher"
+            },
+            "organization": {
+              "name": "ISO"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "ACME"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "IEC"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ambiguous_filtered_read",
+      "root": {
+        "contributor": [
+          {
+            "role": {
+              "type": "publisher"
+            },
+            "organization": {
+              "name": "ISO"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "ACME"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "IEC"
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "get",
+          "path": "contributor[role.type='author'].organization.name",
+          "error": {
+            "kind": "ambiguous",
+            "message": "path contributor[role.type='author'].organization.name is ambiguous: matches 2 nodes; a view requires a single address"
+          }
+        }
+      ],
+      "final_root": {
+        "contributor": [
+          {
+            "role": {
+              "type": "publisher"
+            },
+            "organization": {
+              "name": "ISO"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "ACME"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "IEC"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ambiguous_exists_read",
+      "root": {
+        "contributor": [
+          {
+            "role": {
+              "type": "publisher"
+            },
+            "organization": {
+              "name": "ISO"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "ACME"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "IEC"
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "get",
+          "path": "contributor[exists].organization.name",
+          "error": {
+            "kind": "ambiguous",
+            "message": "path contributor[exists].organization.name is ambiguous: matches 3 nodes; a view requires a single address"
+          }
+        }
+      ],
+      "final_root": {
+        "contributor": [
+          {
+            "role": {
+              "type": "publisher"
+            },
+            "organization": {
+              "name": "ISO"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "ACME"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "IEC"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ambiguous_wildcard_read",
+      "root": {
+        "contributor": [
+          {
+            "role": {
+              "type": "publisher"
+            },
+            "organization": {
+              "name": "ISO"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "ACME"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "IEC"
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "get",
+          "path": "contributor.*.name",
+          "error": {
+            "kind": "ambiguous",
+            "message": "path contributor.*.name is ambiguous: matches 3 nodes; a view requires a single address"
+          }
+        }
+      ],
+      "final_root": {
+        "contributor": [
+          {
+            "role": {
+              "type": "publisher"
+            },
+            "organization": {
+              "name": "ISO"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "ACME"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "IEC"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ambiguous_filtered_write",
+      "root": {
+        "contributor": [
+          {
+            "role": {
+              "type": "publisher"
+            },
+            "organization": {
+              "name": "ISO"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "ACME"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "IEC"
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "set",
+          "path": "contributor[role.type='author']",
+          "value": "x",
+          "error": {
+            "kind": "ambiguous",
+            "message": "path contributor[role.type='author'] is ambiguous: matches 2 nodes; a view requires a single address"
+          }
+        }
+      ],
+      "final_root": {
+        "contributor": [
+          {
+            "role": {
+              "type": "publisher"
+            },
+            "organization": {
+              "name": "ISO"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "ACME"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "IEC"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ambiguous_concrete_collection_path",
+      "root": {
+        "contributor": [
+          {
+            "role": {
+              "type": "publisher"
+            },
+            "organization": {
+              "name": "ISO"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "ACME"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "IEC"
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "get",
+          "path": "contributor.organization.name",
+          "error": {
+            "kind": "ambiguous",
+            "message": "path contributor.organization.name is ambiguous: matches 3 nodes; a view requires a single address"
+          }
+        }
+      ],
+      "final_root": {
+        "contributor": [
+          {
+            "role": {
+              "type": "publisher"
+            },
+            "organization": {
+              "name": "ISO"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "ACME"
+            }
+          },
+          {
+            "role": {
+              "type": "author"
+            },
+            "organization": {
+              "name": "IEC"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "missing_intermediate_write",
+      "root": {
+        "title": "Standard X",
+        "meta": {
+          "owner": "ISO"
+        },
+        "tags": [
+          "first",
+          "second"
+        ],
+        "items": [
+          {
+            "name": "one",
+            "qty": 1
+          },
+          {
+            "name": "two",
+            "qty": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "set",
+          "path": "ghost.name",
+          "value": "x",
+          "error": {
+            "kind": "missing",
+            "message": "path ghost.name does not resolve to an existing address"
+          }
+        }
+      ],
+      "final_root": {
+        "title": "Standard X",
+        "meta": {
+          "owner": "ISO"
+        },
+        "tags": [
+          "first",
+          "second"
+        ],
+        "items": [
+          {
+            "name": "one",
+            "qty": 1
+          },
+          {
+            "name": "two",
+            "qty": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "missing_collection_index_write",
+      "root": {
+        "title": "Standard X",
+        "meta": {
+          "owner": "ISO"
+        },
+        "tags": [
+          "first",
+          "second"
+        ],
+        "items": [
+          {
+            "name": "one",
+            "qty": 1
+          },
+          {
+            "name": "two",
+            "qty": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "set",
+          "path": "items.9.name",
+          "value": "x",
+          "error": {
+            "kind": "missing",
+            "message": "path items.9.name does not resolve to an existing address"
+          }
+        },
+        {
+          "op": "set",
+          "path": "items.2.name",
+          "value": "x",
+          "error": {
+            "kind": "missing",
+            "message": "path items.2.name does not resolve to an existing address"
+          }
+        }
+      ],
+      "final_root": {
+        "title": "Standard X",
+        "meta": {
+          "owner": "ISO"
+        },
+        "tags": [
+          "first",
+          "second"
+        ],
+        "items": [
+          {
+            "name": "one",
+            "qty": 1
+          },
+          {
+            "name": "two",
+            "qty": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "collection_operation_errors",
+      "root": {
+        "title": "Standard X",
+        "meta": {
+          "owner": "ISO"
+        },
+        "tags": [
+          "first",
+          "second"
+        ],
+        "items": [
+          {
+            "name": "one",
+            "qty": 1
+          },
+          {
+            "name": "two",
+            "qty": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "append",
+          "path": "title",
+          "value": "x",
+          "error": {
+            "kind": "write",
+            "message": "path title does not address a collection"
+          }
+        },
+        {
+          "op": "insert",
+          "path": "items",
+          "at": 9,
+          "value": {
+            "name": "x"
+          },
+          "error": {
+            "kind": "write",
+            "message": "path items insert index 9 out of bounds (0..2)"
+          }
+        },
+        {
+          "op": "insert",
+          "path": "items",
+          "at": -1,
+          "value": {
+            "name": "x"
+          },
+          "error": {
+            "kind": "write",
+            "message": "path items insert index -1 out of bounds (0..2)"
+          }
+        }
+      ],
+      "final_root": {
+        "title": "Standard X",
+        "meta": {
+          "owner": "ISO"
+        },
+        "tags": [
+          "first",
+          "second"
+        ],
+        "items": [
+          {
+            "name": "one",
+            "qty": 1
+          },
+          {
+            "name": "two",
+            "qty": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "compiled_lens_reread_and_write",
+      "root": {
+        "items": [
+          {
+            "name": "a"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "lens_get",
+          "path": "items.1",
+          "result": null
+        },
+        {
+          "op": "lens_put",
+          "path": "items.1",
+          "value": {
+            "name": "b"
+          },
+          "result": {
+            "name": "b"
+          }
+        },
+        {
+          "op": "lens_get",
+          "path": "items.0.name",
+          "result": "a"
+        },
+        {
+          "op": "lens_put",
+          "path": "items.0.name",
+          "value": "first",
+          "result": "first"
+        }
+      ],
+      "final_root": {
+        "items": [
+          {
+            "name": "first"
+          },
+          {
+            "name": "b"
+          }
+        ]
+      }
+    },
+    {
+      "name": "compiled_lens_ambiguous",
+      "root": {
+        "title": "Standard X",
+        "meta": {
+          "owner": "ISO"
+        },
+        "tags": [
+          "first",
+          "second"
+        ],
+        "items": [
+          {
+            "name": "one",
+            "qty": 1
+          },
+          {
+            "name": "two",
+            "qty": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "lens_get",
+          "path": "items.name",
+          "error": {
+            "kind": "ambiguous",
+            "message": "path items.name is ambiguous: matches 2 nodes; a view requires a single address"
+          }
+        },
+        {
+          "op": "lens_put",
+          "path": "items.name",
+          "value": "x",
+          "error": {
+            "kind": "ambiguous",
+            "message": "path items.name is ambiguous: matches 2 nodes; a view requires a single address"
+          }
+        }
+      ],
+      "final_root": {
+        "title": "Standard X",
+        "meta": {
+          "owner": "ISO"
+        },
+        "tags": [
+          "first",
+          "second"
+        ],
+        "items": [
+          {
+            "name": "one",
+            "qty": 1
+          },
+          {
+            "name": "two",
+            "qty": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "compiled_lens_insert_and_merge",
+      "root": {
+        "items": [
+          1
+        ],
+        "meta": {
+          "a": 1
+        }
+      },
+      "steps": [
+        {
+          "op": "lens_insert",
+          "path": "items",
+          "value": 2,
+          "at": 0,
+          "result": null
+        },
+        {
+          "op": "lens_merge",
+          "path": "meta",
+          "value": {
+            "b": 2
+          },
+          "result": null
+        }
+      ],
+      "final_root": {
+        "items": [
+          2,
+          1
+        ],
+        "meta": {
+          "a": 1,
+          "b": 2
+        }
+      }
+    },
+    {
+      "name": "compiled_lens_delete",
+      "root": {
+        "title": "Standard X",
+        "meta": {
+          "owner": "ISO"
+        },
+        "tags": [
+          "first",
+          "second"
+        ],
+        "items": [
+          {
+            "name": "one",
+            "qty": 1
+          },
+          {
+            "name": "two",
+            "qty": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "lens_delete",
+          "path": "items.1",
+          "result": {
+            "name": "two",
+            "qty": 2
+          }
+        },
+        {
+          "op": "lens_delete",
+          "path": "tags",
+          "result": [
+            "first",
+            "second"
+          ]
+        },
+        {
+          "op": "lens_get",
+          "path": "items",
+          "result": [
+            {
+              "name": "one",
+              "qty": 1
+            }
+          ]
+        }
+      ],
+      "final_root": {
+        "title": "Standard X",
+        "meta": {
+          "owner": "ISO"
+        },
+        "items": [
+          {
+            "name": "one",
+            "qty": 1
+          }
+        ]
+      }
+    }
+  ],
+  "identity": {
+    "text": "items.0.name",
+    "equal_same": true,
+    "equal_different": false,
+    "joined_text": "items.0.name.x"
+  }
+}

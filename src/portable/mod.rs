@@ -25,7 +25,11 @@ pub use bindings::{
 pub use canonical::{
     bundle_checksum, jcs_canonical_json, jcs_canonical_sha256, ruby_canonical_json,
 };
-pub use liquid::{liquid_drop, liquid_fetch, DropMappings, LiquidBindings};
+pub use liquid::{
+    dispatch_liquid_index_access, liquid_drop, liquid_fetch, liquid_fetch_key, liquid_index_fetch,
+    render_liquid_template, DropMappings, IndexedAccess, LiquidBindings, LiquidIndexAccess,
+    LiquidIndexBindings, LiquidKey, LiquidTemplateRenderer,
+};
 pub use plan::{PortableRuntime, RuntimeDocument};
 
 use crate::contracts::*;

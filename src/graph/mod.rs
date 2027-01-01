@@ -48,6 +48,7 @@
 
 pub mod error;
 pub mod host;
+pub mod lens;
 pub mod model;
 pub mod node;
 pub mod path;
@@ -61,6 +62,7 @@ pub mod wasm;
 
 pub use error::{ErrorCode, GraphError};
 pub use host::{HostView, NodeView};
+pub use lens::{Lens as PathLens, LensError, LensErrorKind, View as PathView};
 pub use model::{
     AttributeKey, AttributeSelector, AttributeSpec, AttributeType, GraphSchema, ModelSpec, NodeId,
     QualifiedName,

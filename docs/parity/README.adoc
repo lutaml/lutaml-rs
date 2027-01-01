@@ -67,6 +67,10 @@ Engine parity capability records:
 * `store.adoc` — the portable Rust `Lutaml::Store` subset (protocol,
   integrity, manifest, registry, predicates/queries, memory store/cache) and
   its explicit Ruby-host transport boundaries (#160).
+* `libraries.adoc` — the library capability matrix and named refusal clauses
+  for Path (expression, Lens/View, Patch), Store transports, content-line
+  codecs (vObject/vFormat/vCard) and Liquid drops/indexed access/templates
+  (#226).
 * `model-formats.adoc` — model/validation and format capability matrices with
   stable named refusal clauses (#72, #73).
 
@@ -441,7 +445,7 @@ not a parity-inventory feature.
 
 |#138
 |`liquid`
-|`model-formats.adoc`
+|`libraries.adoc` and `model-formats.adoc`
 
 |#139
 |`consolidation`, `organization`
@@ -498,7 +502,7 @@ not a parity-inventory feature.
 
 |#152
 |`library.vformat`, `library.vcard`, `library.vobject`
-|`model-formats.adoc`
+|`libraries.adoc` and `model-formats.adoc`
 
 |#153
 |`custom-adapters`, `adapters.engine-selection`
@@ -523,7 +527,7 @@ not a parity-inventory feature.
 
 |#158
 |`library.path`
-|`editing.adoc`
+|`editing.adoc` and `libraries.adoc`
 
 |#159
 |—
@@ -531,7 +535,12 @@ not a parity-inventory feature.
 
 |#160
 |`library.store`
-|`store.adoc`
+|`store.adoc` and `libraries.adoc`
+
+|#226
+|`library.path`, `library.store`, `library.vformat`, `library.vcard`,
+`library.vobject`, `liquid`
+|`libraries.adoc` (library capability matrix and named boundaries)
 |===
 
 == Corpus provenance and refresh
