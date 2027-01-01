@@ -1246,7 +1246,6 @@ fn emit_decode(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
 fn emit_decode_body(
     out: &mut String,
     id: &str,

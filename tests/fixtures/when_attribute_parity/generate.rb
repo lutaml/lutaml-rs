@@ -10,6 +10,9 @@
 # `when_attribute`/`unmatched` rule spellings) and evaluates every fixture
 # document with the live Ruby models, recording expected values, exact
 # serialized outputs and named rejection results.
+#
+# The exporter, validator and mapping-compiler spelling comes from
+# lutaml/lutaml#2145; regenerate against a checkout carrying that change.
 
 require "json"
 require "shellwords"
