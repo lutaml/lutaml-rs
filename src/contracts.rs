@@ -993,8 +993,10 @@ pub struct KeyMapping {
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mappings {
+    /// Boxed so bundles without XML mappings keep their per-model footprint
+    /// under the runtime ledger.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub xml: Option<XmlMapping>,
+    pub xml: Option<Box<XmlMapping>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub json: Option<KeyMapping>,
     #[serde(skip_serializing_if = "Option::is_none")]
