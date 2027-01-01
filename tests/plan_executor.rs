@@ -86,6 +86,7 @@ fn model_row(
         plan: plan.into(),
         child_register: None,
         polymorphic_map,
+        scalar_members: None,
         collection,
         absent_action: AbsentAction::Set,
         default: None,
@@ -99,6 +100,25 @@ fn model_row(
         when_attribute: Default::default(),
         unmatched: Default::default(),
     }
+}
+
+fn model_row_with_scalars(
+    wire: &str,
+    attribute: &str,
+    plan: &str,
+    collection: bool,
+    polymorphic_map: Option<PolymorphicMap>,
+    scalar_members: Vec<ScalarType>,
+) -> KvRow {
+    let mut row = model_row(wire, attribute, plan, collection, polymorphic_map);
+    if let KvRow::Model {
+        scalar_members: members,
+        ..
+    } = &mut row
+    {
+        *members = Some(Box::new(scalar_members));
+    }
+    row
 }
 
 fn node_graph() -> PlanGraph {
@@ -2515,4 +2535,353 @@ fn delta_put_refuses_unsupported_plan_shapes_with_named_clauses() {
         .delta_put(&reachable_graph, "parent", &Value::Null, &document)
         .unwrap_err();
     assert_eq!(error.clause, DELTA_CUSTOM_METHOD_UNSUPPORTED);
+}
+
+fn polymorphic_scalar_graph() -> PlanGraph {
+    let element_rows = vec![
+        {
+            let mut row = scalar_row("model", "model_type", BuiltinType::String, false);
+            if let KvRow::Scalar {
+                absent_action,
+                default,
+                ..
+            } = &mut row
+            {
+                *absent_action = AbsentAction::Set;
+                *default = Some(Value::string("TextElement"));
+            }
+            row
+        },
+        scalar_row("text", "text", BuiltinType::String, false),
+    ];
+    let map = PolymorphicMap {
+        discriminator: "model".into(),
+        cases: BTreeMap::from([("TextElement".into(), "element".into())]),
+        fallthrough: Some("element".into()),
+    };
+    let paragraph_rows = vec![model_row_with_scalars(
+        "content",
+        "content",
+        "element",
+        true,
+        Some(map.clone()),
+        vec![ScalarType::Builtin(BuiltinType::String)],
+    )];
+    let plain_rows = vec![model_row(
+        "content",
+        "content",
+        "element",
+        true,
+        Some(map.clone()),
+    )];
+    let holder_rows = vec![model_row_with_scalars(
+        "item",
+        "item",
+        "element",
+        false,
+        Some(map),
+        vec![ScalarType::Builtin(BuiltinType::String)],
+    )];
+    let mut graph = PlanGraph::new();
+    graph.insert(
+        "element",
+        Plan::kv(PlanFormat::Hash, "TextElement", None, element_rows, None),
+    );
+    graph.insert(
+        "paragraph",
+        Plan::kv(PlanFormat::Hash, "Paragraph", None, paragraph_rows, None),
+    );
+    graph.insert(
+        "plain",
+        Plan::kv(PlanFormat::Hash, "Plain", None, plain_rows, None),
+    );
+    graph.insert(
+        "holder",
+        Plan::kv(PlanFormat::Hash, "Holder", None, holder_rows, None),
+    );
+    graph.validate().unwrap();
+    graph
+}
+
+#[test]
+fn polymorphic_scalar_members_hydrate_emit_and_keep_object_only_diagnostics() {
+    let graph = polymorphic_scalar_graph();
+    let executor = Executor::new();
+    let input = Value::parse_json(
+        r#"{"content":["Docker",{"model":"TextElement","text":"hi"},{"text":"bare"},"tail"]}"#,
+    )
+    .unwrap();
+    let hydrated = executor.hydrate(&graph, "paragraph", &input).unwrap();
+    let items = hydrated
+        .root_node()
+        .value("content")
+        .and_then(HydratedValue::as_array)
+        .unwrap();
+    assert_eq!(items.len(), 4);
+    assert_eq!(items[0].as_text(), Some("Docker"));
+    assert_eq!(
+        items[1]
+            .as_model()
+            .map(|id| hydrated.node(id).plan_id.as_str()),
+        Some("element")
+    );
+    assert_eq!(
+        items[2]
+            .as_model()
+            .map(|id| hydrated.node(id).plan_id.as_str()),
+        Some("element")
+    );
+    assert_eq!(items[3].as_text(), Some("tail"));
+    let emitted = executor.emit(&graph, "paragraph", &hydrated).unwrap();
+    let expected = Value::parse_json(
+        r#"{"content":["Docker",{"model":"TextElement","text":"hi"},{"model":"TextElement","text":"bare"},"tail"]}"#,
+    )
+    .unwrap();
+    assert_eq!(emitted, expected);
+    assert_eq!(
+        executor
+            .hydrate(&graph, "paragraph", &emitted)
+            .and_then(|doc| executor.emit(&graph, "paragraph", &doc))
+            .unwrap(),
+        expected,
+        "scalar members round-trip"
+    );
+
+    // A singular model row admits a scalar member too.
+    let single = Value::object([("item", Value::string("Docker"))]);
+    let hydrated = executor.hydrate(&graph, "holder", &single).unwrap();
+    assert_eq!(
+        hydrated
+            .root_node()
+            .value("item")
+            .and_then(HydratedValue::as_text),
+        Some("Docker")
+    );
+    assert_eq!(executor.emit(&graph, "holder", &hydrated).unwrap(), single);
+
+    // A pure-model row keeps the object-only diagnostic.
+    let error = executor
+        .hydrate(
+            &graph,
+            "plain",
+            &Value::parse_json(r#"{"content":["Docker"]}"#).unwrap(),
+        )
+        .unwrap_err();
+    match error {
+        ExecutionError::Fallback { detail, .. } => {
+            assert_eq!(detail, "non-object document where a model was expected")
+        }
+        other => panic!("unexpected error: {other:?}"),
+    }
+
+    // The plan wire carries `scalar_members` and round-trips.
+    let wire = graph.to_json().unwrap();
+    assert!(wire.contains(r#""scalar_members":["string"]"#), "{wire}");
+    assert_eq!(PlanGraph::from_json(&wire).unwrap(), graph);
+
+    // Custom scalar members need a trusted type binding.
+    let custom_rows = vec![model_row_with_scalars(
+        "content",
+        "content",
+        "element",
+        true,
+        None,
+        vec![ScalarType::Custom("SlugType@default".into())],
+    )];
+    let mut custom = PlanGraph::new();
+    custom.insert(
+        "custom",
+        Plan::kv(PlanFormat::Hash, "Custom", None, custom_rows, None),
+    );
+    let refusals = custom
+        .plan("custom")
+        .unwrap()
+        .refusals(&TypeBindings::new());
+    assert!(
+        refusals.iter().any(|refusal| matches!(
+            refusal,
+            Refusal::CustomTypeWithoutBinding { type_id, .. } if type_id == "SlugType@default"
+        )),
+        "{refusals:?}"
+    );
+    let mut bindings = TypeBindings::new();
+    bindings.insert(
+        "SlugType@default".into(),
+        TypeBinding {
+            rust_type: "String".into(),
+            codec: None,
+        },
+    );
+    assert!(custom
+        .plan("custom")
+        .unwrap()
+        .refusals(&bindings)
+        .is_empty());
+}
+
+#[test]
+fn polymorphic_scalar_members_select_the_matching_member_type() {
+    let map = PolymorphicMap {
+        discriminator: "model".into(),
+        cases: BTreeMap::from([("TextElement".into(), "element".into())]),
+        fallthrough: Some("element".into()),
+    };
+    let rows = vec![model_row_with_scalars(
+        "items",
+        "items",
+        "element",
+        true,
+        Some(map),
+        vec![
+            ScalarType::Builtin(BuiltinType::String),
+            ScalarType::Builtin(BuiltinType::Integer),
+        ],
+    )];
+    let mut graph = PlanGraph::new();
+    graph.insert(
+        "element",
+        Plan::kv(
+            PlanFormat::Hash,
+            "TextElement",
+            None,
+            vec![scalar_row("text", "text", BuiltinType::String, false)],
+            None,
+        ),
+    );
+    graph.insert(
+        "multi",
+        Plan::kv(PlanFormat::Hash, "Multi", None, rows, None),
+    );
+    graph.validate().unwrap();
+    let input =
+        Value::parse_json(r#"{"items":["7",7,true,{"model":"TextElement","text":"m"}]}"#).unwrap();
+    let hydrated = Executor::new().hydrate(&graph, "multi", &input).unwrap();
+    let items = hydrated
+        .root_node()
+        .value("items")
+        .and_then(HydratedValue::as_array)
+        .unwrap();
+    assert_eq!(
+        items[0],
+        HydratedValue::Scalar(ScalarValue::text(BuiltinType::String, "7"))
+    );
+    assert_eq!(
+        items[1],
+        HydratedValue::Scalar(ScalarValue::text(BuiltinType::Integer, "7"))
+    );
+    assert_eq!(
+        items[2],
+        HydratedValue::Scalar(ScalarValue::text(BuiltinType::String, "true"))
+    );
+    assert!(items[3].as_model().is_some());
+}
+
+#[test]
+fn polymorphic_scalar_members_delta_put_matches_full_emission() {
+    let map = PolymorphicMap {
+        discriminator: "model".into(),
+        cases: BTreeMap::from([("TextElement".into(), "element".into())]),
+        fallthrough: Some("element".into()),
+    };
+    let rows = vec![
+        scalar_row("id", "id", BuiltinType::String, false),
+        model_row_with_scalars(
+            "content",
+            "content",
+            "element",
+            true,
+            Some(map),
+            vec![ScalarType::Builtin(BuiltinType::String)],
+        ),
+    ];
+    let mut graph = PlanGraph::new();
+    graph.insert(
+        "element",
+        Plan::kv(
+            PlanFormat::Hash,
+            "TextElement",
+            None,
+            vec![
+                {
+                    let mut row = scalar_row("model", "model_type", BuiltinType::String, false);
+                    if let KvRow::Scalar {
+                        absent_action,
+                        default,
+                        ..
+                    } = &mut row
+                    {
+                        *absent_action = AbsentAction::Set;
+                        *default = Some(Value::string("TextElement"));
+                    }
+                    row
+                },
+                scalar_row("text", "text", BuiltinType::String, false),
+            ],
+            None,
+        ),
+    );
+    graph.insert("doc", Plan::kv(PlanFormat::Json, "Doc", None, rows, None));
+    graph.validate().unwrap();
+    let executor = Executor::new();
+    let previous = Value::parse_json(
+        r#"{"id":"p1","content":["Docker",{"model":"TextElement","text":"hi"}]}"#,
+    )
+    .unwrap();
+    let current = Value::parse_json(
+        r#"{"id":"p1","content":["Docker",{"model":"TextElement","text":"changed"},"tail"]}"#,
+    )
+    .unwrap();
+    let document = executor.hydrate(&graph, "doc", &current).unwrap();
+    let delta = executor
+        .delta_put(&graph, "doc", &previous, &document)
+        .unwrap();
+    let full = executor.emit(&graph, "doc", &document).unwrap();
+    assert_eq!(delta, full);
+}
+
+#[test]
+fn plan_wire_accepts_scalar_members_on_model_rows() {
+    let wire = r#"{
+      "plan_version": 1,
+      "plans": {
+        "p": {
+          "plan_version": 1,
+          "format": "hash",
+          "model": "P",
+          "register": "default",
+          "rows": [
+            {"kind":"model","wire":"content","attribute":"content","plan":"p",
+             "collection":true,"scalar_members":["string"]},
+            {"kind":"model","wire":"other","attribute":"other","plan":"p",
+             "collection":true,"polymorphic_scalars":[{"kind":"builtin","name":"string"}]}
+          ],
+          "unmapped": null
+        }
+      }
+    }"#;
+    let graph = PlanGraph::from_json(wire).unwrap();
+    let rows = graph.plan("p").unwrap().kv_rows().unwrap();
+    assert_eq!(
+        rows[0].scalar_members(),
+        &[ScalarType::Builtin(BuiltinType::String)]
+    );
+    assert!(rows[0].admits_scalars());
+    assert_eq!(
+        rows[1].scalar_members(),
+        &[ScalarType::Builtin(BuiltinType::String)]
+    );
+    // Serialization uses the canonical `scalar_members` key and omits it on
+    // rows without scalar members.
+    let emitted = graph.to_json().unwrap();
+    assert_eq!(emitted.matches("\"scalar_members\"").count(), 2);
+    assert_eq!(
+        PlanGraph::from_json(&emitted)
+            .unwrap()
+            .plan("p")
+            .unwrap()
+            .kv_rows()
+            .unwrap()[0]
+            .scalar_members(),
+        &[ScalarType::Builtin(BuiltinType::String)]
+    );
 }

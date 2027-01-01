@@ -50,7 +50,7 @@ Tests:: `tests/graph.rs`, `tests/graph_bindings.rs`, `tests/edit_path_patch.rs`,
 | `DeltaPutSpec` (`lib/lutaml/model/serialize/delta_tracking.rb`)
 | `Executor::delta_put`, `Executor::emit`; `edit::{delta_put,delta_put_json,validate_plan_delta_support}`
 | parity (KV subset)
-| Supported: KV plans with scalar/model rows, nested singular models, collections, render policies, defaults, and recursive non-cyclic graphs. Output matches full emission in value and JSON bytes across chained edits.
+| Supported: KV plans with scalar/model rows (including polymorphic model rows carrying `scalar_members`), nested singular models, collections, render policies, defaults, and recursive non-cyclic graphs. Output matches full emission in value and JSON bytes across chained edits.
 
 | Delta put for graph snapshots
 | not applicable (Ruby operates on model instances)

@@ -259,6 +259,56 @@ fn graph_identity_register_context_and_discriminator_targets_are_checked() {
     );
 }
 #[test]
+fn polymorphic_scalar_members_validate_their_shape_and_references() {
+    let mut v = bundle();
+    let attr_path = "/models/Example::Node@custom/attributes/0";
+    v["models"]["Example::Node@custom"]["attributes"][0]["type"] =
+        json!({"kind": "model", "id": "Example::Node@custom"});
+    v["models"]["Example::Node@custom"]["attributes"][0]["default"] = json!({"present": false});
+    v["models"]["Example::Node@custom"]["attributes"][0]["scalar_members"] =
+        json!([{"kind": "builtin", "name": "string"}]);
+    let snapshot = parsed(&v);
+    assert_eq!(
+        snapshot.bundle().unwrap().models["Example::Node@custom"].attributes[0].scalar_members(),
+        &[TypeRef::Builtin {
+            name: BuiltinType::String
+        }]
+    );
+
+    // A scalar member must be a builtin or value type.
+    let mut bad_kind = v.clone();
+    bad_kind["models"]["Example::Node@custom"]["attributes"][0]["scalar_members"] =
+        json!([{"kind": "model", "id": "Example::Node@custom"}]);
+    refused(
+        &bad_kind,
+        ErrorReason::UnsupportedType,
+        &format!("{attr_path}/scalar_members/0/kind"),
+    );
+
+    // Scalar members require a model attribute.
+    let mut scalar_attribute = v.clone();
+    scalar_attribute["models"]["Example::Node@custom"]["attributes"][0]["type"] =
+        json!({"kind": "builtin", "name": "string"});
+    scalar_attribute["models"]["Example::Node@custom"]["attributes"][0]["default"] =
+        json!({"present": false});
+    refused(
+        &scalar_attribute,
+        ErrorReason::UnsupportedType,
+        &format!("{attr_path}/scalar_members"),
+    );
+
+    // A value scalar member must name a declared value type.
+    let mut dangling = v.clone();
+    dangling["models"]["Example::Node@custom"]["attributes"][0]["scalar_members"] =
+        json!([{"kind": "value", "id": "Missing@default"}]);
+    refused(
+        &dangling,
+        ErrorReason::DanglingReference,
+        &format!("{attr_path}/scalar_members/0/id"),
+    );
+}
+
+#[test]
 fn rejects_unknown_features_and_preserves_declared_enum_alias_order() {
     let mut v = bundle();
     v["models"]["Example::Node@custom"]["attributes"][0]["type"]["name"] = json!("double");

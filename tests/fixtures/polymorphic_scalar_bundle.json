@@ -1,0 +1,392 @@
+{
+  "lml_bundle": 1,
+  "roots": [
+    "Ceradoc::AsciiDoc::Model::Paragraph@default"
+  ],
+  "models": {
+    "Ceradoc::AsciiDoc::Model::Paragraph@default": {
+      "lml": 2,
+      "model": "Ceradoc::AsciiDoc::Model::Paragraph",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "model_type",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": true,
+            "value": "Paragraph"
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "content",
+          "type": {
+            "kind": "model",
+            "id": "Ceradoc::AsciiDoc::Model::TextElement@default"
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": true,
+          "scalar_members": [
+            {
+              "kind": "builtin",
+              "name": "string"
+            }
+          ]
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "model"
+              ],
+              "to": "model_type",
+              "render": {
+                "nil": "as_nil",
+                "empty": "as_empty",
+                "default": true
+              }
+            },
+            {
+              "key": [
+                "content"
+              ],
+              "to": "content",
+              "render": {
+                "nil": "as_nil",
+                "empty": "as_empty",
+                "default": true
+              },
+              "discriminator": {
+                "attribute": "model",
+                "cases": {
+                  "TextElement": "Ceradoc::AsciiDoc::Model::TextElement@default"
+                }
+              }
+            }
+          ]
+        },
+        "yaml": {
+          "rules": [
+            {
+              "key": [
+                "model"
+              ],
+              "to": "model_type",
+              "render": {
+                "nil": "as_nil",
+                "empty": "as_empty",
+                "default": true
+              }
+            },
+            {
+              "key": [
+                "content"
+              ],
+              "to": "content",
+              "render": {
+                "nil": "as_nil",
+                "empty": "as_empty",
+                "default": true
+              },
+              "discriminator": {
+                "attribute": "model",
+                "cases": {
+                  "TextElement": "Ceradoc::AsciiDoc::Model::TextElement@default"
+                }
+              }
+            }
+          ]
+        },
+        "toml": {
+          "rules": [
+            {
+              "key": [
+                "model"
+              ],
+              "to": "model_type",
+              "render": {
+                "nil": "omit",
+                "empty": "as_empty",
+                "default": true
+              }
+            },
+            {
+              "key": [
+                "content"
+              ],
+              "to": "content",
+              "render": {
+                "nil": "omit",
+                "empty": "as_empty",
+                "default": true
+              },
+              "discriminator": {
+                "attribute": "model",
+                "cases": {
+                  "TextElement": "Ceradoc::AsciiDoc::Model::TextElement@default"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Ceradoc::AsciiDoc::Model::TextElement@default": {
+      "lml": 2,
+      "model": "Ceradoc::AsciiDoc::Model::TextElement",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "model_type",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": true,
+            "value": "TextElement"
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "text",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "model"
+              ],
+              "to": "model_type",
+              "render": {
+                "nil": "as_nil",
+                "empty": "as_empty",
+                "default": true
+              }
+            },
+            {
+              "key": [
+                "text"
+              ],
+              "to": "text",
+              "render": {
+                "nil": "omit",
+                "empty": "as_empty",
+                "default": true
+              }
+            }
+          ]
+        },
+        "yaml": {
+          "rules": [
+            {
+              "key": [
+                "model"
+              ],
+              "to": "model_type",
+              "render": {
+                "nil": "as_nil",
+                "empty": "as_empty",
+                "default": true
+              }
+            },
+            {
+              "key": [
+                "text"
+              ],
+              "to": "text",
+              "render": {
+                "nil": "omit",
+                "empty": "as_empty",
+                "default": true
+              }
+            }
+          ]
+        },
+        "toml": {
+          "rules": [
+            {
+              "key": [
+                "model"
+              ],
+              "to": "model_type",
+              "render": {
+                "nil": "omit",
+                "empty": "as_empty",
+                "default": true
+              }
+            },
+            {
+              "key": [
+                "text"
+              ],
+              "to": "text",
+              "render": {
+                "nil": "omit",
+                "empty": "as_empty",
+                "default": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Ceradoc::AsciiDoc::Model::PlainContent@default": {
+      "lml": 2,
+      "model": "Ceradoc::AsciiDoc::Model::PlainContent",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "model_type",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": true,
+            "value": "PlainContent"
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "content",
+          "type": {
+            "kind": "model",
+            "id": "Ceradoc::AsciiDoc::Model::TextElement@default"
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": true,
+          "scalar_members": [
+            {
+              "kind": "builtin",
+              "name": "string"
+            }
+          ]
+        }
+      ],
+      "mappings": {
+        "json": {
+          "rules": [
+            {
+              "key": [
+                "model"
+              ],
+              "to": "model_type",
+              "render": {
+                "nil": "as_nil",
+                "empty": "as_empty",
+                "default": true
+              }
+            },
+            {
+              "key": [
+                "content"
+              ],
+              "to": "content",
+              "render": {
+                "nil": "as_nil",
+                "empty": "as_empty",
+                "default": true
+              }
+            }
+          ]
+        },
+        "yaml": {
+          "rules": [
+            {
+              "key": [
+                "model"
+              ],
+              "to": "model_type",
+              "render": {
+                "nil": "as_nil",
+                "empty": "as_empty",
+                "default": true
+              }
+            },
+            {
+              "key": [
+                "content"
+              ],
+              "to": "content",
+              "render": {
+                "nil": "as_nil",
+                "empty": "as_empty",
+                "default": true
+              }
+            }
+          ]
+        },
+        "toml": {
+          "rules": [
+            {
+              "key": [
+                "model"
+              ],
+              "to": "model_type",
+              "render": {
+                "nil": "omit",
+                "empty": "as_empty",
+                "default": true
+              }
+            },
+            {
+              "key": [
+                "content"
+              ],
+              "to": "content",
+              "render": {
+                "nil": "omit",
+                "empty": "as_empty",
+                "default": true
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "value_types": {},
+  "capabilities": [
+    "json",
+    "toml",
+    "yaml"
+  ]
+}

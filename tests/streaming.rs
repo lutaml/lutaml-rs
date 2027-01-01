@@ -1470,3 +1470,86 @@ mod xml {
         assert!(matches!(error, StreamError::Config { .. }));
     }
 }
+
+#[cfg(feature = "yaml")]
+#[test]
+fn jsonl_stream_round_trips_polymorphic_scalar_members() {
+    let scalar_member_row = |wire: &str, plan: &str, member: ScalarType| KvRow::Model {
+        wire: wire.into(),
+        attribute: wire.into(),
+        plan: plan.into(),
+        child_register: None,
+        polymorphic_map: None,
+        scalar_members: Some(Box::new(vec![member])),
+        collection: true,
+        absent_action: AbsentAction::Set,
+        default: None,
+        empty_collection_default: false,
+        render_nil: RenderNil::Omit,
+        render_empty: RenderNil::Omit,
+        render_default: false,
+        custom: None,
+        value_map: None,
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
+    };
+    let mut graph = PlanGraph::new();
+    graph.insert(
+        "element",
+        Plan::kv(
+            PlanFormat::Jsonl,
+            "Element",
+            None,
+            vec![scalar_row("text", "text", BuiltinType::String, false)],
+            None,
+        ),
+    );
+    graph.insert(
+        "doc",
+        Plan::kv(
+            PlanFormat::Jsonl,
+            "Doc",
+            None,
+            vec![
+                scalar_row("id", "id", BuiltinType::String, false),
+                scalar_member_row(
+                    "content",
+                    "element",
+                    ScalarType::Builtin(BuiltinType::String),
+                ),
+                scalar_member_row("nums", "element", ScalarType::Builtin(BuiltinType::Integer)),
+            ],
+            None,
+        ),
+    );
+    graph.validate().unwrap();
+    let input = concat!(
+        r#"{"id":"p1","content":["a",{"text":"b"},"c"],"nums":["7",{"text":"x"}]}"#,
+        "\n",
+        r#"{"id":"p2","content":["d"],"nums":[]}"#,
+        "\n"
+    );
+    let executor = Executor::new();
+    let documents = executor
+        .hydrate_stream_lane(&graph, "doc", input.as_bytes())
+        .unwrap();
+    assert_eq!(documents.len(), 2);
+    let emitted = executor
+        .emit_stream_lane(&graph, "doc", &documents)
+        .unwrap();
+    let lines: Vec<Value> = std::str::from_utf8(&emitted)
+        .unwrap()
+        .lines()
+        .map(|line| Value::parse_json(line).unwrap())
+        .collect();
+    assert_eq!(
+        lines,
+        vec![
+            Value::parse_json(
+                r#"{"id":"p1","content":["a",{"text":"b"},"c"],"nums":[7,{"text":"x"}]}"#
+            )
+            .unwrap(),
+            Value::parse_json(r#"{"id":"p2","content":["d"]}"#).unwrap(),
+        ]
+    );
+}

@@ -129,11 +129,11 @@ fn keyed<'a>(
         ));
     }
     let a = candidates[0];
-    if a.discriminator.is_some() {
+    if a.discriminator.is_some() || !a.scalar_members().is_empty() {
         return Err(fail(
             id,
             &a.name,
-            "keyed discriminator collections need explicit bindings",
+            "keyed discriminator or scalar-member collections need explicit bindings",
         ));
     }
     let child = bundle
@@ -459,21 +459,48 @@ fn transformed(
             .and_then(|t| names.get(t))
             .ok_or_else(|| fail(id, &a.name, "unknown discriminator base"))?;
         let base_call = nested_call(direction, base, hooked);
-        writeln!(out,"let mut payload=object(v,{})?; let tag=match payload.remove({}) {{ None=>None, Some(t)=>Some(t.as_str().map(str::to_owned).ok_or_else(||failure(ErrorReason::UnknownDiscriminator,{}, {}, \"/input\", \"non-string discriminator\"))?) }}; let payload=Value::Object(payload); match tag {{ None=>{{ v={base_call}(payload{profile})?; }} Some(tag)=>{{ v=match tag.as_str() {{",q(id),q(&d.attribute),q(id),q(&a.name)).unwrap();
+        // Wire keys and generated-model member names differ when the case
+        // model maps the discriminator wire key onto a renamed attribute
+        // (`map "model", to: :model_type`): the wire side uses the wire key,
+        // the decoded model data carries the attribute name.
+        let tag_field = crate::generator::discriminator_tag_key(bundle, target(a), d);
+        let remove_key = if encode { &tag_field } else { &d.attribute };
+        let insert_key = if encode { &d.attribute } else { &tag_field };
+        let mut dispatch = String::new();
+        writeln!(dispatch,"let mut payload=object(v,{})?; let tag=match payload.remove({}) {{ None=>None, Some(t)=>Some(t.as_str().map(str::to_owned).ok_or_else(||failure(ErrorReason::UnknownDiscriminator,{}, {}, \"/input\", \"non-string discriminator\"))?) }}; let payload=Value::Object(payload); match tag {{ None=>{{ v={base_call}(payload{profile})?; }} Some(tag)=>{{ v=match tag.as_str() {{",q(id),q(remove_key),q(id),q(&a.name)).unwrap();
         for (tag, target) in &d.cases {
             let name = names
                 .get(target)
                 .ok_or_else(|| fail(id, &a.name, "unknown discriminator target"))?;
             let call = nested_call(direction, name, hooked);
-            writeln!(out, "{} => {call}(payload{profile})?,", q(tag)).unwrap();
+            writeln!(dispatch, "{} => {call}(payload{profile})?,", q(tag)).unwrap();
         }
-        writeln!(out,"_=>return Err(failure(ErrorReason::UnknownDiscriminator,{}, {}, \"/input\", \"unknown discriminator\")), }}; v.as_object_mut().ok_or_else(||failure(ErrorReason::InvalidDocument,{}, {}, \"/input\", \"invalid discriminator payload\"))?.insert({}.into(),Value::String(tag)); }} }}",q(id),q(&a.name),q(id),q(&a.name),q(&d.attribute)).unwrap();
+        writeln!(dispatch,"_=>return Err(failure(ErrorReason::UnknownDiscriminator,{}, {}, \"/input\", \"unknown discriminator\")), }}; v.as_object_mut().ok_or_else(||failure(ErrorReason::InvalidDocument,{}, {}, \"/input\", \"invalid discriminator payload\"))?.insert({}.into(),Value::String(tag)); }} }}",q(id),q(&a.name),q(id),q(&a.name),q(insert_key)).unwrap();
+        if a.scalar_members().is_empty() {
+            out.push_str(&dispatch);
+        } else {
+            let scalar = scalar_member_code(a, id, encode, bundle, bindings)?;
+            out.push_str("if v.is_object() {\n");
+            out.push_str(&dispatch);
+            out.push_str("} else {\n");
+            out.push_str(&scalar);
+            out.push_str("}\n");
+        }
     } else if let Some(target) = target(a) {
         let name = names
             .get(target)
             .ok_or_else(|| fail(id, &a.name, "unknown model reference"))?;
         let call = nested_call(direction, name, hooked);
-        writeln!(out, "v={call}(v{profile})?;").unwrap();
+        if a.scalar_members().is_empty() {
+            writeln!(out, "v={call}(v{profile})?;").unwrap();
+        } else {
+            let scalar = scalar_member_code(a, id, encode, bundle, bindings)?;
+            out.push_str("if v.is_object() {\n");
+            writeln!(out, "v={call}(v{profile})?;").unwrap();
+            out.push_str("} else {\n");
+            out.push_str(&scalar);
+            out.push_str("}\n");
+        }
     } else if matches!(a.value_type, TypeRef::Union { .. }) {
         if encode {
             writeln!(
@@ -483,119 +510,158 @@ fn transformed(
             .unwrap();
         }
     } else if let Some(base) = scalar_base(a, bundle, bindings) {
-        let (qi, qn) = (q(id), q(&a.name));
-        let exact = match &base {
-            name if name.is_integer() => Some("ExactInteger"),
-            BuiltinType::Decimal | BuiltinType::Rational => Some("ExactDecimal"),
-            BuiltinType::Float => Some("PortableFloat"),
-            _ => None,
-        };
-        let exact_check = |out: &mut String| {
-            if let Some(exact) = exact {
-                writeln!(out,"let lexical=v.as_str().ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/input\", \"exact value requires string (portable-exact-json-v1 requires exact values as strings; numeric JSON is ruby-native-v1 and is not accepted)\"))?; super::values::{exact}::parse(lexical).map_err(|e|failure(e.reason.clone(),{qi}, {qn}, \"/input\",e.to_string()))?;").unwrap();
-            }
-        };
-        match &base {
-            name if name.is_integer() => {
-                if encode {
-                    writeln!(out,"if ruby {{ let text=v.as_str().ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", \"exact value requires string\"))?; let canonical=lutaml_rs::values::facets::ruby_integer_encode_text(text).ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", \"invalid integer value\"))?; v=serde_json::from_str::<Value>(&canonical).map_err(|e|failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", e))?; }}").unwrap();
-                    out.push_str("if !ruby {\n");
-                    exact_check(out);
-                    out.push_str("}\n");
-                } else {
-                    writeln!(out,"if ruby {{ v=match lutaml_rs::values::facets::ruby_integer_text(&v) {{ Some(text)=>Value::String(text), None=>Value::Null }}; }} else {{").unwrap();
-                    exact_check(out);
-                    out.push_str("}\n");
-                }
-            }
-            BuiltinType::Decimal | BuiltinType::Rational => {
-                if encode {
-                    writeln!(out,"if ruby {{ let text=v.as_str().ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", \"exact value requires string\"))?; let fixed=lutaml_rs::values::facets::decimal_f_spelling(text).ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", \"invalid decimal value\"))?; let spelled=if RUBY_JSON_FORMAT {{ lutaml_rs::values::facets::ruby_bigdecimal_to_s(&fixed).ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", \"invalid decimal value\"))? }} else {{ fixed }}; v=Value::String(spelled); }}").unwrap();
-                    out.push_str("if !ruby {\n");
-                    exact_check(out);
-                    out.push_str("}\n");
-                } else {
-                    writeln!(out,"if ruby {{ v=match lutaml_rs::values::facets::ruby_decimal_value(&v) {{ Some(text)=>Value::String(text), None=>Value::Null }}; }} else {{").unwrap();
-                    exact_check(out);
-                    out.push_str("}\n");
-                }
-            }
-            BuiltinType::Float => {
-                if encode {
-                    writeln!(out, "if ruby {{ v=ruby_number(v,true,true,{qi},{qn})?; }}").unwrap();
-                    out.push_str("if !ruby {\n");
-                    exact_check(out);
-                    out.push_str("}\n");
-                } else {
-                    writeln!(out,"if ruby {{ match &v {{ Value::Number(_) | Value::String(_) => {{ v=Value::String(lutaml_rs::values::facets::ruby_float_wire_value(&v).ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/input\", \"invalid float value\"))?); }}, _ => return Err(failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/input\", \"float cast requires a number or string\")), }} }} else {{").unwrap();
-                    exact_check(out);
-                    out.push_str("}\n");
-                }
-            }
-            BuiltinType::Boolean => {
-                if !encode {
-                    writeln!(out,"if ruby {{ v=Value::Bool(lutaml_rs::values::facets::ruby_boolean_value(&v).map_err(|detail| failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/input\", detail))?); }}").unwrap();
-                }
-            }
-            BuiltinType::Symbol => {
-                if encode {
-                    writeln!(out,"if ruby {{ let text=v.as_str().ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", \"symbol requires a string value\"))?; let name=lutaml_rs::values::facets::ruby_symbol_name(text).ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", \"empty symbol\"))?; v=Value::String(lutaml_rs::values::facets::ruby_symbol_wire(&name)); }}").unwrap();
-                } else {
-                    writeln!(out,"if ruby {{ v=match &v {{ Value::String(text) => match lutaml_rs::values::facets::ruby_symbol_name(text) {{ Some(name)=>Value::String(name), None=>Value::Null }}, other => {{ let text=lutaml_rs::values::facets::ruby_to_s(other); match lutaml_rs::values::facets::ruby_symbol_name(&text) {{ Some(name)=>Value::String(name), None=>Value::Null }} }} }}; }}").unwrap();
-                }
-            }
-            BuiltinType::Date
-            | BuiltinType::DateWithTimezone
-            | BuiltinType::DateTime
-            | BuiltinType::DateTimeWithTimezone
-            | BuiltinType::Time
-            | BuiltinType::TimeWithoutDate => {
-                if !encode {
-                    let variant = match &base {
-                        BuiltinType::Date => "Date",
-                        BuiltinType::DateWithTimezone => "DateWithTimezone",
-                        BuiltinType::DateTime => "DateTime",
-                        BuiltinType::DateTimeWithTimezone => "DateTimeWithTimezone",
-                        BuiltinType::Time => "Time",
-                        _ => "TimeWithoutDate",
-                    };
-                    let integer_time = if variant == "Time" {
-                        "if let Value::Number(number) = &v { let text = number.to_string(); if !text.contains('.') && !text.contains('e') && !text.contains('E') { return Err(failure(ErrorReason::InvalidDocument, {qi}, {qn}, \"/input\", \"host-date-dependent: Ruby Time.cast(Integer) fills the host date; not portable\")); } }"
-                            .replace("{qi}", &qi)
-                            .replace("{qn}", &qn)
-                    } else {
-                        String::new()
-                    };
-                    writeln!(out,"if ruby && !v.is_null() {{ {integer_time} let __lml_was_string = matches!(&v, Value::String(_)); let __lml_text = match &v {{ Value::String(text) => text.clone(), other => lutaml_rs::values::facets::ruby_to_s(other) }}; match lutaml_rs::values::lexical::ruby_temporal_cast(&lutaml_rs::contracts::BuiltinType::{variant}, &__lml_text) {{ Some(lutaml_rs::values::lexical::RubyCast::Text(canonical)) => {{ if !__lml_was_string {{ v = Value::String(canonical); }} }}, Some(lutaml_rs::values::lexical::RubyCast::Nil) => v = Value::Null, Some(lutaml_rs::values::lexical::RubyCast::HostDependent(detail)) => return Err(failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/input\", detail)), None => {{}} }} }}").unwrap();
-                } else if !matches!(
-                    a.value_type,
-                    TypeRef::Builtin {
-                        name: BuiltinType::String
-                    }
-                ) {
-                    writeln!(out,"if ruby && RUBY_JSON_TEXT && !v.is_null() {{ if let Value::String(text)=&v {{ if let Ok(parsed)=serde_json::from_str::<Value>(text) {{ v=parsed; }} }} }}").unwrap();
-                }
-            }
-            other if is_text_coercible(other) => {
-                if !encode {
-                    writeln!(out,"if ruby && !v.is_null() && !v.is_string() {{ v=Value::String(lutaml_rs::values::facets::ruby_to_s(&v)); }}").unwrap();
-                } else if !matches!(
-                    a.value_type,
-                    TypeRef::Builtin {
-                        name: BuiltinType::String
-                    }
-                ) {
-                    // Ruby's JSON writer resolves the serialized text of a
-                    // wrapped Value subclass as JSON data when it is valid
-                    // JSON (lutaml#1394); the plain builtin string takes the
-                    // native fast path and stays text.
-                    writeln!(out,"if ruby && RUBY_JSON_TEXT && !v.is_null() {{ if let Value::String(text)=&v {{ if let Ok(parsed)=serde_json::from_str::<Value>(text) {{ v=parsed; }} }} }}").unwrap();
-                }
-            }
-            _ => {}
-        }
+        emit_scalar_transform(out, a, &base, id, encode);
     }
     Ok(())
+}
+
+/// Generated transform code for the single scalar member of a polymorphic
+/// model attribute, selected when the wire item is not a model object.
+fn scalar_member_code(
+    a: &Attribute,
+    id: &str,
+    encode: bool,
+    bundle: &Bundle,
+    bindings: &TypeBindings,
+) -> ContractResult<String> {
+    let member = a
+        .scalar_members()
+        .first()
+        .ok_or_else(|| fail(id, &a.name, "scalar member row carries no scalar type"))?;
+    let mut scalar_attr = a.clone();
+    scalar_attr.value_type = member.clone();
+    scalar_attr.collection = Collection::Scalar(ScalarCollection);
+    scalar_attr.discriminator = None;
+    scalar_attr.scalar_members = None;
+    let base = match scalar_base(&scalar_attr, bundle, bindings) {
+        Some(base) => base,
+        // A bound custom value type carries its own codec contract, like a
+        // bound scalar attribute.
+        None => return Ok(String::new()),
+    };
+    let mut out = String::new();
+    emit_scalar_transform(&mut out, &scalar_attr, &base, id, encode);
+    Ok(out)
+}
+
+fn emit_scalar_transform(
+    out: &mut String,
+    a: &Attribute,
+    base: &BuiltinType,
+    id: &str,
+    encode: bool,
+) {
+    let (qi, qn) = (q(id), q(&a.name));
+    let exact = match base {
+        name if name.is_integer() => Some("ExactInteger"),
+        BuiltinType::Decimal | BuiltinType::Rational => Some("ExactDecimal"),
+        BuiltinType::Float => Some("PortableFloat"),
+        _ => None,
+    };
+    let exact_check = |out: &mut String| {
+        if let Some(exact) = exact {
+            writeln!(out,"let lexical=v.as_str().ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/input\", \"exact value requires string (portable-exact-json-v1 requires exact values as strings; numeric JSON is ruby-native-v1 and is not accepted)\"))?; super::values::{exact}::parse(lexical).map_err(|e|failure(e.reason.clone(),{qi}, {qn}, \"/input\",e.to_string()))?;").unwrap();
+        }
+    };
+    match base {
+        name if name.is_integer() => {
+            if encode {
+                writeln!(out,"if ruby {{ let text=v.as_str().ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", \"exact value requires string\"))?; let canonical=lutaml_rs::values::facets::ruby_integer_encode_text(text).ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", \"invalid integer value\"))?; v=serde_json::from_str::<Value>(&canonical).map_err(|e|failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", e))?; }}").unwrap();
+                out.push_str("if !ruby {\n");
+                exact_check(out);
+                out.push_str("}\n");
+            } else {
+                writeln!(out,"if ruby {{ v=match lutaml_rs::values::facets::ruby_integer_text(&v) {{ Some(text)=>Value::String(text), None=>Value::Null }}; }} else {{").unwrap();
+                exact_check(out);
+                out.push_str("}\n");
+            }
+        }
+        BuiltinType::Decimal | BuiltinType::Rational => {
+            if encode {
+                writeln!(out,"if ruby {{ let text=v.as_str().ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", \"exact value requires string\"))?; let fixed=lutaml_rs::values::facets::decimal_f_spelling(text).ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", \"invalid decimal value\"))?; let spelled=if RUBY_JSON_FORMAT {{ lutaml_rs::values::facets::ruby_bigdecimal_to_s(&fixed).ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", \"invalid decimal value\"))? }} else {{ fixed }}; v=Value::String(spelled); }}").unwrap();
+                out.push_str("if !ruby {\n");
+                exact_check(out);
+                out.push_str("}\n");
+            } else {
+                writeln!(out,"if ruby {{ v=match lutaml_rs::values::facets::ruby_decimal_value(&v) {{ Some(text)=>Value::String(text), None=>Value::Null }}; }} else {{").unwrap();
+                exact_check(out);
+                out.push_str("}\n");
+            }
+        }
+        BuiltinType::Float => {
+            if encode {
+                writeln!(out, "if ruby {{ v=ruby_number(v,true,true,{qi},{qn})?; }}").unwrap();
+                out.push_str("if !ruby {\n");
+                exact_check(out);
+                out.push_str("}\n");
+            } else {
+                writeln!(out,"if ruby {{ match &v {{ Value::Number(_) | Value::String(_) => {{ v=Value::String(lutaml_rs::values::facets::ruby_float_wire_value(&v).ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/input\", \"invalid float value\"))?); }}, _ => return Err(failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/input\", \"float cast requires a number or string\")), }} }} else {{").unwrap();
+                exact_check(out);
+                out.push_str("}\n");
+            }
+        }
+        BuiltinType::Boolean => {
+            if !encode {
+                writeln!(out,"if ruby {{ v=Value::Bool(lutaml_rs::values::facets::ruby_boolean_value(&v).map_err(|detail| failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/input\", detail))?); }}").unwrap();
+            }
+        }
+        BuiltinType::Symbol => {
+            if encode {
+                writeln!(out,"if ruby {{ let text=v.as_str().ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", \"symbol requires a string value\"))?; let name=lutaml_rs::values::facets::ruby_symbol_name(text).ok_or_else(||failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/output\", \"empty symbol\"))?; v=Value::String(lutaml_rs::values::facets::ruby_symbol_wire(&name)); }}").unwrap();
+            } else {
+                writeln!(out,"if ruby {{ v=match &v {{ Value::String(text) => match lutaml_rs::values::facets::ruby_symbol_name(text) {{ Some(name)=>Value::String(name), None=>Value::Null }}, other => {{ let text=lutaml_rs::values::facets::ruby_to_s(other); match lutaml_rs::values::facets::ruby_symbol_name(&text) {{ Some(name)=>Value::String(name), None=>Value::Null }} }} }}; }}").unwrap();
+            }
+        }
+        BuiltinType::Date
+        | BuiltinType::DateWithTimezone
+        | BuiltinType::DateTime
+        | BuiltinType::DateTimeWithTimezone
+        | BuiltinType::Time
+        | BuiltinType::TimeWithoutDate => {
+            if !encode {
+                let variant = match base {
+                    BuiltinType::Date => "Date",
+                    BuiltinType::DateWithTimezone => "DateWithTimezone",
+                    BuiltinType::DateTime => "DateTime",
+                    BuiltinType::DateTimeWithTimezone => "DateTimeWithTimezone",
+                    BuiltinType::Time => "Time",
+                    _ => "TimeWithoutDate",
+                };
+                let integer_time = if variant == "Time" {
+                    "if let Value::Number(number) = &v { let text = number.to_string(); if !text.contains('.') && !text.contains('e') && !text.contains('E') { return Err(failure(ErrorReason::InvalidDocument, {qi}, {qn}, \"/input\", \"host-date-dependent: Ruby Time.cast(Integer) fills the host date; not portable\")); } }"
+                        .replace("{qi}", &qi)
+                        .replace("{qn}", &qn)
+                } else {
+                    String::new()
+                };
+                writeln!(out,"if ruby && !v.is_null() {{ {integer_time} let __lml_was_string = matches!(&v, Value::String(_)); let __lml_text = match &v {{ Value::String(text) => text.clone(), other => lutaml_rs::values::facets::ruby_to_s(other) }}; match lutaml_rs::values::lexical::ruby_temporal_cast(&lutaml_rs::contracts::BuiltinType::{variant}, &__lml_text) {{ Some(lutaml_rs::values::lexical::RubyCast::Text(canonical)) => {{ if !__lml_was_string {{ v = Value::String(canonical); }} }}, Some(lutaml_rs::values::lexical::RubyCast::Nil) => v = Value::Null, Some(lutaml_rs::values::lexical::RubyCast::HostDependent(detail)) => return Err(failure(ErrorReason::InvalidDocument,{qi}, {qn}, \"/input\", detail)), None => {{}} }} }}").unwrap();
+            } else if !matches!(
+                a.value_type,
+                TypeRef::Builtin {
+                    name: BuiltinType::String
+                }
+            ) {
+                writeln!(out,"if ruby && RUBY_JSON_TEXT && !v.is_null() {{ if let Value::String(text)=&v {{ if let Ok(parsed)=serde_json::from_str::<Value>(text) {{ v=parsed; }} }} }}").unwrap();
+            }
+        }
+        other if is_text_coercible(other) => {
+            if !encode {
+                writeln!(out,"if ruby && !v.is_null() && !v.is_string() {{ v=Value::String(lutaml_rs::values::facets::ruby_to_s(&v)); }}").unwrap();
+            } else if !matches!(
+                a.value_type,
+                TypeRef::Builtin {
+                    name: BuiltinType::String
+                }
+            ) {
+                // Ruby's JSON writer resolves the serialized text of a
+                // wrapped Value subclass as JSON data when it is valid
+                // JSON (lutaml#1394); the plain builtin string takes the
+                // native fast path and stays text.
+                writeln!(out,"if ruby && RUBY_JSON_TEXT && !v.is_null() {{ if let Value::String(text)=&v {{ if let Ok(parsed)=serde_json::from_str::<Value>(text) {{ v=parsed; }} }} }}").unwrap();
+            }
+        }
+        _ => {}
+    }
 }
 #[allow(clippy::too_many_arguments)]
 fn member(
@@ -632,6 +698,11 @@ fn member(
             transformed(&mut body, a, id, names, encode, hooked, bundle, bindings)?
         }
         Collection::Bounded { .. } => {
+            if !encode && !a.scalar_members().is_empty() {
+                // Ruby's collection cast wraps a lone non-array value: a bare
+                // scalar member or model object is a one-item collection.
+                body.push_str("if !v.is_array() { v=Value::Array(vec![v]); }\n");
+            }
             writeln!(body,"let array=v.as_array_mut().ok_or_else(||failure(ErrorReason::InvalidDocument,{}, {}, \"/input\", \"collection requires array\"))?; for slot in array {{ let mut v=slot.take();",q(id),q(&a.name)).unwrap();
             transformed(&mut body, a, id, names, encode, hooked, bundle, bindings)?;
             body.push_str("*slot=v; }\n");
