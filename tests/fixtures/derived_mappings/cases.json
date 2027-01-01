@@ -1,0 +1,352 @@
+{
+  "generator": "derived-mappings-v1",
+  "ruby_commit": "e8da9859c01dfe0634dd925493380293795aa9e3",
+  "bundle": {
+    "lml_bundle": 1,
+    "roots": [
+      "DerivedFixtures::HashRecord@default",
+      "DerivedFixtures::JsonlRecord@default",
+      "DerivedFixtures::YamlsRecord@default"
+    ],
+    "models": {
+      "DerivedFixtures::HashRecord@default": {
+        "lml": 2,
+        "model": "DerivedFixtures::HashRecord",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "title",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "flag",
+            "type": {
+              "kind": "builtin",
+              "name": "boolean"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "json_title"
+                ],
+                "to": "title",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "flag"
+                ],
+                "to": "flag",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "hash": {
+            "rules": [
+              {
+                "key": [
+                  "hash_title"
+                ],
+                "to": "title",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "flag"
+                ],
+                "to": "flag",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "DerivedFixtures::JsonlRecord@default": {
+        "lml": 2,
+        "model": "DerivedFixtures::JsonlRecord",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "text",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "num",
+            "type": {
+              "kind": "builtin",
+              "name": "integer"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "json_text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "num"
+                ],
+                "to": "num",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "jsonl": {
+            "rules": [
+              {
+                "key": [
+                  "jsonl_text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "num"
+                ],
+                "to": "num",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "DerivedFixtures::YamlsRecord@default": {
+        "lml": 2,
+        "model": "DerivedFixtures::YamlsRecord",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "text",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "num",
+            "type": {
+              "kind": "builtin",
+              "name": "integer"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "yaml": {
+            "rules": [
+              {
+                "key": [
+                  "yaml_text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "num"
+                ],
+                "to": "num",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "yamls": {
+            "rules": [
+              {
+                "key": [
+                  "yamls_text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "num"
+                ],
+                "to": "num",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "value_types": {},
+    "capabilities": [
+      "hash",
+      "json",
+      "jsonl",
+      "toml",
+      "yaml",
+      "yamls"
+    ]
+  },
+  "hash": {
+    "to_hash": {
+      "hash_title": "x",
+      "flag": true
+    },
+    "from_hash": {
+      "title": "y",
+      "flag": false
+    },
+    "from_hash_json_key": {
+      "title": null,
+      "flag": null
+    },
+    "to_json": "{\"json_title\":\"x\",\"flag\":true}",
+    "as_hash": {
+      "hash_title": "x",
+      "flag": true
+    }
+  },
+  "jsonl": {
+    "input": "{\"jsonl_text\":\"a\",\"num\":1}\n{\"jsonl_text\":\"c\",\"num\":3}\n",
+    "parsed": [
+      {
+        "text": "a",
+        "num": "1"
+      },
+      {
+        "text": "c",
+        "num": "3"
+      }
+    ],
+    "ruby_emit": "{\"json_text\":\"a\",\"num\":1}\n{\"json_text\":\"c\",\"num\":3}",
+    "symmetric_emit": "{\"jsonl_text\":\"a\",\"num\":1}\n{\"jsonl_text\":\"c\",\"num\":3}",
+    "ruby_emit_mapping": "json"
+  },
+  "yamls": {
+    "input": "---\nyamls_text: a\nnum: 1\n---\nyamls_text: b\nnum: 2\n",
+    "parsed": [
+      {
+        "text": "a",
+        "num": "1"
+      },
+      {
+        "text": "b",
+        "num": "2"
+      }
+    ],
+    "ruby_as_yamls": {
+      "yaml_text": "a",
+      "num": 1
+    },
+    "symmetric_as_yamls": {
+      "yamls_text": "a",
+      "num": 1
+    },
+    "symmetric_yaml_documents": [
+      "---\nyamls_text: a\nnum: 1\n",
+      "---\nyamls_text: b\nnum: 2\n"
+    ],
+    "ruby_yaml_documents": [
+      "---\nyaml_text: a\nnum: 1\n",
+      "---\nyaml_text: b\nnum: 2\n"
+    ],
+    "symmetric_stream": "---\nyamls_text: a\nnum: 1\n---\nyamls_text: b\nnum: 2"
+  },
+  "ruby_exporter": {
+    "divergent_hash_mapping": "unsupported_mapping: format hash has no portable form"
+  }
+}

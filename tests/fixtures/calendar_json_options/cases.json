@@ -1,0 +1,687 @@
+{
+  "generator": "calendar-json-options-v1",
+  "ruby_commit": "e8da9859c01dfe0634dd925493380293795aa9e3",
+  "bundle": {
+    "lml_bundle": 1,
+    "roots": [
+      "CalendarJsonFixtures::CalendarRecord@default"
+    ],
+    "models": {
+      "CalendarJsonFixtures::CalendarRecord@default": {
+        "lml": 2,
+        "model": "CalendarJsonFixtures::CalendarRecord",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "day",
+            "type": {
+              "kind": "builtin",
+              "name": "date"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "day_tz",
+            "type": {
+              "kind": "builtin",
+              "name": "date_with_timezone"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "moment",
+            "type": {
+              "kind": "builtin",
+              "name": "date_time"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "moment_tz",
+            "type": {
+              "kind": "builtin",
+              "name": "date_time_with_timezone"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "clock",
+            "type": {
+              "kind": "builtin",
+              "name": "time"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "wall",
+            "type": {
+              "kind": "builtin",
+              "name": "time_without_date"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "year",
+            "type": {
+              "kind": "builtin",
+              "name": "g_year"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "year_month",
+            "type": {
+              "kind": "builtin",
+              "name": "g_year_month"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "month",
+            "type": {
+              "kind": "builtin",
+              "name": "g_month"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "month_day",
+            "type": {
+              "kind": "builtin",
+              "name": "g_month_day"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "day_only",
+            "type": {
+              "kind": "builtin",
+              "name": "g_day"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "span",
+            "type": {
+              "kind": "builtin",
+              "name": "duration"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "day"
+                ],
+                "to": "day",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "day_tz"
+                ],
+                "to": "day_tz",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "moment"
+                ],
+                "to": "moment",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "moment_tz"
+                ],
+                "to": "moment_tz",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "clock"
+                ],
+                "to": "clock",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "wall"
+                ],
+                "to": "wall",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "year"
+                ],
+                "to": "year",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "year_month"
+                ],
+                "to": "year_month",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "month"
+                ],
+                "to": "month",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "month_day"
+                ],
+                "to": "month_day",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "day_only"
+                ],
+                "to": "day_only",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "span"
+                ],
+                "to": "span",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "value_types": {},
+    "capabilities": [
+      "json"
+    ]
+  },
+  "cases": [
+    {
+      "id": "full-default",
+      "input": "{\"day\":\"2024-01-02\",\"day_tz\":\"2024-01-02Z\",\"moment\":\"2024-01-02T03:04:05+02:00\",\"moment_tz\":\"2024-01-02T03:04:05+02:00\",\"clock\":\"2024-01-02T03:04:05Z\",\"wall\":\"03:04:05\",\"year\":\"2024\",\"year_month\":\"2024-01\",\"month\":\"2024-01\",\"month_day\":\"2024-01-02\",\"day_only\":\"02\",\"span\":\"P1DT2H\"}",
+      "options": {},
+      "expected_output": "{\"day\":\"2024-01-02\",\"day_tz\":\"2024-01-02T00:00:00+00:00\",\"moment\":\"2024-01-02T03:04:05+02:00\",\"moment_tz\":\"2024-01-02T03:04:05+02:00\",\"clock\":\"2024-01-02T03:04:05Z\",\"wall\":\"03:04:05\",\"year\":2024,\"year_month\":\"2024-01\",\"month\":\"2024-01\",\"month_day\":\"2024-01-02\",\"day_only\":\"02\",\"span\":\"P1DT2H\"}"
+    },
+    {
+      "id": "full-pretty",
+      "input": "{\"day\":\"2024-01-02\",\"day_tz\":\"2024-01-02Z\",\"moment\":\"2024-01-02T03:04:05+02:00\",\"moment_tz\":\"2024-01-02T03:04:05+02:00\",\"clock\":\"2024-01-02T03:04:05Z\",\"wall\":\"03:04:05\",\"year\":\"2024\",\"year_month\":\"2024-01\",\"month\":\"2024-01\",\"month_day\":\"2024-01-02\",\"day_only\":\"02\",\"span\":\"P1DT2H\"}",
+      "options": {
+        "pretty": true
+      },
+      "expected_output": "{\n  \"day\": \"2024-01-02\",\n  \"day_tz\": \"2024-01-02T00:00:00+00:00\",\n  \"moment\": \"2024-01-02T03:04:05+02:00\",\n  \"moment_tz\": \"2024-01-02T03:04:05+02:00\",\n  \"clock\": \"2024-01-02T03:04:05Z\",\n  \"wall\": \"03:04:05\",\n  \"year\": 2024,\n  \"year_month\": \"2024-01\",\n  \"month\": \"2024-01\",\n  \"month_day\": \"2024-01-02\",\n  \"day_only\": \"02\",\n  \"span\": \"P1DT2H\"\n}"
+    },
+    {
+      "id": "full-pretty_sort_keys",
+      "input": "{\"day\":\"2024-01-02\",\"day_tz\":\"2024-01-02Z\",\"moment\":\"2024-01-02T03:04:05+02:00\",\"moment_tz\":\"2024-01-02T03:04:05+02:00\",\"clock\":\"2024-01-02T03:04:05Z\",\"wall\":\"03:04:05\",\"year\":\"2024\",\"year_month\":\"2024-01\",\"month\":\"2024-01\",\"month_day\":\"2024-01-02\",\"day_only\":\"02\",\"span\":\"P1DT2H\"}",
+      "options": {
+        "pretty": true,
+        "sort_keys": true
+      },
+      "expected_output": "{\n  \"clock\": \"2024-01-02T03:04:05Z\",\n  \"day\": \"2024-01-02\",\n  \"day_only\": \"02\",\n  \"day_tz\": \"2024-01-02T00:00:00+00:00\",\n  \"moment\": \"2024-01-02T03:04:05+02:00\",\n  \"moment_tz\": \"2024-01-02T03:04:05+02:00\",\n  \"month\": \"2024-01\",\n  \"month_day\": \"2024-01-02\",\n  \"span\": \"P1DT2H\",\n  \"wall\": \"03:04:05\",\n  \"year\": 2024,\n  \"year_month\": \"2024-01\"\n}"
+    },
+    {
+      "id": "full-pretty_indent4",
+      "input": "{\"day\":\"2024-01-02\",\"day_tz\":\"2024-01-02Z\",\"moment\":\"2024-01-02T03:04:05+02:00\",\"moment_tz\":\"2024-01-02T03:04:05+02:00\",\"clock\":\"2024-01-02T03:04:05Z\",\"wall\":\"03:04:05\",\"year\":\"2024\",\"year_month\":\"2024-01\",\"month\":\"2024-01\",\"month_day\":\"2024-01-02\",\"day_only\":\"02\",\"span\":\"P1DT2H\"}",
+      "options": {
+        "pretty": true,
+        "indent": "    "
+      },
+      "expected_output": "{\n    \"day\": \"2024-01-02\",\n    \"day_tz\": \"2024-01-02T00:00:00+00:00\",\n    \"moment\": \"2024-01-02T03:04:05+02:00\",\n    \"moment_tz\": \"2024-01-02T03:04:05+02:00\",\n    \"clock\": \"2024-01-02T03:04:05Z\",\n    \"wall\": \"03:04:05\",\n    \"year\": 2024,\n    \"year_month\": \"2024-01\",\n    \"month\": \"2024-01\",\n    \"month_day\": \"2024-01-02\",\n    \"day_only\": \"02\",\n    \"span\": \"P1DT2H\"\n}"
+    },
+    {
+      "id": "full-compact_sort_keys",
+      "input": "{\"day\":\"2024-01-02\",\"day_tz\":\"2024-01-02Z\",\"moment\":\"2024-01-02T03:04:05+02:00\",\"moment_tz\":\"2024-01-02T03:04:05+02:00\",\"clock\":\"2024-01-02T03:04:05Z\",\"wall\":\"03:04:05\",\"year\":\"2024\",\"year_month\":\"2024-01\",\"month\":\"2024-01\",\"month_day\":\"2024-01-02\",\"day_only\":\"02\",\"span\":\"P1DT2H\"}",
+      "options": {
+        "sort_keys": true
+      },
+      "expected_output": "{\"clock\":\"2024-01-02T03:04:05Z\",\"day\":\"2024-01-02\",\"day_only\":\"02\",\"day_tz\":\"2024-01-02T00:00:00+00:00\",\"moment\":\"2024-01-02T03:04:05+02:00\",\"moment_tz\":\"2024-01-02T03:04:05+02:00\",\"month\":\"2024-01\",\"month_day\":\"2024-01-02\",\"span\":\"P1DT2H\",\"wall\":\"03:04:05\",\"year\":2024,\"year_month\":\"2024-01\"}"
+    },
+    {
+      "id": "full-space",
+      "input": "{\"day\":\"2024-01-02\",\"day_tz\":\"2024-01-02Z\",\"moment\":\"2024-01-02T03:04:05+02:00\",\"moment_tz\":\"2024-01-02T03:04:05+02:00\",\"clock\":\"2024-01-02T03:04:05Z\",\"wall\":\"03:04:05\",\"year\":\"2024\",\"year_month\":\"2024-01\",\"month\":\"2024-01\",\"month_day\":\"2024-01-02\",\"day_only\":\"02\",\"span\":\"P1DT2H\"}",
+      "options": {
+        "space": " "
+      },
+      "expected_output": "{\"day\": \"2024-01-02\",\"day_tz\": \"2024-01-02T00:00:00+00:00\",\"moment\": \"2024-01-02T03:04:05+02:00\",\"moment_tz\": \"2024-01-02T03:04:05+02:00\",\"clock\": \"2024-01-02T03:04:05Z\",\"wall\": \"03:04:05\",\"year\": 2024,\"year_month\": \"2024-01\",\"month\": \"2024-01\",\"month_day\": \"2024-01-02\",\"day_only\": \"02\",\"span\": \"P1DT2H\"}"
+    },
+    {
+      "id": "full-custom_format",
+      "input": "{\"day\":\"2024-01-02\",\"day_tz\":\"2024-01-02Z\",\"moment\":\"2024-01-02T03:04:05+02:00\",\"moment_tz\":\"2024-01-02T03:04:05+02:00\",\"clock\":\"2024-01-02T03:04:05Z\",\"wall\":\"03:04:05\",\"year\":\"2024\",\"year_month\":\"2024-01\",\"month\":\"2024-01\",\"month_day\":\"2024-01-02\",\"day_only\":\"02\",\"span\":\"P1DT2H\"}",
+      "options": {
+        "indent": "  ",
+        "object_nl": "|",
+        "array_nl": "#",
+        "space": " ",
+        "space_before": "^"
+      },
+      "expected_output": "{|  \"day\"^: \"2024-01-02\",|  \"day_tz\"^: \"2024-01-02T00:00:00+00:00\",|  \"moment\"^: \"2024-01-02T03:04:05+02:00\",|  \"moment_tz\"^: \"2024-01-02T03:04:05+02:00\",|  \"clock\"^: \"2024-01-02T03:04:05Z\",|  \"wall\"^: \"03:04:05\",|  \"year\"^: 2024,|  \"year_month\"^: \"2024-01\",|  \"month\"^: \"2024-01\",|  \"month_day\"^: \"2024-01-02\",|  \"day_only\"^: \"02\",|  \"span\"^: \"P1DT2H\"|}"
+    },
+    {
+      "id": "full-ascii_only",
+      "input": "{\"day\":\"2024-01-02\",\"day_tz\":\"2024-01-02Z\",\"moment\":\"2024-01-02T03:04:05+02:00\",\"moment_tz\":\"2024-01-02T03:04:05+02:00\",\"clock\":\"2024-01-02T03:04:05Z\",\"wall\":\"03:04:05\",\"year\":\"2024\",\"year_month\":\"2024-01\",\"month\":\"2024-01\",\"month_day\":\"2024-01-02\",\"day_only\":\"02\",\"span\":\"P1DT2H\"}",
+      "options": {
+        "ascii_only": true
+      },
+      "expected_output": "{\"day\":\"2024-01-02\",\"day_tz\":\"2024-01-02T00:00:00+00:00\",\"moment\":\"2024-01-02T03:04:05+02:00\",\"moment_tz\":\"2024-01-02T03:04:05+02:00\",\"clock\":\"2024-01-02T03:04:05Z\",\"wall\":\"03:04:05\",\"year\":2024,\"year_month\":\"2024-01\",\"month\":\"2024-01\",\"month_day\":\"2024-01-02\",\"day_only\":\"02\",\"span\":\"P1DT2H\"}"
+    },
+    {
+      "id": "full-script_safe",
+      "input": "{\"day\":\"2024-01-02\",\"day_tz\":\"2024-01-02Z\",\"moment\":\"2024-01-02T03:04:05+02:00\",\"moment_tz\":\"2024-01-02T03:04:05+02:00\",\"clock\":\"2024-01-02T03:04:05Z\",\"wall\":\"03:04:05\",\"year\":\"2024\",\"year_month\":\"2024-01\",\"month\":\"2024-01\",\"month_day\":\"2024-01-02\",\"day_only\":\"02\",\"span\":\"P1DT2H\"}",
+      "options": {
+        "script_safe": true
+      },
+      "expected_output": "{\"day\":\"2024-01-02\",\"day_tz\":\"2024-01-02T00:00:00+00:00\",\"moment\":\"2024-01-02T03:04:05+02:00\",\"moment_tz\":\"2024-01-02T03:04:05+02:00\",\"clock\":\"2024-01-02T03:04:05Z\",\"wall\":\"03:04:05\",\"year\":2024,\"year_month\":\"2024-01\",\"month\":\"2024-01\",\"month_day\":\"2024-01-02\",\"day_only\":\"02\",\"span\":\"P1DT2H\"}"
+    },
+    {
+      "id": "full-escape_slash",
+      "input": "{\"day\":\"2024-01-02\",\"day_tz\":\"2024-01-02Z\",\"moment\":\"2024-01-02T03:04:05+02:00\",\"moment_tz\":\"2024-01-02T03:04:05+02:00\",\"clock\":\"2024-01-02T03:04:05Z\",\"wall\":\"03:04:05\",\"year\":\"2024\",\"year_month\":\"2024-01\",\"month\":\"2024-01\",\"month_day\":\"2024-01-02\",\"day_only\":\"02\",\"span\":\"P1DT2H\"}",
+      "options": {
+        "escape_slash": true
+      },
+      "expected_output": "{\"day\":\"2024-01-02\",\"day_tz\":\"2024-01-02T00:00:00+00:00\",\"moment\":\"2024-01-02T03:04:05+02:00\",\"moment_tz\":\"2024-01-02T03:04:05+02:00\",\"clock\":\"2024-01-02T03:04:05Z\",\"wall\":\"03:04:05\",\"year\":2024,\"year_month\":\"2024-01\",\"month\":\"2024-01\",\"month_day\":\"2024-01-02\",\"day_only\":\"02\",\"span\":\"P1DT2H\"}"
+    },
+    {
+      "id": "full-rfc8785",
+      "input": "{\"day\":\"2024-01-02\",\"day_tz\":\"2024-01-02Z\",\"moment\":\"2024-01-02T03:04:05+02:00\",\"moment_tz\":\"2024-01-02T03:04:05+02:00\",\"clock\":\"2024-01-02T03:04:05Z\",\"wall\":\"03:04:05\",\"year\":\"2024\",\"year_month\":\"2024-01\",\"month\":\"2024-01\",\"month_day\":\"2024-01-02\",\"day_only\":\"02\",\"span\":\"P1DT2H\"}",
+      "options": {
+        "rfc8785": true
+      },
+      "expected_output": "{\"clock\":\"2024-01-02T03:04:05Z\",\"day\":\"2024-01-02\",\"day_only\":\"02\",\"day_tz\":\"2024-01-02T00:00:00+00:00\",\"moment\":\"2024-01-02T03:04:05+02:00\",\"moment_tz\":\"2024-01-02T03:04:05+02:00\",\"month\":\"2024-01\",\"month_day\":\"2024-01-02\",\"span\":\"P1DT2H\",\"wall\":\"03:04:05\",\"year\":2024,\"year_month\":\"2024-01\"}"
+    },
+    {
+      "id": "variations-default",
+      "input": "{\"day\":\"2024-02-29\",\"day_tz\":\"2024-02-29+05:30\",\"moment\":\"2024-12-31T23:59:59-08:00\",\"moment_tz\":\"2024-12-31T23:59:59.5Z\",\"clock\":\"2024-01-02T03:04:05.5+05:30\",\"wall\":\"23:59:59\",\"year\":\"-2026\",\"year_month\":\"0942-01\",\"month\":\"0942-11\",\"month_day\":\"0942-11-30\",\"day_only\":\"31\",\"span\":\"-P2Y3M\"}",
+      "options": {},
+      "expected_output": "{\"day\":\"2024-02-29\",\"day_tz\":\"2024-02-29T00:00:00+05:30\",\"moment\":\"2024-12-31T23:59:59-08:00\",\"moment_tz\":\"2024-12-31T23:59:59.500+00:00\",\"clock\":\"2024-01-02T03:04:05.500+05:30\",\"wall\":\"23:59:59\",\"year\":-2026,\"year_month\":\"0942-01\",\"month\":\"0942-11\",\"month_day\":\"0942-11-30\",\"day_only\":31,\"span\":\"-P2Y3M\"}"
+    },
+    {
+      "id": "variations-pretty",
+      "input": "{\"day\":\"2024-02-29\",\"day_tz\":\"2024-02-29+05:30\",\"moment\":\"2024-12-31T23:59:59-08:00\",\"moment_tz\":\"2024-12-31T23:59:59.5Z\",\"clock\":\"2024-01-02T03:04:05.5+05:30\",\"wall\":\"23:59:59\",\"year\":\"-2026\",\"year_month\":\"0942-01\",\"month\":\"0942-11\",\"month_day\":\"0942-11-30\",\"day_only\":\"31\",\"span\":\"-P2Y3M\"}",
+      "options": {
+        "pretty": true
+      },
+      "expected_output": "{\n  \"day\": \"2024-02-29\",\n  \"day_tz\": \"2024-02-29T00:00:00+05:30\",\n  \"moment\": \"2024-12-31T23:59:59-08:00\",\n  \"moment_tz\": \"2024-12-31T23:59:59.500+00:00\",\n  \"clock\": \"2024-01-02T03:04:05.500+05:30\",\n  \"wall\": \"23:59:59\",\n  \"year\": -2026,\n  \"year_month\": \"0942-01\",\n  \"month\": \"0942-11\",\n  \"month_day\": \"0942-11-30\",\n  \"day_only\": 31,\n  \"span\": \"-P2Y3M\"\n}"
+    },
+    {
+      "id": "variations-pretty_sort_keys",
+      "input": "{\"day\":\"2024-02-29\",\"day_tz\":\"2024-02-29+05:30\",\"moment\":\"2024-12-31T23:59:59-08:00\",\"moment_tz\":\"2024-12-31T23:59:59.5Z\",\"clock\":\"2024-01-02T03:04:05.5+05:30\",\"wall\":\"23:59:59\",\"year\":\"-2026\",\"year_month\":\"0942-01\",\"month\":\"0942-11\",\"month_day\":\"0942-11-30\",\"day_only\":\"31\",\"span\":\"-P2Y3M\"}",
+      "options": {
+        "pretty": true,
+        "sort_keys": true
+      },
+      "expected_output": "{\n  \"clock\": \"2024-01-02T03:04:05.500+05:30\",\n  \"day\": \"2024-02-29\",\n  \"day_only\": 31,\n  \"day_tz\": \"2024-02-29T00:00:00+05:30\",\n  \"moment\": \"2024-12-31T23:59:59-08:00\",\n  \"moment_tz\": \"2024-12-31T23:59:59.500+00:00\",\n  \"month\": \"0942-11\",\n  \"month_day\": \"0942-11-30\",\n  \"span\": \"-P2Y3M\",\n  \"wall\": \"23:59:59\",\n  \"year\": -2026,\n  \"year_month\": \"0942-01\"\n}"
+    },
+    {
+      "id": "variations-pretty_indent4",
+      "input": "{\"day\":\"2024-02-29\",\"day_tz\":\"2024-02-29+05:30\",\"moment\":\"2024-12-31T23:59:59-08:00\",\"moment_tz\":\"2024-12-31T23:59:59.5Z\",\"clock\":\"2024-01-02T03:04:05.5+05:30\",\"wall\":\"23:59:59\",\"year\":\"-2026\",\"year_month\":\"0942-01\",\"month\":\"0942-11\",\"month_day\":\"0942-11-30\",\"day_only\":\"31\",\"span\":\"-P2Y3M\"}",
+      "options": {
+        "pretty": true,
+        "indent": "    "
+      },
+      "expected_output": "{\n    \"day\": \"2024-02-29\",\n    \"day_tz\": \"2024-02-29T00:00:00+05:30\",\n    \"moment\": \"2024-12-31T23:59:59-08:00\",\n    \"moment_tz\": \"2024-12-31T23:59:59.500+00:00\",\n    \"clock\": \"2024-01-02T03:04:05.500+05:30\",\n    \"wall\": \"23:59:59\",\n    \"year\": -2026,\n    \"year_month\": \"0942-01\",\n    \"month\": \"0942-11\",\n    \"month_day\": \"0942-11-30\",\n    \"day_only\": 31,\n    \"span\": \"-P2Y3M\"\n}"
+    },
+    {
+      "id": "variations-compact_sort_keys",
+      "input": "{\"day\":\"2024-02-29\",\"day_tz\":\"2024-02-29+05:30\",\"moment\":\"2024-12-31T23:59:59-08:00\",\"moment_tz\":\"2024-12-31T23:59:59.5Z\",\"clock\":\"2024-01-02T03:04:05.5+05:30\",\"wall\":\"23:59:59\",\"year\":\"-2026\",\"year_month\":\"0942-01\",\"month\":\"0942-11\",\"month_day\":\"0942-11-30\",\"day_only\":\"31\",\"span\":\"-P2Y3M\"}",
+      "options": {
+        "sort_keys": true
+      },
+      "expected_output": "{\"clock\":\"2024-01-02T03:04:05.500+05:30\",\"day\":\"2024-02-29\",\"day_only\":31,\"day_tz\":\"2024-02-29T00:00:00+05:30\",\"moment\":\"2024-12-31T23:59:59-08:00\",\"moment_tz\":\"2024-12-31T23:59:59.500+00:00\",\"month\":\"0942-11\",\"month_day\":\"0942-11-30\",\"span\":\"-P2Y3M\",\"wall\":\"23:59:59\",\"year\":-2026,\"year_month\":\"0942-01\"}"
+    },
+    {
+      "id": "variations-space",
+      "input": "{\"day\":\"2024-02-29\",\"day_tz\":\"2024-02-29+05:30\",\"moment\":\"2024-12-31T23:59:59-08:00\",\"moment_tz\":\"2024-12-31T23:59:59.5Z\",\"clock\":\"2024-01-02T03:04:05.5+05:30\",\"wall\":\"23:59:59\",\"year\":\"-2026\",\"year_month\":\"0942-01\",\"month\":\"0942-11\",\"month_day\":\"0942-11-30\",\"day_only\":\"31\",\"span\":\"-P2Y3M\"}",
+      "options": {
+        "space": " "
+      },
+      "expected_output": "{\"day\": \"2024-02-29\",\"day_tz\": \"2024-02-29T00:00:00+05:30\",\"moment\": \"2024-12-31T23:59:59-08:00\",\"moment_tz\": \"2024-12-31T23:59:59.500+00:00\",\"clock\": \"2024-01-02T03:04:05.500+05:30\",\"wall\": \"23:59:59\",\"year\": -2026,\"year_month\": \"0942-01\",\"month\": \"0942-11\",\"month_day\": \"0942-11-30\",\"day_only\": 31,\"span\": \"-P2Y3M\"}"
+    },
+    {
+      "id": "variations-custom_format",
+      "input": "{\"day\":\"2024-02-29\",\"day_tz\":\"2024-02-29+05:30\",\"moment\":\"2024-12-31T23:59:59-08:00\",\"moment_tz\":\"2024-12-31T23:59:59.5Z\",\"clock\":\"2024-01-02T03:04:05.5+05:30\",\"wall\":\"23:59:59\",\"year\":\"-2026\",\"year_month\":\"0942-01\",\"month\":\"0942-11\",\"month_day\":\"0942-11-30\",\"day_only\":\"31\",\"span\":\"-P2Y3M\"}",
+      "options": {
+        "indent": "  ",
+        "object_nl": "|",
+        "array_nl": "#",
+        "space": " ",
+        "space_before": "^"
+      },
+      "expected_output": "{|  \"day\"^: \"2024-02-29\",|  \"day_tz\"^: \"2024-02-29T00:00:00+05:30\",|  \"moment\"^: \"2024-12-31T23:59:59-08:00\",|  \"moment_tz\"^: \"2024-12-31T23:59:59.500+00:00\",|  \"clock\"^: \"2024-01-02T03:04:05.500+05:30\",|  \"wall\"^: \"23:59:59\",|  \"year\"^: -2026,|  \"year_month\"^: \"0942-01\",|  \"month\"^: \"0942-11\",|  \"month_day\"^: \"0942-11-30\",|  \"day_only\"^: 31,|  \"span\"^: \"-P2Y3M\"|}"
+    },
+    {
+      "id": "variations-ascii_only",
+      "input": "{\"day\":\"2024-02-29\",\"day_tz\":\"2024-02-29+05:30\",\"moment\":\"2024-12-31T23:59:59-08:00\",\"moment_tz\":\"2024-12-31T23:59:59.5Z\",\"clock\":\"2024-01-02T03:04:05.5+05:30\",\"wall\":\"23:59:59\",\"year\":\"-2026\",\"year_month\":\"0942-01\",\"month\":\"0942-11\",\"month_day\":\"0942-11-30\",\"day_only\":\"31\",\"span\":\"-P2Y3M\"}",
+      "options": {
+        "ascii_only": true
+      },
+      "expected_output": "{\"day\":\"2024-02-29\",\"day_tz\":\"2024-02-29T00:00:00+05:30\",\"moment\":\"2024-12-31T23:59:59-08:00\",\"moment_tz\":\"2024-12-31T23:59:59.500+00:00\",\"clock\":\"2024-01-02T03:04:05.500+05:30\",\"wall\":\"23:59:59\",\"year\":-2026,\"year_month\":\"0942-01\",\"month\":\"0942-11\",\"month_day\":\"0942-11-30\",\"day_only\":31,\"span\":\"-P2Y3M\"}"
+    },
+    {
+      "id": "variations-script_safe",
+      "input": "{\"day\":\"2024-02-29\",\"day_tz\":\"2024-02-29+05:30\",\"moment\":\"2024-12-31T23:59:59-08:00\",\"moment_tz\":\"2024-12-31T23:59:59.5Z\",\"clock\":\"2024-01-02T03:04:05.5+05:30\",\"wall\":\"23:59:59\",\"year\":\"-2026\",\"year_month\":\"0942-01\",\"month\":\"0942-11\",\"month_day\":\"0942-11-30\",\"day_only\":\"31\",\"span\":\"-P2Y3M\"}",
+      "options": {
+        "script_safe": true
+      },
+      "expected_output": "{\"day\":\"2024-02-29\",\"day_tz\":\"2024-02-29T00:00:00+05:30\",\"moment\":\"2024-12-31T23:59:59-08:00\",\"moment_tz\":\"2024-12-31T23:59:59.500+00:00\",\"clock\":\"2024-01-02T03:04:05.500+05:30\",\"wall\":\"23:59:59\",\"year\":-2026,\"year_month\":\"0942-01\",\"month\":\"0942-11\",\"month_day\":\"0942-11-30\",\"day_only\":31,\"span\":\"-P2Y3M\"}"
+    },
+    {
+      "id": "variations-escape_slash",
+      "input": "{\"day\":\"2024-02-29\",\"day_tz\":\"2024-02-29+05:30\",\"moment\":\"2024-12-31T23:59:59-08:00\",\"moment_tz\":\"2024-12-31T23:59:59.5Z\",\"clock\":\"2024-01-02T03:04:05.5+05:30\",\"wall\":\"23:59:59\",\"year\":\"-2026\",\"year_month\":\"0942-01\",\"month\":\"0942-11\",\"month_day\":\"0942-11-30\",\"day_only\":\"31\",\"span\":\"-P2Y3M\"}",
+      "options": {
+        "escape_slash": true
+      },
+      "expected_output": "{\"day\":\"2024-02-29\",\"day_tz\":\"2024-02-29T00:00:00+05:30\",\"moment\":\"2024-12-31T23:59:59-08:00\",\"moment_tz\":\"2024-12-31T23:59:59.500+00:00\",\"clock\":\"2024-01-02T03:04:05.500+05:30\",\"wall\":\"23:59:59\",\"year\":-2026,\"year_month\":\"0942-01\",\"month\":\"0942-11\",\"month_day\":\"0942-11-30\",\"day_only\":31,\"span\":\"-P2Y3M\"}"
+    },
+    {
+      "id": "variations-rfc8785",
+      "input": "{\"day\":\"2024-02-29\",\"day_tz\":\"2024-02-29+05:30\",\"moment\":\"2024-12-31T23:59:59-08:00\",\"moment_tz\":\"2024-12-31T23:59:59.5Z\",\"clock\":\"2024-01-02T03:04:05.5+05:30\",\"wall\":\"23:59:59\",\"year\":\"-2026\",\"year_month\":\"0942-01\",\"month\":\"0942-11\",\"month_day\":\"0942-11-30\",\"day_only\":\"31\",\"span\":\"-P2Y3M\"}",
+      "options": {
+        "rfc8785": true
+      },
+      "expected_output": "{\"clock\":\"2024-01-02T03:04:05.500+05:30\",\"day\":\"2024-02-29\",\"day_only\":31,\"day_tz\":\"2024-02-29T00:00:00+05:30\",\"moment\":\"2024-12-31T23:59:59-08:00\",\"moment_tz\":\"2024-12-31T23:59:59.500+00:00\",\"month\":\"0942-11\",\"month_day\":\"0942-11-30\",\"span\":\"-P2Y3M\",\"wall\":\"23:59:59\",\"year\":-2026,\"year_month\":\"0942-01\"}"
+    },
+    {
+      "id": "partial-default",
+      "input": "{\"day\":\"2000-02-29\",\"year\":\"2026\",\"clock\":\"2024-01-02T03:04:05Z\"}",
+      "options": {},
+      "expected_output": "{\"day\":\"2000-02-29\",\"clock\":\"2024-01-02T03:04:05Z\",\"year\":2026}"
+    },
+    {
+      "id": "partial-pretty",
+      "input": "{\"day\":\"2000-02-29\",\"year\":\"2026\",\"clock\":\"2024-01-02T03:04:05Z\"}",
+      "options": {
+        "pretty": true
+      },
+      "expected_output": "{\n  \"day\": \"2000-02-29\",\n  \"clock\": \"2024-01-02T03:04:05Z\",\n  \"year\": 2026\n}"
+    },
+    {
+      "id": "partial-pretty_sort_keys",
+      "input": "{\"day\":\"2000-02-29\",\"year\":\"2026\",\"clock\":\"2024-01-02T03:04:05Z\"}",
+      "options": {
+        "pretty": true,
+        "sort_keys": true
+      },
+      "expected_output": "{\n  \"clock\": \"2024-01-02T03:04:05Z\",\n  \"day\": \"2000-02-29\",\n  \"year\": 2026\n}"
+    },
+    {
+      "id": "partial-pretty_indent4",
+      "input": "{\"day\":\"2000-02-29\",\"year\":\"2026\",\"clock\":\"2024-01-02T03:04:05Z\"}",
+      "options": {
+        "pretty": true,
+        "indent": "    "
+      },
+      "expected_output": "{\n    \"day\": \"2000-02-29\",\n    \"clock\": \"2024-01-02T03:04:05Z\",\n    \"year\": 2026\n}"
+    },
+    {
+      "id": "partial-compact_sort_keys",
+      "input": "{\"day\":\"2000-02-29\",\"year\":\"2026\",\"clock\":\"2024-01-02T03:04:05Z\"}",
+      "options": {
+        "sort_keys": true
+      },
+      "expected_output": "{\"clock\":\"2024-01-02T03:04:05Z\",\"day\":\"2000-02-29\",\"year\":2026}"
+    },
+    {
+      "id": "partial-space",
+      "input": "{\"day\":\"2000-02-29\",\"year\":\"2026\",\"clock\":\"2024-01-02T03:04:05Z\"}",
+      "options": {
+        "space": " "
+      },
+      "expected_output": "{\"day\": \"2000-02-29\",\"clock\": \"2024-01-02T03:04:05Z\",\"year\": 2026}"
+    },
+    {
+      "id": "partial-custom_format",
+      "input": "{\"day\":\"2000-02-29\",\"year\":\"2026\",\"clock\":\"2024-01-02T03:04:05Z\"}",
+      "options": {
+        "indent": "  ",
+        "object_nl": "|",
+        "array_nl": "#",
+        "space": " ",
+        "space_before": "^"
+      },
+      "expected_output": "{|  \"day\"^: \"2000-02-29\",|  \"clock\"^: \"2024-01-02T03:04:05Z\",|  \"year\"^: 2026|}"
+    },
+    {
+      "id": "partial-ascii_only",
+      "input": "{\"day\":\"2000-02-29\",\"year\":\"2026\",\"clock\":\"2024-01-02T03:04:05Z\"}",
+      "options": {
+        "ascii_only": true
+      },
+      "expected_output": "{\"day\":\"2000-02-29\",\"clock\":\"2024-01-02T03:04:05Z\",\"year\":2026}"
+    },
+    {
+      "id": "partial-script_safe",
+      "input": "{\"day\":\"2000-02-29\",\"year\":\"2026\",\"clock\":\"2024-01-02T03:04:05Z\"}",
+      "options": {
+        "script_safe": true
+      },
+      "expected_output": "{\"day\":\"2000-02-29\",\"clock\":\"2024-01-02T03:04:05Z\",\"year\":2026}"
+    },
+    {
+      "id": "partial-escape_slash",
+      "input": "{\"day\":\"2000-02-29\",\"year\":\"2026\",\"clock\":\"2024-01-02T03:04:05Z\"}",
+      "options": {
+        "escape_slash": true
+      },
+      "expected_output": "{\"day\":\"2000-02-29\",\"clock\":\"2024-01-02T03:04:05Z\",\"year\":2026}"
+    },
+    {
+      "id": "partial-rfc8785",
+      "input": "{\"day\":\"2000-02-29\",\"year\":\"2026\",\"clock\":\"2024-01-02T03:04:05Z\"}",
+      "options": {
+        "rfc8785": true
+      },
+      "expected_output": "{\"clock\":\"2024-01-02T03:04:05Z\",\"day\":\"2000-02-29\",\"year\":2026}"
+    },
+    {
+      "id": "absent-default",
+      "input": "{}",
+      "options": {},
+      "expected_output": "{}"
+    },
+    {
+      "id": "absent-pretty",
+      "input": "{}",
+      "options": {
+        "pretty": true
+      },
+      "expected_output": "{}"
+    },
+    {
+      "id": "absent-pretty_sort_keys",
+      "input": "{}",
+      "options": {
+        "pretty": true,
+        "sort_keys": true
+      },
+      "expected_output": "{}"
+    },
+    {
+      "id": "absent-pretty_indent4",
+      "input": "{}",
+      "options": {
+        "pretty": true,
+        "indent": "    "
+      },
+      "expected_output": "{}"
+    },
+    {
+      "id": "absent-compact_sort_keys",
+      "input": "{}",
+      "options": {
+        "sort_keys": true
+      },
+      "expected_output": "{}"
+    },
+    {
+      "id": "absent-space",
+      "input": "{}",
+      "options": {
+        "space": " "
+      },
+      "expected_output": "{}"
+    },
+    {
+      "id": "absent-custom_format",
+      "input": "{}",
+      "options": {
+        "indent": "  ",
+        "object_nl": "|",
+        "array_nl": "#",
+        "space": " ",
+        "space_before": "^"
+      },
+      "expected_output": "{}"
+    },
+    {
+      "id": "absent-ascii_only",
+      "input": "{}",
+      "options": {
+        "ascii_only": true
+      },
+      "expected_output": "{}"
+    },
+    {
+      "id": "absent-script_safe",
+      "input": "{}",
+      "options": {
+        "script_safe": true
+      },
+      "expected_output": "{}"
+    },
+    {
+      "id": "absent-escape_slash",
+      "input": "{}",
+      "options": {
+        "escape_slash": true
+      },
+      "expected_output": "{}"
+    },
+    {
+      "id": "absent-rfc8785",
+      "input": "{}",
+      "options": {
+        "rfc8785": true
+      },
+      "expected_output": "{}"
+    }
+  ]
+}

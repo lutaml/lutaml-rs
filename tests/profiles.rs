@@ -395,8 +395,9 @@ fn child_models_keep_their_base_mapping_and_xml_profiles_compile() {
 }
 
 #[test]
-fn hash_profiles_resolve_without_a_plan_slot() {
+fn hash_jsonl_and_yamls_profiles_compile_their_own_mappings() {
     let declaration = declaration();
+    let bundle = declaration.bundle();
     let mut profiles = SerializationProfiles::new();
     profiles
         .declare(
@@ -406,21 +407,120 @@ fn hash_profiles_resolve_without_a_plan_slot() {
             ProfileMapping::Key(key_mapping(&[("name", "name")])),
         )
         .unwrap();
+    profiles
+        .declare(
+            "Profile::Person@default",
+            "line_name",
+            PlanFormat::Jsonl,
+            ProfileMapping::Key(key_mapping(&[("line_name", "name")])),
+        )
+        .unwrap();
+    profiles
+        .declare(
+            "Profile::Person@default",
+            "doc_name",
+            PlanFormat::Yamls,
+            ProfileMapping::Key(key_mapping(&[("doc_name", "name")])),
+        )
+        .unwrap();
     assert_eq!(
         profiles.names("Profile::Person@default", PlanFormat::Hash),
         vec!["only_name"]
     );
-    let error = profiles
+    assert_eq!(
+        profiles.names("Profile::Person@default", PlanFormat::Jsonl),
+        vec!["line_name"]
+    );
+    assert_eq!(
+        profiles.names("Profile::Person@default", PlanFormat::Yamls),
+        vec!["doc_name"]
+    );
+
+    // A Hash profile compiles a real plan over the hash mapping slot and
+    // executes through the host plan lane.
+    let hash = profiles
         .plan_graph_for(
-            declaration.bundle(),
+            bundle,
             PlanFormat::Hash,
             "Profile::Person@default",
             Some("only_name"),
         )
+        .unwrap();
+    let executor = Executor::new();
+    let input = Value::parse_json(r#"{"name":"Ed"}"#).unwrap();
+    let hydrated = executor
+        .hydrate(&hash, "Profile::Person@default", &input)
+        .unwrap();
+    let emitted = executor
+        .emit(&hash, "Profile::Person@default", &hydrated)
+        .unwrap();
+    assert_eq!(emitted.to_json(), r#"{"name":"Ed"}"#);
+
+    // The base Hash plan still carries the full JSON mapping.
+    let base = profiles
+        .plan_graph_for(bundle, PlanFormat::Hash, "Profile::Person@default", None)
+        .unwrap();
+    let input =
+        Value::parse_json(r#"{"name":"Ed","email":"ed@example.com","internal_id":"42"}"#).unwrap();
+    let hydrated = executor
+        .hydrate(&base, "Profile::Person@default", &input)
+        .unwrap();
+    let emitted = executor
+        .emit(&base, "Profile::Person@default", &hydrated)
+        .unwrap();
+    assert_eq!(
+        emitted.to_json(),
+        r#"{"name":"Ed","email":"ed@example.com","internal_id":"42"}"#
+    );
+
+    // JSONL and YAMLS profiles compile their separate mapping slots.
+    let wires = |graph: &lutaml_rs::plan::PlanGraph| -> Vec<String> {
+        let rows = serde_json::to_value(
+            graph
+                .plan("Profile::Person@default")
+                .unwrap()
+                .kv_rows()
+                .unwrap(),
+        )
+        .unwrap();
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["wire"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let jsonl = profiles
+        .plan_graph_for(
+            bundle,
+            PlanFormat::Jsonl,
+            "Profile::Person@default",
+            Some("line_name"),
+        )
+        .unwrap();
+    assert_eq!(wires(&jsonl), vec!["line_name"]);
+    let yamls = profiles
+        .plan_graph_for(
+            bundle,
+            PlanFormat::Yamls,
+            "Profile::Person@default",
+            Some("doc_name"),
+        )
+        .unwrap();
+    assert_eq!(wires(&yamls), vec!["doc_name"]);
+    // Their base plans keep the json/yaml twin mappings.
+    let base_jsonl = profiles
+        .plan_graph_for(bundle, PlanFormat::Jsonl, "Profile::Person@default", None)
+        .unwrap();
+    assert_eq!(wires(&base_jsonl), vec!["name", "email", "internal_id"]);
+
+    // Unknown Hash profiles name the Ruby `hsh` DSL.
+    let error = profiles
+        .plan_graph_for(
+            bundle,
+            PlanFormat::Hash,
+            "Profile::Person@default",
+            Some("nope"),
+        )
         .unwrap_err();
-    assert!(error
-        .detail
-        .as_deref()
-        .unwrap()
-        .contains("hash mapping profiles have no compiled plan slot"));
+    assert!(error.detail.as_deref().unwrap().contains("hsh :nope"));
 }

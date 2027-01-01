@@ -10,7 +10,10 @@
 //! is the Rust-native profile table: callers declare profile mappings next to
 //! a portable [`Bundle`] and compile a profile plan graph. Only the root
 //! model's mapping is substituted; referenced child plans keep the bundle's
-//! base mappings.
+//! base mappings. Hash, JSONL and YAMLS profiles compile through the same
+//! substitution: the Hash profile fills `mappings.hash`, JSONL fills
+//! `mappings.jsonl` and YAMLS fills `mappings.yamls`, matching Ruby's
+//! `hsh`/`jsonl`/`yamls` mapping classes and per-format selection.
 
 use super::plan::compile_plan_graph;
 use crate::contracts::{Bundle, ContractError, ErrorReason, KeyMapping, XmlMapping};
@@ -18,8 +21,8 @@ use crate::plan::{PlanFormat, PlanGraph};
 use std::collections::BTreeMap;
 use std::fmt;
 
-/// The mapping carried by one profile. JSON, YAML, TOML and Hash profiles
-/// use a key mapping; XML profiles use an XML mapping.
+/// The mapping carried by one profile. JSON, YAML, YAMLS, JSONL, TOML and
+/// Hash profiles use a key mapping; XML profiles use an XML mapping.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProfileMapping {
     Key(KeyMapping),
@@ -33,9 +36,6 @@ pub enum ProfileError {
     UnknownMapping { format: PlanFormat, name: String },
     /// A mapping of the wrong class/format was declared for a profile.
     InvalidMapping { format: PlanFormat, reason: String },
-    /// A mapping profile has no compiled plan slot (Hash plans compile from
-    /// the default key mapping).
-    UnsupportedPlanFormat { format: PlanFormat },
 }
 
 impl fmt::Display for ProfileError {
@@ -52,11 +52,6 @@ impl fmt::Display for ProfileError {
             Self::InvalidMapping { format, reason } => {
                 write!(f, "invalid {} mapping profile: {reason}", format.as_str())
             }
-            Self::UnsupportedPlanFormat { format } => write!(
-                f,
-                "{} mapping profiles have no compiled plan slot",
-                format.as_str()
-            ),
         }
     }
 }
@@ -67,9 +62,9 @@ impl ProfileError {
     /// Converts the profile error into the shared structured contract error.
     pub fn to_contract_error(&self, model_id: Option<&str>) -> Box<ContractError> {
         let format = match self {
-            Self::UnknownMapping { format, .. }
-            | Self::InvalidMapping { format, .. }
-            | Self::UnsupportedPlanFormat { format } => Some(format.as_str().to_owned()),
+            Self::UnknownMapping { format, .. } | Self::InvalidMapping { format, .. } => {
+                Some(format.as_str().to_owned())
+            }
         };
         Box::new(ContractError {
             reason: ErrorReason::UnsupportedMapping,
@@ -100,10 +95,11 @@ fn mapping_class(format: PlanFormat) -> &'static str {
     match format {
         PlanFormat::Xml => "XmlMapping",
         PlanFormat::Json => "Json::Mapping",
-        PlanFormat::Yaml | PlanFormat::Yamls => "Yaml::Mapping",
+        PlanFormat::Yaml => "Yaml::Mapping",
+        PlanFormat::Yamls => "Yamls::Mapping",
         PlanFormat::Toml => "Toml::Mapping",
         PlanFormat::Hash => "HashFormat::Mapping",
-        PlanFormat::Jsonl => "Json::Mapping",
+        PlanFormat::Jsonl => "Jsonl::Mapping",
     }
 }
 
@@ -252,10 +248,12 @@ fn apply_profile_mapping(
     };
     match (format, mapping) {
         (PlanFormat::Json, ProfileMapping::Key(key)) => model.mappings.json = Some(key.clone()),
+        (PlanFormat::Jsonl, ProfileMapping::Key(key)) => model.mappings.jsonl = Some(key.clone()),
         (PlanFormat::Yaml, ProfileMapping::Key(key)) => model.mappings.yaml = Some(key.clone()),
+        (PlanFormat::Yamls, ProfileMapping::Key(key)) => model.mappings.yamls = Some(key.clone()),
         (PlanFormat::Toml, ProfileMapping::Key(key)) => model.mappings.toml = Some(key.clone()),
+        (PlanFormat::Hash, ProfileMapping::Key(key)) => model.mappings.hash = Some(key.clone()),
         (PlanFormat::Xml, ProfileMapping::Xml(xml)) => model.mappings.xml = Some(xml.clone()),
-        (PlanFormat::Hash, _) => return Err(ProfileError::UnsupportedPlanFormat { format }),
         (format, _) => {
             return Err(ProfileError::InvalidMapping {
                 format,

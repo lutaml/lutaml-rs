@@ -1,0 +1,76 @@
+{
+  "generator": "format-options-v1",
+  "ruby_commit": "e8da9859c01dfe0634dd925493380293795aa9e3",
+  "hash": {
+    "to_hash": {
+      "hash_title": "a very long title a very long title a very long title a very long title a very long title ",
+      "meta": {
+        "nested": {
+          "k": "v"
+        },
+        "list": [
+          {
+            "x": 1
+          }
+        ]
+      }
+    },
+    "to_hash_with_options": {
+      "hash_title": "a very long title a very long title a very long title a very long title a very long title ",
+      "meta": {
+        "nested": {
+          "k": "v"
+        },
+        "list": [
+          {
+            "x": 1
+          }
+        ]
+      }
+    },
+    "to_json": "{\"title\":\"a very long title a very long title a very long title a very long title a very long title \",\"meta\":{\"nested\":{\"k\":\"v\"},\"list\":[{\"x\":1}]}}"
+  },
+  "toml": {
+    "to_toml": "title = \"a very long title a very long title a very long title a very long title a very long title \"\n",
+    "to_toml_with_options": "title = \"a very long title a very long title a very long title a very long title a very long title \"\n"
+  },
+  "yaml": {
+    "default": "---\ntitle: 'a very long title a very long title a very long title a very long title a\n  very long title '\nmeta:\n  nested:\n    k: v\n  list:\n  - x: 1\n",
+    "indentation": "---\ntitle: 'a very long title a very long title a very long title a very long title a\n    very long title '\nmeta:\n    nested:\n        k: v\n    list:\n    -   x: 1\n",
+    "line_width": "---\ntitle: \"a very long title\n  a very long title a\n  very long title a very\n  long title a very long\n  title \"\nmeta:\n  nested:\n    k: v\n  list:\n  - x: 1\n",
+    "canonical": "---\n{\n  ? \"title\"\n  : \"a very long title a very long title a very long title a very long title a very\n    long title \",\n  ? \"meta\"\n  : {\n    ? \"nested\"\n    : {\n      ? \"k\"\n      : \"v\",\n    },\n    ? \"list\"\n    : [\n      {\n        ? \"x\"\n        : ! \"1\",\n      },\n    ],\n  },\n}\n",
+    "header": "%YAML 1.1\n---\ntitle: 'a very long title a very long title a very long title a very long title a\n  very long title '\nmeta:\n  nested:\n    k: v\n  list:\n  - x: 1\n",
+    "pinned_meta": {
+      "meta": {
+        "nested": {
+          "k": "v"
+        },
+        "list": [
+          {
+            "x": 1
+          }
+        ]
+      }
+    }
+  },
+  "host_local_timestamp": {
+    "input": "at: 2024-01-01 12:00:00\nratio: 1.5\n",
+    "tz": "Asia/Singapore",
+    "at": "2024-01-01T20:00:00+08:00",
+    "yaml": "---\nat: '2024-01-01T20:00:00+08:00'\nratio: 1.5\n"
+  },
+  "nonfinite_float": {
+    ".inf": {
+      "ratio": "Infinity",
+      "yaml": "---\nratio: .inf\n"
+    },
+    "-.inf": {
+      "ratio": "-Infinity",
+      "yaml": "---\nratio: -.inf\n"
+    },
+    ".nan": {
+      "ratio": "NaN",
+      "yaml": "---\nratio: .nan\n"
+    }
+  }
+}

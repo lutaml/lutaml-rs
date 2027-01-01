@@ -111,6 +111,92 @@ impl JsonGeneratorOptions {
     }
 }
 
+/// Ruby `JSON.parse` document-parsing options (json 3.x).
+///
+/// Ruby's json 3.x parser rejects a duplicate object key with
+/// `JSON::ParserError` unless `allow_duplicate_key: true` is passed; the
+/// allow form keeps the last value at the first key position. LutaML's
+/// `StandardAdapter.parse` delegates to `JSON.parse(json)` and therefore
+/// rejects duplicates by default.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JsonParserOptions {
+    /// `JSON.parse(..., allow_duplicate_key: true)`: later duplicate keys
+    /// replace the earlier value while keeping the key's first position.
+    pub allow_duplicate_key: bool,
+}
+
+impl Default for JsonParserOptions {
+    fn default() -> Self {
+        Self {
+            allow_duplicate_key: false,
+        }
+    }
+}
+
+impl JsonParserOptions {
+    /// The Ruby default: duplicate object keys raise a parser error.
+    pub fn strict() -> Self {
+        Self::default()
+    }
+
+    /// Ruby `JSON.parse(..., allow_duplicate_key: true)`.
+    pub fn allow_duplicate_keys() -> Self {
+        Self {
+            allow_duplicate_key: true,
+        }
+    }
+
+    /// Parses one JSON document with these options into a neutral value.
+    pub fn parse(&self, input: &str) -> Result<Value, JsonParserError> {
+        crate::value::Value::parse_json_with_options(input, self)
+            .map(|value| value.to_serde_json())
+            .map_err(|error| JsonParserError::Parser(error.to_string()))
+    }
+
+    /// Parses one JSON document with these options into [`crate::value::Value`].
+    pub fn parse_neutral(&self, input: &str) -> Result<crate::value::Value, JsonParserError> {
+        crate::value::Value::parse_json_with_options(input, self)
+            .map_err(|error| JsonParserError::Parser(error.to_string()))
+    }
+}
+
+/// Ruby `JSON.parse` failures surfaced by [`JsonParserOptions::parse`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JsonParserError {
+    /// A Ruby `JSON::ParserError` shape (malformed JSON, duplicate object
+    /// key under the default option).
+    Parser(String),
+    /// A Ruby `TypeError`/`ArgumentError` raised while building the parser.
+    Configuration(String),
+}
+
+impl fmt::Display for JsonParserError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Parser(message) | Self::Configuration(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for JsonParserError {}
+
+/// Builds [`JsonParserOptions`] from a Ruby-style option map. Only
+/// `allow_duplicate_key` is interpreted; other keys (LutaML's `pretty`,
+/// `register`, generator options and unknown keys) are ignored so a shared
+/// option hash can be passed to either the parser or the generator.
+///
+/// Ruby's truthiness applies to `allow_duplicate_key`: `nil`/`false` reject
+/// duplicates (the default), every other value allows them.
+pub fn filter_parser_options(options: &Map<String, Value>) -> JsonParserOptions {
+    let allow_duplicate_key = match options.get("allow_duplicate_key") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+        Some(_) => true,
+    };
+    JsonParserOptions {
+        allow_duplicate_key,
+    }
+}
+
 /// Generates compact JSON text with the default Ruby generator options.
 pub fn generate(value: &Value) -> Result<String, JsonGeneratorError> {
     JsonGeneratorOptions::default().generate(value)

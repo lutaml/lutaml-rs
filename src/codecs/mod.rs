@@ -794,6 +794,30 @@ impl RustJsonEmitter {
 
         let names = crate::generator::model_names(bundle)?;
         let nested = crate::generator::nested_targets(bundle);
+        // Separate derived-format mappings (`mappings.jsonl`, `mappings.hash`)
+        // use the same key-value codec contract as JSON. Models declaring one
+        // get a nested override artifact compiled from the projected mapping
+        // so the public `*_jsonl`/`*_hash` entry points honor it.
+        let jsonl_override_ids: BTreeSet<String> = if toml || yaml {
+            BTreeSet::new()
+        } else {
+            bundle
+                .models
+                .iter()
+                .filter(|(_, model)| model.mappings.jsonl.is_some())
+                .map(|(id, _)| id.clone())
+                .collect()
+        };
+        let hash_override_ids: BTreeSet<String> = if toml || yaml {
+            BTreeSet::new()
+        } else {
+            bundle
+                .models
+                .iter()
+                .filter(|(_, model)| model.mappings.hash.is_some())
+                .map(|(id, _)| id.clone())
+                .collect()
+        };
         let mut out = include_str!("runtime.rs.txt").to_owned();
         // A bundle with a `hash` attribute reads numbers loosely at parse time (the
         // hash decides which spellings it can hold) and refuses them everywhere else
@@ -858,7 +882,10 @@ impl RustJsonEmitter {
                 format!("read_{name}_json_ruby"),
                 format!("write_{name}_json_ruby"),
                 format!("read_{name}_json_profile"),
+                format!("read_{name}_json_profile_with"),
                 format!("write_{name}_json_profile"),
+                format!("read_{name}_json_with_options"),
+                format!("read_{name}_json_ruby_with_options"),
                 format!("decode_{name}"),
                 format!("hydrate_{name}"),
                 format!("unkey_{name}"),
@@ -950,7 +977,8 @@ impl RustJsonEmitter {
             }
             emit_json_profiles(&mut out, name, id);
             if !hooked && methods.is_empty() {
-                writeln!(out,"#[allow(non_snake_case)]\nfn read_{name}_json_profile(input:&str,ruby:bool)->ContractResult<{name}>{{{ordered}let data=decode_{name}(parse_json(input,{},ruby)?,ruby)?;{strict} let mut model:{name}=serde_json::from_value(data).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/input\",e))?; {RUBY_DEFAULTS}{sort_read}{eager_choices}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/input\",e.reason))?;Ok(model)}}",q(id),q(id)).unwrap();
+                writeln!(out,"#[allow(non_snake_case)]\nfn read_{name}_json_profile(input:&str,ruby:bool)->ContractResult<{name}>{{ read_{name}_json_profile_with(input,ruby,false) }}").unwrap();
+                writeln!(out,"#[allow(non_snake_case)]\nfn read_{name}_json_profile_with(input:&str,ruby:bool,allow_duplicate_key:bool)->ContractResult<{name}>{{{ordered}let data=decode_{name}(parse_json_options(input,{},ruby,allow_duplicate_key)?,ruby)?;{strict} let mut model:{name}=serde_json::from_value(data).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/input\",e))?; {RUBY_DEFAULTS}{sort_read}{eager_choices}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/input\",e.reason))?;Ok(model)}}",q(id),q(id)).unwrap();
                 writeln!(out,"#[allow(non_snake_case)]\nfn write_{name}_json_profile_value(model:&{name},ruby:bool)->ContractResult<Value>{{{ordered}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/output\",e.reason))?;{guard}{sort_write}let data=serde_json::to_value(model).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e))?;encode_{name}(data,ruby)}}",q(id)).unwrap();
                 writeln!(out,"#[allow(non_snake_case)]\nfn write_{name}_json_profile(model:&{name},ruby:bool)->ContractResult<String>{{let data=write_{name}_json_profile_value(model,ruby)?; serde_json::to_string(&data).map_err(|e|failure(ErrorReason::InvalidDocument,{}, \"\", \"/output\",e))}}",q(id)).unwrap();
             } else {
@@ -967,7 +995,13 @@ impl RustJsonEmitter {
                     emit_hooked_entry_points(&mut out, id, name, &methods, &pre);
                 }
             }
-            emit_format_wrappers(&mut out, name, id);
+            emit_format_wrappers(
+                &mut out,
+                name,
+                id,
+                hash_override_ids.contains(id),
+                jsonl_override_ids.contains(id),
+            );
             if has_hash {
                 emit_strict(&mut out, id, name, model, &names)?;
             }
@@ -1011,12 +1045,60 @@ impl RustJsonEmitter {
                 &methods,
             )?;
         }
+        if !toml && !yaml {
+            for (module, format, ids) in [
+                ("jsonl_override", "jsonl", &jsonl_override_ids),
+                ("hash_override", "hash", &hash_override_ids),
+            ] {
+                if ids.is_empty() {
+                    continue;
+                }
+                let projected = project_mapping_override(bundle, ids, format);
+                let nested = self.generate_key_codecs(&projected, bindings, false, false)?;
+                let source = nested.get("json_codecs.rs").expect("key codec source");
+                out.push_str(&nest_generated_module(source, module));
+            }
+        }
         #[cfg(feature = "yaml")]
         if yaml {
             return yaml::finish(bundle, &names, out);
         }
         Ok(BTreeMap::from([("json_codecs.rs".into(), out)]))
     }
+}
+
+/// Projects one derived-format mapping over every model's JSON mapping, so
+/// re-emitting the key codec generates that format's read/write bodies.
+/// Derived mappings are cleared to keep the nested emission override-free.
+fn project_mapping_override(bundle: &Bundle, ids: &BTreeSet<String>, format: &str) -> Bundle {
+    let mut projected = bundle.clone();
+    for (id, model) in &mut projected.models {
+        if ids.contains(id) {
+            let replacement = match format {
+                "jsonl" => model.mappings.jsonl.clone(),
+                "hash" => model.mappings.hash.clone(),
+                "yamls" => model.mappings.yamls.clone(),
+                _ => None,
+            };
+            if replacement.is_some() {
+                model.mappings.json = replacement;
+            }
+        }
+        model.mappings.jsonl = None;
+        model.mappings.yamls = None;
+        model.mappings.hash = None;
+    }
+    projected
+}
+
+/// Wraps a generated codec source in a nested module, rebasing its
+/// `super::` imports on the enclosing generated module.
+fn nest_generated_module(source: &str, module: &str) -> String {
+    let adjusted = source
+        .replace("use super::models::*;", "use super::super::models::*;")
+        .replace("use super::contracts::{", "use super::super::contracts::{")
+        .replace("super::values::", "super::super::values::");
+    format!("\n#[allow(dead_code)]\nmod {module} {{\n{adjusted}\n}}\n")
 }
 /// Ruby TOML type serializers: booleans and symbols ride the wire as
 /// strings (`"true"`, `":name:"`) and cast back on read; native TOML
@@ -1115,6 +1197,7 @@ fn emit_json_profiles(out: &mut String, name: &str, id: &str) {
             out.push_str("/// Read with Ruby defaults and initialize_empty before validation.\n");
         }
         writeln!(out, "#[allow(non_snake_case)]\npub fn read_{name}_json{suffix}(input:&str)->ContractResult<{name}>{{ read_{name}_json_profile(input,{ruby}) }}").unwrap();
+        writeln!(out, "#[allow(non_snake_case)]\npub fn read_{name}_json{suffix}_with_options(input:&str, options:&lutaml_rs::json_options::JsonParserOptions)->ContractResult<{name}>{{ read_{name}_json_profile_with(input,{ruby},options.allow_duplicate_key) }}").unwrap();
         if ruby {
             out.push_str("/// Write with the mapping's nil policy for absent fields.\n");
         }
@@ -1131,19 +1214,47 @@ struct Prelude {
     sort_read: &'static str,
     sort_write: &'static str,
 }
-fn emit_format_wrappers(out: &mut String, name: &str, id: &str) {
+fn emit_format_wrappers(
+    out: &mut String,
+    name: &str,
+    id: &str,
+    hash_override: bool,
+    jsonl_override: bool,
+) {
     let id = q(id);
+    let (hash_read, hash_write) = if hash_override {
+        (
+            format!("hash_override::read_{name}_json_ruby"),
+            format!("hash_override::write_{name}_json_ruby"),
+        )
+    } else {
+        (
+            format!("read_{name}_json_ruby"),
+            format!("write_{name}_json_ruby"),
+        )
+    };
+    let (jsonl_read, jsonl_write) = if jsonl_override {
+        (
+            format!("jsonl_override::read_{name}_json_ruby"),
+            format!("jsonl_override::write_{name}_json_ruby"),
+        )
+    } else {
+        (
+            format!("read_{name}_json_ruby"),
+            format!("write_{name}_json_ruby"),
+        )
+    };
     writeln!(out, r#"
 /// Read a structured Hash using the Ruby JSON mapping and value rules.
 #[allow(non_snake_case)]
 pub fn read_{name}_hash(input: &Map<String, Value>) -> ContractResult<{name}> {{
-    read_{name}_json_ruby(&Value::Object(input.clone()).to_string())
+    {hash_read}(&Value::Object(input.clone()).to_string())
 }}
 
 /// Write the mapped model as a structured Hash.
 #[allow(non_snake_case)]
 pub fn write_{name}_hash(model: &{name}) -> ContractResult<Map<String, Value>> {{
-    let wire = write_{name}_json_ruby(model)?;
+    let wire = {hash_write}(model)?;
     serde_json::from_str(&wire)
         .map_err(|e| failure(ErrorReason::InvalidDocument,{id},"","/output",e))
 }}
@@ -1152,13 +1263,13 @@ pub fn write_{name}_hash(model: &{name}) -> ContractResult<Map<String, Value>> {
 /// line number. Valid JSON that fails model validation returns a contract error.
 #[allow(non_snake_case)]
 pub fn read_{name}_jsonl(input: &str, warn: impl std::ops::FnMut(usize, &serde_json::Error)) -> ContractResult<Vec<{name}>> {{
-    read_json_lines(input, read_{name}_json_ruby, warn)
+    read_json_lines(input, {jsonl_read}, warn)
 }}
 
 /// Write compact JSON records separated by newlines.
 #[allow(non_snake_case)]
 pub fn write_{name}_jsonl(models: &[{name}]) -> ContractResult<String> {{
-    models.iter().map(write_{name}_json_ruby).collect::<ContractResult<Vec<_>>>().map(|lines| lines.join("\n"))
+    models.iter().map({jsonl_write}).collect::<ContractResult<Vec<_>>>().map(|lines| lines.join("\n"))
 }}
 "#).unwrap();
 }
@@ -1168,11 +1279,12 @@ pub fn write_{name}_jsonl(models: &[{name}]) -> ContractResult<String> {{
 fn emit_unhooked_bundle_entry_points(out: &mut String, id: &str, name: &str, pre: &Prelude) {
     let (qid, ordered, guard) = (q(id), &pre.ordered, &pre.guard);
     let (sort_read, sort_write, eager) = (pre.sort_read, pre.sort_write, &pre.eager_choices);
-    writeln!(out, "#[allow(non_snake_case)]\npub fn read_{name}_json_with<S,H:JsonHooks<S>>(input:&str,hooks:&H,state:&mut S)->ContractResult<{name}>{{ let mut cx=JsonCx{{hooks,state}}; read_{name}_json_with_profile(input,&mut cx,false) }}").unwrap();
+    writeln!(out, "#[allow(non_snake_case)]\npub fn read_{name}_json_with<S,H:JsonHooks<S>>(input:&str,hooks:&H,state:&mut S)->ContractResult<{name}>{{ let mut cx=JsonCx{{hooks,state}}; read_{name}_json_with_profile(input,&mut cx,false,false) }}").unwrap();
     writeln!(out, "#[allow(non_snake_case)]\npub fn write_{name}_json_with<S,H:JsonHooks<S>>(model:&{name},hooks:&H,state:&mut S)->ContractResult<String>{{ let mut cx=JsonCx{{hooks,state}}; write_{name}_json_with_profile(model,&mut cx,false) }}").unwrap();
-    writeln!(out, "#[allow(non_snake_case)]\nfn read_{name}_json_profile(input:&str,ruby:bool)->ContractResult<{name}>{{ let mut cx=JsonCx{{hooks:&NoJsonHooks,state:&mut ()}}; read_{name}_json_with_profile(input,&mut cx,ruby) }}").unwrap();
+    writeln!(out, "#[allow(non_snake_case)]\nfn read_{name}_json_profile(input:&str,ruby:bool)->ContractResult<{name}>{{ let mut cx=JsonCx{{hooks:&NoJsonHooks,state:&mut ()}}; read_{name}_json_with_profile(input,&mut cx,ruby,false) }}").unwrap();
+    writeln!(out, "#[allow(non_snake_case)]\nfn read_{name}_json_profile_with(input:&str,ruby:bool,allow_duplicate_key:bool)->ContractResult<{name}>{{ let mut cx=JsonCx{{hooks:&NoJsonHooks,state:&mut ()}}; read_{name}_json_with_profile(input,&mut cx,ruby,allow_duplicate_key) }}").unwrap();
     writeln!(out, "#[allow(non_snake_case)]\nfn write_{name}_json_profile(model:&{name},ruby:bool)->ContractResult<String>{{ let mut cx=JsonCx{{hooks:&NoJsonHooks,state:&mut ()}}; write_{name}_json_with_profile(model,&mut cx,ruby) }}").unwrap();
-    writeln!(out, "#[allow(non_snake_case)]\nfn read_{name}_json_with_profile<S,H:JsonHooks<S>>(input:&str,cx:&mut JsonCx<'_,S,H>,ruby:bool)->ContractResult<{name}>{{{ordered}let data=decode_{name}_json_with_hooks(parse_json(input,{qid},ruby)?,cx,ruby)?; let mut model:{name}=serde_json::from_value(data).map_err(|e|failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/input\",e))?; {RUBY_DEFAULTS}{sort_read}{eager}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/input\",e.reason))?;Ok(model)}}").unwrap();
+    writeln!(out, "#[allow(non_snake_case)]\nfn read_{name}_json_with_profile<S,H:JsonHooks<S>>(input:&str,cx:&mut JsonCx<'_,S,H>,ruby:bool,allow_duplicate_key:bool)->ContractResult<{name}>{{{ordered}let data=decode_{name}_json_with_hooks(parse_json_options(input,{qid},ruby,allow_duplicate_key)?,cx,ruby)?; let mut model:{name}=serde_json::from_value(data).map_err(|e|failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/input\",e))?; {RUBY_DEFAULTS}{sort_read}{eager}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/input\",e.reason))?;Ok(model)}}").unwrap();
     writeln!(out, "#[allow(non_snake_case)]\nfn write_{name}_json_with_profile_value<S,H:JsonHooks<S>>(model:&{name},cx:&mut JsonCx<'_,S,H>,ruby:bool)->ContractResult<Value>{{{ordered}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/output\",e.reason))?;{guard}{sort_write}let data=serde_json::to_value(model).map_err(|e|failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/output\",e))?;encode_{name}_json_with_hooks(data,cx,ruby)}}").unwrap();
     writeln!(out, "#[allow(non_snake_case)]\nfn write_{name}_json_with_profile<S,H:JsonHooks<S>>(model:&{name},cx:&mut JsonCx<'_,S,H>,ruby:bool)->ContractResult<String>{{let data=write_{name}_json_with_profile_value(model,cx,ruby)?; serde_json::to_string(&data).map_err(|e|failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/output\",e))}}").unwrap();
     writeln!(out, "#[allow(non_snake_case)]\nfn write_{name}_json_profile_value(model:&{name},ruby:bool)->ContractResult<Value>{{ let mut cx=JsonCx{{hooks:&NoJsonHooks,state:&mut ()}}; write_{name}_json_with_profile_value(model,&mut cx,ruby) }}").unwrap();
@@ -1197,11 +1309,12 @@ fn emit_hooked_entry_points(
         }
     }
     writeln!(out,"}}\n/// No hooks installed: every attempted hook direction fails with `custom_serialization`.\n#[allow(non_camel_case_types)]\npub struct {name}NoHooks;\nimpl<S> {name}Hooks<S> for {name}NoHooks {{}}").unwrap();
-    writeln!(out, "#[allow(non_snake_case)]\nfn read_{name}_json_profile(input:&str,ruby:bool)->ContractResult<{name}>{{ let mut cx=JsonCx{{hooks:&NoJsonHooks,state:&mut ()}}; read_{name}_json_with_profile(input,&mut cx,ruby) }}").unwrap();
+    writeln!(out, "#[allow(non_snake_case)]\nfn read_{name}_json_profile(input:&str,ruby:bool)->ContractResult<{name}>{{ let mut cx=JsonCx{{hooks:&NoJsonHooks,state:&mut ()}}; read_{name}_json_with_profile(input,&mut cx,ruby,false) }}").unwrap();
+    writeln!(out, "#[allow(non_snake_case)]\nfn read_{name}_json_profile_with(input:&str,ruby:bool,allow_duplicate_key:bool)->ContractResult<{name}>{{ let mut cx=JsonCx{{hooks:&NoJsonHooks,state:&mut ()}}; read_{name}_json_with_profile(input,&mut cx,ruby,allow_duplicate_key) }}").unwrap();
     writeln!(out, "#[allow(non_snake_case)]\nfn write_{name}_json_profile(model:&{name},ruby:bool)->ContractResult<String>{{ let mut cx=JsonCx{{hooks:&NoJsonHooks,state:&mut ()}}; write_{name}_json_with_profile(model,&mut cx,ruby) }}").unwrap();
-    writeln!(out, "#[allow(non_snake_case)]\npub fn read_{name}_json_with<S,H:JsonHooks<S>>(input:&str,hooks:&H,state:&mut S)->ContractResult<{name}>{{ let mut cx=JsonCx{{hooks,state}}; read_{name}_json_with_profile(input,&mut cx,false) }}").unwrap();
+    writeln!(out, "#[allow(non_snake_case)]\npub fn read_{name}_json_with<S,H:JsonHooks<S>>(input:&str,hooks:&H,state:&mut S)->ContractResult<{name}>{{ let mut cx=JsonCx{{hooks,state}}; read_{name}_json_with_profile(input,&mut cx,false,false) }}").unwrap();
     writeln!(out, "#[allow(non_snake_case)]\npub fn write_{name}_json_with<S,H:JsonHooks<S>>(model:&{name},hooks:&H,state:&mut S)->ContractResult<String>{{ let mut cx=JsonCx{{hooks,state}}; write_{name}_json_with_profile(model,&mut cx,false) }}").unwrap();
-    writeln!(out, "#[allow(non_snake_case)]\nfn read_{name}_json_with_profile<S,H:JsonHooks<S>>(input:&str,cx:&mut JsonCx<'_,S,H>,ruby:bool)->ContractResult<{name}>{{{ordered}let data=decode_{name}_json_with_hooks(parse_json(input,{qid},ruby)?,cx,ruby)?; let mut model:{name}=serde_json::from_value(data).map_err(|e|failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/input\",e))?; {RUBY_DEFAULTS}{sort_read}{eager}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/input\",e.reason))?;Ok(model)}}").unwrap();
+    writeln!(out, "#[allow(non_snake_case)]\nfn read_{name}_json_with_profile<S,H:JsonHooks<S>>(input:&str,cx:&mut JsonCx<'_,S,H>,ruby:bool,allow_duplicate_key:bool)->ContractResult<{name}>{{{ordered}let data=decode_{name}_json_with_hooks(parse_json_options(input,{qid},ruby,allow_duplicate_key)?,cx,ruby)?; let mut model:{name}=serde_json::from_value(data).map_err(|e|failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/input\",e))?; {RUBY_DEFAULTS}{sort_read}{eager}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/input\",e.reason))?;Ok(model)}}").unwrap();
     // WRITE: declared data encodes first; every write reaches each hook-owned rule in rule order.
     writeln!(out, "#[allow(non_snake_case)]\nfn write_{name}_json_with_profile_value<S,H:JsonHooks<S>>(model:&{name},cx:&mut JsonCx<'_,S,H>,ruby:bool)->ContractResult<Value>{{{ordered}model.validate_shape().map_err(|e|failure(ErrorReason::InvalidDocument,e.model_id,e.attribute,\"/output\",e.reason))?;{guard}{sort_write}let data=serde_json::to_value(model).map_err(|e|failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/output\",e))?;encode_{name}_json_with_hooks(data,cx,ruby)}}").unwrap();
     writeln!(out, "#[allow(non_snake_case)]\nfn write_{name}_json_with_profile<S,H:JsonHooks<S>>(model:&{name},cx:&mut JsonCx<'_,S,H>,ruby:bool)->ContractResult<String>{{let data=write_{name}_json_with_profile_value(model,cx,ruby)?; serde_json::to_string(&data).map_err(|e|failure(ErrorReason::InvalidDocument,{qid}, \"\", \"/output\",e))}}").unwrap();

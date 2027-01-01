@@ -679,6 +679,23 @@ pub struct Mappings {
     /// Carried as data like yaml: no toml codec is generated, but a declaration the validator accepted is kept.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub toml: Option<KeyMapping>,
+    /// Separate JSON Lines mapping (`mappings.jsonl`). Ruby's JSONL transform
+    /// reads a class's `jsonl` mapping when declared and falls back to its
+    /// json mapping; Ruby's LML v2 exporter refuses divergent derived
+    /// mappings and drops identical ones, so this slot is a Rust-native
+    /// extension (the Rust wire accepts, plans and generates it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jsonl: Option<KeyMapping>,
+    /// Separate multi-document YAML mapping (`mappings.yamls`). Ruby's YAMLS
+    /// transform reads a class's `yamls` mapping when declared and falls back
+    /// to its yaml mapping; same Rust-native extension status as `jsonl`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub yamls: Option<KeyMapping>,
+    /// Separate Hash mapping (`mappings.hash`, Ruby's `hsh do ... end`).
+    /// Ruby's Hash transform reads the `hash` mapping when declared and falls
+    /// back to its json mapping; same Rust-native extension status as `jsonl`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hash: Option<KeyMapping>,
     /// Portable RDF/linked-data mapping declaration (`mappings.rdf`). One
     /// declaration serves every RDF format (JSON-LD, YAML-LD and Turtle),
     /// mirroring Ruby's `rdf do ... end` DSL. Boxed so bundles without RDF

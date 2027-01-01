@@ -400,7 +400,14 @@ fn model(n: &Node, id: Option<&str>, at: &str) -> ContractResult<()> {
         let result = match format.as_str() {
             "xml" => xml(mapping, &names, &hashes, &loc),
             // toml validates like json/yaml; the typed view refuses it by name.
-            "json" | "yaml" | "toml" => key_mapping(mapping, &names, &loc),
+            // hash/jsonl/yamls are separate derived-format mappings (Ruby's
+            // `hsh`/`jsonl`/`yamls` DSLs) with the same key-value contract;
+            // Ruby's LML v2 exporter refuses divergent derived mappings and
+            // drops identical twins, while the Rust wire accepts them so the
+            // separate mapping spelling reaches plans and codecs.
+            "json" | "yaml" | "toml" | "hash" | "jsonl" | "yamls" => {
+                key_mapping(mapping, &names, &loc)
+            }
             // One portable RDF declaration serves every RDF format, mirroring
             // Ruby's `rdf do ... end` DSL which registers the same mapping for
             // jsonld, yamlld and turtle.
@@ -413,17 +420,16 @@ fn model(n: &Node, id: Option<&str>, at: &str) -> ContractResult<()> {
                      (jsonld, yamlld and turtle share one RDF declaration)"
                 ),
             )),
-            // Ruby's LML v2 exporter collapses a derived format mapping into
-            // its json/yaml twin when identical and refuses it otherwise
-            // ("format hash has no portable form"); the v2 wire has no slot.
-            "hash" | "jsonl" | "yamls" | "lml" => Err(failure(
+            // Ruby's LML v2 exporter collapses an lml mapping into its
+            // json/yaml twin when identical and refuses it otherwise
+            // ("format lml has no portable form"); the v2 wire has no slot.
+            "lml" => Err(failure(
                 ErrorReason::UnsupportedMapping,
                 &loc,
-                format!(
-                    "format {format} has no portable form (derived key-value mappings \
-                     collapse into their json/yaml twin; Ruby LML v2 materializes \
-                     xml/json/yaml/toml only)"
-                ),
+                "format lml has no portable form (derived key-value mappings \
+                 collapse into their json/yaml twin; Ruby LML v2 materializes \
+                 xml/json/yaml/toml only)"
+                    .to_owned(),
             )),
             _ => {
                 let detail = crate::capability::refusal_clause(format)

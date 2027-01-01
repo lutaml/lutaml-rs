@@ -267,6 +267,9 @@ pub fn effective_discriminators(bundle: &Bundle) -> ContractResult<Bundle> {
             child.mappings.json.as_ref(),
             child.mappings.yaml.as_ref(),
             child.mappings.toml.as_ref(),
+            child.mappings.hash.as_ref(),
+            child.mappings.jsonl.as_ref(),
+            child.mappings.yamls.as_ref(),
         ]
         .into_iter()
         .flatten()
@@ -324,6 +327,9 @@ pub fn effective_discriminators(bundle: &Bundle) -> ContractResult<Bundle> {
             for (mapping, from) in [
                 (&m.mappings.json, "json rule"),
                 (&m.mappings.yaml, "yaml rule"),
+                (&m.mappings.hash, "hash rule"),
+                (&m.mappings.jsonl, "jsonl rule"),
+                (&m.mappings.yamls, "yamls rule"),
             ] {
                 if let Some(mapping) = mapping {
                     rule_discriminators(&mapping.rules, &attribute.name, from, &mut found);
@@ -397,6 +403,9 @@ pub fn effective_discriminators(bundle: &Bundle) -> ContractResult<Bundle> {
             &mut m.mappings.json,
             &mut m.mappings.yaml,
             &mut m.mappings.toml,
+            &mut m.mappings.hash,
+            &mut m.mappings.jsonl,
+            &mut m.mappings.yamls,
         ]
         .into_iter()
         .flatten()
@@ -1025,6 +1034,9 @@ fn validate_ordered_content(id: &str, m: &ModelDocument) -> ContractResult<()> {
         .json
         .iter()
         .chain(m.mappings.yaml.iter())
+        .chain(m.mappings.hash.iter())
+        .chain(m.mappings.jsonl.iter())
+        .chain(m.mappings.yamls.iter())
         .any(|v| v.ordered == Some(true) || v.mixed_content == Some(true));
     if ordered && m.ordered_content.is_none() {
         return Err(error(
@@ -1039,6 +1051,9 @@ fn validate_ordered_content(id: &str, m: &ModelDocument) -> ContractResult<()> {
         .json
         .iter()
         .chain(m.mappings.yaml.iter())
+        .chain(m.mappings.hash.iter())
+        .chain(m.mappings.jsonl.iter())
+        .chain(m.mappings.yamls.iter())
         .flat_map(|mapping| &mapping.rules)
     {
         if let Some(d) = &rule.discriminator {

@@ -123,15 +123,64 @@ pub fn engine_specs(format: PlanFormat) -> Vec<EngineSpec> {
             name,
             selection: match (format, *name) {
                 (PlanFormat::Xml, "leptris")
-                | (PlanFormat::Json | PlanFormat::Yaml, "yeptris")
+                | (PlanFormat::Json | PlanFormat::Jsonl, "yeptris")
+                | (
+                    PlanFormat::Yaml | PlanFormat::Yamls,
+                    "standard" | "standard_yaml" | "yeptris",
+                )
                 | (PlanFormat::Toml, "teptris") => EngineKind::Lane,
                 (PlanFormat::Xml, "moxml")
-                | (PlanFormat::Json, "standard" | "standard_json")
-                | (PlanFormat::Yaml, "standard" | "standard_yaml")
+                | (PlanFormat::Json | PlanFormat::Jsonl, "standard" | "standard_json")
                 | (PlanFormat::Hash, "standard" | "standard_hash") => EngineKind::HostCodec,
                 _ => EngineKind::RubyHostOnly,
             },
         })
+        .collect()
+}
+
+/// A native adapter/format selection capability probe for one engine name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct EngineProbe {
+    pub format: PlanFormat,
+    pub name: &'static str,
+    pub kind: EngineKind,
+    pub available: bool,
+    pub selection: String,
+    pub refusal_clause: Option<&'static str>,
+}
+
+/// Probes one Ruby adapter engine name: its portable class, whether this
+/// build can execute it, and the refusal clause for a Ruby-host-only engine.
+pub fn engine_probe(format: PlanFormat, engine: &str) -> Result<EngineProbe, EngineError> {
+    let selection = select_engine(format, Some(engine))?;
+    let spec = engine_specs(format)
+        .into_iter()
+        .find(|spec| spec.name.eq_ignore_ascii_case(engine.trim()))
+        .ok_or_else(|| EngineError::UnknownAdapter {
+            format,
+            engine: engine.to_owned(),
+            available: engine_names(format).to_vec(),
+        })?;
+    let refusal_clause = if spec.selection == EngineKind::RubyHostOnly {
+        Some(crate::capability::FORMAT_ENGINE_SELECTION_RUBY_ENGINE.id)
+    } else {
+        None
+    };
+    Ok(EngineProbe {
+        format,
+        name: spec.name,
+        kind: spec.selection,
+        available: selection.is_available(),
+        selection: selection.describe(),
+        refusal_clause,
+    })
+}
+
+/// Probes every engine name Ruby exposes for a format.
+pub fn engine_probes(format: PlanFormat) -> Vec<EngineProbe> {
+    engine_names(format)
+        .iter()
+        .filter_map(|name| engine_probe(format, name).ok())
         .collect()
 }
 

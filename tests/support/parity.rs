@@ -485,7 +485,10 @@ serde_json = {{ version = "1.0", features = ["arbitrary_precision", "preserve_or
 num-bigint = "=0.4.6"
 num-rational = "=0.4.2"
 num-traits = "=0.2.19"
-yeptris = "=0.6.113"
+moxml = "=0.1.19"
+leptris = "=1.10.22"
+teptris = "=0.4.7"
+yeptris = "=0.6.120"
 "#,
             serde_json::to_string(root.to_str().unwrap()).unwrap()
         ),

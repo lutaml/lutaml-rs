@@ -916,7 +916,7 @@ fn unsupported_formats_refuse_and_implemented_boundaries_are_recorded() {
         ("serialization-profile", CapabilityStatus::Partial),
         ("json.generator-options", CapabilityStatus::Supported),
         ("xml.document-options", CapabilityStatus::Partial),
-        ("adapters.engine-selection", CapabilityStatus::Partial),
+        ("adapters.engine-selection", CapabilityStatus::Supported),
     ];
     for (name, status) in implemented {
         let entry = lookup(name).unwrap_or_else(|| panic!("missing entry for {name}"));

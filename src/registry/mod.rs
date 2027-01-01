@@ -59,6 +59,7 @@ pub use error::{LookupKind, RegistryError};
 pub use parse::{ParsedBody, ParsedDocument};
 
 use crate::plan::PlanFormat;
+use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -79,6 +80,15 @@ pub trait CustomAdapter: Send + Sync {
     /// Emit a parsed body back to bytes for the bound declaration.
     fn emit(&self, declaration: &DocumentDeclaration, body: &ParsedBody)
         -> Result<Vec<u8>, String>;
+}
+
+/// Capability probe for one declaration's adapter binding.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct AdapterCapabilityProbe {
+    pub declaration: String,
+    pub format: FormatKind,
+    pub bound: bool,
+    pub refusal_clause: Option<&'static str>,
 }
 
 #[derive(Clone)]
@@ -671,6 +681,47 @@ impl Registry {
     /// Whether a custom declaration has a bound portable adapter.
     pub fn has_custom_adapter(&self, declaration_id: &str) -> bool {
         self.custom_adapters.contains_key(declaration_id)
+    }
+
+    /// Probes a declaration's adapter binding: whether this build can run it
+    /// and the named refusal clause when an unbound custom declaration cannot.
+    pub fn adapter_probe(
+        &self,
+        declaration_id: &str,
+    ) -> Result<AdapterCapabilityProbe, RegistryError> {
+        let declaration = self.require_declaration(declaration_id)?;
+        let bound = match declaration.format {
+            FormatKind::Custom => self.custom_adapters.contains_key(declaration_id),
+            FormatKind::Grammar => {
+                #[cfg(feature = "grammar")]
+                {
+                    self.grammar_lenses.contains_key(declaration_id)
+                }
+                #[cfg(not(feature = "grammar"))]
+                {
+                    false
+                }
+            }
+            _ => true,
+        };
+        let refusal_clause = match declaration.format {
+            FormatKind::Custom if !bound => Some(crate::capability::FORMAT_CUSTOM_ADAPTER.id),
+            _ => None,
+        };
+        Ok(AdapterCapabilityProbe {
+            declaration: declaration.id.clone(),
+            format: declaration.format,
+            bound,
+            refusal_clause,
+        })
+    }
+
+    /// Probes every declaration in identifier order.
+    pub fn adapter_capabilities(&self) -> Vec<AdapterCapabilityProbe> {
+        self.declarations
+            .keys()
+            .filter_map(|id| self.adapter_probe(id).ok())
+            .collect()
     }
 
     /// Emit a parsed body through the portable adapter bound to a custom

@@ -1,0 +1,263 @@
+{
+  "generator": "json-parser-options-v1",
+  "ruby_commit": "e8da9859c01dfe0634dd925493380293795aa9e3",
+  "ruby_json_version": "3.3.2",
+  "bundle": {
+    "lml_bundle": 1,
+    "roots": [
+      "JsonParserFixtures::DupRecord@default"
+    ],
+    "models": {
+      "JsonParserFixtures::DupRecord@default": {
+        "lml": 2,
+        "model": "JsonParserFixtures::DupRecord",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "a"
+                ],
+                "to": "a",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "b"
+                ],
+                "to": "b",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "value_types": {},
+    "capabilities": [
+      "json"
+    ]
+  },
+  "parse_cases": [
+    {
+      "id": "strict-valid",
+      "input": "{\"a\":\"1\",\"b\":\"2\"}",
+      "options": {},
+      "status": "ok",
+      "output": "{\"a\":\"1\",\"b\":\"2\"}",
+      "keys": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "id": "strict-duplicate",
+      "input": "{\"a\":\"1\",\"b\":\"2\",\"a\":\"3\"}",
+      "options": {},
+      "status": "error",
+      "error_class": "JSON::ParserError",
+      "error": "duplicate key \"a\" at line 1 column 1"
+    },
+    {
+      "id": "strict-duplicate-first",
+      "input": "{\"a\":\"1\",\"a\":\"2\"}",
+      "options": {},
+      "status": "error",
+      "error_class": "JSON::ParserError",
+      "error": "duplicate key \"a\" at line 1 column 1"
+    },
+    {
+      "id": "strict-nested-duplicate",
+      "input": "{\"a\":{\"x\":\"1\",\"x\":\"2\"},\"b\":\"3\"}",
+      "options": {},
+      "status": "error",
+      "error_class": "JSON::ParserError",
+      "error": "duplicate key \"x\" at line 1 column 6"
+    },
+    {
+      "id": "allow-duplicate",
+      "input": "{\"a\":\"1\",\"b\":\"2\",\"a\":\"3\"}",
+      "options": {
+        "allow_duplicate_key": true
+      },
+      "status": "ok",
+      "output": "{\"a\":\"3\",\"b\":\"2\"}",
+      "keys": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "id": "allow-duplicate-leading",
+      "input": "{\"b\":\"1\",\"a\":\"2\",\"b\":\"3\"}",
+      "options": {
+        "allow_duplicate_key": true
+      },
+      "status": "ok",
+      "output": "{\"b\":\"3\",\"a\":\"2\"}",
+      "keys": [
+        "b",
+        "a"
+      ]
+    },
+    {
+      "id": "allow-nested-duplicate",
+      "input": "{\"a\":{\"x\":\"1\",\"y\":\"2\",\"x\":\"3\"},\"b\":\"4\"}",
+      "options": {
+        "allow_duplicate_key": true
+      },
+      "status": "ok",
+      "output": "{\"a\":{\"x\":\"3\",\"y\":\"2\"},\"b\":\"4\"}",
+      "keys": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "id": "allow-duplicate-false",
+      "input": "{\"a\":\"1\",\"a\":\"2\"}",
+      "options": {
+        "allow_duplicate_key": false
+      },
+      "status": "error",
+      "error_class": "JSON::ParserError",
+      "error": "duplicate key \"a\" at line 1 column 1"
+    },
+    {
+      "id": "allow-duplicate-nil",
+      "input": "{\"a\":\"1\",\"a\":\"2\"}",
+      "options": {
+        "allow_duplicate_key": null
+      },
+      "status": "error",
+      "error_class": "JSON::ParserError",
+      "error": "duplicate key \"a\" at line 1 column 1"
+    },
+    {
+      "id": "allow-duplicate-truthy-string",
+      "input": "{\"a\":\"1\",\"a\":\"2\"}",
+      "options": {
+        "allow_duplicate_key": "yes"
+      },
+      "status": "ok",
+      "output": "{\"a\":\"2\"}",
+      "keys": [
+        "a"
+      ]
+    },
+    {
+      "id": "allow-duplicate-truthy-zero",
+      "input": "{\"a\":\"1\",\"a\":\"2\"}",
+      "options": {
+        "allow_duplicate_key": 0
+      },
+      "status": "ok",
+      "output": "{\"a\":\"2\"}",
+      "keys": [
+        "a"
+      ]
+    },
+    {
+      "id": "allow-duplicate-empty-string",
+      "input": "{\"a\":\"1\",\"a\":\"2\"}",
+      "options": {
+        "allow_duplicate_key": ""
+      },
+      "status": "ok",
+      "output": "{\"a\":\"2\"}",
+      "keys": [
+        "a"
+      ]
+    },
+    {
+      "id": "allow-valid",
+      "input": "{\"a\":\"1\",\"b\":\"2\"}",
+      "options": {
+        "allow_duplicate_key": true
+      },
+      "status": "ok",
+      "output": "{\"a\":\"1\",\"b\":\"2\"}",
+      "keys": [
+        "a",
+        "b"
+      ]
+    }
+  ],
+  "model_cases": [
+    {
+      "id": "model-valid",
+      "input": "{\"a\":\"1\",\"b\":\"2\"}",
+      "options": {
+        "register": "default"
+      },
+      "status": "ok",
+      "a": "1",
+      "b": "2"
+    },
+    {
+      "id": "model-duplicate-strict",
+      "input": "{\"a\":\"1\",\"b\":\"2\",\"a\":\"3\"}",
+      "options": {},
+      "status": "error",
+      "error_class": "Lutaml::Model::InvalidFormatError",
+      "error": "input format is invalid, try to pass correct `json` format \nduplicate key \"a\" in JSON object\n\n"
+    },
+    {
+      "id": "model-duplicate-option-not-forwarded",
+      "input": "{\"a\":\"1\",\"b\":\"2\",\"a\":\"3\"}",
+      "options": {
+        "allow_duplicate_key": true
+      },
+      "status": "error",
+      "error_class": "Lutaml::Model::InvalidFormatError",
+      "error": "input format is invalid, try to pass correct `json` format \nduplicate key \"a\" in JSON object\n\n"
+    },
+    {
+      "id": "model-nested-duplicate-strict",
+      "input": "{\"a\":\"1\",\"b\":\"2\"}",
+      "options": {
+        "register": "default"
+      },
+      "status": "ok",
+      "a": "1",
+      "b": "2"
+    }
+  ]
+}
