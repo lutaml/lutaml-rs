@@ -81,11 +81,13 @@ impl<'a> Keyed<'a> {
         self.members.as_deref()
     }
 
-    fn member_for(&self, attribute: &str) -> Option<&KeyedMember<'a>> {
-        self.members
-            .as_ref()?
-            .iter()
-            .find(|member| member.attribute.name == attribute)
+    fn covers(&self, attribute: &str) -> bool {
+        match &self.members {
+            Some(members) => members
+                .iter()
+                .any(|member| member.attribute.name == attribute),
+            None => self.attribute.name == attribute,
+        }
     }
 }
 fn keyed_path_map(
@@ -1948,9 +1950,9 @@ fn emit_hydrate_body(
     }
     let cx_args = if hooked { ",cx" } else { "" };
     for a in &model.attributes {
-        let keyed_member = keyed.and_then(|k| k.member_for(&a.name));
-        let keyed_root_attr = keyed.is_some_and(|k| k.root) && keyed_member.is_some();
-        let keyed_attr = keyed.is_some_and(|k| !k.root) && keyed_member.is_some();
+        let keyed_covers = keyed.is_some_and(|k| k.covers(&a.name));
+        let keyed_root_attr = keyed.is_some_and(|k| k.root) && keyed_covers;
+        let keyed_attr = keyed.is_some_and(|k| !k.root) && keyed_covers;
         writeln!(out, "if let Some(mut v)=data.remove({}){{", q(&a.name)).unwrap();
         if toml && !keyed_root_attr {
             emit_toml_datetime(out, a, id, bindings);
