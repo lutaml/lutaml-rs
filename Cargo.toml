@@ -106,4 +106,4 @@ teptris = { version = "0.4.7", optional = true, default-features = false }
 yeptris = { version = "0.6.120", optional = true }
 leptris = { version = "1.10.21", optional = true }
 parsanol = { version = "1.8.30", optional = true, default-features = false }
-canon-rs = { version = "=0.1.2", optional = true }
+canon-rs = { version = "=0.1.13", optional = true }
