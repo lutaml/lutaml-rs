@@ -241,6 +241,7 @@ pub(super) struct ContentPlan {
 #[derive(Clone)]
 pub(super) struct SeqMemberPlan {
     pub name: String,
+    pub attribute: String,
     pub choice: Option<usize>,
     pub collection: bool,
     pub min: u64,
@@ -252,6 +253,7 @@ pub(super) struct SeqMemberPlan {
 pub(super) struct SeqChoicePlan {
     pub min: u64,
     pub max: Option<u64>,
+    pub deferred: bool,
 }
 
 #[derive(Clone)]
@@ -528,14 +530,20 @@ fn seq_member(
     if name.is_empty() {
         return None;
     }
-    let attribute = model.attributes.iter().find(|a| a.name == rule.to);
-    let (collection, min, max) = match attribute.map(|a| &a.collection) {
+    let attribute_name = model.attributes.iter().find(|a| a.name == rule.to);
+    let (collection, min, max) = match attribute_name.map(|a| &a.collection) {
         Some(Collection::Bounded { min, max, .. }) => (true, *min, *max),
         _ => (false, 0, None),
     };
-    let required = attribute.is_some_and(|a| a.required);
+    let required = attribute_name.is_some_and(|a| a.required);
+    let attribute = if rule.to.is_empty() {
+        name.clone()
+    } else {
+        rule.to.clone()
+    };
     Some(SeqMemberPlan {
         name,
+        attribute,
         choice,
         collection,
         min,
@@ -560,6 +568,34 @@ fn seq_choice_members(
             seq_choice_members(model, member, choice, out);
         } else if let Some(plan) = seq_member(model, member, Some(choice)) {
             out.push(plan);
+        }
+    }
+}
+
+/// Ruby's sequence validation routes attributes declared in a model-level
+/// choice through the choice's leading-run consumption instead of the plain
+/// element/collection checks. Bound enforcement stays with generated model
+/// validation (Ruby codecs defer validation), so these choices are marked
+/// deferred and only consume their members.
+fn plan_model_choice(group: &ModelChoiceGroup, plan: &mut SeqGroupPlan) {
+    let choice = plan.choices.len();
+    plan.choices.push(SeqChoicePlan {
+        min: group.min,
+        max: group.max,
+        deferred: true,
+    });
+    for member in &group.members {
+        match member {
+            ModelChoiceMember::Attribute { attribute } => {
+                for entry in plan.members.iter_mut() {
+                    if entry.choice.is_none() && entry.attribute == *attribute {
+                        entry.choice = Some(choice);
+                    }
+                }
+            }
+            ModelChoiceMember::Choice { choice: nested } => {
+                plan_model_choice(nested, plan);
+            }
         }
     }
 }
@@ -591,7 +627,11 @@ fn sequence_plan(model: &ModelDocument, id: &str) -> ContractResult<Vec<SeqGroup
                             XmlRuleKind::Choice => {
                                 let choice = plan.choices.len();
                                 let (min, max) = seq_choice_bounds(member, id, &member.to)?;
-                                plan.choices.push(SeqChoicePlan { min, max });
+                                plan.choices.push(SeqChoicePlan {
+                                    min,
+                                    max,
+                                    deferred: false,
+                                });
                                 seq_choice_members(model, member, choice, &mut plan.members);
                             }
                             XmlRuleKind::Sequence => {
@@ -617,10 +657,19 @@ fn sequence_plan(model: &ModelDocument, id: &str) -> ContractResult<Vec<SeqGroup
             XmlRuleKind::Choice => {
                 let choice = 0;
                 let (min, max) = seq_choice_bounds(group, id, &group.to)?;
-                plan.choices.push(SeqChoicePlan { min, max });
+                plan.choices.push(SeqChoicePlan {
+                    min,
+                    max,
+                    deferred: false,
+                });
                 seq_choice_members(model, group, choice, &mut plan.members);
             }
             _ => continue,
+        }
+        if let Some(choices) = &model.choices {
+            for group in &choices.groups {
+                plan_model_choice(group, &mut plan);
+            }
         }
         if !plan.members.is_empty() {
             plans.push(plan);
@@ -1112,8 +1161,9 @@ pub(super) fn emit_reader(out: &mut String, p: &Plan) {
                             None => "None".to_string(),
                         };
                         format!(
-                            "rt::SeqMember {{ name: {}, choice: {choice}, collection: {}, min: {}, max: {max}, required: {} }}",
+                            "rt::SeqMember {{ name: {}, attribute: {}, choice: {choice}, collection: {}, min: {}, max: {max}, required: {} }}",
                             q(&member.name),
+                            q(&member.attribute),
                             member.collection,
                             member.min,
                             member.required
@@ -1128,7 +1178,10 @@ pub(super) fn emit_reader(out: &mut String, p: &Plan) {
                             Some(max) => format!("Some({max})"),
                             None => "None".to_string(),
                         };
-                        format!("rt::SeqChoice {{ min: {}, max: {max} }}", choice.min)
+                        format!(
+                            "rt::SeqChoice {{ min: {}, max: {max}, deferred: {} }}",
+                            choice.min, choice.deferred
+                        )
                     })
                     .collect();
                 format!(

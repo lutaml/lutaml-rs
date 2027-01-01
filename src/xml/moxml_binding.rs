@@ -949,6 +949,9 @@ pub fn union_scalar_bool(text: &str) -> Option<bool> {
 /// A member of an XML `sequence` compositor in declared order.
 pub struct SeqMember {
     pub name: &'static str,
+    /// Ruby attribute name behind the member, used by choice bound messages
+    /// (`flat_attributes.map(&:name)`).
+    pub attribute: &'static str,
     /// Index into [`SequenceSpec::choices`], or [`NO_CHOICE`] for an ordinary
     /// sequential member.
     pub choice: usize,
@@ -958,10 +961,15 @@ pub struct SeqMember {
     pub required: bool,
 }
 
-/// A `choice` compositor nested in a sequence.
+/// A `choice` compositor nested in a sequence or a model-level choice group
+/// that applies to sequence members.
 pub struct SeqChoice {
     pub min: u64,
     pub max: Option<u64>,
+    /// Model-level choice bounds are deferred to generated model validation
+    /// (Ruby codecs defer validation; the reader only consumes the choice's
+    /// leading member runs so later sequence members keep their positions).
+    pub deferred: bool,
 }
 
 /// One XML `sequence` block: members in declared order and the choice bounds
@@ -983,7 +991,7 @@ fn choice_names(spec: &SequenceSpec, choice: usize) -> String {
         .members
         .iter()
         .filter(|member| member.choice == choice)
-        .map(|member| member.name)
+        .map(|member| member.attribute)
         .collect();
     format!("{names:?}")
 }
@@ -1070,9 +1078,11 @@ fn check_choice(
         consumed += run;
     }
     let bounds = &spec.choices[choice];
-    let max = bounds.max.unwrap_or(u64::MAX);
-    if count < bounds.min || count > max {
-        return Err(choice_bound_error(spec, choice, count, at));
+    if !bounds.deferred {
+        let max = bounds.max.unwrap_or(u64::MAX);
+        if count < bounds.min || count > max {
+            return Err(choice_bound_error(spec, choice, count, at));
+        }
     }
     Ok(consumed)
 }
