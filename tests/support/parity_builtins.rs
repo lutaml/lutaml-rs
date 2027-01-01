@@ -77,5 +77,29 @@ pub(super) fn packages(inventory: &Value) -> Vec<Package> {
             "cases": temporal_cases
         }),
     };
-    vec![scalar_package, parity_package, temporal_package]
+    let scalar_fixture: Value =
+        serde_json::from_str(include_str!("../fixtures/scalar_parity_corpus.json")).unwrap();
+    let scalar_cases = scalar_fixture["cases"].as_array().unwrap().clone();
+    for case in &scalar_cases {
+        for id in case["feature_ids"].as_array().unwrap() {
+            assert!(
+                known.contains(id.as_str().unwrap()),
+                "unknown scalar parity feature ID {id}"
+            );
+        }
+    }
+    let scalar_parity_package = Package {
+        name: "scalar-parity".into(),
+        schema: scalar_fixture["bundle"].clone(),
+        index: json!({
+            "source_revision": scalar_fixture["source_revision"],
+            "cases": scalar_cases
+        }),
+    };
+    vec![
+        scalar_package,
+        parity_package,
+        temporal_package,
+        scalar_parity_package,
+    ]
 }

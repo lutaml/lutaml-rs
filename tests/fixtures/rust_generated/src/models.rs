@@ -28,7 +28,10 @@ impl<'de> Deserialize<'de> for ExactInteger { fn deserialize<D:serde::Deserializ
 #[serde(transparent)]
 pub struct ExactDecimal(String);
 impl ExactDecimal {
- pub fn parse(s: &str) -> Result<Self, &'static str> { let unsigned=s.strip_prefix(['-','+']).unwrap_or(s); let (whole,fraction)=unsigned.split_once('.').unwrap_or((unsigned,"")); let digits=|p:&str| p.bytes().all(|c|c.is_ascii_digit()); if (whole.is_empty() && fraction.is_empty()) || !digits(whole) || !digits(fraction) { Err("invalid decimal") } else { Ok(Self(s.into())) } }
+ // Ruby-native BigDecimal specials (NaN/Infinity/-Infinity) round-trip through
+ // the generated Ruby-wire codecs; the portable-exact profile rejects them in
+ // lutaml_rs::values::ExactDecimal before the model is materialized.
+ pub fn parse(s: &str) -> Result<Self, &'static str> { if matches!(s, "NaN"|"Infinity"|"-Infinity") { return Ok(Self(s.into())); } let unsigned=s.strip_prefix(['-','+']).unwrap_or(s); let (whole,fraction)=unsigned.split_once('.').unwrap_or((unsigned,"")); let digits=|p:&str| p.bytes().all(|c|c.is_ascii_digit()); if (whole.is_empty() && fraction.is_empty()) || !digits(whole) || !digits(fraction) { Err("invalid decimal") } else { Ok(Self(s.into())) } }
  pub fn as_str(&self)->&str { &self.0 }
 }
 impl<'de> Deserialize<'de> for ExactDecimal { fn deserialize<D:serde::Deserializer<'de>>(d:D)->Result<Self,D::Error>{ Self::parse(&String::deserialize(d)?).map_err(serde::de::Error::custom) } }

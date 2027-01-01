@@ -66,11 +66,34 @@ features:
   - id: "type.boolean"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/boolean.rb", "spec/lutaml/model/type/boolean_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#scalar"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/125"
-    scope: "Generated bool with Ruby-native truthy/falsey lexical and 1/0 decoding; recorded c3 cases cover case-insensitive lexical/numeric coercion and serialization. Ruby Boolean.cast preserves values outside truthy/falsey sets as their original type, which a typed Rust bool cannot hold (documented Ruby-host boundary); boolean output remains a JSON bool."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated bool with Ruby-native truthy/falsey lexical sets (case-insensitive true/t/yes/y/1 and false/f/no/n/0), 1/0 numeric coercion and JSON bool output, recorded in scalar-parity and builtin-parity JSON/YAML/TOML/XML/LML cases. Ruby Boolean.cast keeps values outside those sets as their original type (for example \"2\", 2, [] or {}) and Boolean.serialize coerces any non-nil to true; a typed Rust bool cannot hold those values and the generated codecs refuse them with the named clause type.boolean.host-value."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "src/codecs/yaml.rs", "src/codecs/toml.rs", "src/codecs/lml.rs", "src/xml/moxml_binding.rs", "src/xml/emitter.rs", "src/capability.rs", "tests/scalar_parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["scalar-parity/scalar-yaml-basic", "scalar-parity/scalar-yaml-boolean-lexical", "scalar-parity/scalar-toml-basic", "scalar-parity/scalar-toml-boolean-string", "scalar-parity/scalar-xml-basic", "scalar-parity/scalar-xml-ruby-casts", "scalar-parity/scalar-lml-basic", "builtin-parity/scalars-native-coercion", "builtin-parity/scalars-native-fallbacks"]
+      fixtures: ["tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/boolean.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/scalar_parity.rs", "tests/values.rs", "tests/parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
+      test_cases:
+        - "tests/scalar_parity.rs::fixture_pins_the_recorded_ruby_baseline"
+        - "tests/scalar_parity.rs::generated_scalar_codecs_enforce_named_boundaries"
+        - "tests/values.rs::ruby_native_cast_helpers_match_ruby"
+        - "tests/parity.rs::replay_corpus"
+        - "tests/capability_parity.rs::capability_matrices_are_complete_and_lookup_by_alias_and_clause"
+        - "tests/parity_integrity.rs::passing_rows_record_verifiable_promotion_evidence"
+        - "tests/scalar_parity.rs::boolean_string_symbol_and_hash_cast_vectors_match_ruby"
+        - "tests/scalar_parity.rs::boolean_preserved_values_are_named_but_not_typed"
+        - "tests/scalar_parity.rs::yaml_native_symbol_and_struct_native_boundaries_are_recorded"
+      commands:
+        - "cargo test --locked --features xml,toml,yaml --test scalar_parity"
+        - "cargo test --locked --features xml,toml,yaml --test parity replay_corpus"
+        - "cargo test --locked --features xml,toml,yaml --test values"
+        - "cargo test --locked --features xml,toml,yaml --test capability_parity"
+        - "cargo test --test parity_integrity"
 
   - id: "type.date"
     area: "types"
@@ -175,11 +198,34 @@ features:
   - id: "type.decimal"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/decimal.rb", "spec/lutaml/model/type/decimal_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#numeric"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/124"
-    scope: "ExactDecimal validation plus Ruby-native conversion between the portable plain exact spelling, Ruby BigDecimal#to_s scientific JSON output (`0.12345e3`) and BigDecimal#to_s(\"F\") fixed spelling for key-value formats; recorded c3 cases cover number/exponent casts, nil fallback and JSON round trips. Ruby non-finite BigDecimal values (NaN/Infinity) and Rational spellings are not replayed; portable-exact decimals remain unchanged."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "ExactDecimal model values with Ruby-native Decimal.cast semantics: BigDecimal finite strings and numbers (JSON fractional/exponent literals through Float#to_s, JSON integer literals exact), Ruby BigDecimal specials NaN/Infinity/-Infinity (and +Infinity canonicalized), Rational spellings and invalid input casting to nil, BigDecimal#to_s scientific JSON/LML/XML output, BigDecimal#to_s(\"F\") fixed YAML output, TOML decimal emission refused with clause type.decimal.toml-emit like Ruby's teptris cannot dump BigDecimal, and collection/format cases across JSON/YAML/TOML/XML/LML. Portable-exact decimals stay finite plain strings in lutaml_rs::values::ExactDecimal. Ruby TOML adapters diverge: toml_rb dumps BigDecimal#to_s scientific while the teptris adapter raises cannot dump BigDecimal; the fixture records both and the Rust teptris-rs lane refuses decimal output with clause type.decimal.toml-emit."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "src/codecs/yaml.rs", "src/codecs/toml.rs", "src/codecs/lml.rs", "src/xml/moxml_binding.rs", "src/xml/emitter.rs", "src/capability.rs", "tests/scalar_parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["scalar-parity/scalar-decimal-nan", "scalar-parity/scalar-decimal-infinity", "scalar-parity/scalar-decimal-neg-infinity", "scalar-parity/scalar-decimal-plus-infinity", "scalar-parity/scalar-decimal-lowercase-nan", "scalar-parity/scalar-decimal-rational-spelling", "scalar-parity/scalar-yaml-basic", "scalar-parity/scalar-yaml-decimal-nonfinite", "scalar-parity/scalar-yaml-decimal-exponent", "scalar-parity/scalar-xml-basic", "scalar-parity/scalar-xml-ruby-casts", "scalar-parity/scalar-xml-decimal-nonfinite", "scalar-parity/scalar-xml-decimal-plus-infinity", "scalar-parity/scalar-lml-basic", "scalar-parity/scalar-lml-decimal-fixed", "builtin-parity/scalars-native-coercion", "builtin-parity/scalars-native-fallbacks", "builtin-parity/numeric-native-nil-casts", "builtin-parity/numeric-native-float-decimal"]
+      fixtures: ["tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/decimal.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/scalar_parity.rs", "tests/values.rs", "tests/parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
+      test_cases:
+        - "tests/scalar_parity.rs::fixture_pins_the_recorded_ruby_baseline"
+        - "tests/scalar_parity.rs::generated_scalar_codecs_enforce_named_boundaries"
+        - "tests/values.rs::ruby_native_cast_helpers_match_ruby"
+        - "tests/parity.rs::replay_corpus"
+        - "tests/capability_parity.rs::capability_matrices_are_complete_and_lookup_by_alias_and_clause"
+        - "tests/parity_integrity.rs::passing_rows_record_verifiable_promotion_evidence"
+        - "tests/scalar_parity.rs::decimal_cast_vectors_match_ruby"
+        - "tests/values.rs::shared_ruby_exact_value_vectors_match_without_rounding"
+        - "tests/values.rs::invalid_decimal_and_integer_lexemes_fail"
+      commands:
+        - "cargo test --locked --features xml,toml,yaml --test scalar_parity"
+        - "cargo test --locked --features xml,toml,yaml --test parity replay_corpus"
+        - "cargo test --locked --features xml,toml,yaml --test values"
+        - "cargo test --locked --features xml,toml,yaml --test capability_parity"
+        - "cargo test --test parity_integrity"
 
   - id: "type.duration"
     area: "types"
@@ -229,11 +275,36 @@ features:
   - id: "type.float"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/float.rb", "spec/lutaml/model/type/float_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#numeric"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/124"
-    scope: "PortableFloat validation plus Ruby-native codec: JSON numbers use the shortest wire spelling, strings follow Ruby String#to_f (invalid to 0.0) and output renders Ruby JSON numbers; recorded c3 cases cover casts, fallback and decimal/float output. Non-finite Float values and Ruby allow_nan generator options are refused as non-portable; named-value float fields store canonical wire text."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "PortableFloat exact binary64 model values with Ruby-native Float.cast semantics: JSON number literals (Integer#to_f, JSON -0 -> 0.0 and -0.0 sign), the String#to_f leading-prefix grammar (underscore separators, overflow to Infinity), Ruby json 3.3.2 fpconv_dtoa output formatting in JSON, Psych Float#to_s in YAML, teptris formatting in TOML, Ruby Float#to_s text in XML and LML number_scalar expansion, verified against 724 recorded bit vectors. Non-finite Float values (NaN/Infinity) are Ruby-host values refused by clause type.float.non-finite in JSON/YAML/TOML/XML, matching Ruby's default JSON GeneratorError refusal. Ruby json 3.3.2 fpconv_dtoa's 17-digit digit run for a small set of values (1e23, 1e126) is recorded as the named boundary type.float.fpconv-digit-run: the Rust formatter emits the shortest spelling in the same layout window and both spellings parse to the same binary64. Ruby TOML adapters also diverge on exponent float formatting (toml_rb 1.0e-05 vs teptris 0.00001); the fixture records both and the Rust teptris-rs emitter follows the teptris numeric spelling with toml_rb string quoting."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "src/codecs/yaml.rs", "src/codecs/toml.rs", "src/codecs/lml.rs", "src/xml/moxml_binding.rs", "src/xml/emitter.rs", "src/capability.rs", "tests/scalar_parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["scalar-parity/scalar-float-overflow-invalid", "scalar-parity/scalar-float-string-to-f-grammar", "scalar-parity/scalar-float-string-nan", "scalar-parity/scalar-float-string-infinity", "scalar-parity/scalar-float-json-format-small", "scalar-parity/scalar-float-json-format-large", "scalar-parity/scalar-float-json-format-mid", "scalar-parity/scalar-float-negative-zero-integer", "scalar-parity/scalar-float-negative-zero-float", "scalar-parity/scalar-float-bool-invalid", "scalar-parity/scalar-yaml-basic", "scalar-parity/scalar-yaml-float-small", "scalar-parity/scalar-yaml-float-large", "scalar-parity/scalar-yaml-float-neg-zero-string", "scalar-parity/scalar-yaml-float-neg-zero-int", "scalar-parity/scalar-toml-basic", "scalar-parity/scalar-toml-boolean-string", "scalar-parity/scalar-xml-basic", "scalar-parity/scalar-xml-ruby-casts", "scalar-parity/scalar-xml-empty-ratio", "scalar-parity/scalar-lml-basic", "scalar-parity/scalar-lml-float-expansion", "scalar-parity/scalar-lml-float-large", "builtin-parity/scalars-native-coercion", "builtin-parity/scalars-native-fallbacks", "builtin-parity/numeric-native-float-decimal"]
+      fixtures: ["tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/float.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/scalar_parity.rs", "tests/values.rs", "tests/parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
+      test_cases:
+        - "tests/scalar_parity.rs::fixture_pins_the_recorded_ruby_baseline"
+        - "tests/scalar_parity.rs::generated_scalar_codecs_enforce_named_boundaries"
+        - "tests/values.rs::ruby_native_cast_helpers_match_ruby"
+        - "tests/parity.rs::replay_corpus"
+        - "tests/capability_parity.rs::capability_matrices_are_complete_and_lookup_by_alias_and_clause"
+        - "tests/parity_integrity.rs::passing_rows_record_verifiable_promotion_evidence"
+        - "tests/scalar_parity.rs::float_cast_vectors_match_ruby"
+        - "tests/scalar_parity.rs::ruby_json_float_matches_json_gem_fpconv_vectors"
+        - "tests/scalar_parity.rs::nonfinite_float_boundaries_match_the_recorded_clauses"
+        - "tests/values.rs::portable_float_refuses_json_numbers_and_non_finite_values"
+        - "tests/values.rs::float_wire_matches_the_ruby_golden_vectors"
+      commands:
+        - "cargo test --locked --features xml,toml,yaml --test scalar_parity"
+        - "cargo test --locked --features xml,toml,yaml --test parity replay_corpus"
+        - "cargo test --locked --features xml,toml,yaml --test values"
+        - "cargo test --locked --features xml,toml,yaml --test capability_parity"
+        - "cargo test --test parity_integrity"
 
   - id: "type.g-day"
     area: "types"
@@ -338,11 +409,33 @@ features:
   - id: "type.hash"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/hash.rb", "spec/lutaml/model/type/hash_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#scalar"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/125"
-    scope: "NeutralHash preserves JSON object order/values and rejects Ruby's model-level collection split for array inputs; Ruby Hash.cast Array#to_h is available as a Rust helper for the cast API while model JSON attributes only accept objects. Recorded c3 cases cover object round trips and array rejection (Ruby TypeError mapped to invalid_document). Ruby MappingHash XML text-node normalization lives on the XML lane, not builtin hash parity."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "NeutralHash preserves JSON object order and values, Ruby Hash.cast Array#to_h and text-node normalization ({\"text\" => string} collapses recursively through nested objects; a root bare-String result refuses with clause type.hash.root-text because Ruby cannot serialize it either), and rejects Ruby's model-level collection split for array inputs as invalid_document. XML hash elements normalize leaf text, empty elements ({}), nested elements and mixed text like Ruby MappingHash; attributes, repeated keys and text-only roots refuse with clause type.hash.xml-complex. Recorded JSON/YAML/TOML/XML/LML cases cover object round trips, normalization and named rejections."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "src/codecs/yaml.rs", "src/codecs/toml.rs", "src/codecs/lml.rs", "src/xml/moxml_binding.rs", "src/xml/emitter.rs", "src/capability.rs", "tests/scalar_parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["scalar-parity/scalar-hash-text-normalize", "scalar-parity/scalar-hash-root-text-invalid", "scalar-parity/scalar-hash-text-other-keys", "scalar-parity/scalar-hash-elements-plain", "scalar-parity/scalar-yaml-basic", "scalar-parity/scalar-yaml-hash-normalize", "scalar-parity/scalar-toml-basic", "scalar-parity/scalar-xml-basic", "scalar-parity/scalar-xml-hash-normalize", "scalar-parity/scalar-xml-hash-empty-root", "scalar-parity/scalar-lml-basic", "builtin-parity/scalars-native-coercion", "builtin-parity/scalars-native-fallbacks", "builtin-parity/scalars-hash-array-invalid"]
+      fixtures: ["tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/hash.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/scalar_parity.rs", "tests/values.rs", "tests/parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
+      test_cases:
+        - "tests/scalar_parity.rs::fixture_pins_the_recorded_ruby_baseline"
+        - "tests/scalar_parity.rs::generated_scalar_codecs_enforce_named_boundaries"
+        - "tests/values.rs::ruby_native_cast_helpers_match_ruby"
+        - "tests/parity.rs::replay_corpus"
+        - "tests/capability_parity.rs::capability_matrices_are_complete_and_lookup_by_alias_and_clause"
+        - "tests/parity_integrity.rs::passing_rows_record_verifiable_promotion_evidence"
+        - "tests/scalar_parity.rs::boolean_string_symbol_and_hash_cast_vectors_match_ruby"
+        - "tests/scalar_parity.rs::xml_mapping_hash_shapes_match_ruby_and_name_the_complex_refusal"
+      commands:
+        - "cargo test --locked --features xml,toml,yaml --test scalar_parity"
+        - "cargo test --locked --features xml,toml,yaml --test parity replay_corpus"
+        - "cargo test --locked --features xml,toml,yaml --test values"
+        - "cargo test --locked --features xml,toml,yaml --test capability_parity"
+        - "cargo test --test parity_integrity"
 
   - id: "type.hex-binary"
     area: "types"
@@ -434,11 +527,33 @@ features:
   - id: "type.integer"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/integer.rb", "spec/lutaml/model/type/integer_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#numeric"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/124"
-    scope: "ExactInteger validation plus Ruby-native JSON codec replay: Ruby Integer.cast grammar (leading-zero octal, whitespace/underscores, float/exponent truncation, booleans) and invalid-cast nil are implemented and recorded in c3 cases, including nil fallback; portable-exact strings remain unchanged. Plain digit strings keep exact arbitrary precision instead of Ruby's binary64 Float rounding; per-format generator options remain outside this row."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "ExactInteger model values with Ruby-native Integer.cast semantics: JSON integer literals keep arbitrary precision, JSON float/exponent literals truncate through binary64, string casts follow Ruby's grammar (leading-zero octal, float/exponent regex through Float(value).to_i binary64 rounding to arbitrary-precision BigInt, whitespace and underscores, invalid nil, and FloatDomainError on non-finite regex-matched strings mapped to invalid_document), booleans become 1/0, and collection-element casts are recorded. JSON output emits exact JSON integers, YAML exact numbers, XML decimal text and LML numbers; Ruby TOML's signed-64-bit bignum refusal is matched by clause type.integer.toml-bignum. Portable-exact integer strings remain unchanged. Ruby TOML adapters diverge: toml_rb dumps arbitrary-precision Integers while the teptris adapter raises RangeError; the fixture records both and the Rust teptris-rs lane refuses out-of-i64 Integers with clause type.integer.toml-bignum."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "src/codecs/yaml.rs", "src/codecs/toml.rs", "src/codecs/lml.rs", "src/xml/moxml_binding.rs", "src/xml/emitter.rs", "src/capability.rs", "tests/scalar_parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["scalar-parity/scalar-integer-binary64-string", "scalar-parity/scalar-integer-exponent-string", "scalar-parity/scalar-integer-json-bignum", "scalar-parity/scalar-integer-json-exponent", "scalar-parity/scalar-integer-binary64-rounding", "scalar-parity/scalar-integer-float-domain-invalid", "scalar-parity/scalar-integer-collection-casts", "scalar-parity/scalar-yaml-basic", "scalar-parity/scalar-yaml-integer-octal", "scalar-parity/scalar-yaml-whole-exponent-string", "scalar-parity/scalar-yaml-boolean-lexical", "scalar-parity/scalar-toml-basic", "scalar-parity/scalar-toml-boolean-string", "scalar-parity/scalar-toml-wholes-cast", "scalar-parity/scalar-xml-basic", "scalar-parity/scalar-xml-ruby-casts", "scalar-parity/scalar-xml-integer-float-domain-invalid", "scalar-parity/scalar-lml-basic", "scalar-parity/scalar-lml-integer-bignum", "builtin-parity/scalars-native-coercion", "builtin-parity/scalars-native-fallbacks", "builtin-parity/numeric-native-integer-casts", "builtin-parity/numeric-native-nil-casts", "builtin-parity/numeric-native-integer-domain-invalid"]
+      fixtures: ["tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/integer.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/scalar_parity.rs", "tests/values.rs", "tests/parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
+      test_cases:
+        - "tests/scalar_parity.rs::fixture_pins_the_recorded_ruby_baseline"
+        - "tests/scalar_parity.rs::generated_scalar_codecs_enforce_named_boundaries"
+        - "tests/values.rs::ruby_native_cast_helpers_match_ruby"
+        - "tests/parity.rs::replay_corpus"
+        - "tests/capability_parity.rs::capability_matrices_are_complete_and_lookup_by_alias_and_clause"
+        - "tests/parity_integrity.rs::passing_rows_record_verifiable_promotion_evidence"
+        - "tests/scalar_parity.rs::integer_cast_vectors_match_ruby"
+        - "tests/values.rs::integer_strings_exceed_machine_and_javascript_ranges"
+      commands:
+        - "cargo test --locked --features xml,toml,yaml --test scalar_parity"
+        - "cargo test --locked --features xml,toml,yaml --test parity replay_corpus"
+        - "cargo test --locked --features xml,toml,yaml --test values"
+        - "cargo test --locked --features xml,toml,yaml --test capability_parity"
+        - "cargo test --test parity_integrity"
 
   - id: "type.ip-v4-address"
     area: "types"
@@ -552,20 +667,62 @@ features:
   - id: "type.non-negative-integer"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/non_negative_integer.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#numeric"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/124"
-    scope: "Generated ExactInteger validation rejects negative values while accepting signed zero, and Ruby-native JSON casts replay (string/number/bool coercion, invalid cast to null, domain rejection matching Ruby MinInclusiveError as portable invalid_document). Recorded c3 cases cover cast and domain errors; collection-element native casts and non-JSON formats are not separately recorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "ExactInteger validation rejects negative values while accepting signed zero, matching Ruby NonNegativeInteger.valid? across native casts (strings, numbers, booleans and collection elements; FloatDomainError raises and nil casts invalid), and generated validate/validate_shape rejects negative values with invalid_document matching Ruby MinInclusiveError. Recorded scalar-parity JSON/YAML/XML/LML cases cover scalar and collection casts and domain rejections. Ruby collection slots that cast to nil are not representable in a typed Rust Vec and are refused as invalid_document."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "src/codecs/yaml.rs", "src/codecs/toml.rs", "src/codecs/lml.rs", "src/xml/moxml_binding.rs", "src/xml/emitter.rs", "src/capability.rs", "tests/scalar_parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["scalar-parity/scalar-nonneg-collection-casts", "scalar-parity/scalar-nonneg-collection-domain-invalid", "scalar-parity/scalar-yaml-integer-octal", "builtin-parity/scalars-native-coercion", "builtin-parity/numeric-native-integer-casts", "builtin-parity/numeric-native-integer-domain-invalid"]
+      fixtures: ["tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/non_negative_integer.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/scalar_parity.rs", "tests/values.rs", "tests/parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
+      test_cases:
+        - "tests/scalar_parity.rs::fixture_pins_the_recorded_ruby_baseline"
+        - "tests/scalar_parity.rs::generated_scalar_codecs_enforce_named_boundaries"
+        - "tests/values.rs::ruby_native_cast_helpers_match_ruby"
+        - "tests/parity.rs::replay_corpus"
+        - "tests/capability_parity.rs::capability_matrices_are_complete_and_lookup_by_alias_and_clause"
+        - "tests/parity_integrity.rs::passing_rows_record_verifiable_promotion_evidence"
+        - "tests/scalar_parity.rs::integer_cast_vectors_match_ruby"
+      commands:
+        - "cargo test --locked --features xml,toml,yaml --test scalar_parity"
+        - "cargo test --locked --features xml,toml,yaml --test parity replay_corpus"
+        - "cargo test --locked --features xml,toml,yaml --test values"
+        - "cargo test --locked --features xml,toml,yaml --test capability_parity"
+        - "cargo test --test parity_integrity"
 
   - id: "type.positive-integer"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/positive_integer.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#numeric"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/124"
-    scope: "Generated ExactInteger validation enforces values greater than zero and Ruby-native JSON casts replay (string/number/bool coercion, invalid cast to null, domain rejection matching Ruby MinInclusiveError as portable invalid_document). Recorded c3 cases cover cast and domain errors; collection-element native casts and non-JSON formats are not separately recorded."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "ExactInteger validation enforces values greater than zero, matching Ruby PositiveInteger.valid? across native casts (strings, numbers, booleans and collection elements; FloatDomainError raises and nil casts invalid), and generated validate/validate_shape rejects zero and negative values with invalid_document matching Ruby MinInclusiveError. Recorded scalar-parity JSON/YAML/XML/LML cases cover scalar and collection casts and domain rejections. Ruby collection slots that cast to nil are not representable in a typed Rust Vec and are refused as invalid_document."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "src/codecs/yaml.rs", "src/codecs/toml.rs", "src/codecs/lml.rs", "src/xml/moxml_binding.rs", "src/xml/emitter.rs", "src/capability.rs", "tests/scalar_parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["scalar-parity/scalar-positive-collection-casts", "scalar-parity/scalar-positive-collection-domain-invalid", "scalar-parity/scalar-yaml-integer-octal", "scalar-parity/scalar-xml-integer-domain-invalid", "builtin-parity/scalars-native-coercion", "builtin-parity/numeric-native-integer-casts", "builtin-parity/numeric-native-integer-domain-invalid", "builtin-parity/ordered-positive-domain-invalid"]
+      fixtures: ["tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/positive_integer.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/scalar_parity.rs", "tests/values.rs", "tests/parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
+      test_cases:
+        - "tests/scalar_parity.rs::fixture_pins_the_recorded_ruby_baseline"
+        - "tests/scalar_parity.rs::generated_scalar_codecs_enforce_named_boundaries"
+        - "tests/values.rs::ruby_native_cast_helpers_match_ruby"
+        - "tests/parity.rs::replay_corpus"
+        - "tests/capability_parity.rs::capability_matrices_are_complete_and_lookup_by_alias_and_clause"
+        - "tests/parity_integrity.rs::passing_rows_record_verifiable_promotion_evidence"
+        - "tests/scalar_parity.rs::integer_cast_vectors_match_ruby"
+      commands:
+        - "cargo test --locked --features xml,toml,yaml --test scalar_parity"
+        - "cargo test --locked --features xml,toml,yaml --test parity replay_corpus"
+        - "cargo test --locked --features xml,toml,yaml --test values"
+        - "cargo test --locked --features xml,toml,yaml --test capability_parity"
+        - "cargo test --test parity_integrity"
 
   - id: "type.qname"
     area: "types"
@@ -607,20 +764,64 @@ features:
   - id: "type.string"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/string.rb", "spec/lutaml/model/type/string_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#scalar"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/125"
-    scope: "Generated String plus Ruby-native codec coercion: scalar and JSON container inputs coerce through Ruby 4 to_s/inspect spelling (objects, arrays, nested nil), while plain builtin string output stays text; recorded c3 cases cover number, boolean and object coercion. Ruby object-to_s behavior for arbitrary user classes is a Ruby-host boundary and is not portable."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated String echoes plain text; Ruby-native JSON scalar values (numbers, booleans) coerce through Ruby to_s and wrapped Value strings resolve JSON text (lutaml#1394). Ruby native String keeps structured Hash documents verbatim (lutaml#1114) and Array values on a scalar attribute fail validation with CollectionTrueMissingError, both refused by the typed Rust String with clause type.scalar.structured-passthrough or invalid_document. Recorded scalar-parity and builtin-parity JSON/YAML/TOML/XML/LML cases cover number/boolean coercion, text round trips and array/Hash refusals; arbitrary Ruby class objects inherit Ruby-host to_s/inspect (clause type.string.host-object) and are not wire values."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "src/codecs/yaml.rs", "src/codecs/toml.rs", "src/codecs/lml.rs", "src/xml/moxml_binding.rs", "src/xml/emitter.rs", "src/capability.rs", "tests/scalar_parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["scalar-parity/scalar-string-array-invalid", "scalar-parity/scalar-yaml-basic", "scalar-parity/scalar-yaml-boolean-lexical", "scalar-parity/scalar-toml-basic", "scalar-parity/scalar-xml-basic", "scalar-parity/scalar-lml-basic", "builtin-parity/scalars-native-coercion", "builtin-parity/scalars-native-fallbacks", "builtin-parity/scalars-unicode-token-hostname", "builtin-parity/scalars-json-text-resolution"]
+      fixtures: ["tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/string.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/scalar_parity.rs", "tests/values.rs", "tests/parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
+      test_cases:
+        - "tests/scalar_parity.rs::fixture_pins_the_recorded_ruby_baseline"
+        - "tests/scalar_parity.rs::generated_scalar_codecs_enforce_named_boundaries"
+        - "tests/values.rs::ruby_native_cast_helpers_match_ruby"
+        - "tests/parity.rs::replay_corpus"
+        - "tests/capability_parity.rs::capability_matrices_are_complete_and_lookup_by_alias_and_clause"
+        - "tests/parity_integrity.rs::passing_rows_record_verifiable_promotion_evidence"
+        - "tests/scalar_parity.rs::boolean_string_symbol_and_hash_cast_vectors_match_ruby"
+        - "tests/scalar_parity.rs::yaml_native_symbol_and_struct_native_boundaries_are_recorded"
+      commands:
+        - "cargo test --locked --features xml,toml,yaml --test scalar_parity"
+        - "cargo test --locked --features xml,toml,yaml --test parity replay_corpus"
+        - "cargo test --locked --features xml,toml,yaml --test values"
+        - "cargo test --locked --features xml,toml,yaml --test capability_parity"
+        - "cargo test --test parity_integrity"
 
   - id: "type.symbol"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/symbol.rb", "spec/lutaml/model/type/symbol_spec.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#scalar"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/125"
-    scope: "Generated symbol wire handling for Ruby-native JSON: input `:name:` is unwrapped, empty strings cast to nil, and plain names serialize as `:name:` matching Ruby's format serializer; recorded c3 cases cover wrapping/unwrapping. Ruby YAML emits a native Symbol object and arbitrary object names come from Ruby to_s, which remain Ruby-host boundaries in the generated YAML codec."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Generated symbol fields store the bare Symbol name; Ruby-native JSON/TOML decoding unwraps :name: spellings, empty strings cast to nil and non-string scalars coerce through Ruby to_s. JSON/TOML/XML output renders :name: (the XML serializer's native spelling) while LML emits the bare name; YAML reads native Ruby :name scalars to the bare name but writes the JSON-wire :name: quoted string (Ruby Psych emits :name natively; clause type.symbol.yaml-native). Structured Hash inputs on native Symbol pass through in Ruby (#1114) and are refused with clause type.scalar.structured-passthrough. Recorded JSON/YAML/TOML/XML/LML cases cover wrapping, coercion and empty values."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "src/codecs/yaml.rs", "src/codecs/toml.rs", "src/codecs/lml.rs", "src/xml/moxml_binding.rs", "src/xml/emitter.rs", "src/capability.rs", "tests/scalar_parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["scalar-parity/scalar-symbol-integer-coercion", "scalar-parity/scalar-symbol-empty-nil", "scalar-parity/scalar-symbol-bool-coercion", "scalar-parity/scalar-symbol-colon-edge", "scalar-parity/scalar-toml-basic", "scalar-parity/scalar-toml-symbol-colon", "scalar-parity/scalar-xml-basic", "scalar-parity/scalar-xml-ruby-casts", "scalar-parity/scalar-lml-basic", "scalar-parity/scalar-lml-symbol-bare", "builtin-parity/scalars-native-coercion", "builtin-parity/scalars-native-fallbacks"]
+      fixtures: ["tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+      ruby_fixture: "lib/lutaml/model/type/symbol.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/scalar_parity.rs", "tests/values.rs", "tests/parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb"]
+      test_cases:
+        - "tests/scalar_parity.rs::fixture_pins_the_recorded_ruby_baseline"
+        - "tests/scalar_parity.rs::generated_scalar_codecs_enforce_named_boundaries"
+        - "tests/values.rs::ruby_native_cast_helpers_match_ruby"
+        - "tests/parity.rs::replay_corpus"
+        - "tests/capability_parity.rs::capability_matrices_are_complete_and_lookup_by_alias_and_clause"
+        - "tests/parity_integrity.rs::passing_rows_record_verifiable_promotion_evidence"
+        - "tests/scalar_parity.rs::boolean_string_symbol_and_hash_cast_vectors_match_ruby"
+        - "tests/scalar_parity.rs::yaml_native_symbol_and_struct_native_boundaries_are_recorded"
+      commands:
+        - "cargo test --locked --features xml,toml,yaml --test scalar_parity"
+        - "cargo test --locked --features xml,toml,yaml --test parity replay_corpus"
+        - "cargo test --locked --features xml,toml,yaml --test values"
+        - "cargo test --locked --features xml,toml,yaml --test capability_parity"
+        - "cargo test --test parity_integrity"
 
   - id: "type.time"
     area: "types"
@@ -782,11 +983,37 @@ features:
   - id: "type.value"
     area: "types"
     ruby_sources: ["lib/lutaml/model/type/value.rb"]
-    status: "partial"
-    open_task: "builtin-follow-ups.adoc#custom-values"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/126"
-    scope: "Registered custom value declarations (base + facets) are realized as generated newtypes when unbound: cast-time white_space normalization, base lexical/domain checks, pattern/length/ordered/digit/enumeration validation and Serde/format codec participation, with Ruby ↔ Rust c3 cases for facet-backed custom values; explicit trusted TypeBindings retain precedence and portable materialization still refuses missing bindings like Ruby's import. Arbitrary Ruby cast/serialize method overrides have no portable declaration and remain a trusted-binding/Ruby-host boundary."
-    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Registered custom value declarations (base plus facets) are realized as generated newtypes when unbound: cast-time white_space normalization, base lexical/domain checks, pattern/length/ordered/digit/enumeration validation and Serde/format codec participation, with Ruby-to-Rust builtin-parity cases for facet-backed custom values. scalar-parity records Ruby's export_bundle refusal of an undeclared custom Value class (unsupported_type), the exported empty-facet and facet-backed declarations, and override cast/serialize behavior; trusted TypeBindings take precedence over realization and supply the Rust type (with an optional xml: codec module), while empty-facet or source_binding_v1 declarations require a binding and refuse as MissingTypeBinding like Ruby's import. Arbitrary Ruby cast/serialize/format-serializer overrides have no portable declaration and are named by clause type.value.ruby-override."
+    rust_evidence: ["src/contracts.rs", "src/values/lexical.rs", "src/values/facets.rs", "src/codecs/mod.rs", "src/generator/mod.rs", "src/generator/named_values.rs", "src/generator/builtin_scalars.rs.txt", "src/lml/validate/defaults.rs", "src/portable/mod.rs", "tests/values.rs", "tests/parity.rs", "tests/support/parity_builtins.rs", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "src/codecs/yaml.rs", "src/codecs/toml.rs", "src/codecs/lml.rs", "src/xml/moxml_binding.rs", "src/xml/emitter.rs", "src/capability.rs", "tests/scalar_parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb", "tests/generator.rs", "tests/portable.rs", "tests/fixtures/portable/value_types_bundle.json"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases: ["builtin-parity/string-facets-valid", "builtin-parity/string-facets-white-space-collapse", "builtin-parity/string-facets-pattern-invalid", "builtin-parity/string-facets-min-length-invalid", "builtin-parity/string-facets-max-length-invalid", "builtin-parity/string-facets-length-invalid", "builtin-parity/string-facets-json-text", "builtin-parity/string-facets-enumeration-invalid", "builtin-parity/ordered-digits-valid", "builtin-parity/digits-zero-count-valid", "builtin-parity/ordered-min-inclusive-invalid", "builtin-parity/ordered-max-inclusive-invalid", "builtin-parity/ordered-min-exclusive-invalid", "builtin-parity/ordered-max-exclusive-invalid", "builtin-parity/ordered-positive-domain-invalid", "builtin-parity/digits-total-invalid", "builtin-parity/digits-fraction-invalid", "builtin-parity/temporal-ordered-valid", "builtin-parity/temporal-moment-min-offset-valid", "builtin-parity/temporal-min-inclusive-invalid", "builtin-parity/temporal-max-inclusive-invalid", "builtin-parity/temporal-min-exclusive-invalid", "builtin-parity/temporal-max-exclusive-invalid", "builtin-parity/temporal-moment-max-exclusive-invalid"]
+      fixtures: ["tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb", "tests/fixtures/builtin_parity_bundle.json", "tests/fixtures/builtin_parity_corpus.json", "tests/fixtures/builtin_parity_oracle.rb", "tests/fixtures/portable/value_types_bundle.json"]
+      ruby_fixture: "lib/lutaml/model/type/value.rb@e8da9859c01dfe0634dd925493380293795aa9e3"
+      tests: ["tests/scalar_parity.rs", "tests/values.rs", "tests/parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs", "tests/fixtures/scalar_parity_corpus.json", "tests/fixtures/scalar_parity_oracle.rb", "tests/generator.rs", "tests/portable.rs"]
+      test_cases:
+        - "tests/scalar_parity.rs::fixture_pins_the_recorded_ruby_baseline"
+        - "tests/scalar_parity.rs::generated_scalar_codecs_enforce_named_boundaries"
+        - "tests/values.rs::ruby_native_cast_helpers_match_ruby"
+        - "tests/parity.rs::replay_corpus"
+        - "tests/capability_parity.rs::capability_matrices_are_complete_and_lookup_by_alias_and_clause"
+        - "tests/parity_integrity.rs::passing_rows_record_verifiable_promotion_evidence"
+        - "tests/scalar_parity.rs::custom_value_declarations_and_trusted_bindings_match_ruby"
+        - "tests/values.rs::custom_bindings_are_explicit"
+        - "tests/generator.rs::named_types_need_bindings_and_parg_is_statically_checked"
+        - "tests/portable.rs::value_type_facets_parse_and_integer_bounds_are_accepted_like_ruby"
+      commands:
+        - "cargo test --locked --features xml,toml,yaml --test scalar_parity"
+        - "cargo test --locked --features xml,toml,yaml --test parity replay_corpus"
+        - "cargo test --locked --features xml,toml,yaml --test values"
+        - "cargo test --locked --features xml,toml,yaml --test capability_parity"
+        - "cargo test --test parity_integrity"
+        - "cargo test --test generator"
+        - "cargo test --test portable"
 
   - id: "type.year-month-duration"
     area: "types"

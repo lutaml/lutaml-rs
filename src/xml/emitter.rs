@@ -18,8 +18,11 @@ use super::xml_rt::moxml_binding as rt;\n";
 const HOOK_CONTEXT: &str = "/// Trusted handwritten hooks plus the explicit application state, for one read or write call.\npub struct XmlCx<'a, S, H: ?Sized> { pub hooks: &'a H, pub state: &'a mut S }\n";
 
 /// Converts the reader's content-node shape for a hash element rule into the
-/// generated model's `NeutralHash`; Ruby's complex shape (attributes, mixed
-/// content, repeated keys) refuses by name.
+/// generated model's `NeutralHash`.  Element text normalizes like Ruby's
+/// `MappingHash` cast (`<a>1</a>` -> `"1"`, empty `<a/>` -> `{}`, element-only
+/// children recurse, mixed text beside elements is dropped); the Ruby complex
+/// shapes (attributes, repeated keys and a text-only hash root whose normalized
+/// value is a bare String) refuse by name.
 const HASH_SUPPORT: &str = r#"
 #[allow(dead_code)]
 fn xml_hash_node_value(node: rt::HashNode, at: &rt::Where) -> ContractResult<Neutral> {
@@ -38,7 +41,7 @@ fn xml_hash_node_value(node: rt::HashNode, at: &rt::Where) -> ContractResult<Neu
             Some(at.attribute),
             Some(at.rule),
             at.loc,
-            "xml hash element with attributes, mixed content or repeated keys is not portable",
+            "refused clause type.hash.xml-complex: XML hash element with attributes, repeated keys or a text-only root is not portable",
         )),
     }
 }
@@ -46,7 +49,7 @@ fn xml_hash_node_value(node: rt::HashNode, at: &rt::Where) -> ContractResult<Neu
 fn xml_hash_node(node: rt::HashNode, at: &rt::Where) -> ContractResult<NeutralHash> {
     match xml_hash_node_value(node, at)? {
         Neutral::Object(hash) => Ok(hash),
-        _ => unreachable!("an element hash node is always an object"),
+        _ => unreachable!("a hash element node always normalizes to an object or refuses"),
     }
 }
 "#;

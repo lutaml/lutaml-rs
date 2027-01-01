@@ -156,6 +156,7 @@ fn passing_rows_record_verifiable_promotion_evidence() {
             "temporal-scalars",
             "tests/fixtures/temporal_scalars_corpus.json",
         ),
+        ("scalar-parity", "tests/fixtures/scalar_parity_corpus.json"),
     ] {
         let fixture: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(root.join(path)).unwrap()).unwrap();

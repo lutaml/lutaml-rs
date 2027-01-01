@@ -22,8 +22,9 @@ pub fn generate(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Sour
             )));
         }
     }
-    let mut sources = RustJsonEmitter::generate_key_codecs(&projected, bindings, false, true)
-        .map_err(yaml_error)?;
+    let mut sources =
+        RustJsonEmitter::generate_key_codecs(&projected, bindings, super::KeyFlavor::Yaml)
+            .map_err(yaml_error)?;
     // A model declaring a separate `mappings.yamls` mapping gets a nested
     // override artifact compiled from that mapping; its `*_yamls` entry
     // points delegate there while `*_yaml` keeps the base YAML mapping.
@@ -49,7 +50,7 @@ pub fn generate(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Sour
         model.mappings.json = model.mappings.yaml.clone();
     }
     let override_sources =
-        RustJsonEmitter::generate_key_codecs(&override_bundle, bindings, false, true)
+        RustJsonEmitter::generate_key_codecs(&override_bundle, bindings, super::KeyFlavor::Yaml)
             .map_err(yaml_error)?;
     let override_source = override_sources
         .get("yaml_codecs.rs")
@@ -122,11 +123,32 @@ pub(super) fn numeric_member(out: &mut String, a: &Attribute, id: &str, encode: 
 /// Ruby YAML 1.1 plain scalars resolve to booleans or numbers before the
 /// attribute cast; Psych leaves single-letter `y`/`n` as strings, which the
 /// boolean cast accepts, and string attributes cast a scalar with `to_s`.
-pub(super) fn coerce_member(out: &mut String, a: &Attribute, _id: &str) {
+pub(super) fn coerce_member(out: &mut String, a: &Attribute, id: &str) {
     let TypeRef::Builtin { name } = &a.value_type else {
         return;
     };
     if matches!(name, BuiltinType::Hash) {
+        return;
+    }
+    if *name == BuiltinType::Float {
+        // Psych resolves `.nan`/`.inf`/`-.inf` to non-finite Float values; the
+        // portable YAML tree carries them as the same strings as quoted
+        // "NaN"/"Infinity" text, so the portable float field refuses both with
+        // the named non-finite clause instead of coercing `.nan` to 0.0.
+        let qi = super::q(id);
+        let qn = super::q(&a.name);
+        let check = format!(
+            "if let Value::String(s)=&value {{ if matches!(s.as_str(),\"NaN\"|\"Infinity\"|\"-Infinity\") {{ return Err(failure(ErrorReason::InvalidDocument,{qi},{qn},\"/input\",\"refused clause type.float.non-finite: YAML non-finite float scalar has no portable wire form\")); }} }}"
+        );
+        if matches!(a.collection, Collection::Bounded { .. }) {
+            writeln!(
+                out,
+                "if let Value::Array(values) = &mut v {{ for value in values {{ {check} }} }}"
+            )
+            .unwrap();
+        } else {
+            writeln!(out, "{{ let value = &mut v; {check} }}").unwrap();
+        }
         return;
     }
     let transform = if *name == BuiltinType::Boolean {

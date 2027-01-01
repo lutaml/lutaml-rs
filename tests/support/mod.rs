@@ -91,6 +91,11 @@ pub fn consumer_output(
             std::fs::write(path, bytes).unwrap();
         }
     }
+    // Pin the generated consumer's dependency graph to the workspace lock so
+    // the offline consumer build resolves the same engine crate versions that
+    // the workspace tests.  Cargo keeps the locked versions and only adds the
+    // consumer package entry.
+    std::fs::write(dir.join("Cargo.lock"), include_str!("../../Cargo.lock")).unwrap();
     let result = std::process::Command::new(env!("CARGO"))
         .args(["test", "--offline", "--lib", "--manifest-path"])
         .arg(dir.join("Cargo.toml"))

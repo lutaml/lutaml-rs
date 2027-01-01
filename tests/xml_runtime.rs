@@ -313,10 +313,6 @@ fn overrides() -> BTreeMap<&'static str, Value> {
             json!({"error": "invalid_document"}),
         ),
         (
-            "person-bad-integer",
-            json!({"error": "invalid_document", "attribute": "age"}),
-        ),
-        (
             "kennel-poly-unknown-kind",
             json!({"error": "unknown_discriminator"}),
         ),

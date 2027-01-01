@@ -577,6 +577,119 @@ Evidence: `src/host.rs`, `src/contracts.rs`, `src/executor/cast.rs`,
 `src/portable/mod.rs`, `tests/plan_executor.rs`, `tests/values.rs`,
 `tests/host_bridge.rs`.
 
+|`type.boolean.host-value`
+|`ruby-host-only`
+|`type.boolean.host-value`
+|Ruby-host-only (#220): Boolean.cast returns values outside the truthy/falsey
+lexical sets unchanged (for example `"2"`, 2, `[]` or `{}`) and
+Boolean.serialize coerces any non-nil to true; the typed Rust bool holds only
+true/false and the generated codecs refuse such values with this clause.
+Evidence: `src/values/facets.rs`, `src/codecs/mod.rs`,
+`src/xml/moxml_binding.rs`, `tests/scalar_parity.rs`, `tests/values.rs`.
+
+|`type.float.non-finite`
+|`ruby-host-only`
+|`type.float.non-finite`
+|Ruby-host-only (#220): Ruby Float holds NaN and Infinity (YAML `.nan`/`.inf`,
+TOML `nan`/`inf`, XML `Infinity` text) and its default JSON generator refuses
+them; PortableFloat is finite-only and the generated YAML/TOML/XML/JSON codecs
+and helpers refuse non-finite floats by name instead of coercing them.
+Evidence: `src/values/facets.rs`, `src/values/mod.rs`, `src/codecs/yaml.rs`,
+`src/codecs/toml.rs`, `src/xml/moxml_binding.rs`, `tests/scalar_parity.rs`,
+`tests/values.rs`.
+
+|`type.float.fpconv-digit-run`
+|`supported`
+|—
+|Supported with a named digit-run boundary (#220): Ruby json 3.3.2
+`fpconv_dtoa` emits a 17-digit digit run for a small set of binary64 values
+(`1e23` -> `9.999999999999999e+22`, `1e126` -> `9.999999999999999e+125`)
+whose shortest round-trip spelling differs; `ruby_json_float` emits the
+shortest spelling in the same layout window and both spellings parse to the
+same binary64. The yeptris engine JSON writer documents the same host
+digit-run boundary.
+Evidence: `src/values/facets.rs`, `tests/scalar_parity.rs`,
+`tests/fixtures/scalar_parity_corpus.json`.
+
+|`type.string.host-object`
+|`ruby-host-only`
+|`type.string.host-object`
+|Ruby-host-only (#220): neutral wire values (numbers, booleans, arrays,
+objects) coerce through Ruby's to_s/inspect spelling; an arbitrary Ruby user
+class supplies its own to_s and has no portable representation.
+Evidence: `src/values/facets.rs`, `src/codecs/mod.rs`,
+`tests/scalar_parity.rs`, `tests/values.rs`.
+
+|`type.scalar.structured-passthrough`
+|`ruby-host-only`
+|`type.scalar.structured-passthrough`
+|Ruby-host-only (#220): Ruby native value types (String, Integer, Float,
+Symbol) keep a structured Hash document verbatim on the attribute
+(lutaml#1114) and output it unchanged; arrays on scalar attributes are stored
+as a collection value and fail validation with CollectionTrueMissingError.
+Typed Rust scalar fields refuse both with this clause / the scalar collection
+rejection.
+Evidence: `src/codecs/mod.rs`, `src/values/facets.rs`,
+`tests/scalar_parity.rs`.
+
+|`type.symbol.yaml-native`
+|`ruby-host-only`
+|`type.symbol.yaml-native`
+|Ruby-host-only (#220): Psych emits a Symbol object as a native `:name`
+scalar. The portable YAML codec reads Ruby `:name` scalars to the bare Symbol
+name but writes the JSON-wire `:name:` string spelling (quoted by the
+emitter), which round-trips to the same Symbol value.
+Evidence: `src/codecs/mod.rs`, `src/codecs/yaml_runtime.rs.txt`,
+`tests/scalar_parity.rs`.
+
+|`type.hash.xml-complex`
+|`refused`
+|`type.hash.xml-complex`
+|Refused by name (#220): element text normalization is supported (leaf text to
+string, empty element to `{}`, nested elements to objects, mixed text dropped
+beside elements); XML hash elements with attributes, repeated keys or a
+text-only root (Ruby's bare String value) refuse with this clause.
+Evidence: `src/xml/moxml_binding.rs`, `src/xml/emitter.rs`,
+`tests/scalar_parity.rs`.
+
+|`type.hash.root-text`
+|`refused`
+|`type.hash.root-text`
+|Refused by name (#220): nested objects shaped `{"text" => string}` normalize
+to the string like Ruby's Hash.cast; a root hash value that normalizes to a
+bare String cannot be held by the typed NeutralHash model and Ruby cannot
+serialize it back either, so the codec refuses it.
+Evidence: `src/values/facets.rs`, `src/codecs/mod.rs`,
+`tests/scalar_parity.rs`.
+
+|`type.decimal.toml-emit`
+|`refused`
+|`type.decimal.toml-emit`
+|Refused by name (#220): Ruby's TOML teptris emitter has no BigDecimal
+serializer and raises cannot dump BigDecimal; the generated TOML codec refuses
+decimal output with the same message and this clause.
+Evidence: `src/codecs/mod.rs`, `src/codecs/toml.rs`, `tests/scalar_parity.rs`.
+
+|`type.integer.toml-bignum`
+|`refused`
+|`type.integer.toml-bignum`
+|Refused by name (#220): Ruby's TOML teptris emitter converts Integers
+through signed 64-bit and raises RangeError for larger values; the generated
+TOML codec refuses them by name.
+Evidence: `src/codecs/toml.rs`, `tests/scalar_parity.rs`.
+
+|`type.value.ruby-override`
+|`ruby-host-only`
+|`type.value.ruby-override`
+|Ruby-host-only (#220): arbitrary Ruby Value subclass cast/serialize
+overrides and register_format_type_serializer Procs have no portable
+declaration. A declared base plus facets realizes a generated newtype, and a
+trusted TypeBinding takes precedence and supplies the Rust type (with an
+optional `xml:` codec module); a custom class without a declaration or binding
+refuses as MissingTypeBinding.
+Evidence: `src/generator/named_values.rs`, `src/generator/mod.rs`,
+`src/portable/mod.rs`, `src/contracts.rs`, `tests/scalar_parity.rs`,
+`tests/generator.rs`, `tests/portable.rs`.
 |===
 
 == Serialization format coverage matrix
@@ -648,7 +761,9 @@ indicators (Psych writes `|2-`, yeptris writes `|-2`) refuse with the named
 `format.yaml.representation-options` clause. Host-local timestamp casting (Ruby
 resolves naive timestamps in the host timezone; Rust canonicalizes them as UTC)
 and non-finite YAML float fields (.inf/-.inf/.nan versus the finite portable
-float contract) are recorded boundaries in tests/fixtures/format_options/cases.json.
+float contract; generated codecs and helpers refuse them with clause
+`type.float.non-finite`) are recorded boundaries in
+tests/fixtures/format_options/cases.json.
 Evidence: `src/lanes/yeptris_lane.rs`, `src/lml/tree.rs`,
 `src/registry/mod.rs`, `src/portable/plan.rs`, `src/codecs/yaml.rs`,
 `src/codecs/yaml_runtime.rs.txt`, `src/yaml_options.rs`, `tests/lml.rs`,
@@ -668,7 +783,9 @@ them to Time/DateTime). TOML's no-null contract keeps null-valued shapes
 refused; Ruby teptris/tomlib/toml_rb adapter selection is probed through
 engine_probe and mapped to compile-time Cargo features (format.engine-selection).
 Ruby TOML adapters accept and ignore option arguments, recorded in
-tests/fixtures/format_options.
+tests/fixtures/format_options. Non-finite floats and BigDecimal/bignum outputs
+refuse with clauses `type.float.non-finite`, `type.decimal.toml-emit` and
+`type.integer.toml-bignum`.
 Evidence: `src/lanes/toml_lane.rs`, `src/lanes/engine.rs`,
 `src/codecs/toml.rs`, `src/lml/executable/toml.rs`, `src/registry/mod.rs`,
 `tests/toml.rs`, `tests/portable.rs`, `tests/format_parity.rs`,

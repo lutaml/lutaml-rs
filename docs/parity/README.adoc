@@ -19,24 +19,27 @@ directory: 40 type files and 19 format directories remain covered.
 |Status |Count |Rows
 
 |passing
-|42
+|52
 |`collections`, `collections.sorting`, `register`, `namespace`,
-`type-substitution`, `render-default`, `when-attribute`, `type.base64-binary`,
+`type-substitution`, `render-default`, `when-attribute`, `format.jsonld`,
+`format.rdf`, `format.turtle`, `format.yamlld`, `type.base64-binary`,
 `type.hex-binary`, `type.uri`, `type.uri-reference`, `type.qname`, `type.uuid`,
 `type.id-refs`, `type.nm-tokens`, `type.token`, `type.email-address`,
 `type.hostname`, `type.ip-v4-address`, `type.ip-v6-address`,
-`type.metaschema-pattern`, the fourteen temporal and duration rows
+`type.metaschema-pattern`, `type.boolean`, `type.decimal`, `type.float`,
+`type.integer`, `type.non-negative-integer`, `type.positive-integer`,
+`type.string`, `type.symbol`, `type.hash`, `type.value`,
+`restriction.white-space`, `restriction.total-digits`,
+`restriction.fraction-digits`, and the fourteen temporal and duration rows
 (`type.date`, `type.date-time`,
 `type.date-time-with-timezone`, `type.date-with-timezone`, `type.time`,
 `type.time-without-date`, `type.duration`, `type.day-time-duration`,
 `type.year-month-duration`, `type.g-day`, `type.g-month`, `type.g-month-day`,
-`type.g-year`, `type.g-year-month`), `restriction.white-space`,
-`restriction.total-digits`, `restriction.fraction-digits`, and
-`format.jsonld`, `format.yamlld`, `format.rdf`, `format.turtle` — each carries
-recorded `promotion_evidence` under the criteria below.
+`type.g-year`, `type.g-year-month`) — each carries recorded `promotion_evidence`
+under the criteria below.
 
 |partial
-|57
+|47
 |Each names its open remainder and maps to a specific tracking issue in
 `tracking_issue`; builtin and restriction rows also link the open
 `builtin-follow-ups.adoc` card from `open_task`.
@@ -55,15 +58,16 @@ recorded `promotion_evidence` under the criteria below.
 denominator; `transforms.ruby-proc` has no tracking issue.
 |===
 
-Total: 115 features. The 57 partial rows are mapped to the specific
+Total: 115 features. The 47 partial rows are mapped to the specific
 capability issues #124–#136 and #138–#160; #113–#115 were promoted with the
 temporal and duration rows, #116–#123 by the 2027-01-01 builtin type-helper
 reconciliation, `restriction.white-space`, `restriction.total-digits` and
 `restriction.fraction-digits` by the 2027-01-01 validation/restrictions
-reconciliation (each under #98), and #217 (`when-attribute`) is now passing
-under #98, while #125 retains its remaining native scalar rows; #106 is a
-consumer integration request (external `model_schema.json` lowering) and has
-no inventory row. See
+reconciliation (each under #98), #217 (`when-attribute`) is now passing under
+#98, and #124 and #126 by the native scalar reconciliation, while #125 retains
+its Ruby-host `type.reference` and host-boundary remainder; #106 is a consumer
+integration request (external `model_schema.json` lowering) and has no
+inventory row. See
 <<tracking-issue-map>> for the issue-to-feature mapping.
 
 `model-formats.adoc` carries the Rust engine's runtime capability matrices and
@@ -192,12 +196,23 @@ declaration guards) and `restriction.fraction-digits` (fraction counting after
 trailing-zero removal, exact `FractionDigitsError` messages and declaration
 guards). The 2027-01-01 RDF refresh promotes the four RDF format rows
 (`format.jsonld`, `format.yamlld`, `format.rdf`, `format.turtle`) with c3
-corpus evidence. Every other row remains `partial` or `missing` because its scope names
-an open remainder. In particular, schema YAML input is not a generated YAML
-model codec, and neutral Hash storage is not proof of Ruby Hash-format parity.
-Unimplemented formats' scopes include their mapping, parse, emission and
-option behavior; JSON generator options and XML document/content options are
-tracked separately.
+corpus evidence. The 2027-01-01 scalar reconciliation (#220) promotes ten
+additional rows whose complete declared scope now carries recorded evidence:
+`type.boolean`, `type.decimal`, `type.float`, `type.integer`,
+`type.non-negative-integer`, `type.positive-integer`, `type.string`,
+`type.symbol`, `type.hash` and `type.value`. Their evidence comes from the
+Ruby-generated `tests/fixtures/scalar_parity_corpus.json` fixture (native
+cast/serialize and `valid?` vectors, Ruby json 3.3.2 `fpconv_dtoa` float
+vectors, recorded Ruby-host boundaries and multi-format JSON/YAML/TOML/XML/LML
+model cases replayed through the `scalar-parity` supplemental package in
+`tests/parity.rs` and `tests/scalar_parity.rs`) together with the existing
+`builtin-parity` cases and trusted-binding tests; the Ruby-host parts of those
+scopes are named by capability refusal clauses. Every other row remains
+`partial` or `missing` because its scope names an open remainder. In
+particular, schema YAML input is not a generated YAML model codec, and neutral
+Hash storage is not proof of Ruby Hash-format parity. Unimplemented formats'
+scopes include their mapping, parse, emission and option behavior; JSON
+generator options and XML document/content options are tracked separately.
 
 == Promotion criteria: partial -> passing
 
@@ -627,6 +642,11 @@ The 2027-01-01 RDF refresh replaced the four RDF `unsupported_format` refusals
 with matched `parity/rdf-*` cases for the Ruby-projected `mappings.rdf` wire and
 promoted the four RDF rows to `passing`; `core`/`preservation` case payloads are
 unchanged and their dependency/source hashes follow the refreshed Ruby commit.
+The 2027-01-01 scalar reconciliation (#220) added the `scalar-parity`
+supplemental package (a Ruby-generated fixture under
+`tests/fixtures/scalar_parity_corpus.json`) and promoted the ten scalar rows
+whose declared scopes were complete; existing feature IDs, vendored corpus
+bytes and the other rows' statuses are unchanged.
 The older core/preservation packages have no tags, so `tests/support/parity.rs`
 contains explicit case-to-inventory associations. Unknown new cases or tags fail
 validation; this association table is not a replacement inventory.

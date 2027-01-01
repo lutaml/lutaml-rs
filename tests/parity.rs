@@ -535,17 +535,20 @@ fn replay_model(
                     .and_then(|id| package.schema["value_types"][id]["base"].as_str())
                     == Some("float");
             if builtin_float || named_float {
-                let value = if attr["collection"] == false {
-                    if builtin_float {
-                        "json!(v.get())".to_owned()
-                    } else {
-                        "json!(v.as_str().parse::<f64>().unwrap())".to_owned()
-                    }
-                } else if builtin_float {
-                    "json!(v.iter().map(|f| f.get()).collect::<Vec<_>>())".to_owned()
+                // The Ruby neutral projection keeps floats as numbers whose
+                // JSON spelling follows json 3.3.2 fpconv_dtoa; render the
+                // captured f64 the same way so expected_data compares equal.
+                let scalar = if builtin_float {
+                    "serde_json::from_str::<Value>(&values::facets::ruby_json_float(v.get())).unwrap()".to_owned()
                 } else {
-                    "json!(v.iter().map(|f| f.as_str().parse::<f64>().unwrap()).collect::<Vec<_>>())"
-                        .to_owned()
+                    "serde_json::from_str::<Value>(&values::facets::ruby_json_float(v.as_str().parse::<f64>().unwrap())).unwrap()".to_owned()
+                };
+                let value = if attr["collection"] == false {
+                    scalar
+                } else if builtin_float {
+                    "Value::Array(v.iter().map(|f| serde_json::from_str::<Value>(&values::facets::ruby_json_float(f.get())).unwrap()).collect())".to_owned()
+                } else {
+                    "Value::Array(v.iter().map(|f| serde_json::from_str::<Value>(&values::facets::ruby_json_float(f.as_str().parse::<f64>().unwrap())).unwrap()).collect())".to_owned()
                 };
                 capture += &format!("if let models::Presence::Value(v) = &m.{field} {{ data[{key:?}] = {value}; }}\n");
             }
@@ -931,6 +934,20 @@ fn replay_corpus() {
             row["status"], "passing",
             "temporal parity regression: {row}"
         );
+    }
+    for row in report["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["package"] == "scalar-parity")
+    {
+        // YAML and TOML cells run only when their codec features are compiled.
+        if (row["format"] == "yaml" && !cfg!(feature = "yaml"))
+            || (row["format"] == "toml" && !cfg!(feature = "toml"))
+        {
+            continue;
+        }
+        assert_eq!(row["status"], "passing", "scalar parity regression: {row}");
     }
     #[cfg(feature = "yaml")]
     for id in [
