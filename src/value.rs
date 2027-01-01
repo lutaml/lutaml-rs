@@ -277,21 +277,20 @@ impl Value {
         parser.parse()
     }
 
-    /// Parse JSON with Ruby `JSON.parse` options. The default
-    /// [`JsonParserOptions`] rejects duplicate object keys (`JSON::ParserError`
-    /// shape); `allow_duplicate_key: true` keeps the last value at the first
-    /// key position like Ruby. When the `yaml` feature links the yeptris
-    /// engine the parse rides `yeptris::json::ParseOptions`; the host parser
-    /// below is the fallback for builds without the engine and for integers
-    /// wider than 64 bits.
+    /// Parse JSON with Ruby `JSON.parse` options into the exact neutral store.
+    /// The default [`JsonParserOptions`] rejects duplicate object keys
+    /// (`JSON::ParserError` shape); `allow_duplicate_key: true` keeps the last
+    /// value at the first key position like Ruby. This path stays
+    /// self-contained: the neutral store keeps lexical number spellings and
+    /// arbitrary-precision integers that the engine's typed `yeptris::Value`
+    /// cannot carry, so `json_options`' serde surface is the engine-backed
+    /// parser while the neutral parser above is shared by the runtime, the
+    /// stream lanes and the generated codecs.
     pub fn parse_json_with_options(
         input: &str,
         options: &JsonParserOptions,
     ) -> Result<Self, ValueError> {
-        crate::json_options::parse_neutral_engine(input, options).map_err(|error| ValueError {
-            message: error.to_string(),
-            offset: 0,
-        })
+        Self::parse_json_with_options_fallback(input, options)
     }
 
     /// The engine-free [`JsonParserOptions`] parse (also the wide-integer

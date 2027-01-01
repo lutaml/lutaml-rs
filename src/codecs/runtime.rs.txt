@@ -127,7 +127,7 @@ fn json_nesting_bound(input:&str,max_nesting:i64)->Result<(),String>{
   match c{
    b'"'=>in_str=true,
    b'{'|b'['=>{depth+=1;if max_nesting>0&&depth>max_nesting{return Err(format!("nesting of {depth} is too deep"));}}
-   b'}'|b']'=>{if depth>0{depth-=1;}}
+   b'}'|b']'=>depth=depth.saturating_sub(1),
    _=>{}
   }
   i+=1;
