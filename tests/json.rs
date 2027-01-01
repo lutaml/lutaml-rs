@@ -27,7 +27,7 @@ fn attribute(name: &str, t: BuiltinType) -> Attribute {
         default: DefaultValue::Absent,
         initialize_empty: false,
         discriminator: None,
-        scalar_members: Vec::new(),
+        scalar_members: None,
         reference: None,
         enumeration: None,
     }

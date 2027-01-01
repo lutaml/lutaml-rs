@@ -650,7 +650,7 @@ fn plan_sort(bundle: &Bundle, id: &str, attr: &Attribute) -> ContractResult<Opti
     if attr.discriminator.is_some()
         || attr.reference.is_some()
         || attr.enumeration.is_some()
-        || !attr.scalar_members.is_empty()
+        || !attr.scalar_members().is_empty()
     {
         return Err(invalid("sort requires a plain model collection"));
     }
@@ -866,7 +866,7 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                 (ty, None)
             };
             let mut union = None;
-            if !a.scalar_members.is_empty()
+            if !a.scalar_members().is_empty()
                 && (a.enumeration.is_some()
                     || a.reference.is_some()
                     || !matches!(a.value_type, TypeRef::Model { .. }))
@@ -878,7 +878,7 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                     "scalar members require a plain model attribute",
                 ));
             }
-            if a.scalar_members.len() > 1 {
+            if a.scalar_members().len() > 1 {
                 return Err(error(
                     ErrorReason::UnsupportedMapping,
                     id,
@@ -886,7 +886,7 @@ fn plan_models(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<Plan>
                     "multiple polymorphic scalar members have no generated model form",
                 ));
             }
-            if a.discriminator.is_some() || !a.scalar_members.is_empty() {
+            if a.discriminator.is_some() || !a.scalar_members().is_empty() {
                 if a.enumeration.is_some()
                     || a.reference.is_some()
                     || !matches!(a.value_type, TypeRef::Model { .. })
@@ -1991,7 +1991,7 @@ fn plan_union(
             "polymorphic attribute has no model target",
         ));
     }
-    let scalar = match attr.scalar_members.first() {
+    let scalar = match attr.scalar_members().first() {
         Some(member) => Some(UnionScalar {
             ty: scalar_member_type(member, id, field, bundle, bindings)?,
         }),

@@ -621,11 +621,11 @@ pub(crate) fn ruby_stream_value(graph: &PlanGraph, plan_id: &str, value: Value) 
                 ..
             }) => {
                 let child_plan = child_plan.to_owned();
-                let scalar_members = scalar_members.clone();
+                let scalar_members = scalar_members.as_deref().map(Vec::as_slice).unwrap_or(&[]);
                 let convert = |item: Value| match item {
                     Value::Object(_) => ruby_stream_value(graph, &child_plan, item),
                     other if !scalar_members.is_empty() => {
-                        let member = crate::plan::select_scalar_member(&scalar_members, &other);
+                        let member = crate::plan::select_scalar_member(scalar_members, &other);
                         match member {
                             crate::plan::ScalarType::Builtin(
                                 crate::contracts::BuiltinType::Integer

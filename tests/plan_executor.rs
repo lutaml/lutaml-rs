@@ -86,7 +86,7 @@ fn model_row(
         plan: plan.into(),
         child_register: None,
         polymorphic_map,
-        scalar_members: Vec::new(),
+        scalar_members: None,
         collection,
         absent_action: AbsentAction::Set,
         default: None,
@@ -116,7 +116,7 @@ fn model_row_with_scalars(
         ..
     } = &mut row
     {
-        *members = scalar_members;
+        *members = Some(Box::new(scalar_members));
     }
     row
 }

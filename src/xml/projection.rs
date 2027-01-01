@@ -456,7 +456,7 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
             default: DefaultValue::Absent,
             initialize_empty: false,
             discriminator: None,
-            scalar_members: Vec::new(),
+            scalar_members: None,
             reference: None,
             enumeration: None,
         };
@@ -480,7 +480,7 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
                 "duplicate member mapping",
             ));
         }
-        if !hook_only && !attribute.scalar_members.is_empty() {
+        if !hook_only && !attribute.scalar_members().is_empty() {
             return Err(error(
                 id,
                 ErrorReason::UnsupportedMapping,

@@ -255,6 +255,7 @@ fn delta_emit_node(
                 scalar_members,
                 ..
             } => {
+                let scalar_members = scalar_members.as_deref().map(Vec::as_slice).unwrap_or(&[]);
                 let field = current.field(attribute);
                 match field.and_then(FieldValue::value) {
                     None | Some(HydratedValue::Null) => {

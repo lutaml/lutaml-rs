@@ -346,6 +346,12 @@ pub(crate) fn boxed_when_attribute(
     (!pairs.is_empty()).then(|| Box::new(pairs.clone()))
 }
 
+/// Scalar members are omitted from the wire when absent or empty.
+#[allow(clippy::box_collection)] // matches the boxed rare-field storage on KvRow::Model
+fn scalar_members_absent<T>(members: &Option<Box<Vec<T>>>) -> bool {
+    members.as_ref().is_none_or(|members| members.is_empty())
+}
+
 /// One compiled key-value row.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -418,14 +424,16 @@ pub enum KvRow {
         /// A non-object item (or non-object document for a singular row)
         /// hydrates as a scalar of the matching member type and emits back as
         /// that scalar; object items keep the model and discriminator path.
-        /// Empty for pure-model rows, which stay object-only.
+        /// Absent for pure-model rows, which stay object-only; boxed so
+        /// ordinary rows stay small in allocation-gated workloads.
         #[serde(
             default,
             alias = "polymorphic_scalars",
             alias = "polymorphic_scalar_members",
-            skip_serializing_if = "Vec::is_empty"
+            skip_serializing_if = "scalar_members_absent"
         )]
-        scalar_members: Vec<ScalarType>,
+        #[allow(clippy::box_collection)] // null-pointer storage keeps ordinary rows small
+        scalar_members: Option<Box<Vec<ScalarType>>>,
         #[serde(default)]
         collection: bool,
         #[serde(default = "default_set", alias = "absent")]
@@ -713,7 +721,9 @@ impl KvRow {
     /// every other row kind and for pure-model rows.
     pub fn scalar_members(&self) -> &[ScalarType] {
         match self {
-            Self::Model { scalar_members, .. } => scalar_members,
+            Self::Model { scalar_members, .. } => {
+                scalar_members.as_deref().map(Vec::as_slice).unwrap_or(&[])
+            }
             _ => &[],
         }
     }
@@ -1286,8 +1296,12 @@ impl Plan {
                     });
                 }
             }
-            if let KvRow::Model { scalar_members, .. } = row {
-                for member in scalar_members {
+            if let KvRow::Model {
+                scalar_members: Some(members),
+                ..
+            } = row
+            {
+                for member in members.iter() {
                     if let ScalarType::Custom(type_id) = member {
                         if !binding_present(type_bindings, type_id) {
                             refusals.push(Refusal::CustomTypeWithoutBinding {

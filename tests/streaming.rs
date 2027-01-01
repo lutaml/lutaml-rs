@@ -1480,7 +1480,7 @@ fn jsonl_stream_round_trips_polymorphic_scalar_members() {
         plan: plan.into(),
         child_register: None,
         polymorphic_map: None,
-        scalar_members: vec![member],
+        scalar_members: Some(Box::new(vec![member])),
         collection: true,
         absent_action: AbsentAction::Set,
         default: None,

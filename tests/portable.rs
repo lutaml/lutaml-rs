@@ -1387,8 +1387,8 @@ fn polymorphic_scalar_members_round_trip_ruby_cases() {
         .unwrap();
     let content = paragraph.attribute("content").unwrap();
     assert_eq!(
-        content.scalar_members,
-        vec![TypeRef::Builtin {
+        content.scalar_members(),
+        &[TypeRef::Builtin {
             name: BuiltinType::String
         }]
     );

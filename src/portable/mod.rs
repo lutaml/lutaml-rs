@@ -1005,7 +1005,6 @@ pub struct MaterializedAttribute {
     pub initialize_empty: bool,
     pub enumeration: Option<Vec<NeutralValue>>,
     pub discriminator: Option<Discriminator>,
-    pub scalar_members: Vec<TypeRef>,
     pub reference: Option<ModelId>,
     pub facets: Option<PortableFacets>,
     pub document: Attribute,
@@ -1014,6 +1013,12 @@ pub struct MaterializedAttribute {
 impl MaterializedAttribute {
     pub fn is_collection(&self) -> bool {
         !matches!(self.collection, Collection::Scalar(_))
+    }
+
+    /// Scalar member types of an attribute-level polymorphic list, in
+    /// declaration order (empty for ordinary attributes).
+    pub fn scalar_members(&self) -> &[TypeRef] {
+        self.document.scalar_members()
     }
 }
 
@@ -1159,7 +1164,7 @@ impl MaterializedDeclaration {
         options: &MaterializeOptions,
     ) -> ContractResult<MaterializedModel> {
         let mut seen = BTreeSet::new();
-        let mut attributes = Vec::new();
+        let mut attributes = Vec::with_capacity(document.attributes.len());
         for attribute in &document.attributes {
             if !seen.insert(attribute.name.clone()) {
                 return Err(failure(
@@ -1287,7 +1292,7 @@ impl MaterializedDeclaration {
                 ))
             }
         };
-        if !attribute.scalar_members.is_empty() {
+        if !attribute.scalar_members().is_empty() {
             if !matches!(attribute.value_type, TypeRef::Model { .. }) {
                 return Err(failure(
                     ErrorReason::UnsupportedType,
@@ -1297,7 +1302,7 @@ impl MaterializedDeclaration {
                     "polymorphic scalar members require a model attribute",
                 ));
             }
-            for member in &attribute.scalar_members {
+            for member in attribute.scalar_members() {
                 if !matches!(member, TypeRef::Builtin { .. } | TypeRef::Value { .. }) {
                     return Err(failure(
                         ErrorReason::UnsupportedType,
@@ -1375,7 +1380,6 @@ impl MaterializedDeclaration {
             initialize_empty: attribute.initialize_empty,
             enumeration: attribute.enumeration.clone(),
             discriminator: attribute.discriminator.clone(),
-            scalar_members: attribute.scalar_members.clone(),
             reference: attribute.reference.clone(),
             document: attribute.clone(),
         })

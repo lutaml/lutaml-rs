@@ -122,7 +122,10 @@ fn toml_serialize_scalars(graph: &PlanGraph, plan_id: &str, value: Value) -> Val
                 collection,
                 scalar_members,
                 ..
-            }) => serialize_model_value(graph, plan.as_str(), scalar_members, *collection, item),
+            }) => {
+                let scalar_members = scalar_members.as_deref().map(Vec::as_slice).unwrap_or(&[]);
+                serialize_model_value(graph, plan.as_str(), scalar_members, *collection, item)
+            }
             Some(KvRow::ChildMap {
                 plan: Some(plan), ..
             }) => serialize_child_map_value(graph, plan.as_str(), item),

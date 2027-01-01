@@ -441,6 +441,7 @@ fn advance_emit_frame(
                 scalar_members,
                 ..
             } => {
+                let scalar_members = scalar_members.as_deref().map(Vec::as_slice).unwrap_or(&[]);
                 let field = frame.document.node(frame.node_id).field(attribute);
                 match field.and_then(FieldValue::value) {
                     None => {
@@ -922,40 +923,43 @@ fn partition_steps(
                 render_empty,
                 scalar_members,
                 ..
-            } => match field.and_then(FieldValue::value) {
-                None | Some(HydratedValue::Null) => {
-                    if let Some(value) = apply_render_nil(*render_nil, *collection) {
-                        push_partition_value(&mut steps, ri, value, &mut present);
-                    }
-                }
-                Some(value) => {
-                    let items = build_model_items(value, *collection, scalar_members, plan_id)?;
-                    if *collection && items.is_empty() {
-                        if let Some(value) =
-                            apply_render_empty(*render_empty, Value::Array(Vec::new()), true)
-                        {
+            } => {
+                let scalar_members = scalar_members.as_deref().map(Vec::as_slice).unwrap_or(&[]);
+                match field.and_then(FieldValue::value) {
+                    None | Some(HydratedValue::Null) => {
+                        if let Some(value) = apply_render_nil(*render_nil, *collection) {
                             push_partition_value(&mut steps, ri, value, &mut present);
                         }
-                    } else {
-                        present = true;
-                        for item in items {
-                            match item {
-                                EmitItem::Model(node_id) => steps.push(PartitionStep {
-                                    rule: ri,
-                                    item: PartitionItem::Model(node_id),
-                                }),
-                                EmitItem::Immediate(value) => match value {
-                                    Value::Null => {}
-                                    other => steps.push(PartitionStep {
+                    }
+                    Some(value) => {
+                        let items = build_model_items(value, *collection, scalar_members, plan_id)?;
+                        if *collection && items.is_empty() {
+                            if let Some(value) =
+                                apply_render_empty(*render_empty, Value::Array(Vec::new()), true)
+                            {
+                                push_partition_value(&mut steps, ri, value, &mut present);
+                            }
+                        } else {
+                            present = true;
+                            for item in items {
+                                match item {
+                                    EmitItem::Model(node_id) => steps.push(PartitionStep {
                                         rule: ri,
-                                        item: PartitionItem::Immediate(other),
+                                        item: PartitionItem::Model(node_id),
                                     }),
-                                },
+                                    EmitItem::Immediate(value) => match value {
+                                        Value::Null => {}
+                                        other => steps.push(PartitionStep {
+                                            rule: ri,
+                                            item: PartitionItem::Immediate(other),
+                                        }),
+                                    },
+                                }
                             }
                         }
                     }
                 }
-            },
+            }
             _ => {
                 return Err(ExecutionError::UnsupportedRow {
                     plan_id: plan_id.to_owned(),

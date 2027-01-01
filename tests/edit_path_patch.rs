@@ -691,7 +691,7 @@ fn delta_yaml_and_toml_rendering_adapters_match_full_lane_emission() {
         plan: plan.into(),
         child_register: None,
         polymorphic_map: None,
-        scalar_members: Vec::new(),
+        scalar_members: None,
         collection: false,
         absent_action: AbsentAction::Set,
         default: None,

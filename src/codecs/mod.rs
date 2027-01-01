@@ -129,7 +129,7 @@ fn keyed<'a>(
         ));
     }
     let a = candidates[0];
-    if a.discriminator.is_some() || !a.scalar_members.is_empty() {
+    if a.discriminator.is_some() || !a.scalar_members().is_empty() {
         return Err(fail(
             id,
             &a.name,
@@ -476,7 +476,7 @@ fn transformed(
             writeln!(dispatch, "{} => {call}(payload{profile})?,", q(tag)).unwrap();
         }
         writeln!(dispatch,"_=>return Err(failure(ErrorReason::UnknownDiscriminator,{}, {}, \"/input\", \"unknown discriminator\")), }}; v.as_object_mut().ok_or_else(||failure(ErrorReason::InvalidDocument,{}, {}, \"/input\", \"invalid discriminator payload\"))?.insert({}.into(),Value::String(tag)); }} }}",q(id),q(&a.name),q(id),q(&a.name),q(insert_key)).unwrap();
-        if a.scalar_members.is_empty() {
+        if a.scalar_members().is_empty() {
             out.push_str(&dispatch);
         } else {
             let scalar = scalar_member_code(a, id, encode, bundle, bindings)?;
@@ -491,7 +491,7 @@ fn transformed(
             .get(target)
             .ok_or_else(|| fail(id, &a.name, "unknown model reference"))?;
         let call = nested_call(direction, name, hooked);
-        if a.scalar_members.is_empty() {
+        if a.scalar_members().is_empty() {
             writeln!(out, "v={call}(v{profile})?;").unwrap();
         } else {
             let scalar = scalar_member_code(a, id, encode, bundle, bindings)?;
@@ -525,14 +525,14 @@ fn scalar_member_code(
     bindings: &TypeBindings,
 ) -> ContractResult<String> {
     let member = a
-        .scalar_members
+        .scalar_members()
         .first()
         .ok_or_else(|| fail(id, &a.name, "scalar member row carries no scalar type"))?;
     let mut scalar_attr = a.clone();
     scalar_attr.value_type = member.clone();
     scalar_attr.collection = Collection::Scalar(ScalarCollection);
     scalar_attr.discriminator = None;
-    scalar_attr.scalar_members = Vec::new();
+    scalar_attr.scalar_members = None;
     let base = match scalar_base(&scalar_attr, bundle, bindings) {
         Some(base) => base,
         // A bound custom value type carries its own codec contract, like a
@@ -698,7 +698,7 @@ fn member(
             transformed(&mut body, a, id, names, encode, hooked, bundle, bindings)?
         }
         Collection::Bounded { .. } => {
-            if !encode && !a.scalar_members.is_empty() {
+            if !encode && !a.scalar_members().is_empty() {
                 // Ruby's collection cast wraps a lone non-array value: a bare
                 // scalar member or model object is a one-item collection.
                 body.push_str("if !v.is_array() { v=Value::Array(vec![v]); }\n");

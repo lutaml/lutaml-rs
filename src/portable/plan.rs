@@ -918,7 +918,7 @@ fn keyed_row(spec: KeyedRowSpec<'_>) -> ContractResult<KvRow> {
     };
     if rule.discriminator.is_some()
         || attribute.discriminator.is_some()
-        || !attribute.scalar_members.is_empty()
+        || !attribute.scalar_members().is_empty()
     {
         return Err(failure(
             ErrorReason::UnsupportedMapping,
@@ -1371,32 +1371,38 @@ fn compile_model(
                 default = Some(value);
             }
         }
-        let scalar_members = if attribute.scalar_members.is_empty() {
-            Vec::new()
-        } else if !matches!(attribute.value_type, TypeRef::Model { .. }) {
-            return Err(failure(
-                ErrorReason::UnsupportedType,
-                Some(id),
-                Some(&attribute.name),
-                "/mappings",
-                "polymorphic scalar members require a model attribute",
-            ));
-        } else {
-            attribute
-                .scalar_members
-                .iter()
-                .map(|member| match member {
-                    TypeRef::Builtin { name } => Ok(ScalarType::Builtin(name.clone())),
-                    TypeRef::Value { id: type_id } => Ok(ScalarType::Custom(type_id.clone())),
-                    TypeRef::Model { .. } | TypeRef::Union { .. } => Err(failure(
-                        ErrorReason::UnsupportedType,
-                        Some(id),
-                        Some(&attribute.name),
-                        "/mappings",
-                        "polymorphic scalar members must be builtin or value types",
-                    )),
-                })
-                .collect::<ContractResult<Vec<_>>>()?
+        let scalar_members = {
+            let members = attribute.scalar_members();
+            if members.is_empty() {
+                None
+            } else if !matches!(attribute.value_type, TypeRef::Model { .. }) {
+                return Err(failure(
+                    ErrorReason::UnsupportedType,
+                    Some(id),
+                    Some(&attribute.name),
+                    "/mappings",
+                    "polymorphic scalar members require a model attribute",
+                ));
+            } else {
+                Some(Box::new(
+                    members
+                        .iter()
+                        .map(|member| match member {
+                            TypeRef::Builtin { name } => Ok(ScalarType::Builtin(name.clone())),
+                            TypeRef::Value { id: type_id } => {
+                                Ok(ScalarType::Custom(type_id.clone()))
+                            }
+                            TypeRef::Model { .. } | TypeRef::Union { .. } => Err(failure(
+                                ErrorReason::UnsupportedType,
+                                Some(id),
+                                Some(&attribute.name),
+                                "/mappings",
+                                "polymorphic scalar members must be builtin or value types",
+                            )),
+                        })
+                        .collect::<ContractResult<Vec<_>>>()?,
+                ))
+            }
         };
         match &attribute.value_type {
             TypeRef::Model { id: target } => {

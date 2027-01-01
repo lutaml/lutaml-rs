@@ -269,8 +269,8 @@ fn polymorphic_scalar_members_validate_their_shape_and_references() {
         json!([{"kind": "builtin", "name": "string"}]);
     let snapshot = parsed(&v);
     assert_eq!(
-        snapshot.bundle().unwrap().models["Example::Node@custom"].attributes[0].scalar_members,
-        vec![TypeRef::Builtin {
+        snapshot.bundle().unwrap().models["Example::Node@custom"].attributes[0].scalar_members(),
+        &[TypeRef::Builtin {
             name: BuiltinType::String
         }]
     );

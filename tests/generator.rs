@@ -18,7 +18,7 @@ fn attribute(name: &str, ty: TypeRef) -> Attribute {
         default: DefaultValue::Absent,
         initialize_empty: false,
         discriminator: None,
-        scalar_members: Vec::new(),
+        scalar_members: None,
         reference: None,
         enumeration: None,
     }
@@ -647,7 +647,7 @@ fn scalar_member_bundle(
         class_binding: None,
         sort: None,
     };
-    items.scalar_members = scalar_members;
+    items.scalar_members = Some(Box::new(scalar_members));
     items.discriminator = discriminator;
     Bundle {
         lml_bundle: 1,
@@ -714,9 +714,9 @@ fn scalar_members_require_a_model_attribute_and_a_single_scalar_type() {
             name: BuiltinType::String,
         },
     );
-    scalar_attr.scalar_members = vec![TypeRef::Builtin {
+    scalar_attr.scalar_members = Some(Box::new(vec![TypeRef::Builtin {
         name: BuiltinType::String,
-    }];
+    }]));
     let bundle = Bundle {
         lml_bundle: 1,
         roots: vec!["Kennel@default".into()],

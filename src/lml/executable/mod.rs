@@ -2562,7 +2562,7 @@ fn compile_kv_graph(
                     plan: child.clone(),
                     child_register: None,
                     polymorphic_map: rule_polymorphic_map(schema, format, &field),
-                    scalar_members: Vec::new(),
+                    scalar_members: None,
                     collection,
                     absent_action,
                     default,
