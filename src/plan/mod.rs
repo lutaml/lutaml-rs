@@ -6,8 +6,16 @@
 //! A compile session stages every plan it builds and publishes the whole
 //! table atomically only when the outermost build succeeds.
 
+pub mod builder;
+pub mod wire;
 pub mod xml;
 
+pub use builder::{PlanBuilder, PlanGraphBuilder};
+pub use wire::{
+    binary_available, inspect_wire, PlanBlob, PlanCache, PlanWireFormat, PlanWireInfo,
+    MAX_WIRE_VALUE_DEPTH, PLAN_BINARY_MAGIC, PLAN_GRAPH_WIRE_SCHEMA, PLAN_WIRE_SCHEMA,
+    PLAN_WIRE_VERSION,
+};
 pub use xml::{
     XmlEngineRowKind, XmlNamespaceForm, XmlRow, XmlRowKind, BUCKET_ROW_KINDS, CHILD_ROW_KINDS,
     CONTENT_KINDS, EMITTABLE_KINDS, MERGEABLE_COLLECTION_ROW_KINDS, NESTED_ROW_KINDS,
@@ -164,6 +172,12 @@ impl ScalarType {
             Self::Builtin(name) => Some(name),
             Self::Custom(_) => None,
         }
+    }
+}
+
+impl From<BuiltinType> for ScalarType {
+    fn from(value: BuiltinType) -> Self {
+        Self::Builtin(value)
     }
 }
 
@@ -1942,6 +1956,184 @@ impl PlanGraph {
         Ok(())
     }
 
+    /// Collect every structural validation diagnostic in one pass, including
+    /// the errors [`PlanGraph::validate`] reports and non-fatal warnings such
+    /// as an empty model name or a plan with no rows.
+    ///
+    /// `validate()` keeps its first-error contract and error shapes; this
+    /// method is the diagnostic companion for tooling and host bindings that
+    /// want to report all graph problems together.
+    pub fn diagnose(&self) -> Vec<PlanDiagnostic> {
+        let mut diagnostics = Vec::new();
+        if self.plan_version != PLAN_VERSION {
+            diagnostics.push(PlanDiagnostic {
+                severity: PlanDiagnosticSeverity::Error,
+                code: "graph.unsupported_version",
+                plan_id: None,
+                row_index: None,
+                detail: format!(
+                    "graph plan_version {} is not supported (supported: {})",
+                    self.plan_version, PLAN_VERSION
+                ),
+            });
+        }
+        for (id, plan) in &self.plans {
+            if plan.plan_version != PLAN_VERSION {
+                diagnostics.push(PlanDiagnostic {
+                    severity: PlanDiagnosticSeverity::Error,
+                    code: "plan.unsupported_version",
+                    plan_id: Some(id.clone()),
+                    row_index: None,
+                    detail: format!(
+                        "plan_version {} is not supported (supported: {})",
+                        plan.plan_version, PLAN_VERSION
+                    ),
+                });
+            }
+            match plan.format {
+                PlanFormat::Xml => {
+                    if !matches!(plan.rows, PlanRows::Xml(_)) {
+                        diagnostics.push(PlanDiagnostic {
+                            severity: PlanDiagnosticSeverity::Error,
+                            code: "plan.format_row_mismatch",
+                            plan_id: Some(id.clone()),
+                            row_index: None,
+                            detail: "xml plan carries key-value rows".into(),
+                        });
+                    }
+                }
+                _ => {
+                    if !matches!(plan.rows, PlanRows::Kv(_)) {
+                        diagnostics.push(PlanDiagnostic {
+                            severity: PlanDiagnosticSeverity::Error,
+                            code: "plan.format_row_mismatch",
+                            plan_id: Some(id.clone()),
+                            row_index: None,
+                            detail: "key-value plan carries xml rows".into(),
+                        });
+                    }
+                }
+            }
+            if plan.model.is_empty() {
+                diagnostics.push(PlanDiagnostic {
+                    severity: PlanDiagnosticSeverity::Warning,
+                    code: "plan.empty_model",
+                    plan_id: Some(id.clone()),
+                    row_index: None,
+                    detail: "plan model name is empty".into(),
+                });
+            }
+            match &plan.rows {
+                PlanRows::Kv(rows) => {
+                    if rows.is_empty() {
+                        diagnostics.push(PlanDiagnostic {
+                            severity: PlanDiagnosticSeverity::Warning,
+                            code: "plan.empty_rows",
+                            plan_id: Some(id.clone()),
+                            row_index: None,
+                            detail: "plan has no rows".into(),
+                        });
+                    }
+                    for (index, row) in rows.iter().enumerate() {
+                        match row {
+                            KvRow::Model {
+                                plan: referenced,
+                                polymorphic_map,
+                                ..
+                            } => {
+                                if !self.plans.contains_key(referenced) {
+                                    diagnostics.push(PlanDiagnostic {
+                                        severity: PlanDiagnosticSeverity::Error,
+                                        code: "plan.missing_reference",
+                                        plan_id: Some(id.clone()),
+                                        row_index: Some(index),
+                                        detail: format!(
+                                            "model row references missing plan {referenced:?}"
+                                        ),
+                                    });
+                                }
+                                if let Some(map) = polymorphic_map {
+                                    for (case, target) in &map.cases {
+                                        if !self.plans.contains_key(target) {
+                                            diagnostics.push(PlanDiagnostic {
+                                                severity: PlanDiagnosticSeverity::Error,
+                                                code: "plan.missing_reference",
+                                                plan_id: Some(id.clone()),
+                                                row_index: Some(index),
+                                                detail: format!(
+                                                    "polymorphic case {case:?} references missing plan {target:?}"
+                                                ),
+                                            });
+                                        }
+                                    }
+                                    if let Some(fallthrough) = &map.fallthrough {
+                                        if !self.plans.contains_key(fallthrough) {
+                                            diagnostics.push(PlanDiagnostic {
+                                                severity: PlanDiagnosticSeverity::Error,
+                                                code: "plan.missing_reference",
+                                                plan_id: Some(id.clone()),
+                                                row_index: Some(index),
+                                                detail: format!(
+                                                    "polymorphic fallthrough references missing plan {fallthrough:?}"
+                                                ),
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                            KvRow::ChildMap {
+                                plan: Some(referenced),
+                                ..
+                            } => {
+                                if !self.plans.contains_key(referenced) {
+                                    diagnostics.push(PlanDiagnostic {
+                                        severity: PlanDiagnosticSeverity::Error,
+                                        code: "plan.missing_reference",
+                                        plan_id: Some(id.clone()),
+                                        row_index: Some(index),
+                                        detail: format!(
+                                            "child-map row references missing plan {referenced:?}"
+                                        ),
+                                    });
+                                }
+                            }
+                            KvRow::Scalar { .. }
+                            | KvRow::ChildMap { plan: None, .. }
+                            | KvRow::Unmapped { .. } => {}
+                        }
+                    }
+                }
+                PlanRows::Xml(rows) => {
+                    if rows.is_empty() {
+                        diagnostics.push(PlanDiagnostic {
+                            severity: PlanDiagnosticSeverity::Warning,
+                            code: "plan.empty_rows",
+                            plan_id: Some(id.clone()),
+                            row_index: None,
+                            detail: "plan has no rows".into(),
+                        });
+                    }
+                    for (index, row) in rows.iter().enumerate() {
+                        if let Some(referenced) = &row.plan {
+                            if !self.plans.contains_key(referenced) {
+                                diagnostics.push(PlanDiagnostic {
+                                    severity: PlanDiagnosticSeverity::Error,
+                                    code: "plan.missing_reference",
+                                    plan_id: Some(id.clone()),
+                                    row_index: Some(index),
+                                    detail: format!(
+                                        "xml row references missing plan {referenced:?}"
+                                    ),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        diagnostics
+    }
+
     /// First key-value refusal under the supplied bindings, if any.
     pub fn gate(&self, type_bindings: &TypeBindings) -> Result<(), PlanError> {
         for (id, plan) in &self.plans {
@@ -2289,6 +2481,12 @@ pub enum PlanError {
         found: u32,
         supported: u32,
     },
+    /// A compact/binary plan wire envelope carries a wire_version this crate
+    /// does not implement.
+    UnsupportedWireVersion {
+        found: u32,
+        supported: u32,
+    },
     MissingPlan {
         plan_id: String,
         referenced: String,
@@ -2299,6 +2497,11 @@ pub enum PlanError {
     },
     Refused(Refusal),
     SessionAborted {
+        detail: String,
+    },
+    /// A precompiled plan blob could not be read from or written to disk.
+    Io {
+        path: Option<String>,
         detail: String,
     },
 }
@@ -2324,6 +2527,10 @@ impl fmt::Display for PlanError {
                 f,
                 "plan {plan_id}: unsupported plan_version {found} (supported: {supported})"
             ),
+            Self::UnsupportedWireVersion { found, supported } => write!(
+                f,
+                "unsupported plan wire version {found} (supported: {supported})"
+            ),
             Self::MissingPlan {
                 plan_id,
                 referenced,
@@ -2339,6 +2546,10 @@ impl fmt::Display for PlanError {
             Self::SessionAborted { detail } => {
                 write!(f, "compile session aborted; nothing committed: {detail}")
             }
+            Self::Io { path, detail } => match path {
+                Some(path) => write!(f, "plan blob I/O error at {path}: {detail}"),
+                None => write!(f, "plan blob I/O error: {detail}"),
+            },
         }
     }
 }
@@ -2348,6 +2559,52 @@ impl std::error::Error for PlanError {}
 impl From<Refusal> for PlanError {
     fn from(refusal: Refusal) -> Self {
         Self::Refused(refusal)
+    }
+}
+
+/// Severity of a [`PlanDiagnostic`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PlanDiagnosticSeverity {
+    Error,
+    Warning,
+}
+
+impl PlanDiagnosticSeverity {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warning => "warning",
+        }
+    }
+}
+
+impl fmt::Display for PlanDiagnosticSeverity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// One structured diagnostic from [`PlanGraph::diagnose`]: a stable code, the
+/// plan (and row, when applicable) it belongs to, and a human-readable detail.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanDiagnostic {
+    pub severity: PlanDiagnosticSeverity,
+    pub code: &'static str,
+    pub plan_id: Option<PlanId>,
+    pub row_index: Option<usize>,
+    pub detail: String,
+}
+
+impl fmt::Display for PlanDiagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}", self.severity, self.code)?;
+        if let Some(plan_id) = &self.plan_id {
+            write!(f, " plan {plan_id}")?;
+        }
+        if let Some(index) = self.row_index {
+            write!(f, " row {index}")?;
+        }
+        write!(f, ": {}", self.detail)
     }
 }
 

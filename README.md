@@ -48,6 +48,21 @@ https://github.com/lutaml/lutaml-rs/blob/main/docs/streaming.adoc[`docs/streamin
 for the supported shapes, engine envelope, bounds semantics and the
 `cargo run --release --bin stream-report` benchmark/report command.
 
+## Compact plan wire and precompiled plan blobs
+
+`lutaml_rs::plan::wire` adds a versioned compact tagged JSON envelope and a
+canonical binary CBOR encoding alongside the unchanged JSON plan graph wire.
+Both carry a string table, preserve exact number spellings and object member
+order, pin the schema (`lutaml.plan.wire`), wire version and plan version, and
+decode through `PlanGraph::from_wire` from either JSON object, compact array or
+the `LTPLAN01` binary blob. `PlanBlob` persists validated deterministic bytes
+for cross-process reuse, `PlanCache` registers graphs and precompiled blobs
+under a caller key, and `PlanGraphBuilder` / `PlanBuilder` construct typed plan
+graphs directly without a wire round trip. See
+https://github.com/lutaml/lutaml-rs/blob/main/docs/plan-wire.adoc[`docs/plan-wire.adoc`]
+for the wire format, API, compatibility guarantees and the
+`cargo run --release --bin plan-wire-bench` benchmark command.
+
 ## XML dependency
 
 `moxml`, `parsanol`, `leptris`, `yeptris`, `teptris`, `regex`, and `sha2`
