@@ -168,7 +168,6 @@ pub struct XmlEmitOptions {
     pub expand_empty: bool,
 }
 
-
 impl XmlEmitOptions {
     pub fn with_declaration(mut self, declaration: bool) -> Self {
         self.declaration = declaration;

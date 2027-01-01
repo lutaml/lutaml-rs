@@ -690,11 +690,13 @@ impl RunState {
 
     /// Count a record hydrated into a pull reader's queue (`stats.records` is
     /// incremented when the consumer pulls it).
+    #[allow(dead_code)]
     pub(crate) fn record_accepted(&mut self) {
         self.accepted_records += 1;
     }
 
     /// Count a queued record handed to the pull consumer.
+    #[allow(dead_code)]
     pub(crate) fn record_popped(&mut self) {
         self.stats.records += 1;
     }
