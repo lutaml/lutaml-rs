@@ -86,16 +86,18 @@ impl Format {
         }
     }
 
-    /// Convert from the canon-rs format enum.
-    pub const fn from_canon(format: canon_rs::Format) -> Self {
+    /// Convert from the canon-rs format enum; `None` when canon-rs reports a
+    /// format outside the lutaml-rs `Format` surface (TOML).
+    pub const fn from_canon(format: canon_rs::Format) -> Option<Self> {
         match format {
-            canon_rs::Format::Xml => Format::Xml,
-            canon_rs::Format::Json => Format::Json,
-            canon_rs::Format::Yaml => Format::Yaml,
-            canon_rs::Format::String => Format::String,
-            canon_rs::Format::Html => Format::Html,
-            canon_rs::Format::Html4 => Format::Html4,
-            canon_rs::Format::Html5 => Format::Html5,
+            canon_rs::Format::Xml => Some(Format::Xml),
+            canon_rs::Format::Json => Some(Format::Json),
+            canon_rs::Format::Yaml => Some(Format::Yaml),
+            canon_rs::Format::String => Some(Format::String),
+            canon_rs::Format::Html => Some(Format::Html),
+            canon_rs::Format::Html4 => Some(Format::Html4),
+            canon_rs::Format::Html5 => Some(Format::Html5),
+            canon_rs::Format::Toml => None,
         }
     }
 
@@ -118,8 +120,8 @@ impl Format {
         }
     }
 
-    /// Map a compiled-plan format to a canon format. TOML and Hash have no
-    /// canon counterpart.
+    /// Map a compiled-plan format to a `Format`. TOML and Hash are outside the
+    /// canon `Format` surface.
     pub const fn from_plan_format(format: PlanFormat) -> Option<Self> {
         match format {
             PlanFormat::Xml => Some(Format::Xml),
@@ -129,8 +131,8 @@ impl Format {
         }
     }
 
-    /// Map an executable LML model format to a canon format. TOML has no
-    /// canon counterpart.
+    /// Map an executable LML model format to a `Format`. TOML is outside the
+    /// canon `Format` surface.
     #[cfg(feature = "generator")]
     pub const fn from_model_format(format: crate::lml::ModelFormat) -> Option<Self> {
         match format {
@@ -154,9 +156,20 @@ impl From<Format> for canon_rs::Format {
     }
 }
 
-impl From<canon_rs::Format> for Format {
-    fn from(format: canon_rs::Format) -> Self {
-        Format::from_canon(format)
+impl TryFrom<canon_rs::Format> for Format {
+    type Error = CanonError;
+
+    fn try_from(format: canon_rs::Format) -> Result<Self, Self::Error> {
+        Format::from_canon(format).ok_or_else(|| {
+            CanonError::new(
+                CanonErrorKind::UnsupportedFormat,
+                None,
+                format!(
+                    "canon format {} has no lutaml canonical format",
+                    format.as_str()
+                ),
+            )
+        })
     }
 }
 
@@ -265,7 +278,11 @@ impl From<canon_rs::Error> for CanonError {
             canon_rs::Error::XmlParse(_)
             | canon_rs::Error::HtmlParse(_)
             | canon_rs::Error::JsonParse(_)
-            | canon_rs::Error::YamlParse(_) => CanonErrorKind::Parse,
+            | canon_rs::Error::YamlParse(_)
+            | canon_rs::Error::TomlParse(_)
+            | canon_rs::Error::JsonlParse { .. }
+            | canon_rs::Error::CborParse(_)
+            | canon_rs::Error::NQuadsParse(_) => CanonErrorKind::Parse,
             canon_rs::Error::C14n(_)
             | canon_rs::Error::XmlRelativeNamespaceUri(_)
             | canon_rs::Error::JsonDuplicateKey(_)
@@ -273,8 +290,20 @@ impl From<canon_rs::Error> for CanonError {
             | canon_rs::Error::JcsNonFiniteNumber
             | canon_rs::Error::JcsIntegerOutOfRange(_)
             | canon_rs::Error::JcsInvalidUtf16(_)
-            | canon_rs::Error::YamlUnsupported(_) => CanonErrorKind::Refusal,
-            canon_rs::Error::UnsupportedFormat(_) => CanonErrorKind::UnsupportedFormat,
+            | canon_rs::Error::YamlUnsupported(_)
+            | canon_rs::Error::CborDuplicateKey(_)
+            | canon_rs::Error::CborNotDeterministic(_)
+            | canon_rs::Error::CborEncode(_)
+            | canon_rs::Error::Rdfc(_)
+            | canon_rs::Error::JsonLd(_)
+            | canon_rs::Error::JsonLdRemoteContext(_)
+            | canon_rs::Error::Io(_)
+            | canon_rs::Error::PatchError { .. }
+            | canon_rs::Error::PatchUnrepresentable(_)
+            | canon_rs::Error::SizeLimitExceeded { .. } => CanonErrorKind::Refusal,
+            canon_rs::Error::UnsupportedFormat(_)
+            | canon_rs::Error::UnsupportedPatchFormat(_)
+            | canon_rs::Error::UnsupportedMergeFormat(_) => CanonErrorKind::UnsupportedFormat,
             canon_rs::Error::UnsupportedProfile { .. } => CanonErrorKind::UnsupportedProfile,
             canon_rs::Error::CompareFormatMismatch { .. } => CanonErrorKind::FormatMismatch,
         };
@@ -461,7 +490,7 @@ pub fn comparison_json(result: &ComparisonResult) -> CanonResult<String> {
         })
         .collect();
     serde_json::to_string(&serde_json::json!({
-        "format": Format::from_canon(result.format).as_str(),
+        "format": result.format.as_str(),
         "profile": result.profile.as_str(),
         "equivalent": result.equivalent,
         "differences": differences,
@@ -492,7 +521,12 @@ mod tests {
     fn format_and_profile_mapping_round_trips() {
         for format in Format::ALL {
             assert_eq!(Format::from_name(format.as_str()).unwrap(), format);
-            assert_eq!(Format::from_canon(format.to_canon()), format);
+            assert_eq!(Format::from_canon(format.to_canon()), Some(format));
+            assert_eq!(
+                Format::try_from(format.to_canon()).unwrap(),
+                format,
+                "{format}"
+            );
             let canon: canon_rs::Format = format.into();
             assert_eq!(canon.as_str(), format.as_str());
         }

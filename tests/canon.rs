@@ -18,13 +18,22 @@ fn format_and_profile_mapping_is_shared_with_plan_formats() {
     assert_eq!(Format::ALL.len(), 7);
     for format in Format::ALL {
         assert_eq!(Format::from_name(format.as_str()).unwrap(), format);
-        assert_eq!(Format::from_canon(format.to_canon()), format);
+        assert_eq!(Format::from_canon(format.to_canon()), Some(format));
+        assert_eq!(Format::try_from(format.to_canon()).unwrap(), format);
         assert_eq!(format.to_string(), format.as_str());
         assert_eq!(format.to_canon().as_str(), format.as_str());
     }
     assert_eq!(Format::from_name("YML").unwrap(), Format::Yaml);
     assert_eq!(
         Format::from_name("toml").unwrap_err().kind,
+        CanonErrorKind::UnsupportedFormat
+    );
+    // canon-rs 0.1.13 models TOML; the lutaml-rs Format surface does not.
+    assert_eq!(Format::from_canon(canon::canon_rs::Format::Toml), None);
+    assert_eq!(
+        Format::try_from(canon::canon_rs::Format::Toml)
+            .unwrap_err()
+            .kind,
         CanonErrorKind::UnsupportedFormat
     );
     assert_eq!(Format::from_plan_format(PlanFormat::Xml), Some(Format::Xml));
@@ -137,6 +146,91 @@ fn canonical_bytes_and_digests_pin_xml_json_and_yaml_identities() {
         canon::ruby_canonical_digest(Format::Yaml, "z: 3\na: 1\n").unwrap(),
         canon::canonical_digest(Format::Yaml, "z: 3\na: 1\n").unwrap()
     );
+}
+
+/// Rewrite a Ruby `Float#to_s` wire (`float_vectors.json`) into ECMAScript
+/// `Number::toString` (ECMA-262 7.1.12.1) notation, the number form RFC 8785
+/// JCS requires. The Ruby wire carries the shortest round-trip digits with
+/// ties rounded to even; only the fixed/exponential layout differs.
+fn jcs_number_from_ruby_wire(wire: &str) -> String {
+    let (negative, unsigned) = match wire.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, wire),
+    };
+    let (mantissa, exponent) = match unsigned.split_once('e') {
+        Some((mantissa, exponent)) => (
+            mantissa,
+            exponent
+                .parse::<i32>()
+                .expect("wire exponent is an integer"),
+        ),
+        None => (unsigned, 0),
+    };
+    let (integer, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let mut digits = format!("{integer}{fraction}");
+    let mut decpt = integer.len() as i32 + exponent;
+    let leading = digits.len() - digits.trim_start_matches('0').len();
+    digits.drain(..leading);
+    decpt -= leading as i32;
+    while digits.len() > 1 && digits.ends_with('0') {
+        digits.pop();
+    }
+    if digits.is_empty() {
+        return "0".to_string();
+    }
+    let sign = if negative { "-" } else { "" };
+    let k = digits.len() as i32;
+    if k <= decpt && decpt <= 21 {
+        format!("{sign}{digits}{}", "0".repeat((decpt - k) as usize))
+    } else if 0 < decpt && decpt <= 21 {
+        let split = decpt as usize;
+        format!("{sign}{}.{}", &digits[..split], &digits[split..])
+    } else if -6 < decpt && decpt <= 0 {
+        format!("{sign}0.{}{digits}", "0".repeat((-decpt) as usize))
+    } else {
+        let exponent = decpt - 1;
+        let exponent_sign = if exponent >= 0 { "+" } else { "-" };
+        if k == 1 {
+            format!("{sign}{digits}e{exponent_sign}{}", exponent.abs())
+        } else {
+            format!(
+                "{sign}{}.{}e{exponent_sign}{}",
+                &digits[..1],
+                &digits[1..],
+                exponent.abs()
+            )
+        }
+    }
+}
+
+#[test]
+fn jcs_float_ties_round_to_even_like_ecmascript() {
+    // The exact binary value is 999999999999998.25; the tie between .2 and
+    // .3 must round to the even digit .2, matching ECMAScript and Ruby
+    // Canon::Json::JCS.
+    assert_eq!(
+        canon::canonical_form(Format::Json, r#"{"v":999999999999998.2}"#).unwrap(),
+        r#"{"v":999999999999998.2}"#
+    );
+}
+
+#[test]
+fn jcs_json_numbers_match_the_ruby_float_vector_corpus() {
+    let vectors: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("fixtures/float_vectors.json")).unwrap();
+    assert!(vectors.len() > 1000);
+    for vector in &vectors {
+        let wire = vector["wire"].as_str().unwrap();
+        let expected = jcs_number_from_ruby_wire(wire);
+        let input = format!(r#"{{"v":{wire}}}"#);
+        let canonical = canon::canonical_form(Format::Json, &input)
+            .unwrap_or_else(|error| panic!("{input}: {error}"));
+        assert_eq!(
+            canonical,
+            format!(r#"{{"v":{expected}}}"#),
+            "float vector wire {wire}"
+        );
+    }
 }
 
 #[test]

@@ -24,7 +24,7 @@ facade). The CI lanes pin the toolchain per feature set:
 | Lane | Feature set | Rust toolchain |
 |------|-------------|----------------|
 | `native` | default (`generator`), `runtime` | 1.85.0 |
-| `native-canon` | `canon` (`canon-rs =0.1.2`) | 1.85.0 |
+| `native-canon` | `canon` (`canon-rs =0.1.13`) | 1.85.0 |
 | `native-xml`, `wasm-xml` | `xml` (moxml-rs document face) | 1.99.1 |
 | `native-grammar` | `grammar` (parsanol 1.8, declares `rust-version = "1.86"`) | 1.99.1 |
 | `wasm-json` | `wasm` | 1.85.0 |
@@ -88,7 +88,7 @@ reviewed per-feature join key for Ruby parity.
 
 ## Canonical equivalence
 
-The optional `canon` feature consumes the published `canon-rs` crate `=0.1.2`
+The optional `canon` feature consumes the published `canon-rs` crate `=0.1.13`
 as the Rust-native port of the Ruby `canon` contract: XML inclusive C14N 1.1,
 JSON RFC 8785 JCS, deterministic key-sorted YAML, SHA-256 digests, and
 structured comparison. It is off by default; the default build's dependency
