@@ -44,10 +44,10 @@ The compact encodings are additive and version-pinned:
   plan graph are therefore carried by the compact wire without a parallel
   field-by-field wire model.
 * Compact tagged JSON is available in every build. The binary CBOR wire is
-  compiled whenever the `moxml` dependency is present (`generator` and
-  `runtime`, including the default build); a build without it reports the
-  binary wire as unavailable through `PlanError::InvalidWire` instead of
-  silently producing another format.
+  compiled on non-wasm targets whenever the `moxml` dependency is present
+  (`generator` and `runtime`, including the default build); wasm builds and
+  builds without `moxml` report the binary wire as unavailable through
+  `PlanError::InvalidWire` instead of silently producing another format.
 
 == Wire format (wire_version 1)
 

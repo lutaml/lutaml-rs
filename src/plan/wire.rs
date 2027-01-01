@@ -10,8 +10,9 @@
 //! * **binary CBOR** (`to_binary` / `from_binary`) — the same envelope encoded
 //!   through the yeptris CBOR face (`moxml::yeptris::cbor`, canonical RFC 8949
 //!   encoding) behind the fixed [`PLAN_BINARY_MAGIC`] prefix. It is available
-//!   whenever the `moxml` dependency is compiled in (`generator` or `runtime`),
-//!   which includes the default build.
+//!   on non-wasm targets whenever the `moxml` dependency is compiled in
+//!   (`generator` or `runtime`), which includes the default build; wasm builds
+//!   fall back to the compact tagged JSON wire.
 //!
 //! Both encodings serialize the plan graph through its existing serde model
 //! (`PlanGraph`'s `Serialize` and `PlanGraph::from_value`), then apply a
@@ -141,9 +142,14 @@ impl std::str::FromStr for PlanWireFormat {
 }
 
 /// Whether the native CBOR engine (`moxml::yeptris`) is compiled into this
-/// build.
+/// build. The engine is available on non-wasm targets whenever `moxml` is
+/// compiled in (`generator` or `runtime`); wasm builds fall back to the
+/// compact tagged JSON wire.
 pub const fn binary_available() -> bool {
-    cfg!(any(feature = "generator", feature = "runtime"))
+    cfg!(all(
+        any(feature = "generator", feature = "runtime"),
+        not(target_arch = "wasm32")
+    ))
 }
 
 /// Metadata returned by [`inspect_wire`] without the caller having to keep the
@@ -943,7 +949,10 @@ impl BuiltEnvelope {
             self.strings.as_slice(),
             &self.root,
         );
-        #[cfg(any(feature = "generator", feature = "runtime"))]
+        #[cfg(all(
+            any(feature = "generator", feature = "runtime"),
+            not(target_arch = "wasm32")
+        ))]
         {
             let body = moxml::yeptris::cbor::to_vec(&envelope).map_err(|error| {
                 PlanError::InvalidWire {
@@ -956,7 +965,10 @@ impl BuiltEnvelope {
             out.extend_from_slice(&body);
             Ok(out)
         }
-        #[cfg(not(any(feature = "generator", feature = "runtime")))]
+        #[cfg(not(all(
+            any(feature = "generator", feature = "runtime"),
+            not(target_arch = "wasm32")
+        )))]
         {
             let _ = envelope;
             Err(binary_unavailable())
@@ -964,7 +976,10 @@ impl BuiltEnvelope {
     }
 }
 
-#[cfg(not(any(feature = "generator", feature = "runtime")))]
+#[cfg(not(all(
+    any(feature = "generator", feature = "runtime"),
+    not(target_arch = "wasm32")
+)))]
 fn binary_unavailable() -> PlanError {
     PlanError::InvalidWire {
         plan_id: None,
@@ -995,7 +1010,10 @@ fn parse_binary(bytes: &[u8]) -> Result<RawEnvelope, PlanError> {
             ),
         });
     }
-    #[cfg(any(feature = "generator", feature = "runtime"))]
+    #[cfg(all(
+        any(feature = "generator", feature = "runtime"),
+        not(target_arch = "wasm32")
+    ))]
     {
         let body = &bytes[PLAN_BINARY_MAGIC.len()..];
         if body.is_empty() {
@@ -1007,7 +1025,10 @@ fn parse_binary(bytes: &[u8]) -> Result<RawEnvelope, PlanError> {
         moxml::yeptris::cbor::from_slice::<RawEnvelope>(body)
             .map_err(|error| decode_engine_error("malformed binary plan wire CBOR", error))
     }
-    #[cfg(not(any(feature = "generator", feature = "runtime")))]
+    #[cfg(not(all(
+        any(feature = "generator", feature = "runtime"),
+        not(target_arch = "wasm32")
+    )))]
     {
         let _ = bytes;
         Err(binary_unavailable())
@@ -1282,7 +1303,10 @@ mod tests {
         ));
     }
 
-    #[cfg(any(feature = "generator", feature = "runtime"))]
+    #[cfg(all(
+        any(feature = "generator", feature = "runtime"),
+        not(target_arch = "wasm32")
+    ))]
     #[test]
     fn binary_envelope_versions_and_schema_are_pinned() {
         let graph = sample_graph();
@@ -1326,7 +1350,10 @@ mod tests {
         assert_eq!(compact, graph.to_compact_json().unwrap());
         assert_eq!(graph, PlanGraph::from_compact_json(&compact).unwrap());
         assert_eq!(graph, PlanGraph::from_wire(compact.as_bytes()).unwrap());
-        #[cfg(any(feature = "generator", feature = "runtime"))]
+        #[cfg(all(
+            any(feature = "generator", feature = "runtime"),
+            not(target_arch = "wasm32")
+        ))]
         {
             let binary = graph.to_binary().unwrap();
             assert!(binary.starts_with(&PLAN_BINARY_MAGIC));

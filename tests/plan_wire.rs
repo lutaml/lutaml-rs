@@ -247,7 +247,10 @@ fn expressir_fixture_round_trips_through_all_wires() {
         json.len()
     );
 
-    #[cfg(any(feature = "generator", feature = "runtime"))]
+    #[cfg(all(
+        any(feature = "generator", feature = "runtime"),
+        not(target_arch = "wasm32")
+    ))]
     {
         let binary = graph.to_binary().unwrap();
         assert!(binary.starts_with(&PLAN_BINARY_MAGIC));
@@ -303,7 +306,10 @@ fn rich_graph_round_trips_exact_values_and_all_row_shapes() {
     );
     assert!(decoded.plan("Rich::Xml@default").unwrap().mixed_content == Some(true));
 
-    #[cfg(any(feature = "generator", feature = "runtime"))]
+    #[cfg(all(
+        any(feature = "generator", feature = "runtime"),
+        not(target_arch = "wasm32")
+    ))]
     {
         let binary = graph.to_binary().unwrap();
         let decoded = PlanGraph::from_binary(&binary).unwrap();
@@ -334,7 +340,10 @@ fn compiled_portable_declaration_graph_round_trips_all_wires() {
     let compact = graph.to_compact_json().unwrap();
     assert_eq!(graph, PlanGraph::from_json(&json).unwrap());
     assert_eq!(graph, PlanGraph::from_compact_json(&compact).unwrap());
-    #[cfg(any(feature = "generator", feature = "runtime"))]
+    #[cfg(all(
+        any(feature = "generator", feature = "runtime"),
+        not(target_arch = "wasm32")
+    ))]
     {
         let binary = graph.to_binary().unwrap();
         assert_eq!(graph, PlanGraph::from_binary(&binary).unwrap());
@@ -567,7 +576,10 @@ fn large_graph_many_classes_and_polymorphic_cases_round_trip() {
     assert_eq!(graph, decoded_compact);
     assert!(compact.len() < json.len());
 
-    #[cfg(any(feature = "generator", feature = "runtime"))]
+    #[cfg(all(
+        any(feature = "generator", feature = "runtime"),
+        not(target_arch = "wasm32")
+    ))]
     {
         let binary = graph.to_binary().unwrap();
         assert_eq!(binary, graph.to_binary().unwrap());
@@ -637,7 +649,10 @@ fn malformed_and_version_mismatched_wires_are_rejected() {
         Err(PlanError::InvalidWire { detail, .. })
             if detail.contains("malformed binary plan wire CBOR")
     ));
-    #[cfg(any(feature = "generator", feature = "runtime"))]
+    #[cfg(all(
+        any(feature = "generator", feature = "runtime"),
+        not(target_arch = "wasm32")
+    ))]
     {
         let binary = graph.to_binary().unwrap();
         assert!(matches!(
