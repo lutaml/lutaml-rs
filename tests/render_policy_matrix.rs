@@ -279,3 +279,73 @@ fn key_value_render_policy_refusals_match_ruby_mapping_validators() {
             .contains("nil values are not supported in toml format"));
     }
 }
+
+/// Ruby's XML mapping validator refuses `render_nil: :as_empty` while
+/// accepting `render_empty: :as_empty` (the empty slot's natural policy,
+/// written as an empty element). The LML v2 `render` names travel unchanged,
+/// so the XML plan and generated codec both refuse the nil slot with the
+/// Ruby message.
+#[cfg(feature = "xml")]
+#[test]
+fn xml_render_policy_refuses_as_empty_for_nil_like_ruby() {
+    let bindings = TypeBindings::new();
+    let xml_bundle = |render: Value| {
+        json!({
+            "lml_bundle": 1,
+            "roots": ["Render::Xml@default"],
+            "capabilities": ["xml"],
+            "value_types": {},
+            "models": {
+                "Render::Xml@default": {
+                    "lml": 2,
+                    "model": "Render::Xml",
+                    "register": "default",
+                    "attributes": [attribute("a", json!({}))],
+                    "mappings": {
+                        "xml": {
+                            "root": {"element": "render"},
+                            "namespace": {"mode": "inherit"},
+                            "rules": [{
+                                "kind": "element",
+                                "name": ["a"],
+                                "to": "a",
+                                "render": render,
+                                "namespace": {"mode": "inherit"}
+                            }]
+                        }
+                    }
+                }
+            }
+        })
+    };
+    let refused = xml_bundle(json!({"nil": "as_empty"}));
+    let declaration = PortableDeclaration::load_json(&refused.to_string()).unwrap();
+    let error = declaration.plan_graph(PlanFormat::Xml).unwrap_err();
+    assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+    assert!(
+        error
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains(":as_empty is not supported for XML mappings"),
+        "{error:?}"
+    );
+    let error = declaration.generate_xml_codecs(&bindings).unwrap_err();
+    assert_eq!(error.reason, ErrorReason::UnsupportedMapping);
+    assert!(
+        error
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains(":as_empty is not supported for XML mappings"),
+        "{error:?}"
+    );
+
+    // The empty slot's as_empty and the blank policy are valid XML policies.
+    for render in [json!({"empty": "as_empty"}), json!({"nil": "as_blank"})] {
+        let accepted = xml_bundle(render);
+        let declaration = PortableDeclaration::load_json(&accepted.to_string()).unwrap();
+        declaration.plan_graph(PlanFormat::Xml).unwrap();
+        declaration.generate_xml_codecs(&bindings).unwrap();
+    }
+}

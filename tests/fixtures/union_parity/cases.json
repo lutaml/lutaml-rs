@@ -1,0 +1,278 @@
+{
+  "source": "Ruby baseline XML union probe (xsd:union member selection)",
+  "ruby_commit": "e8da9859c01dfe0634dd925493380293795aa9e3",
+  "cases": [
+    {
+      "id": "v-int",
+      "xml": "<holder><v>42</v></holder>",
+      "status": "ok",
+      "semantic": {
+        "v": {
+          "kind": "integer",
+          "value": "42"
+        },
+        "w": null,
+        "n": null,
+        "vs": []
+      },
+      "output": "<holder><v>42</v></holder>",
+      "check_output": true
+    },
+    {
+      "id": "v-str",
+      "xml": "<holder><v>hello</v></holder>",
+      "status": "ok",
+      "semantic": {
+        "v": {
+          "kind": "string",
+          "value": "hello"
+        },
+        "w": null,
+        "n": null,
+        "vs": []
+      },
+      "output": "<holder><v>hello</v></holder>",
+      "check_output": true
+    },
+    {
+      "id": "v-float-str",
+      "xml": "<holder><v>3.7</v></holder>",
+      "status": "ok",
+      "semantic": {
+        "v": {
+          "kind": "string",
+          "value": "3.7"
+        },
+        "w": null,
+        "n": null,
+        "vs": []
+      },
+      "output": "<holder><v>3.7</v></holder>",
+      "check_output": true
+    },
+    {
+      "id": "v-unit",
+      "xml": "<holder><v><number>1.5</number><unit>C</unit></v></holder>",
+      "status": "ok",
+      "semantic": {
+        "v": {
+          "kind": "model",
+          "name": "WithUnit",
+          "fields": {
+            "number": {
+              "kind": "float",
+              "value": "1.5"
+            },
+            "unit": {
+              "kind": "string",
+              "value": "C"
+            }
+          }
+        },
+        "w": null,
+        "n": null,
+        "vs": []
+      },
+      "output": "<holder><v><number>1.5</number><unit>C</unit></v></holder>",
+      "check_output": true
+    },
+    {
+      "id": "v-celsius",
+      "xml": "<holder><v><celsius>2.5</celsius></v></holder>",
+      "status": "ok",
+      "semantic": {
+        "v": {
+          "kind": "model",
+          "name": "Celsius",
+          "fields": {
+            "celsius": {
+              "kind": "float",
+              "value": "2.5"
+            }
+          }
+        },
+        "w": null,
+        "n": null,
+        "vs": []
+      },
+      "output": "<holder><v><celsius>2.5</celsius></v></holder>",
+      "check_output": true
+    },
+    {
+      "id": "v-no-match-str",
+      "xml": "<holder><v><wat>1</wat></v></holder>",
+      "status": "ok",
+      "semantic": {
+        "v": {
+          "kind": "string",
+          "value": ""
+        },
+        "w": null,
+        "n": null,
+        "vs": []
+      },
+      "output": "<holder/>",
+      "check_output": true
+    },
+    {
+      "id": "w-widest",
+      "xml": "<holder><w><number>1.5</number><extra>x</extra></w></holder>",
+      "status": "ok",
+      "semantic": {
+        "v": null,
+        "w": {
+          "kind": "model",
+          "name": "WithUnit",
+          "fields": {
+            "number": {
+              "kind": "float",
+              "value": "1.5"
+            }
+          }
+        },
+        "n": null,
+        "vs": []
+      },
+      "output": "<holder><w><number>1.5</number><extra>x</extra></w></holder>",
+      "check_output": false
+    },
+    {
+      "id": "w-celsius",
+      "xml": "<holder><w><celsius>2.5</celsius></w></holder>",
+      "status": "ok",
+      "semantic": {
+        "v": null,
+        "w": {
+          "kind": "model",
+          "name": "Celsius",
+          "fields": {
+            "celsius": {
+              "kind": "float",
+              "value": "2.5"
+            }
+          }
+        },
+        "n": null,
+        "vs": []
+      },
+      "output": "<holder><w><celsius>2.5</celsius></w></holder>",
+      "check_output": true
+    },
+    {
+      "id": "w-nomatch",
+      "xml": "<holder><w><wat>1</wat></w></holder>",
+      "status": "ok",
+      "semantic": {
+        "v": null,
+        "w": null,
+        "n": null,
+        "vs": []
+      },
+      "output": "<holder/>",
+      "check_output": true
+    },
+    {
+      "id": "n-int",
+      "xml": "<holder><n>7</n></holder>",
+      "status": "ok",
+      "semantic": {
+        "v": null,
+        "w": null,
+        "n": {
+          "kind": "integer",
+          "value": "7"
+        },
+        "vs": []
+      },
+      "output": "<holder><n>7</n></holder>",
+      "check_output": true
+    },
+    {
+      "id": "n-nomatch",
+      "xml": "<holder><n>abc</n></holder>",
+      "status": "ok",
+      "semantic": {
+        "v": null,
+        "w": null,
+        "n": null,
+        "vs": []
+      },
+      "output": "<holder/>",
+      "check_output": true
+    },
+    {
+      "id": "vs-mixed",
+      "xml": "<holder><vs>42</vs><vs>hi</vs><vs>7</vs></holder>",
+      "status": "ok",
+      "semantic": {
+        "v": null,
+        "w": null,
+        "n": null,
+        "vs": [
+          {
+            "kind": "integer",
+            "value": "42"
+          },
+          {
+            "kind": "string",
+            "value": "hi"
+          },
+          {
+            "kind": "integer",
+            "value": "7"
+          }
+        ]
+      },
+      "output": "<holder><vs>42</vs><vs>hi</vs><vs>7</vs></holder>",
+      "check_output": true
+    },
+    {
+      "id": "neg-int",
+      "xml": "<holder><v>-5</v></holder>",
+      "status": "ok",
+      "semantic": {
+        "v": {
+          "kind": "integer",
+          "value": "-5"
+        },
+        "w": null,
+        "n": null,
+        "vs": []
+      },
+      "output": "<holder><v>-5</v></holder>",
+      "check_output": true
+    },
+    {
+      "id": "lead-zero",
+      "xml": "<holder><v>042</v></holder>",
+      "status": "ok",
+      "semantic": {
+        "v": {
+          "kind": "integer",
+          "value": "34"
+        },
+        "w": null,
+        "n": null,
+        "vs": []
+      },
+      "output": "<holder><v>34</v></holder>",
+      "check_output": true
+    },
+    {
+      "id": "float-decimal",
+      "xml": "<holder><v>1.50</v></holder>",
+      "status": "ok",
+      "semantic": {
+        "v": {
+          "kind": "string",
+          "value": "1.50"
+        },
+        "w": null,
+        "n": null,
+        "vs": []
+      },
+      "output": "<holder><v>1.50</v></holder>",
+      "check_output": true
+    }
+  ]
+}

@@ -1,0 +1,267 @@
+{
+  "lml_bundle": 1,
+  "roots": [
+    "UnionParity::Holder@default"
+  ],
+  "value_types": {},
+  "capabilities": [
+    "xml"
+  ],
+  "models": {
+    "UnionParity::WithUnit@default": {
+      "lml": 2,
+      "model": "UnionParity::WithUnit",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "number",
+          "type": {
+            "kind": "builtin",
+            "name": "float"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "unit",
+          "type": {
+            "kind": "builtin",
+            "name": "string"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "xml": {
+          "namespace": {
+            "mode": "inherit"
+          },
+          "rules": [
+            {
+              "kind": "element",
+              "name": [
+                "number"
+              ],
+              "to": "number",
+              "namespace": {
+                "mode": "inherit"
+              }
+            },
+            {
+              "kind": "element",
+              "name": [
+                "unit"
+              ],
+              "to": "unit",
+              "namespace": {
+                "mode": "inherit"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "UnionParity::Celsius@default": {
+      "lml": 2,
+      "model": "UnionParity::Celsius",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "celsius",
+          "type": {
+            "kind": "builtin",
+            "name": "float"
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "xml": {
+          "namespace": {
+            "mode": "inherit"
+          },
+          "rules": [
+            {
+              "kind": "element",
+              "name": [
+                "celsius"
+              ],
+              "to": "celsius",
+              "namespace": {
+                "mode": "inherit"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "UnionParity::Holder@default": {
+      "lml": 2,
+      "model": "UnionParity::Holder",
+      "register": "default",
+      "attributes": [
+        {
+          "name": "v",
+          "type": {
+            "kind": "union",
+            "members": [
+              {
+                "kind": "builtin",
+                "name": "integer"
+              },
+              {
+                "kind": "model",
+                "id": "UnionParity::WithUnit@default"
+              },
+              {
+                "kind": "model",
+                "id": "UnionParity::Celsius@default"
+              },
+              {
+                "kind": "builtin",
+                "name": "string"
+              }
+            ]
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "w",
+          "type": {
+            "kind": "union",
+            "members": [
+              {
+                "kind": "model",
+                "id": "UnionParity::WithUnit@default"
+              },
+              {
+                "kind": "model",
+                "id": "UnionParity::Celsius@default"
+              }
+            ]
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "n",
+          "type": {
+            "kind": "union",
+            "members": [
+              {
+                "kind": "builtin",
+                "name": "integer"
+              }
+            ]
+          },
+          "required": false,
+          "collection": false,
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        },
+        {
+          "name": "vs",
+          "type": {
+            "kind": "union",
+            "members": [
+              {
+                "kind": "builtin",
+                "name": "integer"
+              },
+              {
+                "kind": "builtin",
+                "name": "string"
+              }
+            ]
+          },
+          "required": false,
+          "collection": {
+            "min": 0,
+            "max": null
+          },
+          "default": {
+            "present": false
+          },
+          "initialize_empty": false
+        }
+      ],
+      "mappings": {
+        "xml": {
+          "namespace": {
+            "mode": "inherit"
+          },
+          "root": {
+            "element": "holder"
+          },
+          "rules": [
+            {
+              "kind": "element",
+              "name": [
+                "v"
+              ],
+              "to": "v",
+              "namespace": {
+                "mode": "inherit"
+              }
+            },
+            {
+              "kind": "element",
+              "name": [
+                "w"
+              ],
+              "to": "w",
+              "namespace": {
+                "mode": "inherit"
+              }
+            },
+            {
+              "kind": "element",
+              "name": [
+                "n"
+              ],
+              "to": "n",
+              "namespace": {
+                "mode": "inherit"
+              }
+            },
+            {
+              "kind": "element",
+              "name": [
+                "vs"
+              ],
+              "to": "vs",
+              "namespace": {
+                "mode": "inherit"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

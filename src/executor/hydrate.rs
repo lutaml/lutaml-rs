@@ -7,7 +7,7 @@ use super::{
 use crate::host::{HostCall, HostDirection, HostRefusal, HostReply};
 use crate::plan::{
     kv_partition_groups, AbsentAction, ChildMapPath, ChildMapPlan, KvPartitionGroup, KvRow,
-    KvValueMap, Plan, PlanGraph, PlanId, PolymorphicMap, Refusal, RefusalClause, ScalarType,
+    KvValueMap, Plan, PlanGraph, PlanId, PolymorphicMap, ScalarType,
     ValueMapAction,
 };
 use crate::value::{ObjectMap, Value};
@@ -773,14 +773,12 @@ fn apply_from_action(
     })
 }
 
-fn row_value_map(row: &KvRow, plan_id: &str) -> Result<Option<KvValueMap>, ExecutionError> {
-    row.parsed_value_map().map_err(|clause: RefusalClause| {
-        ExecutionError::Refusal(Refusal::UnsupportedShape {
-            plan: plan_id.to_owned(),
-            detail: "unsupported value_map entry".into(),
-            clause,
-        })
-    })
+fn row_value_map(
+    executor: &Executor,
+    row: &KvRow,
+    plan_id: &str,
+) -> Result<Option<KvValueMap>, ExecutionError> {
+    executor.effective_value_map(row, plan_id)
 }
 
 fn hydrate_scalar_row(
@@ -805,7 +803,7 @@ fn hydrate_scalar_row(
         .map(Some);
     };
     let collection = *collection;
-    let map = row_value_map(row, plan_id)?;
+    let map = row_value_map(executor, row, plan_id)?;
     if value.is_null() {
         if let Some(action) = map.as_ref().and_then(|m| m.action_from("nil")) {
             return apply_from_action(
@@ -904,6 +902,38 @@ fn finalize_frame(
             .attribute()
             .expect("absent row carries an attribute")
             .to_owned();
+        // Runtime `omitted` override wins over the compiled absent action
+        // for rows without a declared default (Ruby's `from_hash({}, omitted:
+        // :empty)` keeps a declared default and maps the plain absent row).
+        if let Some(override_action) = executor.runtime_value_map_overrides().omitted {
+            if row.default_value().is_none() && !frame.present_attributes.contains(&attribute) {
+                if let KvRow::Scalar {
+                    scalar_type,
+                    collection,
+                    ..
+                } = row
+                {
+                    let field = apply_from_action(
+                        scalar_type,
+                        *collection,
+                        override_action,
+                        false,
+                        &Value::Null,
+                        executor,
+                        &frame.plan_id,
+                    )?;
+                    match field {
+                        Some(field) => frame.set_field(attribute, field),
+                        None => {
+                            if frame.field(&attribute).is_none() {
+                                frame.set_field(attribute, FieldValue::Absent);
+                            }
+                        }
+                    }
+                    continue;
+                }
+            }
+        }
         let action = row.absent_action().unwrap_or(AbsentAction::Skip);
         match action {
             AbsentAction::Set => {
@@ -980,7 +1010,7 @@ fn absent_set_value(
     row: &KvRow,
 ) -> Result<Option<FieldValue>, ExecutionError> {
     let collection = row.collection();
-    let map = row_value_map(row, plan_id)?;
+    let map = row_value_map(executor, row, plan_id)?;
     if let Some(default) = row.default_value() {
         return match row {
             KvRow::Scalar { scalar_type, .. } => {

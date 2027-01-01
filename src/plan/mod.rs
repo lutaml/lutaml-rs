@@ -525,6 +525,59 @@ pub enum ValueMapAction {
     Bool(bool),
 }
 
+/// Runtime `value_map` overrides passed to one hydration call (Ruby's
+/// `from_hash({}, omitted: :empty)` options): each slot replaces the rule's
+/// declared `value_map[:from]` state action for absent (`omitted`), null
+/// (`nil`) or empty (`empty`) wire values. This is the trusted data binding
+/// for Ruby's per-call value-map override; when a host requests the override
+/// gate without supplying it, execution refuses with
+/// `kv.runtime_value_map_override`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RuntimeValueMapOverrides {
+    pub nil: Option<ValueMapAction>,
+    pub empty: Option<ValueMapAction>,
+    pub omitted: Option<ValueMapAction>,
+}
+
+impl RuntimeValueMapOverrides {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.nil.is_none() && self.empty.is_none() && self.omitted.is_none()
+    }
+
+    pub fn with_nil(mut self, action: ValueMapAction) -> Self {
+        self.nil = Some(action);
+        self
+    }
+
+    pub fn with_empty(mut self, action: ValueMapAction) -> Self {
+        self.empty = Some(action);
+        self
+    }
+
+    pub fn with_omitted(mut self, action: ValueMapAction) -> Self {
+        self.omitted = Some(action);
+        self
+    }
+
+    /// Merge the override actions over a row's parsed `value_map` `from` state
+    /// table; overrides take precedence over the declaration.
+    pub fn apply_to_from(&self, map: &mut KvValueMap) {
+        if let Some(action) = self.nil {
+            map.from.insert("nil".to_owned(), action);
+        }
+        if let Some(action) = self.empty {
+            map.from.insert("empty".to_owned(), action);
+        }
+        if let Some(action) = self.omitted {
+            map.from.insert("omitted".to_owned(), action);
+        }
+    }
+}
+
 /// The parsed static `value_map` of a key-value row: `from` maps source
 /// missing-value states (`nil`, `empty`, `omitted`) to model states, `to`
 /// maps model missing-value states to wire states. The wire may carry a flat

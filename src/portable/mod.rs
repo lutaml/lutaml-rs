@@ -12,6 +12,7 @@
 pub mod bindings;
 pub mod canonical;
 pub mod evolution;
+pub mod host;
 pub mod liquid;
 pub mod plan;
 pub mod profiles;
@@ -24,6 +25,10 @@ pub use bindings::{
 };
 pub use canonical::{
     bundle_checksum, jcs_canonical_json, jcs_canonical_sha256, ruby_canonical_json,
+};
+pub use host::{
+    DetectVersionFn, EvolutionBindings, ExecutableDefaultBindings, HookCallbackFn, HookInvocation,
+    SerializationHookBindings, WireMergeFn,
 };
 pub use liquid::{
     dispatch_liquid_index_access, liquid_drop, liquid_fetch, liquid_fetch_key, liquid_index_fetch,
@@ -185,6 +190,40 @@ impl PortableDeclaration {
         let mut used = BTreeSet::new();
         default_bindings.apply_to_tree(&bundle_tree, &mut used)?;
         polymorphic_bindings.apply_to_tree(&mut bundle_tree)?;
+        let bytes = serde_json::to_vec(&bundle_tree)
+            .map_err(|e| failure(ErrorReason::InvalidDocument, None, None, "", e.to_string()))?;
+        Self::load(&bytes, InputFormat::Json)
+    }
+
+    /// Load a declaration after resolving executable (`proc`/`lambda`)
+    /// defaults through the host's trusted bindings. Unbound executable
+    /// defaults remain in the draft and refuse with `model.executable-default`.
+    pub fn load_with_executable_defaults(
+        bytes: &[u8],
+        format: InputFormat,
+        bindings: &crate::portable::host::ExecutableDefaultBindings,
+    ) -> ContractResult<Self> {
+        let tree = parse_tree(bytes, format)?;
+        let mut bundle_tree = if tree.get("lml_bundle").is_some() {
+            tree
+        } else if tree.get("lml").and_then(Node::integer) == Some(2) {
+            let wrapped = wrap_document_value(node_value(&tree)?)?;
+            let wrapped_bytes = serde_json::to_vec(&wrapped).map_err(|e| {
+                failure(ErrorReason::InvalidDocument, None, None, "", e.to_string())
+            })?;
+            parse_tree(&wrapped_bytes, InputFormat::Json)?
+        } else {
+            lml::load(bytes, format)?;
+            return Err(failure(
+                ErrorReason::InvalidDocument,
+                None,
+                None,
+                "",
+                "portable declaration must be a bundle or v2 model document",
+            ));
+        };
+        let mut used = BTreeSet::new();
+        bindings.apply_to_tree(&mut bundle_tree, &mut used)?;
         let bytes = serde_json::to_vec(&bundle_tree)
             .map_err(|e| failure(ErrorReason::InvalidDocument, None, None, "", e.to_string()))?;
         Self::load(&bytes, InputFormat::Json)

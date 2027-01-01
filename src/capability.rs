@@ -221,11 +221,11 @@ impl NamedRefusal {
 
 pub static MODEL_EXECUTABLE_DEFAULT: RefusalClause = RefusalClause::new(
     "model.executable-default",
-    "Proc, lambda and delegated defaults are executable and have no declarative form; supply constants through DefaultBindings",
+    "Proc, lambda and delegated defaults are executable and have no declarative form; supply constants through DefaultBindings or resolve them with ExecutableDefaultBindings",
 );
 pub static MODEL_CUSTOM_METHOD: RefusalClause = RefusalClause::new(
     "model.custom-method",
-    "executable with:/method/callback hooks are not portable; only declared serialization hook names travel",
+    "executable with:/method/callback hooks are not portable; only declared serialization hook names travel; install host callbacks through SerializationHookBindings or the generated hook traits",
 );
 pub static MODEL_VALUE_TRANSFORMER: RefusalClause = RefusalClause::new(
     "model.value-transformer",
@@ -257,7 +257,7 @@ pub static MODEL_WHEN_ATTRIBUTE: RefusalClause = RefusalClause::new(
 );
 pub static MODEL_VALUE_MAP: RefusalClause = RefusalClause::new(
     "model.value-map",
-    "value_map conversions have no portable declaration and runtime overrides are refused",
+    "value_map conversions have no portable declaration; runtime state overrides need the trusted RuntimeValueMapOverrides binding or refuse with kv.runtime_value_map_override",
 );
 pub static MODEL_INHERITANCE_MERGE: RefusalClause = RefusalClause::new(
     "model.inheritance-merge",
@@ -269,7 +269,7 @@ pub static MODEL_EVOLUTION: RefusalClause = RefusalClause::new(
 );
 pub static MODEL_EVOLUTION_EXECUTABLE: RefusalClause = RefusalClause::new(
     "model.evolution-executable",
-    "executable evolution hooks (wire_merge with: blocks and detect_version blocks) are Ruby host code; declare static wire steps instead",
+    "executable evolution hooks (wire_merge with: blocks and detect_version blocks) are Ruby host code; declare static wire steps or supply EvolutionBindings::wire_merge / detect_version callbacks",
 );
 pub static MODEL_VALIDATION_FRAMEWORK: RefusalClause = RefusalClause::new(
     "model.validation-framework",
@@ -680,11 +680,12 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         clause: None,
         evidence: &[
             "src/portable/bindings.rs",
+            "src/portable/host.rs",
             "src/portable/mod.rs",
             "tests/portable.rs",
             "tests/capability_parity.rs",
         ],
-        scope: "DefaultBindings constants and PolymorphicBindings dynamic case tables are validated, matched by name and refused when malformed or unused.",
+        scope: "DefaultBindings constants and PolymorphicBindings dynamic case tables are validated, matched by name and refused when malformed or unused; ExecutableDefaultBindings, EvolutionBindings and SerializationHookBindings provide the host-callback contracts for callable defaults, executable evolution bodies and named serialization hooks, refusing by clause when unbound.",
         aliases: &["bindings", "default-bindings", "polymorphic-bindings"],
     },
     CapabilityEntry {
@@ -727,9 +728,14 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
             "src/contracts.rs",
             "src/lml/validate/mapping.rs",
             "src/portable/plan.rs",
+            "src/xml/reader_emitter.rs",
+            "src/xml/moxml_binding.rs",
             "tests/lml.rs",
+            "tests/sequence_parity.rs",
+            "tests/fixtures/sequence_parity/bundle.json",
+            "tests/fixtures/sequence_parity/cases.json",
         ],
-        scope: "XML sequence/choice compositor declarations validate and lower into ordered XML plan rows; full Ruby Sequence reconstruction and positional enforcement remain open.",
+        scope: "XML sequence/choice compositor declarations validate and lower into ordered XML plan rows; generated XML codecs record child element order and enforce Ruby's positional sequence rules (IncorrectSequenceError messages, optional members, zero-minimum collections and nested choice bounds) against Ruby baseline fixtures. Plan-graph/executor positional validation and composite-sequence writing remain open.",
         aliases: &["sequence", "xml.sequence", "xml.choice", "compositors"],
     },
     CapabilityEntry {
@@ -766,7 +772,7 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
             "tests/render_policy_matrix.rs",
             "tests/value_policy.rs",
         ],
-        scope: "Absent actions, explicit null vs absent, the Ruby render policy matrix (omit/as_nil/as_empty/as_blank with key-value, TOML and XML validation rules), default provenance, whole-value custom value types and union member selection are represented; XML union rows and plan-graph unions remain open under model.union.",
+        scope: "Absent actions, explicit null vs absent, the Ruby render policy matrix (omit/as_nil/as_empty/as_blank with key-value, TOML and XML validation rules, including the XML nil-slot as_empty refusal), default provenance, whole-value custom value types and union member selection are represented; the YAML and TOML generated codecs replay the Ruby render-policy corpus. XML compiled plan rows and plan-graph unions remain open under model.union.",
         aliases: &[
             "value-policy",
             "render-nil",
@@ -784,6 +790,7 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         evidence: &[
             "src/contracts.rs",
             "src/portable/bindings.rs",
+            "src/portable/host.rs",
             "src/plan/mod.rs",
             "src/codecs/mod.rs",
             "src/xml/emitter.rs",
@@ -794,7 +801,7 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
             "tests/fixtures/nested_hooks_bundle.json",
             "tests/fixtures/nested_xml_hooks_bundle.json",
         ],
-        scope: "Hook names travel without bodies; every declared directional hook slot refuses by key and name until the consumer installs it. Nested hooked models carry the aggregate hook context in generated JSON (`JsonHooks`) and XML (`XmlHooks`) codecs; hook bodies remain consumer/Ruby host code.",
+        scope: "Hook names travel without bodies; every declared directional hook slot refuses by key and name until the consumer installs it. Nested hooked models carry the aggregate hook context in generated JSON (`JsonHooks`) and XML (`XmlHooks`) codecs; hook bodies remain consumer/Ruby host code. SerializationHookBindings is the host-callback table for portable hook execution and refuses an unbound hook with clause model.custom-method.",
         aliases: &["serialization-hooks", "custom-hooks", "handwritten-serialization"],
     },
     CapabilityEntry {
@@ -838,8 +845,8 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         title: "Proc/lambda/delegated defaults",
         status: CapabilityStatus::RubyHostOnly,
         clause: Some(&MODEL_EXECUTABLE_DEFAULT),
-        evidence: &["src/lml/validate/defaults.rs", "src/lml/validate/mod.rs", "src/portable/bindings.rs", "src/host.rs", "src/executor/hydrate.rs", "tests/capability_parity.rs", "tests/host_bridge.rs"],
-        scope: "Ruby-host-only: Proc, lambda and delegated defaults execute Ruby code and have no declarative form (Ruby's v2 exporter refuses them as `lambda_default`). Supply constants through DefaultBindings (`model.bindings`). Host bridge (#228): an absent Set plan row with no static default consults a registered executable-default callback; unhandled calls refuse with model.executable-default.",
+        evidence: &["src/lml/validate/defaults.rs", "src/lml/validate/mod.rs", "src/portable/bindings.rs", "src/portable/host.rs", "src/host.rs", "src/executor/hydrate.rs", "tests/capability_parity.rs", "tests/portable.rs", "tests/host_bridge.rs"],
+        scope: "Ruby-host-only: Proc, lambda and delegated defaults execute Ruby code and have no declarative form (Ruby's v2 exporter refuses them as `lambda_default`). Supply constants through DefaultBindings (`model.bindings`), or resolve callable defaults before validation with ExecutableDefaultBindings; an unresolved proc/lambda default refuses by clause model.executable-default. Host bridge (#228): an absent Set plan row with no static default consults a registered executable-default callback; unhandled calls refuse with model.executable-default.",
         aliases: &["proc-default", "lambda-default", "executable-default", "lambda_default"],
     },
     CapabilityEntry {
@@ -848,8 +855,8 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         title: "Executable custom methods and callbacks",
         status: CapabilityStatus::RubyHostOnly,
         clause: Some(&MODEL_CUSTOM_METHOD),
-        evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "src/host.rs", "src/plan/mod.rs", "src/executor/hydrate.rs", "src/executor/emit.rs", "tests/capability_parity.rs", "tests/host_bridge.rs"],
-        scope: "Ruby-host-only: executable `with:`/method/callback bodies are Ruby host code and refuse by name; only declared `custom` hook names travel in the portable contract (see model.serialization-hooks). Host bridge (#228): the KV plan executor dispatches read and write hook slots through an installed HostBridge (direction-aware gate); without a handler the hook refuses with model.custom-method, and XML custom-method rows stay host-refused.",
+        evidence: &["src/lml/validate/mod.rs", "src/lml/validate/mapping.rs", "src/portable/host.rs", "src/host.rs", "src/plan/mod.rs", "src/executor/hydrate.rs", "src/executor/emit.rs", "tests/capability_parity.rs", "tests/portable.rs", "tests/host_bridge.rs"],
+        scope: "Ruby-host-only: executable `with:`/method/callback bodies are Ruby host code and refuse by name; only declared `custom` hook names travel in the portable contract (see model.serialization-hooks). Host bridge (#228): the KV plan executor dispatches read and write hook slots through an installed HostBridge (direction-aware gate); without a handler the hook refuses with model.custom-method, and XML custom-method rows stay host-refused. Generated JSON/XML codecs install bodies through their generated hook traits; portable hook execution uses the SerializationHookBindings host-callback table, and an unbound hook refuses with clause model.custom-method.",
         aliases: &["custom-methods", "custom_methods", "with", "callback", "method-backed"],
     },
     CapabilityEntry {
@@ -872,9 +879,15 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
             "src/lml/validate/defaults.rs",
             "src/generator/mod.rs",
             "src/codecs/mod.rs",
+            "src/xml/reader_emitter.rs",
+            "src/xml/writer_emitter.rs",
+            "src/xml/moxml_binding.rs",
             "tests/parity.rs",
+            "tests/union_parity.rs",
+            "tests/fixtures/union_parity/bundle.json",
+            "tests/fixtures/union_parity/cases.json",
         ],
-        scope: "Declarative union type declarations select the first conforming scalar or model member in declared order; JSON/YAML/TOML/LML model codecs serialize and deserialize union values.",
+        scope: "Declarative union type declarations select the first conforming scalar or model member in declared order; JSON/YAML/TOML/LML model codecs serialize and deserialize union values, and generated XML codecs select scalar or model members on element rules (model key coverage, widest fallback and nil-on-no-match for scalar fields) against Ruby baseline fixtures. XML compiled plan rows, plan-graph unions, XML attribute-position unions and collection nil items remain open.",
         aliases: &["union", "unions"],
     },
     CapabilityEntry {
@@ -975,6 +988,7 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
             "src/contracts.rs",
             "src/plan/mod.rs",
             "src/portable/plan.rs",
+            "src/executor/mod.rs",
             "src/executor/hydrate.rs",
             "src/executor/emit.rs",
             "src/codecs/mod.rs",
@@ -982,7 +996,7 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
             "tests/json.rs",
             "tests/fixtures/render_policy_bundle.json",
         ],
-        scope: "Ruby's v2 exporter resolves from/to value_map declarations into a rule `render` policy (nil/empty/default); the portable KV plan and generated JSON codecs execute that policy and match Ruby baseline cases. Static `value_map` from/to tables also execute on KV plan rows, and runtime override requests refuse with the named `kv.runtime_value_map_override` clause. A raw rule-level `value_map` key is not part of Ruby's v2 contract and refuses with `model.value-map` (a complete from/to map makes Ruby's v2 exporter raise KeyError).",
+        scope: "Ruby's v2 exporter resolves from/to value_map declarations into a rule `render` policy (nil/empty/default); the portable KV plan and generated JSON codecs execute that policy and match Ruby baseline cases. Static `value_map` from/to tables also execute on KV plan rows. Runtime state overrides use the trusted RuntimeValueMapOverrides table on the Executor during hydration (nil/empty/omitted actions, matched to Ruby's from_hash options); without the table a runtime override refuses with the named `kv.runtime_value_map_override` clause. A raw rule-level `value_map` key is not part of Ruby's v2 contract and refuses with `model.value-map` (a complete from/to map makes Ruby's v2 exporter raise KeyError).",
         aliases: &["value-map", "value_map", "value-map-override"],
     },
     CapabilityEntry {
@@ -1012,12 +1026,13 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
             "src/lml/validate/mod.rs",
             "src/lml/validate/graph.rs",
             "src/portable/evolution.rs",
+            "src/portable/host.rs",
             "src/portable/plan.rs",
             "tests/portable.rs",
             "tests/fixtures/evolution_bundle.json",
             "tests/fixtures/evolution_cases.json",
         ],
-        scope: "Declarative `evolution` descriptors (wire_rename, wire_move, wire_merge over hash values, wire_drop), evolution chains and the PortableRuntime evolve/evolve_json path execute and match Ruby baseline cases; the caller's source document is never mutated. Executable `wire_merge with:` blocks and `detect_version` blocks are Ruby-host-only and refuse by name (see model.evolution-executable).",
+        scope: "Declarative `evolution` descriptors (wire_rename, wire_move, wire_merge over hash values, wire_drop), evolution chains and the PortableRuntime evolve/evolve_json path execute and match Ruby baseline cases; the caller's source document is never mutated. Executable `wire_merge with:` blocks and `detect_version` blocks execute through the EvolutionBindings host-callback contract (evolve_json_with_bindings) or refuse by name (see model.evolution-executable).",
         aliases: &["evolution", "model-evolution", "versioning", "model-versions"],
     },
     CapabilityEntry {
@@ -1026,8 +1041,8 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         title: "Executable evolution hooks",
         status: CapabilityStatus::RubyHostOnly,
         clause: Some(&MODEL_EVOLUTION_EXECUTABLE),
-        evidence: &["src/lml/validate/mod.rs", "src/host.rs", "tests/capability_parity.rs", "tests/host_bridge.rs"],
-        scope: "Ruby-host-only: `wire_merge with:` blocks and `detect_version` blocks execute Ruby code; declare static wire steps instead. Host bridge (#228): the host.evolution-hook callback contract dispatches executable steps and refuses unhandled calls with model.evolution-executable.",
+        evidence: &["src/lml/validate/mod.rs", "src/portable/evolution.rs", "src/portable/host.rs", "src/portable/plan.rs", "src/host.rs", "tests/capability_parity.rs", "tests/host_bridge.rs", "tests/portable.rs"],
+        scope: "Ruby-host-only: `wire_merge with:` blocks and `detect_version` blocks execute Ruby code; declare static wire steps instead, or supply host callbacks through EvolutionBindings (wire_merge keyed by target model and destination key, detect_version resolving an omitted source model). An unbound executable step refuses with clause model.evolution-executable. Host bridge (#228): the host.evolution-hook callback contract dispatches executable steps and refuses unhandled calls with model.evolution-executable.",
         aliases: &["evolution-executable", "wire-merge-with", "detect-version"],
     },
     CapabilityEntry {

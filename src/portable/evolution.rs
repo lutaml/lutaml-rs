@@ -7,6 +7,7 @@
 
 use super::failure;
 use crate::contracts::{Bundle, ContractResult, ErrorReason, EvolutionStep};
+use crate::portable::host::EvolutionBindings;
 use crate::value::{ObjectMap, Value};
 use std::collections::BTreeSet;
 
@@ -87,6 +88,58 @@ pub fn evolve_value(
     from: &str,
     input: &Value,
 ) -> ContractResult<Value> {
+    evolve_value_with_bindings(bundle, target, Some(from), input, &EvolutionBindings::new())
+}
+
+/// Resolve a `detect_version` callback answer to a model ID. Exact
+/// `Model@register` identifiers win; otherwise the unique model whose class
+/// name matches resolves.
+fn detected_source(bundle: &Bundle, target: &str, name: &str) -> ContractResult<String> {
+    if bundle.models.contains_key(name) {
+        return Ok(name.to_owned());
+    }
+    let normalized = name.trim_start_matches("::");
+    let matches: Vec<&str> = bundle
+        .models
+        .keys()
+        .filter(|id| {
+            let model = id.rsplit_once('@').map_or(id.as_str(), |(model, _)| model);
+            model.trim_start_matches("::") == normalized
+        })
+        .map(String::as_str)
+        .collect();
+    match matches.as_slice() {
+        [single] => Ok((*single).to_owned()),
+        [] => Err(failure(
+            ErrorReason::DanglingReference,
+            Some(target),
+            None,
+            "/evolution",
+            format!("detect_version returned unknown source model {name}"),
+        )),
+        _ => Err(failure(
+            ErrorReason::InvalidDocument,
+            Some(target),
+            None,
+            "/evolution",
+            format!("detect_version source model {name} is ambiguous across registers"),
+        )),
+    }
+}
+
+/// Evolve a source wire object into `target`'s wire shape through the
+/// declared evolution chain, using host callbacks for the executable steps:
+/// `detect_version` resolves `from` when the caller does not name it, and
+/// `wire_merge with:` steps call the bound merge. Without a bound callback the
+/// step refuses with clause `model.evolution-executable`. The caller's
+/// document is never mutated.
+pub fn evolve_value_with_bindings(
+    bundle: &Bundle,
+    target: &str,
+    from: Option<&str>,
+    input: &Value,
+    bindings: &EvolutionBindings,
+) -> ContractResult<Value> {
     if !matches!(input, Value::Object(_)) {
         return Err(failure(
             ErrorReason::InvalidDocument,
@@ -96,10 +149,39 @@ pub fn evolve_value(
             "evolution source document must be an object",
         ));
     }
+    let resolved_from;
+    let from = match from {
+        Some(from) => from,
+        None => {
+            if !bindings.has_detect_version() {
+                return Err(failure(
+                    ErrorReason::UnsupportedMapping,
+                    Some(target),
+                    None,
+                    "/evolution",
+                    crate::capability::clause_detail(
+                        &crate::capability::MODEL_EVOLUTION_EXECUTABLE,
+                        "detect_version is executable Ruby code; supply EvolutionBindings::detect_version",
+                    ),
+                ));
+            }
+            let detected = bindings.detect_version(input).ok_or_else(|| {
+                failure(
+                    ErrorReason::InvalidDocument,
+                    Some(target),
+                    None,
+                    "/evolution",
+                    "detect_version callback returned no source model",
+                )
+            })?;
+            resolved_from = detected_source(bundle, target, &detected)?;
+            &resolved_from
+        }
+    };
     let steps = evolution_steps(bundle, target, from)?;
     let mut document = input.clone();
     for step in &steps {
-        apply_step(&mut document, step, target)?;
+        apply_step(&mut document, step, target, bindings)?;
     }
     Ok(document)
 }
@@ -135,7 +217,12 @@ fn insert_path(
     }
 }
 
-fn apply_step(document: &mut Value, step: &EvolutionStep, target: &str) -> ContractResult<()> {
+fn apply_step(
+    document: &mut Value,
+    step: &EvolutionStep,
+    target: &str,
+    bindings: &EvolutionBindings,
+) -> ContractResult<()> {
     let Value::Object(map) = document else {
         return Err(failure(
             ErrorReason::InvalidDocument,
@@ -174,22 +261,44 @@ fn apply_step(document: &mut Value, step: &EvolutionStep, target: &str) -> Contr
             insert_path(map, &segments, value, target)?;
         }
         EvolutionStep::WireMerge { from, to } => {
-            let mut merged = ObjectMap::new();
-            for key in from {
-                let Some(Value::Object(entries)) = map.remove(key) else {
-                    return Err(failure(
+            let values: Vec<Value> = from
+                .iter()
+                .map(|key| map.remove(key).unwrap_or(Value::Null))
+                .collect();
+            if values.iter().all(|value| matches!(value, Value::Object(_))) {
+                let mut merged = ObjectMap::new();
+                for value in &values {
+                    let Value::Object(entries) = value else {
+                        unreachable!("checked object members")
+                    };
+                    for (key, item) in entries.entries() {
+                        merged.insert(key.clone(), item.clone());
+                    }
+                }
+                map.insert(to.clone(), Value::Object(merged));
+            } else if let Some(merge) = bindings.wire_merge(target, to) {
+                let value = merge(&values).map_err(|detail| {
+                    failure(
                         ErrorReason::InvalidDocument,
                         Some(target),
                         None,
                         "/evolution",
-                        "wire_merge requires all merged values to be hashes (a with: block is Ruby host code)",
-                    ));
-                };
-                for (key, item) in entries.entries() {
-                    merged.insert(key.clone(), item.clone());
-                }
+                        format!("wire_merge with: callback failed: {detail}"),
+                    )
+                })?;
+                map.insert(to.clone(), value);
+            } else {
+                return Err(failure(
+                    ErrorReason::InvalidDocument,
+                    Some(target),
+                    None,
+                    "/evolution",
+                    crate::capability::clause_detail(
+                        &crate::capability::MODEL_EVOLUTION_EXECUTABLE,
+                        "wire_merge requires with: when the merged values are not all hashes; supply EvolutionBindings::wire_merge",
+                    ),
+                ));
             }
-            map.insert(to.clone(), Value::Object(merged));
         }
         EvolutionStep::WireDrop { keys } => {
             for key in keys {

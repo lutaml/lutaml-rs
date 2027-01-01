@@ -1478,3 +1478,315 @@ fn ruby_flattened_inheritance_bundle_materializes_and_round_trips() {
         assert_eq!(output, case["json"].as_str().unwrap(), "{id}");
     }
 }
+
+/// Executable (`proc`/`lambda`) defaults: the unbound declaration refuses with
+/// `model.executable-default`, and the trusted-binding contract resolves the
+/// host callback into a declarative constant before validation.
+#[test]
+fn executable_default_bindings_resolve_proc_defaults_or_refuse_by_name() {
+    use lutaml_rs::portable::ExecutableDefaultBindings;
+    let bundle = json!({
+        "lml_bundle": 1,
+        "roots": ["ExecDefault::Node@default"],
+        "value_types": {},
+        "capabilities": ["json"],
+        "models": {
+            "ExecDefault::Node@default": {
+                "lml": 2,
+                "model": "ExecDefault::Node",
+                "register": "default",
+                "attributes": [{
+                    "name": "v",
+                    "type": {"kind": "builtin", "name": "string"},
+                    "required": false,
+                    "collection": false,
+                    "default": {"proc": "-> { \"d\" }"},
+                    "initialize_empty": false
+                }],
+                "mappings": {"json": {"rules": [{
+                    "key": ["v"], "to": "v",
+                    "render": {"nil": "omit", "empty": "omit", "default": false}
+                }]}}
+            }
+        }
+    });
+    let bytes = serde_json::to_vec(&bundle).unwrap();
+    let error = refusal(PortableDeclaration::load(&bytes, InputFormat::Json));
+    assert_eq!(error.reason, ErrorReason::LambdaDefault);
+    assert_eq!(error.refusal_clause(), Some("model.executable-default"));
+
+    let bindings =
+        ExecutableDefaultBindings::new().bind("ExecDefault::Node@default", "v", || json!("d"));
+    let declaration =
+        PortableDeclaration::load_with_executable_defaults(&bytes, InputFormat::Json, &bindings)
+            .unwrap();
+    let materialized = declaration.materialize().unwrap();
+    let attribute = materialized
+        .model("ExecDefault::Node@default")
+        .unwrap()
+        .attribute("v")
+        .unwrap();
+    assert_eq!(
+        attribute.default_value.as_ref().unwrap().to_json_string(),
+        "\"d\""
+    );
+    let runtime = PortableRuntime::new(declaration, MaterializeOptions::default()).unwrap();
+    let hydrated = runtime
+        .hydrate_json("ExecDefault::Node@default", "{}")
+        .unwrap();
+    assert_eq!(
+        hydrated.root_node().value("v"),
+        Some(&lutaml_rs::executor::HydratedValue::Scalar(
+            lutaml_rs::executor::ScalarValue::text(lutaml_rs::contracts::BuiltinType::String, "d")
+        ))
+    );
+
+    // A binding that matches no executable default is refused as unused.
+    let unused = ExecutableDefaultBindings::new().bind_constant(
+        "ExecDefault::Node@default",
+        "other",
+        json!("x"),
+    );
+    let error = refusal(PortableDeclaration::load_with_executable_defaults(
+        &bytes,
+        InputFormat::Json,
+        &unused,
+    ));
+    assert_eq!(error.reason, ErrorReason::InvalidDocument);
+    assert!(error
+        .detail
+        .unwrap()
+        .contains("matched no Proc or lambda default"));
+}
+
+/// Executable evolution bodies: `wire_merge with:` and `detect_version` are
+/// host callbacks on `EvolutionBindings`; without a binding they refuse with
+/// `model.evolution-executable`.
+#[test]
+fn evolution_bindings_supply_executable_wire_merge_and_detect_version() {
+    use lutaml_rs::portable::EvolutionBindings;
+    let bundle = json!({
+        "lml_bundle": 1,
+        "roots": ["EvolHost::V2@default"],
+        "value_types": {},
+        "capabilities": ["json"],
+        "models": {
+            "EvolHost::V1@default": {
+                "lml": 2,
+                "model": "EvolHost::V1",
+                "register": "default",
+                "attributes": [
+                    {"name": "a", "type": {"kind": "builtin", "name": "string"}, "required": false, "collection": false, "default": {"present": false}, "initialize_empty": false},
+                    {"name": "b", "type": {"kind": "builtin", "name": "string"}, "required": false, "collection": false, "default": {"present": false}, "initialize_empty": false}
+                ],
+                "mappings": {"json": {"rules": [
+                    {"key": ["a"], "to": "a", "render": {"nil": "omit", "empty": "omit", "default": false}},
+                    {"key": ["b"], "to": "b", "render": {"nil": "omit", "empty": "omit", "default": false}}
+                ]}}
+            },
+            "EvolHost::V2@default": {
+                "lml": 2,
+                "model": "EvolHost::V2",
+                "register": "default",
+                "attributes": [
+                    {"name": "merged", "type": {"kind": "builtin", "name": "string"}, "required": false, "collection": false, "default": {"present": false}, "initialize_empty": false}
+                ],
+                "mappings": {"json": {"rules": [
+                    {"key": ["merged"], "to": "merged", "render": {"nil": "omit", "empty": "omit", "default": false}}
+                ]}},
+                "evolution": {
+                    "from": "EvolHost::V1@default",
+                    "steps": [{"kind": "wire_merge", "from": ["a", "b"], "to": "merged"}]
+                }
+            }
+        }
+    });
+    let declaration = PortableDeclaration::load_json(&bundle.to_string()).unwrap();
+    let runtime = PortableRuntime::new(declaration, MaterializeOptions::default()).unwrap();
+    let target = "EvolHost::V2@default";
+    let from = "EvolHost::V1@default";
+    let input = r#"{"a":"x","b":"y","version":"EvolHost::V1"}"#;
+
+    // No callback: wire_merge over non-hash values refuses by clause name.
+    let error = runtime.evolve_json(target, from, input).unwrap_err();
+    let detail = error.detail.as_deref().unwrap_or("");
+    assert!(detail.contains("model.evolution-executable"), "{detail}");
+    assert!(detail.contains("wire_merge"), "{detail}");
+
+    let bindings = EvolutionBindings::new()
+        .with_wire_merge(target, "merged", |values| {
+            let a = values[0].as_str().unwrap_or("");
+            let b = values[1].as_str().unwrap_or("");
+            Ok(lutaml_rs::value::Value::string(format!("{a}-{b}")))
+        })
+        .with_detect_version(|value| {
+            value
+                .get("version")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned)
+        });
+    let output = runtime
+        .evolve_json_with_bindings(target, Some(from), input, &bindings)
+        .unwrap();
+    assert_eq!(output, r#"{"merged":"x-y"}"#);
+
+    // `detect_version` supplies the source model when the caller omits it.
+    let output = runtime
+        .evolve_json_with_bindings(target, None, input, &bindings)
+        .unwrap();
+    assert_eq!(output, r#"{"merged":"x-y"}"#);
+
+    // Without the detect_version callback the missing source refuses by name.
+    let merge_only = EvolutionBindings::new().with_wire_merge(target, "merged", |_| {
+        Ok(lutaml_rs::value::Value::string("m"))
+    });
+    let error = runtime
+        .evolve_json_with_bindings(target, None, input, &merge_only)
+        .unwrap_err();
+    let detail = error.detail.as_deref().unwrap_or("");
+    assert!(detail.contains("model.evolution-executable"), "{detail}");
+    assert!(detail.contains("detect_version"), "{detail}");
+}
+
+/// Named hook bodies have a trusted-binding contract; an unbound slot refuses
+/// with `model.custom-method` and a bound callback executes.
+#[test]
+fn serialization_hook_bindings_execute_or_refuse_by_name() {
+    use lutaml_rs::portable::{HookInvocation, SerializationHookBindings};
+    let invocation = HookInvocation {
+        model_id: "HookHost::Node@default".into(),
+        attribute: "v".into(),
+        hook: "read_kv".into(),
+        direction: HookDirection::Read,
+        value: lutaml_rs::value::Value::string("raw"),
+    };
+    let empty = SerializationHookBindings::new();
+    assert!(!empty.is_bound("HookHost::Node@default", "read_kv"));
+    let error = empty.invoke(&invocation).unwrap_err();
+    assert_eq!(error.reason, ErrorReason::CustomSerialization);
+    assert_eq!(error.refusal_clause(), Some("model.custom-method"));
+    assert!(error.detail.unwrap().contains("read_kv"));
+
+    let bindings =
+        SerializationHookBindings::new().bind("HookHost::Node@default", "read_kv", |call| {
+            assert_eq!(call.direction, HookDirection::Read);
+            let raw = call.value.as_str().unwrap_or("");
+            Ok(lutaml_rs::value::Value::string(format!("{raw}!")))
+        });
+    assert!(bindings.is_bound("HookHost::Node@default", "read_kv"));
+    let value = bindings.invoke(&invocation).unwrap();
+    assert_eq!(value.as_str(), Some("raw!"));
+
+    let failing =
+        SerializationHookBindings::new()
+            .bind("HookHost::Node@default", "read_kv", |_| Err("boom".into()));
+    let error = failing.invoke(&invocation).unwrap_err();
+    assert_eq!(error.reason, ErrorReason::CustomSerialization);
+    assert!(error.detail.unwrap().contains("boom"));
+}
+
+/// Runtime value-map overrides: the executor refuses the override gate when
+/// no trusted override table is installed; with `RuntimeValueMapOverrides`
+/// installed the `omitted` state maps exactly like Ruby's
+/// `from_hash({}, omitted: :empty)` corpus case.
+#[test]
+fn runtime_value_map_overrides_apply_the_ruby_omitted_state_action() {
+    use lutaml_rs::executor::{
+        ExecutionError, Executor, FieldValue, HydrateOptions, HydratedValue, ScalarValue,
+    };
+    use lutaml_rs::plan::{PlanFormat, RuntimeValueMapOverrides, ValueMapAction};
+    let bundle = json!({
+        "lml_bundle": 1,
+        "roots": ["KvOverride::Absent@default"],
+        "value_types": {},
+        "capabilities": ["json"],
+        "models": {
+            "KvOverride::Absent@default": {
+                "lml": 2,
+                "model": "KvOverride::Absent",
+                "register": "default",
+                "attributes": [
+                    {"name": "plain", "type": {"kind": "builtin", "name": "string"}, "required": false, "collection": false, "default": {"present": false}, "initialize_empty": false},
+                    {"name": "with_default", "type": {"kind": "builtin", "name": "string"}, "required": false, "collection": false, "default": {"present": true, "value": "d"}, "initialize_empty": false}
+                ],
+                "mappings": {"json": {"rules": [
+                    {"key": ["plain"], "to": "plain", "render": {"nil": "omit", "empty": "omit", "default": false}},
+                    {"key": ["with_default"], "to": "with_default", "render": {"nil": "omit", "empty": "omit", "default": false}}
+                ]}}
+            }
+        }
+    });
+    let declaration = PortableDeclaration::load_json(&bundle.to_string()).unwrap();
+    let runtime = PortableRuntime::new(declaration, MaterializeOptions::default()).unwrap();
+    let graph = runtime.graph(PlanFormat::Json).unwrap();
+    let input = lutaml_rs::value::Value::parse_json("{}").unwrap();
+
+    // Without the trusted override table the request refuses by clause name.
+    let error = Executor::new()
+        .hydrate_with_options(
+            graph,
+            "KvOverride::Absent@default",
+            &input,
+            &HydrateOptions {
+                runtime_value_map_override: true,
+            },
+        )
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        ExecutionError::Refusal(lutaml_rs::plan::Refusal::RuntimeValueMapOverride { .. })
+    ));
+
+    // The trusted override table applies `omitted: :empty` to rows without a
+    // declared default; the declared default keeps its own value.
+    let executor = Executor::new().with_runtime_value_map_overrides(
+        RuntimeValueMapOverrides::new().with_omitted(ValueMapAction::Empty),
+    );
+    let document = executor
+        .hydrate_with_options(
+            graph,
+            "KvOverride::Absent@default",
+            &input,
+            &HydrateOptions {
+                runtime_value_map_override: true,
+            },
+        )
+        .unwrap();
+    let root = document.root_node();
+    assert_eq!(
+        root.value("plain"),
+        Some(&HydratedValue::Scalar(ScalarValue::text(
+            BuiltinType::String,
+            ""
+        )))
+    );
+    assert_eq!(
+        root.value("with_default"),
+        Some(&HydratedValue::Scalar(ScalarValue::text(
+            BuiltinType::String,
+            "d"
+        )))
+    );
+    assert!(!matches!(
+        root.field("plain"),
+        Some(FieldValue::Absent) | Some(FieldValue::Null)
+    ));
+
+    // Present empty values honor the `empty` override (`empty: :nil`).
+    let executor = Executor::new().with_runtime_value_map_overrides(
+        RuntimeValueMapOverrides::new().with_empty(ValueMapAction::Nil),
+    );
+    let empty_input = lutaml_rs::value::Value::parse_json(r#"{"plain":""}"#).unwrap();
+    let document = executor
+        .hydrate_with_options(
+            graph,
+            "KvOverride::Absent@default",
+            &empty_input,
+            &HydrateOptions::default(),
+        )
+        .unwrap();
+    assert!(matches!(
+        document.root_node().field("plain"),
+        Some(FieldValue::Null)
+    ));
+}

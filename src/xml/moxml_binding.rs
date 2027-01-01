@@ -337,6 +337,9 @@ pub struct ModelSpec {
     pub content: Option<ContentRule>,
     /// The model collects unclaimed attributes (`any_attribute`).
     pub any: bool,
+    /// The model declares an XML sequence: the scan records every child
+    /// element's local name in document order for positional validation.
+    pub sequence: bool,
 }
 
 pub struct ElemHit {
@@ -361,6 +364,9 @@ pub struct Scan {
     /// Unclaimed attributes as `(local name, value)` in document order; empty
     /// unless the model has an `any_attribute` rule.
     pub any: Vec<(String, String)>,
+    /// Child element local names in document order; empty unless the model
+    /// declares a sequence (`ModelSpec::sequence`).
+    pub order: Vec<String>,
 }
 
 /// CDATA groups of an element in document order: adjacent sections are one group (one source node); any other
@@ -555,6 +561,7 @@ pub fn scan(doc: &Doc, ord: usize, spec: &ModelSpec, loc: &str) -> ContractResul
         } else {
             Vec::new()
         },
+        order: Vec::new(),
     };
     let mut texts: Vec<String> = Vec::new();
     let mut text_index = 0u64;
@@ -562,6 +569,9 @@ pub fn scan(doc: &Doc, ord: usize, spec: &ModelSpec, loc: &str) -> ContractResul
         match kid {
             ContentRow::Element(child) => {
                 let crow = &doc.rows[*child];
+                if spec.sequence {
+                    out.order.push(crow.name.local.clone());
+                }
                 let n = seen.entry(crow.name.local.as_str()).or_insert(0);
                 let child_loc = format!("{loc}/{}[{n}]", crow.name.local);
                 *n += 1;
@@ -844,6 +854,303 @@ pub fn decode_bound<T, E: ToString>(
 /// A discriminator selector: the attribute on the child element, if present.
 pub fn discriminator(doc: &Doc, ord: usize, names: &[&str], ns: &[&str]) -> Option<String> {
     doc.attribute(ord, names, ns).map(String::from)
+}
+
+// ------------------------------------------------------------ union rows
+
+/// Whether an element is "structured" for Ruby union member selection: it has
+/// child elements or attributes (a text-only element resolves scalars).
+pub fn union_structured(doc: &Doc, ord: usize) -> bool {
+    let row = &doc.rows[ord];
+    !row.attributes.is_empty()
+        || row
+            .content
+            .iter()
+            .any(|kid| matches!(kid, ContentRow::Element(_)))
+}
+
+/// Ruby `Type::Union.input_keys` for XML: child element local names plus
+/// attribute local names.
+pub fn union_keys(doc: &Doc, ord: usize) -> Vec<String> {
+    let row = &doc.rows[ord];
+    let mut keys: Vec<String> = row
+        .content
+        .iter()
+        .filter_map(|kid| match kid {
+            ContentRow::Element(child) => Some(doc.rows[*child].name.local.clone()),
+            _ => None,
+        })
+        .collect();
+    keys.extend(
+        row.attributes
+            .iter()
+            .map(|attribute| attribute.name.local.clone()),
+    );
+    keys
+}
+
+/// Ruby `conform_model` key coverage: every input key maps to one of the
+/// member's XML field names.
+pub fn union_covers(keys: &[String], names: &[&str]) -> bool {
+    !keys.is_empty() && keys.iter().all(|key| names.contains(&key.as_str()))
+}
+
+/// Ruby `widest_model_member` key count for one model member.
+pub fn union_count(keys: &[String], names: &[&str]) -> u64 {
+    keys.iter()
+        .filter(|key| names.contains(&key.as_str()))
+        .count() as u64
+}
+
+/// Ruby `Type::Union::INTEGER_LEXICAL` (`\A\s*[+-]?\d+\s*\z`) followed by
+/// `Type::Integer.cast`: an unspaced `0[0-7]+` spelling casts as octal, and
+/// every other integer spelling casts in base 10.
+pub fn union_scalar_integer(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    let (negative, rest) = if let Some(rest) = trimmed.strip_prefix('-') {
+        (true, rest)
+    } else if let Some(rest) = trimmed.strip_prefix('+') {
+        (false, rest)
+    } else {
+        (false, trimmed)
+    };
+    if rest.is_empty() || !rest.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    if text.len() > 1
+        && text.starts_with('0')
+        && text.bytes().all(|byte| (b'0'..=b'7').contains(&byte))
+    {
+        return num_bigint::BigInt::parse_bytes(text.as_bytes(), 8).map(|v| v.to_string());
+    }
+    let decimal = format!("{}{rest}", if negative { "-" } else { "" });
+    num_bigint::BigInt::parse_bytes(decimal.as_bytes(), 10).map(|v| v.to_string())
+}
+
+/// Ruby `Type::Union::FLOAT_LEXICAL` (`Float(string).finite?`).
+pub fn union_scalar_float(text: &str) -> Option<f64> {
+    text.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite())
+}
+
+/// Ruby `Type::Union::BOOLEAN_LEXICAL`.
+pub fn union_scalar_bool(text: &str) -> Option<bool> {
+    match text.to_ascii_lowercase().as_str() {
+        "true" | "t" | "yes" | "y" | "1" => Some(true),
+        "false" | "f" | "no" | "n" | "0" => Some(false),
+        _ => None,
+    }
+}
+
+// ------------------------------------------------------- sequence order
+
+/// A member of an XML `sequence` compositor in declared order.
+pub struct SeqMember {
+    pub name: &'static str,
+    /// Index into [`SequenceSpec::choices`], or [`NO_CHOICE`] for an ordinary
+    /// sequential member.
+    pub choice: usize,
+    pub collection: bool,
+    pub min: u64,
+    pub max: Option<u64>,
+    pub required: bool,
+}
+
+/// A `choice` compositor nested in a sequence.
+pub struct SeqChoice {
+    pub min: u64,
+    pub max: Option<u64>,
+}
+
+/// One XML `sequence` block: members in declared order and the choice bounds
+/// their members reference.
+pub struct SequenceSpec {
+    pub members: &'static [SeqMember],
+    pub choices: &'static [SeqChoice],
+}
+
+/// Marks an ordinary sequence member (not part of a nested choice).
+pub const NO_CHOICE: usize = usize::MAX;
+
+fn sequence_error(expected: &str, found: &str) -> String {
+    format!("Element `{found}` does not match the expected sequence order element `{expected}`")
+}
+
+fn choice_names(spec: &SequenceSpec, choice: usize) -> String {
+    let names: Vec<&str> = spec
+        .members
+        .iter()
+        .filter(|member| member.choice == choice)
+        .map(|member| member.name)
+        .collect();
+    format!("{names:?}")
+}
+
+fn choice_bound_error(
+    spec: &SequenceSpec,
+    choice: usize,
+    count: u64,
+    at: &Where<'_>,
+) -> Box<ContractError> {
+    let bounds = &spec.choices[choice];
+    let names = choice_names(spec, choice);
+    let detail = if count < bounds.min {
+        format!(
+            "Attributes `{names}` count is less than the lower bound `{}`",
+            bounds.min
+        )
+    } else {
+        let max = bounds.max.unwrap_or(u64::MAX);
+        format!("Attributes `{names}` count exceeds the upper bound `{max}`")
+    };
+    at.fail(ErrorReason::InvalidDocument, detail)
+}
+
+fn element_count_error(member: &SeqMember, count: u64, at: &Where<'_>) -> Box<ContractError> {
+    let appearance = match member.max {
+        Some(max) if max == member.min => member.min.to_string(),
+        Some(max) => format!("between '{}' and '{max}'", member.min),
+        None => format!("between '{}' and 'Infinity'", member.min),
+    };
+    let times = if count == 0 {
+        "never appeared".to_owned()
+    } else {
+        let only = match member.max {
+            Some(max) if count < max => " only",
+            _ => "",
+        };
+        format!("appeared{only} {count} time(s)")
+    };
+    at.fail(
+        ErrorReason::InvalidDocument,
+        format!(
+            "`{}` expected to appear {appearance} time(s), but {times}.",
+            member.name
+        ),
+    )
+}
+
+/// Ruby `Choice#validate_sequence_content!`: consume the leading run of this
+/// choice's member elements and check the choice's appearance bounds.
+fn check_choice(
+    order: &[&str],
+    spec: &SequenceSpec,
+    choice: usize,
+    at: &Where<'_>,
+) -> ContractResult<usize> {
+    let mut consumed = 0usize;
+    let mut count = 0u64;
+    while consumed < order.len() {
+        let name = order[consumed];
+        let Some(member) = spec
+            .members
+            .iter()
+            .find(|member| member.choice == choice && member.name == name)
+        else {
+            break;
+        };
+        let mut run = 1usize;
+        while consumed + run < order.len() && order[consumed + run] == name {
+            run += 1;
+        }
+        count += if member.collection {
+            let max = member.max.unwrap_or(u64::MAX);
+            if run as u64 >= member.min && run as u64 <= max {
+                1
+            } else if max == 0 {
+                run as u64
+            } else {
+                (run as u64).div_ceil(max)
+            }
+        } else {
+            run as u64
+        };
+        consumed += run;
+    }
+    let bounds = &spec.choices[choice];
+    let max = bounds.max.unwrap_or(u64::MAX);
+    if count < bounds.min || count > max {
+        return Err(choice_bound_error(spec, choice, count, at));
+    }
+    Ok(consumed)
+}
+
+/// Ruby `Sequence#validate_content!` positional check over the parsed child
+/// element names: every declared member appears in declaration order, optional
+/// and empty-bounded collections may be omitted, collections consume their
+/// consecutive run, and sequence-nested choices consume their leading members.
+/// Like Ruby, an omitted zero-minimum collection inserts its name into the
+/// working order list so later members keep their positions.
+pub fn check_sequence(
+    order: &[String],
+    specs: &[SequenceSpec],
+    at: &Where<'_>,
+) -> ContractResult<()> {
+    if order.is_empty() {
+        return Ok(());
+    }
+    let mut order: Vec<&str> = order.iter().map(String::as_str).collect();
+    for spec in specs {
+        let names: Vec<&str> = spec.members.iter().map(|member| member.name).collect();
+        let mut index = order
+            .iter()
+            .position(|name| names.contains(name))
+            .unwrap_or(0);
+        let mut seen_choices = vec![false; spec.choices.len()];
+        for member in spec.members {
+            if member.choice != NO_CHOICE {
+                let choice = member.choice;
+                if seen_choices[choice] || order.get(index).copied() != Some(member.name) {
+                    continue;
+                }
+                seen_choices[choice] = true;
+                index += check_choice(&order[index..], spec, choice, at)?;
+                continue;
+            }
+            if member.collection {
+                if member.min == 0
+                    && order.get(index).copied() != Some(member.name)
+                    && !order.iter().any(|name| *name == member.name)
+                {
+                    order.insert(index, member.name);
+                    index += 1;
+                    continue;
+                }
+                let count = order[index..]
+                    .iter()
+                    .take_while(|name| **name == member.name)
+                    .count() as u64;
+                let within_max = member.max.is_none_or(|max| count <= max);
+                if count < member.min || !within_max {
+                    return Err(element_count_error(member, count, at));
+                }
+                if count > 0 {
+                    index += count as usize;
+                    continue;
+                }
+                let found = order.get(index).copied().unwrap_or("");
+                return Err(at.fail(
+                    ErrorReason::InvalidDocument,
+                    sequence_error(member.name, found),
+                ));
+            }
+            if order.get(index).copied() == Some(member.name) {
+                index += 1;
+                continue;
+            }
+            if !member.required && !order.iter().any(|name| *name == member.name) {
+                continue;
+            }
+            let found = order.get(index).copied().unwrap_or("");
+            return Err(at.fail(
+                ErrorReason::InvalidDocument,
+                sequence_error(member.name, found),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// A collection element that the source reads as nil beside other items: a typed list cannot hold it, and

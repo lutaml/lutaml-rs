@@ -17,7 +17,10 @@ pub use xml::{XmlAttribute, XmlDocument, XmlElement, XmlName, XmlNamespaceDecl, 
 
 use crate::contracts::{BuiltinType, ContentToken, TypeBindings};
 use crate::host::{self, HostBridge, HostCall, HostDirection, HostRefusal, HostReply};
-use crate::plan::{PlanError, PlanFormat, PlanGraph, PlanId, Refusal, ScalarType};
+use crate::plan::{
+    KvRow, KvValueMap, PlanError, PlanFormat, PlanGraph, PlanId, Refusal, RuntimeValueMapOverrides,
+    ScalarType,
+};
 use crate::value::{ObjectMap, Value};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -419,6 +422,9 @@ pub struct Executor {
     /// Optional host callback bridge for executable hook slots, value
     /// transforms and executable defaults (lutaml-rs#228).
     host_bridge: Option<Arc<dyn HostBridge>>,
+    /// Trusted binding table for runtime `value_map` overrides
+    /// (`nil:`, `empty:`, `omitted:` state actions).
+    runtime_value_map_overrides: RuntimeValueMapOverrides,
 }
 
 impl Executor {
@@ -456,6 +462,40 @@ impl Executor {
         self.host_bridge.as_deref()
     }
 
+    /// Install the trusted runtime `value_map` override table. With it
+    /// installed, hydration accepts the `runtime_value_map_override` request
+    /// and overlays the state actions on each row's declared `from` map.
+    pub fn with_runtime_value_map_overrides(mut self, overrides: RuntimeValueMapOverrides) -> Self {
+        self.runtime_value_map_overrides = overrides;
+        self
+    }
+
+    pub fn runtime_value_map_overrides(&self) -> &RuntimeValueMapOverrides {
+        &self.runtime_value_map_overrides
+    }
+
+    /// A row's parsed `value_map` with the runtime overrides merged over its
+    /// `from` state table (overrides take precedence).
+    pub(crate) fn effective_value_map(
+        &self,
+        row: &KvRow,
+        plan_id: &str,
+    ) -> Result<Option<KvValueMap>, ExecutionError> {
+        let parsed = row.parsed_value_map().map_err(|clause| {
+            ExecutionError::Refusal(Refusal::UnsupportedShape {
+                plan: plan_id.to_owned(),
+                detail: "unsupported value_map entry".into(),
+                clause,
+            })
+        })?;
+        if self.runtime_value_map_overrides.is_empty() {
+            return Ok(parsed);
+        }
+        let mut map = parsed.unwrap_or_default();
+        self.runtime_value_map_overrides.apply_to_from(&mut map);
+        Ok(Some(map))
+    }
+
     pub fn register_custom_cast(&mut self, type_id: impl Into<String>, caster: CustomCastFn) {
         self.custom_casts.insert(type_id.into(), caster);
     }
@@ -477,7 +517,7 @@ impl Executor {
         input: &Value,
         options: &HydrateOptions,
     ) -> Result<HydratedDocument, ExecutionError> {
-        if options.runtime_value_map_override {
+        if options.runtime_value_map_override && self.runtime_value_map_overrides.is_empty() {
             return Err(ExecutionError::Refusal(Refusal::RuntimeValueMapOverride {
                 plan: plan_id.to_owned(),
                 attribute: None,
@@ -753,6 +793,10 @@ impl fmt::Debug for Executor {
                 &self.custom_casts.keys().collect::<Vec<_>>(),
             )
             .field("host_bridge", &self.host_bridge.is_some())
+            .field(
+                "runtime_value_map_overrides",
+                &self.runtime_value_map_overrides,
+            )
             .finish()
     }
 }
