@@ -38,7 +38,7 @@ impl HydrationLane for YamlLane {
         plan_id: &str,
         input: &[u8],
     ) -> Result<HydratedDocument, ExecutionError> {
-        gate_lane(executor, graph, plan_id)?;
+        gate_lane(executor, graph, plan_id, crate::host::HostDirection::Read)?;
         let document = yeptris::Document::parse(input).map_err(invalid)?;
         let neutral = super::yaml_runtime::yaml11_document(&document, 0).map_err(invalid)?;
         let neutral = crate::value::Value::from(neutral);
@@ -62,7 +62,7 @@ impl EmissionLane for YamlLane {
         plan_id: &str,
         document: &HydratedDocument,
     ) -> Result<Vec<u8>, ExecutionError> {
-        gate_lane(executor, graph, plan_id)?;
+        gate_lane(executor, graph, plan_id, crate::host::HostDirection::Write)?;
         let neutral = executor.emit(graph, plan_id, document)?;
         let json: serde_json::Value = neutral.into();
         let text = super::yaml_runtime::yaml_psych_dump(&json).map_err(invalid)?;
@@ -90,7 +90,7 @@ impl HydrationLane for JsonLane {
         plan_id: &str,
         input: &[u8],
     ) -> Result<HydratedDocument, ExecutionError> {
-        gate_lane(executor, graph, plan_id)?;
+        gate_lane(executor, graph, plan_id, crate::host::HostDirection::Read)?;
         let text = std::str::from_utf8(input).map_err(invalid)?;
         let lane_value = yeptris::json::parse(text).map_err(invalid)?;
         let neutral = from_yeptris(&lane_value).map_err(|detail| fallback(plan_id, detail))?;
@@ -114,7 +114,7 @@ impl EmissionLane for JsonLane {
         plan_id: &str,
         document: &HydratedDocument,
     ) -> Result<Vec<u8>, ExecutionError> {
-        gate_lane(executor, graph, plan_id)?;
+        gate_lane(executor, graph, plan_id, crate::host::HostDirection::Write)?;
         let neutral = executor.emit(graph, plan_id, document)?;
         let lane_value = to_yeptris(&neutral).map_err(|detail| fallback(plan_id, detail))?;
         let text = yeptris::json::serialize(&lane_value).map_err(invalid)?;

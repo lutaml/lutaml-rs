@@ -40,7 +40,7 @@ impl HydrationLane for TomlLane {
         plan_id: &str,
         input: &[u8],
     ) -> Result<HydratedDocument, ExecutionError> {
-        gate_lane(executor, graph, plan_id)?;
+        gate_lane(executor, graph, plan_id, crate::host::HostDirection::Read)?;
         let lane_value = teptris::loads(input).map_err(invalid)?;
         let neutral = from_teptris(&lane_value).map_err(|detail| fallback(plan_id, detail))?;
         executor.hydrate(graph, plan_id, &neutral)
@@ -63,7 +63,7 @@ impl EmissionLane for TomlLane {
         plan_id: &str,
         document: &HydratedDocument,
     ) -> Result<Vec<u8>, ExecutionError> {
-        gate_lane(executor, graph, plan_id)?;
+        gate_lane(executor, graph, plan_id, crate::host::HostDirection::Write)?;
         let neutral = executor.emit(graph, plan_id, document)?;
         let neutral = toml_serialize_scalars(graph, plan_id, neutral);
         let lane_value = to_teptris(&neutral).map_err(|detail| fallback(plan_id, detail))?;

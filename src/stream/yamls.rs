@@ -146,7 +146,13 @@ fn open_iterator(
     plan_id: &str,
     input: &[u8],
 ) -> Result<YeptrisStreamIter, StreamError> {
-    check_plan(executor, graph, plan_id, PlanFormat::Yamls)?;
+    check_plan(
+        executor,
+        graph,
+        plan_id,
+        PlanFormat::Yamls,
+        crate::host::HostDirection::Read,
+    )?;
     let iter = unsafe {
         yeptris_stream_iter_new(
             input.as_ptr() as *const c_char,
@@ -326,7 +332,13 @@ pub fn yamls_writer<'a, W: Write>(
     writer: W,
     options: StreamOptions,
 ) -> Result<YamlsWriter<'a, W>, StreamError> {
-    check_plan(executor, graph, plan_id, PlanFormat::Yamls)?;
+    check_plan(
+        executor,
+        graph,
+        plan_id,
+        PlanFormat::Yamls,
+        crate::host::HostDirection::Write,
+    )?;
     Ok(YamlsWriter {
         executor,
         graph,

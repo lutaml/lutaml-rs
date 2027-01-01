@@ -104,7 +104,13 @@ fn validate_spec(
     graph: &PlanGraph,
     spec: &XmlStreamSpec,
 ) -> Result<(), StreamError> {
-    check_plan(executor, graph, &spec.record_plan, PlanFormat::Xml)?;
+    check_plan(
+        executor,
+        graph,
+        &spec.record_plan,
+        PlanFormat::Xml,
+        crate::host::HostDirection::Read,
+    )?;
     let plan = graph.plan(&spec.record_plan).ok_or_else(|| {
         StreamError::Execution(crate::executor::ExecutionError::UnknownPlan {
             plan_id: spec.record_plan.clone(),

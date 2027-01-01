@@ -20,6 +20,7 @@ use crate::executor::{
     CustomCastFn, ExecutionError, Executor, FieldValue, HydratedDocument, HydratedModel,
     HydratedValue, ScalarValue,
 };
+use crate::host::HostBridge;
 use crate::plan::{
     boxed_when_attribute, ChildMapPath, KvRow, Plan, PlanError, PlanFormat, PlanGraph,
     PolymorphicMap, RenderNil, ScalarType, XmlNamespaceForm, XmlRow, XmlRowKind,
@@ -27,6 +28,7 @@ use crate::plan::{
 use crate::value::Value as DocValue;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 fn plan_error(error: PlanError) -> Box<ContractError> {
     match error {
@@ -205,6 +207,7 @@ pub(crate) fn execution_error(error: ExecutionError) -> Box<ContractError> {
             "/input",
             format!("CyclicModelError: model {model} is reachable from itself"),
         ),
+        ExecutionError::HostRefusal(refusal) => refusal.to_contract_error(),
     }
 }
 
@@ -1187,6 +1190,7 @@ fn compile_model(
         ));
     }
     let mut rows = Vec::with_capacity(rules.len());
+    let mut hook_only_rows = Vec::new();
     for (index, rule) in rules.iter().enumerate() {
         let wire = rule.key.first().cloned().unwrap_or_else(|| rule.to.clone());
         if (rule.is_partition() || !rule.unmatched.is_drop()) && rule.custom.is_some() {
@@ -1200,6 +1204,7 @@ fn compile_model(
         if rule.to.is_empty() {
             // Hook-only rule (`custom` without `to`): a placeholder row carrying
             // the hook names so the plan refusal gate reports it by name.
+            hook_only_rows.push(rows.len());
             rows.push(KvRow::Scalar {
                 wire: wire.clone(),
                 // Name the key in the refusal record (per-key hook refusal).
@@ -1416,7 +1421,8 @@ fn compile_model(
         Some(model.register.clone()),
         rows,
         None,
-    ))
+    )
+    .with_hook_only_rows(hook_only_rows))
 }
 
 /// Compile one KV format over the whole bundle. Model IDs double as plan IDs.
@@ -1438,6 +1444,7 @@ pub struct PortableRuntime {
     materialized: MaterializedDeclaration,
     type_bindings: TypeBindings,
     custom_casts: BTreeMap<String, CustomCastFn>,
+    host_bridge: Option<Arc<dyn HostBridge>>,
     json_graph: PlanGraph,
     yaml_graph: PlanGraph,
     toml_graph: PlanGraph,
@@ -1461,6 +1468,7 @@ impl PortableRuntime {
             materialized,
             type_bindings: options.type_bindings,
             custom_casts: BTreeMap::new(),
+            host_bridge: None,
             json_graph,
             yaml_graph,
             toml_graph,
@@ -1473,6 +1481,17 @@ impl PortableRuntime {
     pub fn with_custom_cast(mut self, type_id: impl Into<String>, caster: CustomCastFn) -> Self {
         self.custom_casts.insert(type_id.into(), caster);
         self
+    }
+
+    /// Install a host callback bridge for executable hook slots, value
+    /// transforms and executable defaults (lutaml-rs#228).
+    pub fn with_host_bridge(mut self, bridge: Arc<dyn HostBridge>) -> Self {
+        self.host_bridge = Some(bridge);
+        self
+    }
+
+    pub fn host_bridge(&self) -> Option<&dyn HostBridge> {
+        self.host_bridge.as_deref()
     }
 
     pub fn declaration(&self) -> &PortableDeclaration {
@@ -1516,6 +1535,9 @@ impl PortableRuntime {
             .with_portable_decimal_lexical(true);
         for (type_id, caster) in &self.custom_casts {
             executor = executor.with_custom_cast(type_id.clone(), *caster);
+        }
+        if let Some(bridge) = &self.host_bridge {
+            executor = executor.with_host_bridge(Arc::clone(bridge));
         }
         executor
     }

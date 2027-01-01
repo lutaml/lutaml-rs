@@ -17,6 +17,7 @@ pub use xml::{
 use crate::contracts::{
     BuiltinType, ContractResult, CustomSerialization, TypeBindings, UnmatchedPolicy,
 };
+use crate::host::{HostBridge, HostCall, HostDirection, HOST_PROTOCOL_VERSION};
 use crate::value::Value;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeMap, BTreeSet};
@@ -910,6 +911,10 @@ pub struct Plan {
     /// XML ordered-content metadata (`element_order`).
     pub element_order: Option<Vec<String>>,
     pub ordered: Option<bool>,
+    /// Row indices of hook-only key-value rules (`custom` without a mapped
+    /// attribute). These rows carry hook names for the host bridge and have no
+    /// model attribute of their own, so the ordinary row path skips them.
+    pub hook_only_rows: Vec<usize>,
 }
 
 impl Plan {
@@ -932,6 +937,7 @@ impl Plan {
             mixed_content: None,
             element_order: None,
             ordered: None,
+            hook_only_rows: Vec::new(),
         }
     }
 
@@ -953,7 +959,20 @@ impl Plan {
             mixed_content: None,
             element_order,
             ordered: None,
+            hook_only_rows: Vec::new(),
         }
+    }
+
+    /// Mark key-value rows whose rule is hook-only (`custom` without a mapped
+    /// attribute).
+    pub fn with_hook_only_rows(mut self, rows: Vec<usize>) -> Self {
+        self.hook_only_rows = rows;
+        self
+    }
+
+    /// Whether the key-value row at `index` is a hook-only rule.
+    pub fn is_hook_only_row(&self, index: usize) -> bool {
+        self.hook_only_rows.contains(&index)
     }
 
     /// Attach an explicit XML root element name.
@@ -1066,16 +1085,19 @@ impl Plan {
                 // Every declared hook slot is refused by key and name; a
                 // bidirectional rule contributes both its read and write
                 // slots (each direction has its own install seam).
-                for hook in [custom.from.as_ref(), custom.to.as_ref()]
-                    .into_iter()
-                    .flatten()
-                {
-                    refusals.push(Refusal::CustomMethod {
-                        plan: self.model.clone(),
-                        attribute: attribute.clone(),
-                        hook: hook.clone(),
-                        clause: RefusalClause::KvCustomMethod,
-                    });
+                for (direction, hook) in [
+                    (HostDirection::Read, custom.from.as_ref()),
+                    (HostDirection::Write, custom.to.as_ref()),
+                ] {
+                    if let Some(hook) = hook {
+                        refusals.push(Refusal::CustomMethod {
+                            plan: self.model.clone(),
+                            attribute: attribute.clone(),
+                            hook: hook.clone(),
+                            direction: Some(direction),
+                            clause: RefusalClause::KvCustomMethod,
+                        });
+                    }
                 }
             }
             if let Some(map) = row.value_map() {
@@ -1135,6 +1157,78 @@ impl Plan {
         refusals
     }
 
+    /// Refusals that remain for one execution phase after consulting an
+    /// installed host bridge.
+    ///
+    /// Hydration (`HostDirection::Read`) consults `from` hook slots and
+    /// emission (`HostDirection::Write`) consults `to` hook slots. A
+    /// key-value custom hook slot handled by the bridge no longer refuses and
+    /// the other phase's hook refusals do not block this phase. XML hook rows
+    /// (which carry no direction) and every non-hook refusal still refuse.
+    pub fn refusals_with_host(
+        &self,
+        type_bindings: &TypeBindings,
+        host: Option<&dyn HostBridge>,
+        phase: HostDirection,
+    ) -> Vec<Refusal> {
+        self.refusals(type_bindings)
+            .into_iter()
+            .filter(|refusal| !self.host_resolves_refusal(host, refusal, phase))
+            .collect()
+    }
+
+    fn host_resolves_refusal(
+        &self,
+        host: Option<&dyn HostBridge>,
+        refusal: &Refusal,
+        phase: HostDirection,
+    ) -> bool {
+        let Refusal::CustomMethod {
+            attribute,
+            hook,
+            direction: Some(direction),
+            clause: RefusalClause::KvCustomMethod,
+            ..
+        } = refusal
+        else {
+            return false;
+        };
+        let Some(host) = host else {
+            return false;
+        };
+        if *direction != phase {
+            // The other phase's hook slot is not part of this execution.
+            return true;
+        }
+        if host.protocol_version() != HOST_PROTOCOL_VERSION {
+            return false;
+        }
+        let Some(rows) = self.kv_rows() else {
+            return false;
+        };
+        rows.iter().enumerate().any(|(index, row)| {
+            if row.attribute().unwrap_or("") != attribute {
+                return false;
+            }
+            let Some(custom) = row.custom() else {
+                return false;
+            };
+            let matches_hook = match direction {
+                HostDirection::Read => custom.from.as_deref() == Some(hook.as_str()),
+                HostDirection::Write => custom.to.as_deref() == Some(hook.as_str()),
+            };
+            if !matches_hook {
+                return false;
+            }
+            let mut call = HostCall::custom_method(self.model.clone(), hook.clone(), *direction)
+                .with_wire(row.wire().unwrap_or_default().to_owned());
+            if !self.is_hook_only_row(index) {
+                call = call.with_attribute(attribute.clone());
+            }
+            host.handles(&call)
+        })
+    }
+
     /// Refusal gate for XML native serialization: only
     /// `PlanSerializer::SERIALIZABLE_KINDS` and no ordered content without
     /// `element_order`.
@@ -1160,6 +1254,7 @@ impl Plan {
                         .as_ref()
                         .and_then(|custom| custom.from.clone().or_else(|| custom.to.clone()))
                         .unwrap_or_else(|| "custom_method".into()),
+                    direction: None,
                     clause: RefusalClause::XmlCustomMethodRow,
                 });
             }
@@ -1206,6 +1301,7 @@ impl Plan {
                         .as_ref()
                         .and_then(|custom| custom.from.clone().or_else(|| custom.to.clone()))
                         .unwrap_or_else(|| "custom_method".into()),
+                    direction: None,
                     clause: RefusalClause::XmlCustomMethodRow,
                 });
             }
@@ -1307,6 +1403,9 @@ impl Serialize for Plan {
         if self.ordered.is_some() {
             count += 1;
         }
+        if !self.hook_only_rows.is_empty() {
+            count += 1;
+        }
         let mut map = serializer.serialize_map(Some(count))?;
         map.serialize_entry("plan_version", &self.plan_version)?;
         map.serialize_entry("format", &self.format)?;
@@ -1328,6 +1427,9 @@ impl Serialize for Plan {
         }
         if let Some(ordered) = &self.ordered {
             map.serialize_entry("ordered", ordered)?;
+        }
+        if !self.hook_only_rows.is_empty() {
+            map.serialize_entry("hook_only_rows", &self.hook_only_rows)?;
         }
         map.end()
     }
@@ -1399,6 +1501,8 @@ struct RawPlan {
     element_order: Option<Vec<String>>,
     #[serde(default)]
     ordered: Option<bool>,
+    #[serde(default)]
+    hook_only_rows: Vec<usize>,
 }
 
 impl<'de> Deserialize<'de> for Plan {
@@ -1433,6 +1537,7 @@ impl<'de> Deserialize<'de> for Plan {
             mixed_content: raw.mixed_content,
             element_order: raw.element_order,
             ordered: raw.ordered,
+            hook_only_rows: raw.hook_only_rows,
         })
     }
 }
@@ -1871,6 +1976,10 @@ pub enum Refusal {
         plan: String,
         attribute: String,
         hook: String,
+        /// The hook's direction for key-value rows (`Some`), absent for XML
+        /// rows where the hook body is always host-refused.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        direction: Option<HostDirection>,
         clause: RefusalClause,
     },
     CustomTypeWithoutBinding {

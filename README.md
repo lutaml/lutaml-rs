@@ -364,6 +364,14 @@ recovers; `capability::require_format`, `capability::plan_format` and
 falling back. The rendered matrices are in `docs/parity/model-formats.adoc`;
 `docs/parity/inventory.yaml` remains the separate reviewed inventory.
 
+The sixteen `ruby-host-only` rows have a versioned host callback bridge in
+`lutaml_rs::host` (issue #228): `HostFeature` atoms, a protocol-versioned
+`HostCall`/`HostReply` JSON wire, the `HostBridge` trait and closure-backed
+`HostBindings`, plus plan-executor dispatch for custom `with:` hooks, value
+transforms and executable defaults with a direction-aware gate. Unbridged
+calls refuse with their named clause. The contract and feature matrix are
+rendered in `docs/parity/host-bridge.adoc`.
+
 ## External model schema lowering
 
 `lutaml_rs::lml::ModelSchema` lowers an external runtime-neutral
