@@ -26,6 +26,9 @@ mod executor;
 #[path = "../../src/graph/mod.rs"]
 mod graph;
 #[allow(dead_code)]
+#[path = "../../src/host.rs"]
+mod host;
+#[allow(dead_code)]
 #[path = "../../src/lanes/mod.rs"]
 mod lanes;
 #[allow(dead_code)]
