@@ -135,7 +135,12 @@ fn generated_yaml_codecs_match_ruby_render_policy_cases() {
     let dir = root.join("target/generated-yaml-render-policy");
     let src = dir.join("src");
     std::fs::create_dir_all(&src).unwrap();
-    for name in ["models.rs", "parg_bindings.rs", "json_codecs.rs", "yaml_codecs.rs"] {
+    for name in [
+        "models.rs",
+        "parg_bindings.rs",
+        "json_codecs.rs",
+        "yaml_codecs.rs",
+    ] {
         if let Some(contents) = artifacts.files.get(name) {
             std::fs::write(src.join(name), contents).unwrap();
         }

@@ -245,14 +245,18 @@ fn generated_toml_codecs_match_ruby_render_policy_cases() {
     let bundle = include_str!("fixtures/render_policy_bundle.json");
     let cases = include_str!("fixtures/render_policy_parity/cases.json");
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let snapshot =
-        lutaml_rs::lml::load(bundle.as_bytes(), lutaml_rs::InputFormat::Json).unwrap();
+    let snapshot = lutaml_rs::lml::load(bundle.as_bytes(), lutaml_rs::InputFormat::Json).unwrap();
     let artifacts =
         lutaml_rs::artifacts::Artifacts::generate_with(&snapshot, &TypeBindings::new()).unwrap();
     let dir = root.join("target/toml-render-policy-consumer");
     let src = dir.join("src");
     std::fs::create_dir_all(&src).unwrap();
-    for name in ["models.rs", "parg_bindings.rs", "json_codecs.rs", "toml_codecs.rs"] {
+    for name in [
+        "models.rs",
+        "parg_bindings.rs",
+        "json_codecs.rs",
+        "toml_codecs.rs",
+    ] {
         if let Some(contents) = artifacts.files.get(name) {
             std::fs::write(src.join(name), contents).unwrap();
         }
@@ -304,7 +308,10 @@ mod tests {{
         .arg(dir.join("Cargo.toml"))
         .args(["--", "--nocapture", "--test-threads=1"])
         .env("CARGO_BUILD_JOBS", "1")
-        .env("CARGO_TARGET_DIR", root.join("target/xml-hooks-consumer-build"))
+        .env(
+            "CARGO_TARGET_DIR",
+            root.join("target/xml-hooks-consumer-build"),
+        )
         .output()
         .unwrap();
     let log = [output.stdout.as_slice(), output.stderr.as_slice()].concat();

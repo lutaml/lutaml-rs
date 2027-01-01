@@ -7,8 +7,7 @@ use super::{
 use crate::host::{HostCall, HostDirection, HostRefusal, HostReply};
 use crate::plan::{
     kv_partition_groups, AbsentAction, ChildMapPath, ChildMapPlan, KvPartitionGroup, KvRow,
-    KvValueMap, Plan, PlanGraph, PlanId, PolymorphicMap, ScalarType,
-    ValueMapAction,
+    KvValueMap, Plan, PlanGraph, PlanId, PolymorphicMap, ScalarType, ValueMapAction,
 };
 use crate::value::{ObjectMap, Value};
 use std::collections::{BTreeMap, BTreeSet};
