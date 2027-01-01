@@ -173,6 +173,11 @@ fn passing_rows_record_verifiable_promotion_evidence() {
             case["id"].as_str().unwrap()
         ));
     }
+    let when_attribute: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/when_attribute_parity/cases.json")).unwrap();
+    for case in when_attribute["cases"].as_array().unwrap() {
+        corpus.insert(format!("when-attribute/{}", case["id"].as_str().unwrap()));
+    }
     for id in [
         "collection-sorting/descending-id",
         "polymorphic-kennel/tagged",

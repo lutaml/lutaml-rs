@@ -522,6 +522,16 @@ pub enum KvRow {
         custom: Option<CustomSerialization>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         value_map: Option<BTreeMap<String, Value>>,
+        /// Discriminator pairs of a `when_attribute` partition row for a
+        /// keyed/child mapping: each occurrence is an entry value of the
+        /// keyed map. Absent on ordinary rows.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[allow(clippy::box_collection)] // null-pointer storage keeps ordinary rows small
+        when_attribute: Option<Box<BTreeMap<String, String>>>,
+        /// Policy for keyed entries that no partition rule claims; absent is
+        /// Ruby's `:drop`.
+        #[serde(default, skip_serializing_if = "UnmatchedPolicy::is_drop")]
+        unmatched: UnmatchedPolicy,
     },
     Unmapped {
         #[serde(alias = "attribute")]
@@ -800,10 +810,12 @@ impl KvRow {
     /// rule or row kinds that do not carry partitions).
     pub fn when_attribute(&self) -> &BTreeMap<String, String> {
         match self {
-            Self::Scalar { when_attribute, .. } | Self::Model { when_attribute, .. } => {
+            Self::Scalar { when_attribute, .. }
+            | Self::Model { when_attribute, .. }
+            | Self::ChildMap { when_attribute, .. } => {
                 when_attribute.as_deref().unwrap_or(&EMPTY_WHEN_ATTRIBUTE)
             }
-            Self::ChildMap { .. } | Self::Unmapped { .. } => &EMPTY_WHEN_ATTRIBUTE,
+            Self::Unmapped { .. } => &EMPTY_WHEN_ATTRIBUTE,
         }
     }
 
@@ -815,8 +827,10 @@ impl KvRow {
     /// The row's `unmatched` policy (Ruby default `:drop`).
     pub fn unmatched(&self) -> UnmatchedPolicy {
         match self {
-            Self::Scalar { unmatched, .. } | Self::Model { unmatched, .. } => *unmatched,
-            Self::ChildMap { .. } | Self::Unmapped { .. } => UnmatchedPolicy::Drop,
+            Self::Scalar { unmatched, .. }
+            | Self::Model { unmatched, .. }
+            | Self::ChildMap { unmatched, .. } => *unmatched,
+            Self::Unmapped { .. } => UnmatchedPolicy::Drop,
         }
     }
 
@@ -907,6 +921,11 @@ pub(crate) struct KvPartitionGroup {
     pub rows: Vec<usize>,
     pub has_plain: bool,
     pub raise: bool,
+    /// Every row in the group maps a keyed child map, so occurrences are
+    /// map entries and emission merges one object rather than an array.
+    pub keyed: bool,
+    /// The keyed group is a root mapping (entries merge at the document root).
+    pub root: bool,
 }
 
 /// Group the scalar/model rows of a key-value plan by their shared wire key.
@@ -919,7 +938,12 @@ pub(crate) fn kv_partition_groups(rows: &[KvRow]) -> (Vec<Option<usize>>, Vec<Kv
     let mut groups: Vec<KvPartitionGroup> = Vec::new();
     let mut group_of: Vec<Option<usize>> = vec![None; rows.len()];
     for row in rows {
-        if !row.is_partition() || !matches!(row, KvRow::Scalar { .. } | KvRow::Model { .. }) {
+        if !row.is_partition()
+            || !matches!(
+                row,
+                KvRow::Scalar { .. } | KvRow::Model { .. } | KvRow::ChildMap { .. }
+            )
+        {
             continue;
         }
         let Some(wire) = row.wire() else { continue };
@@ -929,6 +953,8 @@ pub(crate) fn kv_partition_groups(rows: &[KvRow]) -> (Vec<Option<usize>>, Vec<Kv
                 rows: Vec::new(),
                 has_plain: false,
                 raise: false,
+                keyed: false,
+                root: false,
             });
         }
     }
@@ -936,7 +962,10 @@ pub(crate) fn kv_partition_groups(rows: &[KvRow]) -> (Vec<Option<usize>>, Vec<Kv
         return (group_of, groups);
     }
     for (index, row) in rows.iter().enumerate() {
-        if !matches!(row, KvRow::Scalar { .. } | KvRow::Model { .. }) {
+        if !matches!(
+            row,
+            KvRow::Scalar { .. } | KvRow::Model { .. } | KvRow::ChildMap { .. }
+        ) {
             continue;
         }
         let Some(wire) = row.wire() else { continue };
@@ -952,6 +981,16 @@ pub(crate) fn kv_partition_groups(rows: &[KvRow]) -> (Vec<Option<usize>>, Vec<Kv
         } else {
             groups[gid].has_plain = true;
         }
+    }
+    for group in &mut groups {
+        group.keyed = group
+            .rows
+            .iter()
+            .all(|&index| matches!(rows[index], KvRow::ChildMap { .. }));
+        group.root = group
+            .rows
+            .iter()
+            .any(|&index| matches!(rows[index], KvRow::ChildMap { root: true, .. }));
     }
     (group_of, groups)
 }
@@ -1418,7 +1457,9 @@ impl Plan {
                     clause: RefusalClause::XmlCustomMethodRow,
                 });
             }
-            if !row.kind.is_serializable() {
+            let native_polymorphic =
+                row.kind == XmlRowKind::Polymorphic && row.discriminator.is_some();
+            if !row.kind.is_serializable() && !native_polymorphic {
                 refusals.push(Refusal::XmlRowNotSerializable {
                     plan: self.model.clone(),
                     row_kind: row.kind,
@@ -1488,11 +1529,13 @@ impl Plan {
                     detail: "child_deferred row".into(),
                     clause: RefusalClause::XmlChildDeferredRow,
                 }),
-                XmlRowKind::Polymorphic => refusals.push(Refusal::UnsupportedShape {
-                    plan: self.model.clone(),
-                    detail: "polymorphic row".into(),
-                    clause: RefusalClause::XmlPolymorphicRow,
-                }),
+                XmlRowKind::Polymorphic if row.discriminator.is_none() => {
+                    refusals.push(Refusal::UnsupportedShape {
+                        plan: self.model.clone(),
+                        detail: "polymorphic row".into(),
+                        clause: RefusalClause::XmlPolymorphicRow,
+                    })
+                }
                 XmlRowKind::OrderedDeferred if self.element_order.is_none() => {
                     refusals.push(Refusal::UnsupportedShape {
                         plan: self.model.clone(),

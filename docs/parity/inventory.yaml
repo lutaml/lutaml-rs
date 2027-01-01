@@ -1019,12 +1019,65 @@ features:
 
   - id: "when-attribute"
     area: "mapping"
-    ruby_sources: ["lib/lutaml/xml/mapping.rb", "spec/lutaml/xml/when_attribute_spec.rb", "lib/lutaml/model/lml/exporter/v2_projector.rb", "lib/lutaml/model/lml/document_validator.rb", "lib/lutaml/model/lml/mapping_compiler.rb", "spec/lutaml/model/lml_when_attribute_spec.rb"]
-    status: "partial"
-    open_task: "https://github.com/lutaml/lutaml-rs/issues/217"
-    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/217"
-    scope: "Ruby partitions XML elements and key-value occurrences by sibling attribute values (the grouped DSL form expands at definition time; unmatched policy :drop/:raise). The portable LML v2 spelling is the exported per-rule form: `when_attribute` maps wire names to expected string values on XML element and key-value rules, and `unmatched` is `drop` (default) or `raise`; the Ruby exporter, validator and mapping compiler plus the Rust validator, plan lowering, native plan executor and generated JSON/YAML/TOML/Hash/XML codecs carry it and match checked-in Ruby fixtures for XML and key-value formats including unknown-discriminator diagnostics. Remaining gaps: ordered XML when_attribute interleaving and keyed/child-mapping combinations refuse by name with model.when-attribute; the Ruby `when_attribute_ordered_spec` interleaving and polymorphic-axis composition cases are not yet recorded as differential corpus cases."
-    rust_evidence: ["src/contracts.rs", "src/lml/validate/mapping.rs", "src/plan/mod.rs", "src/plan/xml.rs", "src/portable/plan.rs", "src/executor/hydrate.rs", "src/executor/emit.rs", "src/executor/xml.rs", "src/codecs/mod.rs", "src/codecs/runtime.rs.txt", "src/xml/projection.rs", "src/xml/moxml_binding.rs", "src/capability.rs", "tests/when_attribute_parity.rs", "tests/fixtures/when_attribute_parity/cases.json"]
+    ruby_sources: ["lib/lutaml/xml/mapping.rb", "spec/lutaml/xml/when_attribute_spec.rb", "spec/lutaml/xml/when_attribute_ordered_spec.rb", "spec/lutaml/xml/when_attribute_unmatched_spec.rb", "lib/lutaml/key_value/transform.rb", "lib/lutaml/key_value/transformation.rb", "lib/lutaml/model/lml/exporter/v2_projector.rb", "lib/lutaml/model/lml/document_validator.rb", "lib/lutaml/model/lml/mapping_compiler.rb", "spec/lutaml/model/lml_when_attribute_spec.rb", "spec/lutaml/key_value/when_attribute_spec.rb"]
+    status: "passing"
+    open_task: "https://github.com/lutaml/lutaml-rs/issues/98"
+    tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/98"
+    scope: "Ruby partitions XML elements and key-value occurrences by sibling attribute values (the grouped DSL form expands at definition time; unmatched policy :drop/:raise). The portable LML v2 spelling is the exported per-rule form: `when_attribute` maps wire names to expected string values on XML element and key-value rules, and `unmatched` is `drop` (default) or `raise`; the Ruby exporter, validator and mapping compiler plus the Rust validator, plan lowering, native XML/KV plan executors and generated JSON/YAML/TOML/Hash/XML codecs carry it and match checked-in Ruby fixtures for XML and key-value formats including unknown-discriminator diagnostics. Ordered XML mappings preserve per-instance interleaving through `__lml_content` tokens; key-value `child_mappings`/`root_mappings` rules partition their keyed entry values; polymorphic class dispatch composes on the same XML or key-value rule. Attribute/content placements, custom hook combinations and mixed keyed/item partitions on one wire key refuse by name with model.when-attribute."
+    rust_evidence: ["src/contracts.rs", "src/lml/validate/mapping.rs", "src/plan/mod.rs", "src/plan/xml.rs", "src/portable/plan.rs", "src/executor/hydrate.rs", "src/executor/emit.rs", "src/executor/xml.rs", "src/codecs/mod.rs", "src/codecs/runtime.rs.txt", "src/xml/projection.rs", "src/xml/moxml_binding.rs", "src/capability.rs", "tests/when_attribute_parity.rs", "tests/fixtures/when_attribute_parity/cases.json", "tests/fixtures/when_attribute_parity/generate.rb", "tests/support/parity_when_attribute.rs"]
+    promotion_evidence:
+      verified: "2027-01-01"
+      baselines: {ruby: "e8da9859c01dfe0634dd925493380293795aa9e3", rust: "80d2be65160c79274f6f166a4c799389e4e3ba1c"}
+      corpus_cases:
+        - "when-attribute/xml-partition"
+        - "when-attribute/xml-drop-unknown"
+        - "when-attribute/xml-strict-raise"
+        - "when-attribute/xml-strict-missing"
+        - "when-attribute/xml-complement"
+        - "when-attribute/xml-grouped"
+        - "when-attribute/json-partition"
+        - "when-attribute/json-drop-unknown"
+        - "when-attribute/json-single-object"
+        - "when-attribute/json-strict-raise"
+        - "when-attribute/json-strict-missing"
+        - "when-attribute/json-complement"
+        - "when-attribute/json-grouped"
+        - "when-attribute/yaml-partition"
+        - "when-attribute/yaml-complement"
+        - "when-attribute/yaml-strict-raise"
+        - "when-attribute/toml-partition"
+        - "when-attribute/toml-complement"
+        - "when-attribute/toml-strict-raise"
+        - "when-attribute/hash-partition"
+        - "when-attribute/hash-complement"
+        - "when-attribute/hash-strict-raise"
+        - "when-attribute/xml-ordered-partition"
+        - "when-attribute/xml-ordered-drop-unknown"
+        - "when-attribute/xml-ordered-complement"
+        - "when-attribute/xml-poly-partition"
+        - "when-attribute/json-poly-partition"
+        - "when-attribute/hash-poly-partition"
+        - "when-attribute/json-keyed-child-partition"
+        - "when-attribute/hash-keyed-child-partition"
+        - "when-attribute/json-keyed-child-complement"
+        - "when-attribute/json-keyed-child-strict-raise"
+        - "when-attribute/json-keyed-root-partition"
+        - "when-attribute/json-keyed-root-strict-raise"
+      fixtures: ["tests/fixtures/when_attribute_parity/cases.json", "tests/fixtures/when_attribute_parity/generate.rb", "tests/support/parity_when_attribute.rs"]
+      ruby_fixture: "spec/lutaml/model/lml_when_attribute_spec.rb@43fca10adc7932d2e86bf91e7e62a995211555d4"
+      tests: ["tests/when_attribute_parity.rs", "tests/support/parity_when_attribute.rs", "tests/parity.rs", "tests/parity_integrity.rs", "tests/capability_parity.rs"]
+      test_cases:
+        - "tests/when_attribute_parity.rs::lml_bundle_round_trips_through_parse_validate_plan_and_generate"
+        - "tests/when_attribute_parity.rs::validation_accepts_and_refuses_when_attribute_shapes"
+        - "tests/when_attribute_parity.rs::plan_executor_matches_ruby_when_attribute_fixtures"
+        - "tests/when_attribute_parity.rs::generated_codecs_match_ruby_when_attribute_fixtures"
+        - "tests/parity.rs::replay_corpus (when-attribute/*)"
+        - "tests/parity_integrity.rs::passing_rows_record_verifiable_promotion_evidence"
+      commands:
+        - "cargo test --locked --features xml,toml,yaml --test parity replay_corpus"
+        - "cargo test --locked --features xml,toml,yaml --test when_attribute_parity"
+        - "cargo test --test capability_parity"
+        - "cargo test --test parity_integrity"
 
   - id: "executable-default"
     area: "values"

@@ -697,6 +697,8 @@ fn kv_refusal_clauses_are_named_and_exact() {
         render_empty: RenderNil::Omit,
         custom: None,
         value_map: None,
+        when_attribute: Default::default(),
+        unmatched: Default::default(),
     };
     let graph = kv_graph(vec![child_map(false, Some("p".into()), "Child")], None);
     let refusals = graph.plan("p").unwrap().refusals(&TypeBindings::new());

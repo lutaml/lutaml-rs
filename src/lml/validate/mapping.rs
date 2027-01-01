@@ -293,29 +293,15 @@ fn when_attribute(n: &Node, at: &str, xml: bool) -> ContractResult<()> {
     let has_pairs = pairs
         .and_then(Node::object)
         .is_some_and(|entries| !entries.is_empty());
-    if has_pairs && !xml {
-        if n.get("custom").is_some() {
-            return Err(failure(
-                ErrorReason::UnsupportedMapping,
-                &pointer(at, "when_attribute"),
-                crate::capability::clause_detail(
-                    &crate::capability::MODEL_WHEN_ATTRIBUTE,
-                    "when_attribute cannot be combined with custom with:/delegate hooks in key-value mappings",
-                ),
-            ));
-        }
-        for key in ["child_mappings", "root_mappings"] {
-            if n.get(key).is_some() {
-                return Err(failure(
-                    ErrorReason::UnsupportedMapping,
-                    &pointer(at, "when_attribute"),
-                    crate::capability::clause_detail(
-                        &crate::capability::MODEL_WHEN_ATTRIBUTE,
-                        "when_attribute cannot be combined with keyed/child mappings",
-                    ),
-                ));
-            }
-        }
+    if has_pairs && !xml && n.get("custom").is_some() {
+        return Err(failure(
+            ErrorReason::UnsupportedMapping,
+            &pointer(at, "when_attribute"),
+            crate::capability::clause_detail(
+                &crate::capability::MODEL_WHEN_ATTRIBUTE,
+                "when_attribute cannot be combined with custom with:/delegate hooks in key-value mappings",
+            ),
+        ));
     }
     Ok(())
 }
@@ -512,11 +498,6 @@ pub(super) fn key_mapping(n: &Node, names: &BTreeSet<&str>, at: &str) -> Contrac
             object(value, &pointer(at, key))?;
         }
     }
-    let keyed_descriptor = ["root_mappings", "child_mappings"].iter().any(|key| {
-        n.get(key)
-            .and_then(Node::object)
-            .is_some_and(|entries| !entries.is_empty())
-    });
     if let Some(rules) = n.get("rules") {
         for (i, r) in array(rules, &pointer(at, "rules"))?.iter().enumerate() {
             let loc = format!("{at}/rules/{i}");
@@ -525,22 +506,52 @@ pub(super) fn key_mapping(n: &Node, names: &BTreeSet<&str>, at: &str) -> Contrac
                 e.attribute = r.get("to").and_then(Node::string).map(str::to_owned);
                 e
             })?;
-            if keyed_descriptor
-                && r.get("when_attribute")
+        }
+        any_attribute_rules(rules.array().unwrap_or(&[]), &BTreeSet::new(), at, false)?;
+        let mut groups: std::collections::BTreeMap<String, (bool, bool, bool)> =
+            std::collections::BTreeMap::new();
+        for r in rules.array().unwrap_or(&[]) {
+            let key = r
+                .get("key")
+                .and_then(Node::array)
+                .and_then(|keys| keys.first())
+                .and_then(Node::string)
+                .or_else(|| r.get("to").and_then(Node::string))
+                .unwrap_or("")
+                .to_owned();
+            let keyed = ["child_mappings", "root_mappings"].iter().any(|key| {
+                r.get(key)
                     .and_then(Node::object)
                     .is_some_and(|entries| !entries.is_empty())
-            {
+            });
+            let partitioned = r
+                .get("when_attribute")
+                .and_then(Node::object)
+                .is_some_and(|entries| !entries.is_empty());
+            let entry = groups.entry(key).or_insert((false, false, false));
+            if keyed {
+                entry.0 = true;
+            } else {
+                entry.1 = true;
+            }
+            if partitioned {
+                entry.2 = true;
+            }
+        }
+        for (wire, (keyed, item, partitioned)) in groups {
+            if partitioned && keyed && item {
                 return Err(failure(
                     ErrorReason::UnsupportedMapping,
-                    &pointer(&loc, "when_attribute"),
+                    &pointer(at, "rules"),
                     crate::capability::clause_detail(
                         &crate::capability::MODEL_WHEN_ATTRIBUTE,
-                        "when_attribute cannot be combined with keyed/child mappings",
+                        format!(
+                            "when_attribute cannot mix keyed/child-mapping rules with item rules on wire key {wire}"
+                        ),
                     ),
                 ));
             }
         }
-        any_attribute_rules(rules.array().unwrap_or(&[]), &BTreeSet::new(), at, false)?;
     }
     Ok(())
 }

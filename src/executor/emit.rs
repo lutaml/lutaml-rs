@@ -67,6 +67,13 @@ struct PartitionPending {
     in_flight_rule: Option<usize>,
     built: Vec<Value>,
     present: bool,
+    /// Keyed (`child_mappings`/`root_mappings`) partition: entries merge into
+    /// one object (or the document root) rather than an array.
+    keyed: bool,
+    root: bool,
+    merged: ObjectMap,
+    current_rule: Option<usize>,
+    rule_built: Vec<Value>,
 }
 
 enum EmitStep {
@@ -107,9 +114,13 @@ impl<'p, 'd> EmitFrame<'p, 'd> {
         let rows = self.rows;
         if let Some(partition) = self.partition_pending.as_mut() {
             if let Some(rule) = partition.in_flight_rule.take() {
-                let stamped = stamp_discriminator(value, rows[rule].when_attribute());
-                partition.built.push(stamped);
-                partition.present = true;
+                if partition.keyed {
+                    partition.rule_built.push(value);
+                } else {
+                    let stamped = stamp_discriminator(value, rows[rule].when_attribute());
+                    partition.built.push(stamped);
+                    partition.present = true;
+                }
                 partition.cursor += 1;
                 return Ok(());
             }
@@ -245,36 +256,77 @@ fn advance_emit_frame(
     frame: &mut EmitFrame<'_, '_>,
 ) -> Result<EmitStep, ExecutionError> {
     loop {
+        let plan_id = frame.document.node(frame.node_id).plan_id.clone();
         let completed_partition = if let Some(partition) = frame.partition_pending.as_mut() {
             let rows = frame.rows;
-            while partition.cursor < partition.steps.len() {
-                let step = &partition.steps[partition.cursor];
-                match &step.item {
-                    PartitionItem::Immediate(value) => {
-                        let value = value.clone();
-                        let stamped = stamp_discriminator(value, rows[step.rule].when_attribute());
-                        partition.built.push(stamped);
-                        partition.present = true;
-                        partition.cursor += 1;
+            if partition.keyed {
+                while partition.cursor < partition.steps.len() {
+                    let step_rule = partition.steps[partition.cursor].rule;
+                    if partition.current_rule != Some(step_rule) {
+                        flush_keyed_partition_rule(partition, rows, &plan_id)?;
+                        partition.current_rule = Some(step_rule);
                     }
-                    PartitionItem::Model(node_id) => {
-                        let node_id = *node_id;
-                        partition.in_flight_rule = Some(step.rule);
-                        return Ok(EmitStep::NeedChild { node_id });
+                    match &partition.steps[partition.cursor].item {
+                        PartitionItem::Immediate(value) => {
+                            partition.rule_built.push(value.clone());
+                            partition.cursor += 1;
+                        }
+                        PartitionItem::Model(node_id) => {
+                            let node_id = *node_id;
+                            partition.in_flight_rule = Some(step_rule);
+                            return Ok(EmitStep::NeedChild { node_id });
+                        }
                     }
                 }
+                flush_keyed_partition_rule(partition, rows, &plan_id)?;
+                Some((
+                    partition.wire.clone(),
+                    partition.present,
+                    std::mem::take(&mut partition.built),
+                    Some((partition.root, std::mem::take(&mut partition.merged))),
+                ))
+            } else {
+                while partition.cursor < partition.steps.len() {
+                    let step = &partition.steps[partition.cursor];
+                    match &step.item {
+                        PartitionItem::Immediate(value) => {
+                            let value = value.clone();
+                            let stamped =
+                                stamp_discriminator(value, rows[step.rule].when_attribute());
+                            partition.built.push(stamped);
+                            partition.present = true;
+                            partition.cursor += 1;
+                        }
+                        PartitionItem::Model(node_id) => {
+                            let node_id = *node_id;
+                            partition.in_flight_rule = Some(step.rule);
+                            return Ok(EmitStep::NeedChild { node_id });
+                        }
+                    }
+                }
+                Some((
+                    partition.wire.clone(),
+                    partition.present,
+                    std::mem::take(&mut partition.built),
+                    None,
+                ))
             }
-            Some((
-                partition.wire.clone(),
-                partition.present,
-                std::mem::take(&mut partition.built),
-            ))
         } else {
             None
         };
-        if let Some((wire, present, built)) = completed_partition {
+        if let Some((wire, present, built, keyed)) = completed_partition {
             frame.partition_pending = None;
-            if present {
+            if let Some((root, merged)) = keyed {
+                if present {
+                    if root {
+                        for (key, value) in merged.entries() {
+                            frame.output.insert(key.clone(), value.clone());
+                        }
+                    } else {
+                        frame.output.insert(wire, Value::Object(merged));
+                    }
+                }
+            } else if present {
                 frame.output.insert(wire, Value::Array(built));
             }
             continue;
@@ -322,7 +374,11 @@ fn advance_emit_frame(
             frame.partition_done.insert(gid);
             let plan_id = frame.document.node(frame.node_id).plan_id.clone();
             let group = frame.partition_groups[gid].clone();
-            let (present, steps) = partition_steps(executor, frame, &group, &plan_id)?;
+            let (present, steps) = if group.keyed {
+                keyed_partition_steps(frame, &group, &plan_id)?
+            } else {
+                partition_steps(executor, frame, &group, &plan_id)?
+            };
             frame.partition_pending = Some(PartitionPending {
                 wire: group.wire,
                 steps,
@@ -330,6 +386,11 @@ fn advance_emit_frame(
                 in_flight_rule: None,
                 built: Vec::new(),
                 present,
+                keyed: group.keyed,
+                root: group.root,
+                merged: ObjectMap::new(),
+                current_rule: None,
+                rule_built: Vec::new(),
             });
             continue;
         }
@@ -867,6 +928,92 @@ fn scalar_row_value_with_host(
             }
         }
     }
+}
+
+/// Collect one keyed partition group's child-model emission steps in rule
+/// declaration order. Each rule's child map entries are merged and stamped
+/// when the rule's items complete.
+fn keyed_partition_steps(
+    frame: &EmitFrame<'_, '_>,
+    group: &KvPartitionGroup,
+    plan_id: &str,
+) -> Result<(bool, Vec<PartitionStep>), ExecutionError> {
+    let rows = frame.rows;
+    let node = frame.document.node(frame.node_id);
+    let mut present = false;
+    let mut steps: Vec<PartitionStep> = Vec::new();
+    for &ri in &group.rows {
+        let row = &rows[ri];
+        let KvRow::ChildMap {
+            attribute,
+            render_empty,
+            ..
+        } = row
+        else {
+            return Err(ExecutionError::UnsupportedRow {
+                plan_id: plan_id.to_owned(),
+                detail: "keyed when_attribute partitions must be child-map rows".into(),
+            });
+        };
+        let field = node.field(attribute);
+        let Some(value) = field.and_then(FieldValue::value) else {
+            continue;
+        };
+        let items = build_child_map_items(value, plan_id)?;
+        if items.is_empty() {
+            if apply_render_empty(*render_empty, Value::Object(ObjectMap::new()), true).is_some() {
+                present = true;
+                steps.push(PartitionStep {
+                    rule: ri,
+                    item: PartitionItem::Immediate(Value::Null),
+                });
+            }
+            continue;
+        }
+        present = true;
+        for item in items {
+            match item {
+                EmitItem::Model(node_id) => steps.push(PartitionStep {
+                    rule: ri,
+                    item: PartitionItem::Model(node_id),
+                }),
+                EmitItem::Immediate(value) => steps.push(PartitionStep {
+                    rule: ri,
+                    item: PartitionItem::Immediate(value),
+                }),
+            }
+        }
+    }
+    Ok((present, steps))
+}
+
+/// Finish one keyed partition rule: transform its emitted child values into
+/// the keyed map, stamp each entry's discriminator pairs unless already
+/// present, and merge entries in rule declaration order.
+fn flush_keyed_partition_rule(
+    partition: &mut PartitionPending,
+    rows: &[KvRow],
+    plan_id: &str,
+) -> Result<(), ExecutionError> {
+    let Some(rule) = partition.current_rule else {
+        return Ok(());
+    };
+    let built = std::mem::take(&mut partition.rule_built);
+    let Some(child_map) = rows[rule].child_map_plan() else {
+        return Err(ExecutionError::UnsupportedRow {
+            plan_id: plan_id.to_owned(),
+            detail: "keyed when_attribute partition rule is not a child map".into(),
+        });
+    };
+    let mapped = transform_child_map(&child_map, built, plan_id)?;
+    if let Value::Object(entries) = mapped {
+        let pairs = rows[rule].when_attribute();
+        for (key, item) in entries.entries() {
+            let stamped = stamp_discriminator(item.clone(), pairs);
+            partition.merged.insert(key.clone(), stamped);
+        }
+    }
+    Ok(())
 }
 
 /// Collect one partition group's emitted items in rule declaration order. Each

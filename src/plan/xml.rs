@@ -5,7 +5,7 @@
 //! later XML executor consume one vocabulary.
 
 use super::{PlanId, ScalarType};
-use crate::contracts::{CustomSerialization, UnmatchedPolicy};
+use crate::contracts::{CustomSerialization, Discriminator, UnmatchedPolicy};
 use serde::{Deserialize, Deserializer, Serialize};
 /// The compiled row kind emitted by the XML plan compiler.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -439,6 +439,11 @@ pub struct XmlRow {
         alias = "is_attribute"
     )]
     pub attribute_row: bool,
+    /// Rule-level polymorphic discriminator (`attribute` selected on the
+    /// instance and the wire tag => child plan case map). Only populated on
+    /// `Polymorphic` rows compiled from a rule `discriminator`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discriminator: Option<Discriminator>,
     /// Discriminator pairs of a `when_attribute` partition row (wire sibling
     /// attribute name => expected value). Absent on ordinary rows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -465,6 +470,7 @@ impl Default for XmlRow {
             ns: None,
             collection: false,
             attribute_row: false,
+            discriminator: None,
             when_attribute: None,
             unmatched: UnmatchedPolicy::Drop,
         }

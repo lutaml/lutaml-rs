@@ -1,16 +1,576 @@
 {
   "generator": "when-attribute-parity-v1",
-  "ruby_commit": "3f2278c3d8796d5d47fc566f1577df4d125e1f1a",
+  "ruby_commit": "43fca10adc7932d2e86bf91e7e62a995211555d4",
   "bundle": {
     "lml_bundle": 1,
     "roots": [
+      "WhenAttrParity::AxisComp@default",
+      "WhenAttrParity::AxisGuidance@default",
+      "WhenAttrParity::AxisPurpose@default",
       "WhenAttrParity::Complement@default",
       "WhenAttrParity::Component@default",
+      "WhenAttrParity::Entry@default",
       "WhenAttrParity::Grouped@default",
+      "WhenAttrParity::KeyedChildComplement@default",
+      "WhenAttrParity::KeyedChildHolder@default",
+      "WhenAttrParity::KeyedChildStrict@default",
+      "WhenAttrParity::KeyedRootHolder@default",
+      "WhenAttrParity::KeyedRootStrict@default",
+      "WhenAttrParity::OrderedComplement@default",
+      "WhenAttrParity::OrderedRequirement@default",
+      "WhenAttrParity::PolyHolder@default",
       "WhenAttrParity::Requirement@default",
       "WhenAttrParity::Strict@default"
     ],
     "models": {
+      "WhenAttrParity::AxisComp@default": {
+        "lml": 2,
+        "model": "WhenAttrParity::AxisComp",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "type",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "text",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "xml": {
+            "root": {
+              "element": "component"
+            },
+            "rules": [
+              {
+                "kind": "element",
+                "name": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                },
+                "namespace": {
+                  "mode": "inherit"
+                }
+              },
+              {
+                "kind": "attribute",
+                "name": [
+                  "type"
+                ],
+                "to": "type",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                },
+                "namespace": {
+                  "mode": "inherit"
+                }
+              }
+            ],
+            "namespace": {
+              "mode": "inherit"
+            }
+          },
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "yaml": {
+            "rules": [
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "toml": {
+            "rules": [
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "WhenAttrParity::AxisGuidance@default": {
+        "lml": 2,
+        "model": "WhenAttrParity::AxisGuidance",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "type",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "text",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "extra",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "xml": {
+            "root": {
+              "element": "component"
+            },
+            "rules": [
+              {
+                "kind": "element",
+                "name": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                },
+                "namespace": {
+                  "mode": "inherit"
+                }
+              },
+              {
+                "kind": "element",
+                "name": [
+                  "extra"
+                ],
+                "to": "extra",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                },
+                "namespace": {
+                  "mode": "inherit"
+                }
+              },
+              {
+                "kind": "attribute",
+                "name": [
+                  "type"
+                ],
+                "to": "type",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                },
+                "namespace": {
+                  "mode": "inherit"
+                }
+              }
+            ],
+            "namespace": {
+              "mode": "inherit"
+            }
+          },
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "extra"
+                ],
+                "to": "extra",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "type"
+                ],
+                "to": "type",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "yaml": {
+            "rules": [
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "extra"
+                ],
+                "to": "extra",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "type"
+                ],
+                "to": "type",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "toml": {
+            "rules": [
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "extra"
+                ],
+                "to": "extra",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "type"
+                ],
+                "to": "type",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "WhenAttrParity::AxisPurpose@default": {
+        "lml": 2,
+        "model": "WhenAttrParity::AxisPurpose",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "type",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "text",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "note",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "xml": {
+            "root": {
+              "element": "component"
+            },
+            "rules": [
+              {
+                "kind": "element",
+                "name": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                },
+                "namespace": {
+                  "mode": "inherit"
+                }
+              },
+              {
+                "kind": "element",
+                "name": [
+                  "note"
+                ],
+                "to": "note",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                },
+                "namespace": {
+                  "mode": "inherit"
+                }
+              },
+              {
+                "kind": "attribute",
+                "name": [
+                  "type"
+                ],
+                "to": "type",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                },
+                "namespace": {
+                  "mode": "inherit"
+                }
+              }
+            ],
+            "namespace": {
+              "mode": "inherit"
+            }
+          },
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "note"
+                ],
+                "to": "note",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "type"
+                ],
+                "to": "type",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "yaml": {
+            "rules": [
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "note"
+                ],
+                "to": "note",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "type"
+                ],
+                "to": "type",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "toml": {
+            "rules": [
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "note"
+                ],
+                "to": "note",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "type"
+                ],
+                "to": "type",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
       "WhenAttrParity::Complement@default": {
         "lml": 2,
         "model": "WhenAttrParity::Complement",
@@ -274,6 +834,119 @@
           }
         }
       },
+      "WhenAttrParity::Entry@default": {
+        "lml": 2,
+        "model": "WhenAttrParity::Entry",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "text",
+            "type": {
+              "kind": "builtin",
+              "name": "string"
+            },
+            "required": false,
+            "collection": false,
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "id"
+                ],
+                "to": "id",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "yaml": {
+            "rules": [
+              {
+                "key": [
+                  "id"
+                ],
+                "to": "id",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "toml": {
+            "rules": [
+              {
+                "key": [
+                  "id"
+                ],
+                "to": "id",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "text"
+                ],
+                "to": "text",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
       "WhenAttrParity::Grouped@default": {
         "lml": 2,
         "model": "WhenAttrParity::Grouped",
@@ -455,6 +1128,1149 @@
                   "type": "purpose"
                 },
                 "unmatched": "raise",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "WhenAttrParity::KeyedChildComplement@default": {
+        "lml": 2,
+        "model": "WhenAttrParity::KeyedChildComplement",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "special",
+            "type": {
+              "kind": "model",
+              "id": "WhenAttrParity::Entry@default"
+            },
+            "required": false,
+            "collection": {
+              "min": 0,
+              "max": null
+            },
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "plain",
+            "type": {
+              "kind": "model",
+              "id": "WhenAttrParity::Entry@default"
+            },
+            "required": false,
+            "collection": {
+              "min": 0,
+              "max": null
+            },
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "special",
+                "child_mappings": {
+                  "id": "key",
+                  "text": "text"
+                },
+                "when_attribute": {
+                  "type": "special"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "plain",
+                "child_mappings": {
+                  "id": "key",
+                  "text": "text"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "WhenAttrParity::KeyedChildHolder@default": {
+        "lml": 2,
+        "model": "WhenAttrParity::KeyedChildHolder",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "guidance",
+            "type": {
+              "kind": "model",
+              "id": "WhenAttrParity::Entry@default"
+            },
+            "required": false,
+            "collection": {
+              "min": 0,
+              "max": null
+            },
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "purpose",
+            "type": {
+              "kind": "model",
+              "id": "WhenAttrParity::Entry@default"
+            },
+            "required": false,
+            "collection": {
+              "min": 0,
+              "max": null
+            },
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "guidance",
+                "child_mappings": {
+                  "id": "key",
+                  "text": "text"
+                },
+                "when_attribute": {
+                  "type": "guidance"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "purpose",
+                "child_mappings": {
+                  "id": "key",
+                  "text": "text"
+                },
+                "when_attribute": {
+                  "type": "purpose"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "yaml": {
+            "rules": [
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "guidance",
+                "child_mappings": {
+                  "id": "key",
+                  "text": "text"
+                },
+                "when_attribute": {
+                  "type": "guidance"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "purpose",
+                "child_mappings": {
+                  "id": "key",
+                  "text": "text"
+                },
+                "when_attribute": {
+                  "type": "purpose"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "toml": {
+            "rules": [
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "guidance",
+                "child_mappings": {
+                  "id": "key",
+                  "text": "text"
+                },
+                "when_attribute": {
+                  "type": "guidance"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "purpose",
+                "child_mappings": {
+                  "id": "key",
+                  "text": "text"
+                },
+                "when_attribute": {
+                  "type": "purpose"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "WhenAttrParity::KeyedChildStrict@default": {
+        "lml": 2,
+        "model": "WhenAttrParity::KeyedChildStrict",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "guidance",
+            "type": {
+              "kind": "model",
+              "id": "WhenAttrParity::Entry@default"
+            },
+            "required": false,
+            "collection": {
+              "min": 0,
+              "max": null
+            },
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "guidance",
+                "child_mappings": {
+                  "id": "key",
+                  "text": "text"
+                },
+                "when_attribute": {
+                  "type": "guidance"
+                },
+                "unmatched": "raise",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "WhenAttrParity::KeyedRootHolder@default": {
+        "lml": 2,
+        "model": "WhenAttrParity::KeyedRootHolder",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "entries",
+            "type": {
+              "kind": "model",
+              "id": "WhenAttrParity::Entry@default"
+            },
+            "required": false,
+            "collection": {
+              "min": 0,
+              "max": null
+            },
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "root_mapping"
+                ],
+                "to": "entries",
+                "root_mappings": {
+                  "id": "key",
+                  "text": "text"
+                },
+                "when_attribute": {
+                  "type": "guidance"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "yaml": {
+            "rules": [
+              {
+                "key": [
+                  "root_mapping"
+                ],
+                "to": "entries",
+                "root_mappings": {
+                  "id": "key",
+                  "text": "text"
+                },
+                "when_attribute": {
+                  "type": "guidance"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "toml": {
+            "rules": [
+              {
+                "key": [
+                  "root_mapping"
+                ],
+                "to": "entries",
+                "root_mappings": {
+                  "id": "key",
+                  "text": "text"
+                },
+                "when_attribute": {
+                  "type": "guidance"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "WhenAttrParity::KeyedRootStrict@default": {
+        "lml": 2,
+        "model": "WhenAttrParity::KeyedRootStrict",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "entries",
+            "type": {
+              "kind": "model",
+              "id": "WhenAttrParity::Entry@default"
+            },
+            "required": false,
+            "collection": {
+              "min": 0,
+              "max": null
+            },
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "root_mapping"
+                ],
+                "to": "entries",
+                "root_mappings": {
+                  "id": "key",
+                  "text": "text"
+                },
+                "when_attribute": {
+                  "type": "guidance"
+                },
+                "unmatched": "raise",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "yaml": {
+            "rules": [
+              {
+                "key": [
+                  "root_mapping"
+                ],
+                "to": "entries",
+                "root_mappings": {
+                  "id": "key",
+                  "text": "text"
+                },
+                "when_attribute": {
+                  "type": "guidance"
+                },
+                "unmatched": "raise",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "toml": {
+            "rules": [
+              {
+                "key": [
+                  "root_mapping"
+                ],
+                "to": "entries",
+                "root_mappings": {
+                  "id": "key",
+                  "text": "text"
+                },
+                "when_attribute": {
+                  "type": "guidance"
+                },
+                "unmatched": "raise",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        }
+      },
+      "WhenAttrParity::OrderedComplement@default": {
+        "lml": 2,
+        "model": "WhenAttrParity::OrderedComplement",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "special",
+            "type": {
+              "kind": "model",
+              "id": "WhenAttrParity::Component@default"
+            },
+            "required": false,
+            "collection": {
+              "min": 0,
+              "max": null
+            },
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "plain",
+            "type": {
+              "kind": "model",
+              "id": "WhenAttrParity::Component@default"
+            },
+            "required": false,
+            "collection": {
+              "min": 0,
+              "max": null
+            },
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "xml": {
+            "root": {
+              "element": "holder"
+            },
+            "ordered": true,
+            "rules": [
+              {
+                "kind": "element",
+                "name": [
+                  "item"
+                ],
+                "to": "special",
+                "when_attribute": {
+                  "kind": "special"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                },
+                "namespace": {
+                  "mode": "inherit"
+                }
+              },
+              {
+                "kind": "element",
+                "name": [
+                  "item"
+                ],
+                "to": "plain",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                },
+                "namespace": {
+                  "mode": "inherit"
+                }
+              }
+            ],
+            "namespace": {
+              "mode": "inherit"
+            }
+          },
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "item"
+                ],
+                "to": "special",
+                "when_attribute": {
+                  "kind": "special"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "item"
+                ],
+                "to": "plain",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "yaml": {
+            "rules": [
+              {
+                "key": [
+                  "item"
+                ],
+                "to": "special",
+                "when_attribute": {
+                  "kind": "special"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "item"
+                ],
+                "to": "plain",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "toml": {
+            "rules": [
+              {
+                "key": [
+                  "item"
+                ],
+                "to": "special",
+                "when_attribute": {
+                  "kind": "special"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "item"
+                ],
+                "to": "plain",
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        },
+        "ordered_content": {
+          "member": "__lml_content",
+          "version": 1
+        }
+      },
+      "WhenAttrParity::OrderedRequirement@default": {
+        "lml": 2,
+        "model": "WhenAttrParity::OrderedRequirement",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "guidance",
+            "type": {
+              "kind": "model",
+              "id": "WhenAttrParity::Component@default"
+            },
+            "required": false,
+            "collection": {
+              "min": 0,
+              "max": null
+            },
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "purpose",
+            "type": {
+              "kind": "model",
+              "id": "WhenAttrParity::Component@default"
+            },
+            "required": false,
+            "collection": {
+              "min": 0,
+              "max": null
+            },
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "test_method",
+            "type": {
+              "kind": "model",
+              "id": "WhenAttrParity::Component@default"
+            },
+            "required": false,
+            "collection": {
+              "min": 0,
+              "max": null
+            },
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "xml": {
+            "root": {
+              "element": "requirement"
+            },
+            "ordered": true,
+            "rules": [
+              {
+                "kind": "element",
+                "name": [
+                  "component"
+                ],
+                "to": "guidance",
+                "when_attribute": {
+                  "type": "guidance"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                },
+                "namespace": {
+                  "mode": "inherit"
+                }
+              },
+              {
+                "kind": "element",
+                "name": [
+                  "component"
+                ],
+                "to": "purpose",
+                "when_attribute": {
+                  "type": "purpose"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                },
+                "namespace": {
+                  "mode": "inherit"
+                }
+              },
+              {
+                "kind": "element",
+                "name": [
+                  "component"
+                ],
+                "to": "test_method",
+                "when_attribute": {
+                  "type": "test-method"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                },
+                "namespace": {
+                  "mode": "inherit"
+                }
+              }
+            ],
+            "namespace": {
+              "mode": "inherit"
+            }
+          },
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "guidance",
+                "when_attribute": {
+                  "type": "guidance"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "purpose",
+                "when_attribute": {
+                  "type": "purpose"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "test_method",
+                "when_attribute": {
+                  "type": "test-method"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "yaml": {
+            "rules": [
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "guidance",
+                "when_attribute": {
+                  "type": "guidance"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "purpose",
+                "when_attribute": {
+                  "type": "purpose"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "test_method",
+                "when_attribute": {
+                  "type": "test-method"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "toml": {
+            "rules": [
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "guidance",
+                "when_attribute": {
+                  "type": "guidance"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "purpose",
+                "when_attribute": {
+                  "type": "purpose"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "test_method",
+                "when_attribute": {
+                  "type": "test-method"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          }
+        },
+        "ordered_content": {
+          "member": "__lml_content",
+          "version": 1
+        }
+      },
+      "WhenAttrParity::PolyHolder@default": {
+        "lml": 2,
+        "model": "WhenAttrParity::PolyHolder",
+        "register": "default",
+        "attributes": [
+          {
+            "name": "guidance",
+            "type": {
+              "kind": "model",
+              "id": "WhenAttrParity::AxisComp@default"
+            },
+            "required": false,
+            "collection": {
+              "min": 0,
+              "max": null
+            },
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          },
+          {
+            "name": "purpose",
+            "type": {
+              "kind": "model",
+              "id": "WhenAttrParity::AxisComp@default"
+            },
+            "required": false,
+            "collection": {
+              "min": 0,
+              "max": null
+            },
+            "default": {
+              "present": false
+            },
+            "initialize_empty": false
+          }
+        ],
+        "mappings": {
+          "xml": {
+            "root": {
+              "element": "req"
+            },
+            "rules": [
+              {
+                "kind": "element",
+                "name": [
+                  "component"
+                ],
+                "to": "guidance",
+                "discriminator": {
+                  "attribute": "type",
+                  "cases": {
+                    "guidance": "WhenAttrParity::AxisGuidance@default"
+                  }
+                },
+                "when_attribute": {
+                  "type": "guidance"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                },
+                "namespace": {
+                  "mode": "inherit"
+                }
+              },
+              {
+                "kind": "element",
+                "name": [
+                  "component"
+                ],
+                "to": "purpose",
+                "discriminator": {
+                  "attribute": "type",
+                  "cases": {
+                    "purpose": "WhenAttrParity::AxisPurpose@default"
+                  }
+                },
+                "when_attribute": {
+                  "type": "purpose"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                },
+                "namespace": {
+                  "mode": "inherit"
+                }
+              }
+            ],
+            "namespace": {
+              "mode": "inherit"
+            }
+          },
+          "json": {
+            "rules": [
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "guidance",
+                "discriminator": {
+                  "attribute": "type",
+                  "cases": {
+                    "guidance": "WhenAttrParity::AxisGuidance@default"
+                  }
+                },
+                "when_attribute": {
+                  "type": "guidance"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "purpose",
+                "discriminator": {
+                  "attribute": "type",
+                  "cases": {
+                    "purpose": "WhenAttrParity::AxisPurpose@default"
+                  }
+                },
+                "when_attribute": {
+                  "type": "purpose"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "yaml": {
+            "rules": [
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "guidance",
+                "discriminator": {
+                  "attribute": "type",
+                  "cases": {
+                    "guidance": "WhenAttrParity::AxisGuidance@default"
+                  }
+                },
+                "when_attribute": {
+                  "type": "guidance"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "purpose",
+                "discriminator": {
+                  "attribute": "type",
+                  "cases": {
+                    "purpose": "WhenAttrParity::AxisPurpose@default"
+                  }
+                },
+                "when_attribute": {
+                  "type": "purpose"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              }
+            ]
+          },
+          "toml": {
+            "rules": [
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "guidance",
+                "discriminator": {
+                  "attribute": "type",
+                  "cases": {
+                    "guidance": "WhenAttrParity::AxisGuidance@default"
+                  }
+                },
+                "when_attribute": {
+                  "type": "guidance"
+                },
+                "render": {
+                  "nil": "omit",
+                  "empty": "omit",
+                  "default": false
+                }
+              },
+              {
+                "key": [
+                  "component"
+                ],
+                "to": "purpose",
+                "discriminator": {
+                  "attribute": "type",
+                  "cases": {
+                    "purpose": "WhenAttrParity::AxisPurpose@default"
+                  }
+                },
+                "when_attribute": {
+                  "type": "purpose"
+                },
                 "render": {
                   "nil": "omit",
                   "empty": "omit",
@@ -1459,6 +3275,314 @@
           "Lutaml::Model::UnknownDiscriminatorError"
         ],
         "message": "Item at <component> (type=\"unknown\") is claimed by no rule: it matches no when_attribute discriminator and no plain rule shares the key. Cover the value, add a plain rule, or opt out with unmatched: :drop"
+      }
+    },
+    {
+      "id": "xml-ordered-partition",
+      "model_id": "WhenAttrParity::OrderedRequirement@default",
+      "format": "xml",
+      "input": "<requirement><component type=\"guidance\"><text>g1</text></component><component type=\"purpose\"><text>p1</text></component><component type=\"guidance\"><text>g2</text></component><component type=\"test-method\"><text>t1</text></component></requirement>",
+      "comparison": "xml_tree",
+      "expected_data": {
+        "guidance": [
+          {
+            "text": "g1"
+          },
+          {
+            "text": "g2"
+          }
+        ],
+        "purpose": [
+          {
+            "text": "p1"
+          }
+        ],
+        "test_method": [
+          {
+            "text": "t1"
+          }
+        ]
+      },
+      "expected_output": "<requirement>\n  <component type=\"guidance\">\n    <text>g1</text>\n  </component>\n  <component type=\"purpose\">\n    <text>p1</text>\n  </component>\n  <component type=\"guidance\">\n    <text>g2</text>\n  </component>\n  <component type=\"test-method\">\n    <text>t1</text>\n  </component>\n</requirement>",
+      "expected_error": null
+    },
+    {
+      "id": "xml-ordered-drop-unknown",
+      "model_id": "WhenAttrParity::OrderedRequirement@default",
+      "format": "xml",
+      "input": "<requirement><component type=\"guidance\"><text>g1</text></component><component type=\"unknown\"><text>x</text></component><component type=\"purpose\"><text>p1</text></component></requirement>",
+      "comparison": "xml_tree",
+      "expected_data": {
+        "guidance": [
+          {
+            "text": "g1"
+          }
+        ],
+        "purpose": [
+          {
+            "text": "p1"
+          }
+        ],
+        "test_method": []
+      },
+      "expected_output": "<requirement>\n  <component type=\"guidance\">\n    <text>g1</text>\n  </component>\n  <component type=\"purpose\">\n    <text>p1</text>\n  </component>\n</requirement>",
+      "expected_error": null
+    },
+    {
+      "id": "xml-ordered-complement",
+      "model_id": "WhenAttrParity::OrderedComplement@default",
+      "format": "xml",
+      "input": "<holder><item><text>a</text></item><item kind=\"special\"><text>b</text></item><item><text>x</text></item></holder>",
+      "comparison": "xml_tree",
+      "expected_data": {
+        "special": [
+          {
+            "text": "b"
+          }
+        ],
+        "plain": [
+          {
+            "text": "a"
+          },
+          {
+            "text": "x"
+          }
+        ]
+      },
+      "expected_output": "<holder>\n  <item>\n    <text>a</text>\n  </item>\n  <item kind=\"special\">\n    <text>b</text>\n  </item>\n  <item>\n    <text>x</text>\n  </item>\n</holder>",
+      "expected_error": null
+    },
+    {
+      "id": "xml-poly-partition",
+      "model_id": "WhenAttrParity::PolyHolder@default",
+      "format": "xml",
+      "input": "<req><component type=\"guidance\"><text>g1</text><extra>e1</extra></component><component type=\"purpose\"><text>p1</text><note>n1</note></component><component type=\"guidance\"><text>g2</text><extra>e2</extra></component></req>",
+      "comparison": "xml_tree",
+      "expected_data": {
+        "guidance": [
+          {
+            "type": "guidance",
+            "text": "g1",
+            "extra": "e1"
+          },
+          {
+            "type": "guidance",
+            "text": "g2",
+            "extra": "e2"
+          }
+        ],
+        "purpose": [
+          {
+            "type": "purpose",
+            "text": "p1",
+            "note": "n1"
+          }
+        ]
+      },
+      "expected_output": "<req>\n  <component type=\"guidance\">\n    <text>g1</text>\n    <extra>e1</extra>\n  </component>\n  <component type=\"guidance\">\n    <text>g2</text>\n    <extra>e2</extra>\n  </component>\n  <component type=\"purpose\">\n    <text>p1</text>\n    <note>n1</note>\n  </component>\n</req>",
+      "expected_error": null
+    },
+    {
+      "id": "json-poly-partition",
+      "model_id": "WhenAttrParity::PolyHolder@default",
+      "format": "json",
+      "input": "{\"component\":[{\"type\":\"guidance\",\"text\":\"g1\",\"extra\":\"e1\"},{\"type\":\"purpose\",\"text\":\"p1\",\"note\":\"n1\"},{\"type\":\"guidance\",\"text\":\"g2\",\"extra\":\"e2\"}]}",
+      "comparison": "bytes",
+      "expected_data": {
+        "guidance": [
+          {
+            "type": "guidance",
+            "text": "g1",
+            "extra": "e1"
+          },
+          {
+            "type": "guidance",
+            "text": "g2",
+            "extra": "e2"
+          }
+        ],
+        "purpose": [
+          {
+            "type": "purpose",
+            "text": "p1",
+            "note": "n1"
+          }
+        ]
+      },
+      "expected_output": "{\"component\":[{\"text\":\"g1\",\"extra\":\"e1\",\"type\":\"guidance\"},{\"text\":\"g2\",\"extra\":\"e2\",\"type\":\"guidance\"},{\"text\":\"p1\",\"note\":\"n1\",\"type\":\"purpose\"}]}",
+      "expected_error": null
+    },
+    {
+      "id": "hash-poly-partition",
+      "model_id": "WhenAttrParity::PolyHolder@default",
+      "format": "hash",
+      "input": "{\"component\":[{\"type\":\"guidance\",\"text\":\"g1\",\"extra\":\"e1\"},{\"type\":\"purpose\",\"text\":\"p1\",\"note\":\"n1\"}]}",
+      "comparison": "data",
+      "expected_data": {
+        "guidance": [
+          {
+            "type": "guidance",
+            "text": "g1",
+            "extra": "e1"
+          }
+        ],
+        "purpose": [
+          {
+            "type": "purpose",
+            "text": "p1",
+            "note": "n1"
+          }
+        ]
+      },
+      "expected_output": {
+        "component": [
+          {
+            "text": "g1",
+            "extra": "e1",
+            "type": "guidance"
+          },
+          {
+            "text": "p1",
+            "note": "n1",
+            "type": "purpose"
+          }
+        ]
+      },
+      "expected_error": null
+    },
+    {
+      "id": "json-keyed-child-partition",
+      "model_id": "WhenAttrParity::KeyedChildHolder@default",
+      "format": "json",
+      "input": "{\"component\":{\"g1\":{\"type\":\"guidance\",\"text\":\"G1\"},\"p1\":{\"type\":\"purpose\",\"text\":\"P1\"},\"u1\":{\"type\":\"other\",\"text\":\"U1\"}}}",
+      "comparison": "bytes",
+      "expected_data": {
+        "guidance": [
+          {
+            "id": "g1",
+            "text": "G1"
+          }
+        ],
+        "purpose": [
+          {
+            "id": "p1",
+            "text": "P1"
+          }
+        ]
+      },
+      "expected_output": "{\"component\":{\"g1\":{\"text\":\"G1\",\"type\":\"guidance\"},\"p1\":{\"text\":\"P1\",\"type\":\"purpose\"}}}",
+      "expected_error": null
+    },
+    {
+      "id": "hash-keyed-child-partition",
+      "model_id": "WhenAttrParity::KeyedChildHolder@default",
+      "format": "hash",
+      "input": "{\"component\":{\"g1\":{\"type\":\"guidance\",\"text\":\"G1\"},\"p1\":{\"type\":\"purpose\",\"text\":\"P1\"}}}",
+      "comparison": "data",
+      "expected_data": {
+        "guidance": [
+          {
+            "id": "g1",
+            "text": "G1"
+          }
+        ],
+        "purpose": [
+          {
+            "id": "p1",
+            "text": "P1"
+          }
+        ]
+      },
+      "expected_output": {
+        "component": {
+          "g1": {
+            "text": "G1",
+            "type": "guidance"
+          },
+          "p1": {
+            "text": "P1",
+            "type": "purpose"
+          }
+        }
+      },
+      "expected_error": null
+    },
+    {
+      "id": "json-keyed-child-complement",
+      "model_id": "WhenAttrParity::KeyedChildComplement@default",
+      "format": "json",
+      "input": "{\"component\":{\"s1\":{\"type\":\"special\",\"text\":\"S1\"},\"u1\":{\"type\":\"other\",\"text\":\"U1\"}}}",
+      "comparison": "bytes",
+      "expected_data": {
+        "special": [
+          {
+            "id": "s1",
+            "text": "S1"
+          }
+        ],
+        "plain": [
+          {
+            "id": "u1",
+            "text": "U1"
+          }
+        ]
+      },
+      "expected_output": "{\"component\":{\"s1\":{\"text\":\"S1\",\"type\":\"special\"},\"u1\":{\"text\":\"U1\"}}}",
+      "expected_error": null
+    },
+    {
+      "id": "json-keyed-child-strict-raise",
+      "model_id": "WhenAttrParity::KeyedChildStrict@default",
+      "format": "json",
+      "input": "{\"component\":{\"g1\":{\"type\":\"guidance\",\"text\":\"G1\"},\"p1\":{\"type\":\"purpose\",\"text\":\"P1\"}}}",
+      "comparison": "bytes",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "unknown_discriminator",
+        "model_id": "WhenAttrParity::KeyedChildStrict@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::UnknownDiscriminatorError"
+        ],
+        "message": "Item at <component> (type=\"purpose\") is claimed by no rule: it matches no when_attribute discriminator and no plain rule shares the key. Cover the value, add a plain rule, or opt out with unmatched: :drop"
+      }
+    },
+    {
+      "id": "json-keyed-root-partition",
+      "model_id": "WhenAttrParity::KeyedRootHolder@default",
+      "format": "json",
+      "input": "{\"g1\":{\"type\":\"guidance\",\"text\":\"G1\"}}",
+      "comparison": "bytes",
+      "expected_data": {
+        "entries": [
+          {
+            "id": "g1",
+            "text": "G1"
+          }
+        ]
+      },
+      "expected_output": "{\"g1\":{\"text\":\"G1\",\"type\":\"guidance\"}}",
+      "expected_error": null
+    },
+    {
+      "id": "json-keyed-root-strict-raise",
+      "model_id": "WhenAttrParity::KeyedRootStrict@default",
+      "format": "json",
+      "input": "{\"g1\":{\"type\":\"guidance\",\"text\":\"G1\"},\"p1\":{\"type\":\"purpose\",\"text\":\"P1\"}}",
+      "comparison": "bytes",
+      "expected_data": null,
+      "expected_output": null,
+      "expected_error": {
+        "reason": "unknown_discriminator",
+        "model_id": "WhenAttrParity::KeyedRootStrict@default",
+        "format": "json",
+        "location": "/input",
+        "ruby_errors": [
+          "Lutaml::Model::UnknownDiscriminatorError"
+        ],
+        "message": "Item at <root_mapping> (type=\"purpose\") is claimed by no rule: it matches no when_attribute discriminator and no plain rule shares the key. Cover the value, add a plain rule, or opt out with unmatched: :drop"
       }
     }
   ]

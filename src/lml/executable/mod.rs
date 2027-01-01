@@ -2552,6 +2552,8 @@ fn compile_kv_graph(
                     root: false,
                     custom: None,
                     value_map: None,
+                    when_attribute: Default::default(),
+                    unmatched: Default::default(),
                 });
                 continue;
             }

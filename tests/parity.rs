@@ -15,6 +15,9 @@ mod parity_rdf;
 #[path = "support/parity_validation.rs"]
 mod parity_validation;
 #[cfg(feature = "xml")]
+#[path = "support/parity_when_attribute.rs"]
+mod parity_when_attribute;
+#[cfg(feature = "xml")]
 #[allow(dead_code)]
 mod support;
 
@@ -560,6 +563,14 @@ fn replay_model(
                 capture +=
                     &format!("if data.get({key:?}).is_none() {{ data[{key:?}] = Value::Null; }}\n");
             }
+            if package.name == "when-attribute" && attr["collection"] != false {
+                capture += &format!(
+                    "if data.get({key:?}).is_none_or(Value::is_null) {{ data[{key:?}] = json!([]); }}\n"
+                );
+            }
+        }
+        if package.name == "when-attribute" {
+            capture.push_str("data.as_object_mut().unwrap().remove(\"__lml_content\");\n");
         }
         let reread = if format == "json" && cases.iter().any(|case| case["reread"] == true) {
             format!("assert_eq!(json_codecs::read_{name}_json_ruby(&output).unwrap(), m);")
@@ -768,6 +779,7 @@ fn replay_corpus() {
     packages.extend(parity_builtins::packages(&feature_inventory()));
     packages.extend(parity_collections::packages(&feature_inventory()));
     packages.extend(parity_validation::packages(&feature_inventory()));
+    packages.push(parity_when_attribute::package(&feature_inventory()));
     let mut results = Vec::new();
     let mut refusals = Vec::new();
     let mut serial = 0;
@@ -880,7 +892,13 @@ fn replay_corpus() {
     for row in report["cases"].as_array().unwrap().iter().filter(|row| {
         matches!(
             row["package"].as_str(),
-            Some("model-choices" | "polymorphic-kennel" | "collection-sorting" | "builtin-scalars")
+            Some(
+                "model-choices"
+                    | "polymorphic-kennel"
+                    | "collection-sorting"
+                    | "builtin-scalars"
+                    | "when-attribute",
+            )
         ) || row["id"]
             .as_str()
             .unwrap()

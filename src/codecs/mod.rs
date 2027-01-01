@@ -61,85 +61,39 @@ enum Path {
     Value,
     Members(Vec<String>),
 }
+struct KeyedMember<'a> {
+    rule: &'a KeyRule,
+    attribute: &'a Attribute,
+    child: &'a ModelDocument,
+    paths: BTreeMap<String, Path>,
+}
 struct Keyed<'a> {
     attribute: &'a Attribute,
     child: &'a ModelDocument,
     root: bool,
     paths: BTreeMap<String, Path>,
+    /// Present when the keyed rules form a `when_attribute` partition
+    /// (including a single keyed rule that declares when_attribute).
+    members: Option<Vec<KeyedMember<'a>>>,
 }
-fn keyed<'a>(
-    model: &'a ModelDocument,
-    bundle: &'a Bundle,
+impl<'a> Keyed<'a> {
+    fn members(&self) -> Option<&[KeyedMember<'a>]> {
+        self.members.as_deref()
+    }
+
+    fn member_for(&self, attribute: &str) -> Option<&KeyedMember<'a>> {
+        self.members
+            .as_ref()?
+            .iter()
+            .find(|member| member.attribute.name == attribute)
+    }
+}
+fn keyed_path_map(
     id: &str,
-) -> ContractResult<Option<Keyed<'a>>> {
-    let Some(mapping) = &model.mappings.json else {
-        return Ok(None);
-    };
-    let declarations: Vec<_> = mapping
-        .rules
-        .iter()
-        .filter(|r| r.root_mappings.is_some() || r.child_mappings.is_some())
-        .collect();
-    if declarations.len() > 1 {
-        return Err(fail(
-            id,
-            "",
-            "multiple keyed rule descriptors are not implemented",
-        ));
-    }
-    let rule = declarations.first().copied();
-    if rule.is_some() && (mapping.root_mappings.is_some() || mapping.child_mappings.is_some()) {
-        return Err(fail(
-            id,
-            "",
-            "conflicting rule and format keyed descriptors",
-        ));
-    }
-    let (roots, children) = rule
-        .map(|r| (&r.root_mappings, &r.child_mappings))
-        .unwrap_or((&mapping.root_mappings, &mapping.child_mappings));
-    let (root, descriptor) = match (roots, children) {
-        (None, None) => return Ok(None),
-        (Some(d), None) => (true, d),
-        (None, Some(d)) => (false, d),
-        _ => return Err(fail(id, "", "root and child descriptors cannot both apply")),
-    };
-    let candidates: Vec<_> = model
-        .attributes
-        .iter()
-        .filter(|a| {
-            matches!(a.collection, Collection::Bounded { .. })
-                && target(a).is_some()
-                && mapping.rules.iter().any(|r| r.to == a.name)
-                && rule.is_none_or(|r| r.to == a.name)
-        })
-        .collect();
-    if candidates.len() != 1 || (root && mapping.rules.len() != 1) {
-        return Err(fail(
-            id,
-            "",
-            "keyed descriptor needs one unambiguous mapped model collection",
-        ));
-    }
-    if root && model.ordered_content.is_some() {
-        return Err(fail(
-            id,
-            "__lml_content",
-            "root keyed mapping cannot envelope ordered-content metadata",
-        ));
-    }
-    let a = candidates[0];
-    if a.discriminator.is_some() || !a.scalar_members().is_empty() {
-        return Err(fail(
-            id,
-            &a.name,
-            "keyed discriminator or scalar-member collections need explicit bindings",
-        ));
-    }
-    let child = bundle
-        .models
-        .get(target(a).unwrap())
-        .ok_or_else(|| fail(id, &a.name, "unknown collection model"))?;
+    attribute: &Attribute,
+    descriptor: &BTreeMap<String, NeutralValue>,
+    child: &ModelDocument,
+) -> ContractResult<BTreeMap<String, Path>> {
     let mut paths = BTreeMap::new();
     for (member, spec) in descriptor {
         if !child.attributes.iter().any(|a| &a.name == member) {
@@ -174,7 +128,7 @@ fn keyed<'a>(
     if paths.values().filter(|p| matches!(p, Path::Key)).count() != 1 {
         return Err(fail(
             id,
-            &a.name,
+            &attribute.name,
             "keyed collection requires exactly one key member",
         ));
     }
@@ -194,11 +148,250 @@ fn keyed<'a>(
             return Err(fail(id, &a.join("/"), "overlapping keyed mapping paths"));
         }
     }
-    Ok(Some(Keyed {
-        attribute: a,
+    Ok(paths)
+}
+fn build_keyed_member<'a>(
+    id: &str,
+    bundle: &'a Bundle,
+    rule: &'a KeyRule,
+    attribute: &'a Attribute,
+    descriptor: &BTreeMap<String, NeutralValue>,
+) -> ContractResult<KeyedMember<'a>> {
+    if !matches!(attribute.collection, Collection::Bounded { .. }) {
+        return Err(fail(
+            id,
+            &attribute.name,
+            "keyed mappings require a collection attribute",
+        ));
+    }
+    let Some(target) = target(attribute) else {
+        return Err(fail(
+            id,
+            &attribute.name,
+            "keyed mappings require a model-typed collection",
+        ));
+    };
+    if rule.discriminator.is_some()
+        || attribute.discriminator.is_some()
+        || !attribute.scalar_members().is_empty()
+    {
+        return Err(fail(
+            id,
+            &attribute.name,
+            "keyed discriminator or scalar-member collections need explicit bindings",
+        ));
+    }
+    let child = bundle
+        .models
+        .get(target)
+        .ok_or_else(|| fail(id, &attribute.name, "unknown collection model"))?;
+    let paths = keyed_path_map(id, attribute, descriptor, child)?;
+    Ok(KeyedMember {
+        rule,
+        attribute,
         child,
-        root,
         paths,
+    })
+}
+fn keyed<'a>(
+    model: &'a ModelDocument,
+    bundle: &'a Bundle,
+    id: &str,
+) -> ContractResult<Option<Keyed<'a>>> {
+    let Some(mapping) = &model.mappings.json else {
+        return Ok(None);
+    };
+    let declarations: Vec<(usize, &'a KeyRule)> = mapping
+        .rules
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| {
+            r.root_mappings.as_ref().is_some_and(|d| !d.is_empty())
+                || r.child_mappings.as_ref().is_some_and(|d| !d.is_empty())
+        })
+        .collect();
+    if !declarations.is_empty() {
+        if mapping.root_mappings.is_some() || mapping.child_mappings.is_some() {
+            return Err(fail(
+                id,
+                "",
+                "conflicting rule and format keyed descriptors",
+            ));
+        }
+        if declarations.len() > 1 {
+            let any_partition = declarations
+                .iter()
+                .any(|(_, r)| r.is_partition() || !r.unmatched.is_drop());
+            if !any_partition {
+                return Err(fail(
+                    id,
+                    "",
+                    "multiple keyed rule descriptors are not implemented",
+                ));
+            }
+            let wire = declarations[0]
+                .1
+                .key
+                .first()
+                .cloned()
+                .unwrap_or_else(|| declarations[0].1.to.clone());
+            let mut members = Vec::with_capacity(declarations.len());
+            for (rule_index, rule) in &declarations {
+                if rule.root_mappings.as_ref().is_some_and(|d| !d.is_empty()) {
+                    return Err(fail(
+                        id,
+                        &rule.to,
+                        "root keyed mappings cannot share a wire key",
+                    ));
+                }
+                if rule.key.first().cloned().unwrap_or_else(|| rule.to.clone()) != wire {
+                    return Err(fail(
+                        id,
+                        &rule.to,
+                        "keyed when_attribute partitions must share one wire key",
+                    ));
+                }
+                let attribute = model
+                    .attributes
+                    .iter()
+                    .find(|a| a.name == rule.to)
+                    .ok_or_else(|| fail(id, &rule.to, "keyed rule names unknown attribute"))?;
+                let descriptor = rule.child_mappings.as_ref().unwrap();
+                let _ = rule_index;
+                members.push(build_keyed_member(id, bundle, rule, attribute, descriptor)?);
+            }
+            for (index, rule) in mapping.rules.iter().enumerate() {
+                let rule_wire = rule.key.first().cloned().unwrap_or_else(|| rule.to.clone());
+                if rule_wire != wire {
+                    continue;
+                }
+                let is_keyed = declarations.iter().any(|(i, _)| *i == index);
+                if !is_keyed {
+                    return Err(fail(
+                        id,
+                        &rule.to,
+                        "keyed when_attribute partitions cannot mix with item rules",
+                    ));
+                }
+            }
+            let first = &members[0];
+            return Ok(Some(Keyed {
+                attribute: first.attribute,
+                child: first.child,
+                root: false,
+                paths: first.paths.clone(),
+                members: Some(members),
+            }));
+        }
+        let (rule_index, rule) = declarations[0];
+        let (root, descriptor) = match (
+            rule.root_mappings.as_ref().filter(|d| !d.is_empty()),
+            rule.child_mappings.as_ref().filter(|d| !d.is_empty()),
+        ) {
+            (Some(d), None) => (true, d),
+            (None, Some(d)) => (false, d),
+            _ => return Err(fail(id, "", "root and child descriptors cannot both apply")),
+        };
+        if root && mapping.rules.len() != 1 {
+            return Err(fail(
+                id,
+                "",
+                "keyed descriptor needs one unambiguous mapped model collection",
+            ));
+        }
+        if root && model.ordered_content.is_some() {
+            return Err(fail(
+                id,
+                "__lml_content",
+                "root keyed mapping cannot envelope ordered-content metadata",
+            ));
+        }
+        let attribute = model
+            .attributes
+            .iter()
+            .find(|a| a.name == rule.to)
+            .ok_or_else(|| {
+                fail(
+                    id,
+                    "",
+                    "keyed descriptor needs one unambiguous mapped model collection",
+                )
+            })?;
+        let _ = rule_index;
+        let member = build_keyed_member(id, bundle, rule, attribute, descriptor)?;
+        if rule.is_partition() || !rule.unmatched.is_drop() {
+            let paths = member.paths.clone();
+            return Ok(Some(Keyed {
+                attribute: member.attribute,
+                child: member.child,
+                root,
+                paths,
+                members: Some(vec![member]),
+            }));
+        }
+        return Ok(Some(Keyed {
+            attribute: member.attribute,
+            child: member.child,
+            root,
+            paths: member.paths,
+            members: None,
+        }));
+    }
+    let (roots, children) = (&mapping.root_mappings, &mapping.child_mappings);
+    let (root, descriptor) = match (roots, children) {
+        (None, None) => return Ok(None),
+        (Some(d), None) if !d.is_empty() => (true, d),
+        (None, Some(d)) if !d.is_empty() => (false, d),
+        _ => return Ok(None),
+    };
+    let candidates: Vec<_> = model
+        .attributes
+        .iter()
+        .filter(|a| {
+            matches!(a.collection, Collection::Bounded { .. })
+                && target(a).is_some()
+                && mapping.rules.iter().any(|r| r.to == a.name)
+        })
+        .collect();
+    if candidates.len() != 1 || (root && mapping.rules.len() != 1) {
+        return Err(fail(
+            id,
+            "",
+            "keyed descriptor needs one unambiguous mapped model collection",
+        ));
+    }
+    if root && model.ordered_content.is_some() {
+        return Err(fail(
+            id,
+            "__lml_content",
+            "root keyed mapping cannot envelope ordered-content metadata",
+        ));
+    }
+    let attribute = candidates[0];
+    let (rule_index, rule) = mapping
+        .rules
+        .iter()
+        .enumerate()
+        .find(|(_, r)| r.to == attribute.name)
+        .ok_or_else(|| fail(id, &attribute.name, "keyed rule is missing"))?;
+    let _ = rule_index;
+    let member = build_keyed_member(id, bundle, rule, attribute, descriptor)?;
+    if rule.is_partition() || !rule.unmatched.is_drop() {
+        let paths = member.paths.clone();
+        return Ok(Some(Keyed {
+            attribute: member.attribute,
+            child: member.child,
+            root,
+            paths,
+            members: Some(vec![member]),
+        }));
+    }
+    Ok(Some(Keyed {
+        attribute: member.attribute,
+        child: member.child,
+        root,
+        paths: member.paths,
+        members: None,
     }))
 }
 /// A rule with no declared attribute: handled entirely by handwritten hooks.
@@ -302,6 +495,12 @@ fn partition_strip_keys(
             else {
                 continue;
             };
+            // A polymorphic partition extracts the discriminator itself and
+            // re-inserts it into the child data after dispatch; stripping it
+            // first would erase the class tag.
+            if rule.discriminator.is_some() || attribute.discriminator.is_some() {
+                continue;
+            }
             let TypeRef::Model { id: target } = &attribute.value_type else {
                 continue;
             };
@@ -1035,6 +1234,21 @@ impl RustJsonEmitter {
             let strip = partition_strip_keys(model, bundle, &rules);
 
             let keyed = keyed(model, bundle, id)?;
+            if let Some(k) = &keyed {
+                if let Some(members) = k.members() {
+                    for member in members {
+                        let ident = crate::generator::member_identifier(&member.attribute.name);
+                        for function in [
+                            format!("unkey_{name}_{ident}"),
+                            format!("key_{name}_{ident}"),
+                        ] {
+                            if !functions.insert(function) {
+                                return Err(fail(id, "", "emitted function name collision"));
+                            }
+                        }
+                    }
+                }
+            }
             if keyed.as_ref().is_some_and(|k| {
                 target(k.attribute).is_some_and(|child| hooked_ids.contains(child))
             }) {
@@ -1500,7 +1714,60 @@ fn emit_decode_body(
     }
     if keyed.is_some_and(|k| k.root) {
         let k = keyed.unwrap();
-        writeln!(out,"data.insert({}.into(), unkey_{name}(Value::Object(std::mem::take(&mut wire)){cx_args},ruby)?);",q(&k.attribute.name)).unwrap();
+        if let Some(members) = k.members() {
+            let mut discriminators: Vec<String> = Vec::new();
+            let mut tested: Vec<String> = Vec::new();
+            let mut plain = false;
+            let mut raise = false;
+            for member in members {
+                if member.rule.when_attribute().is_empty() {
+                    plain = true;
+                } else {
+                    discriminators.push(when_pairs_literal(member.rule));
+                    for name in member.rule.when_attribute().keys() {
+                        if !tested.contains(name) {
+                            tested.push(name.clone());
+                        }
+                    }
+                }
+                if member.rule.unmatched.is_raise() {
+                    raise = true;
+                }
+            }
+            out.push_str("let __wire=Value::Object(std::mem::take(&mut wire));\n");
+            if raise && !plain {
+                writeln!(
+                    out,
+                    "when_check_unclaimed_keyed({qid}, {},&__wire, &[{}], &[{}])?;",
+                    q(members
+                        .first()
+                        .map(|m| m
+                            .rule
+                            .key
+                            .first()
+                            .cloned()
+                            .unwrap_or_else(|| m.rule.to.clone()))
+                        .unwrap_or_default()
+                        .as_str()),
+                    discriminators.join(", "),
+                    tested.iter().map(|n| q(n)).collect::<Vec<_>>().join(", ")
+                )
+                .unwrap();
+            }
+            for member in members {
+                let ident = crate::generator::member_identifier(&member.attribute.name);
+                writeln!(
+                    out,
+                    "{{ let filtered=when_keyed_filter(__wire.clone(), {}, &[{}]); data.insert({}.into(), unkey_{name}_{ident}(filtered{cx_args},ruby)?); }}",
+                    when_pairs_literal(member.rule),
+                    discriminators.join(", "),
+                    q(&member.attribute.name)
+                )
+                .unwrap();
+            }
+        } else {
+            writeln!(out,"data.insert({}.into(), unkey_{name}(Value::Object(std::mem::take(&mut wire)){cx_args},ruby)?);",q(&k.attribute.name)).unwrap();
+        }
     } else {
         let groups = partition_groups(rules);
         let mut handled: BTreeSet<String> = BTreeSet::new();
@@ -1589,6 +1856,16 @@ fn emit_partition_decode(
         .filter(|&&index| !rules[index].when_attribute().is_empty())
         .map(|&index| when_pairs_literal(&rules[index]))
         .collect();
+    let keyed = members.iter().all(|&index| {
+        rules[index]
+            .child_mappings
+            .as_ref()
+            .is_some_and(|d| !d.is_empty())
+            || rules[index]
+                .root_mappings
+                .as_ref()
+                .is_some_and(|d| !d.is_empty())
+    });
     if raise && !has_plain {
         let mut tested: Vec<String> = Vec::new();
         for &index in members {
@@ -1598,9 +1875,10 @@ fn emit_partition_decode(
                 }
             }
         }
+        let checker = if keyed { "_keyed" } else { "" };
         writeln!(
             out,
-            "when_check_unclaimed({qid}, {}, &v, &[{}], &[{}])?;",
+            "when_check_unclaimed{checker}({qid}, {}, &v, &[{}], &[{}])?;",
             q(wire_key),
             discriminators.join(", "),
             tested
@@ -1616,22 +1894,32 @@ fn emit_partition_decode(
         if read_by_hook(rule) {
             continue;
         }
-        let collection = model
-            .attributes
-            .iter()
-            .find(|attribute| attribute.name == rule.to)
-            .is_some_and(|attribute| matches!(attribute.collection, Collection::Bounded { .. }));
-        let filtered = format!(
-            "when_filter(v.clone(), {}, &[{}], {collection})",
-            when_pairs_literal(rule),
-            discriminators.join(", ")
-        );
-        let expr = match strip.get(&rule.to) {
-            Some(keys) if !keys.is_empty() => format!(
-                "when_strip({filtered}, &[{}])",
-                keys.iter().map(|key| q(key)).collect::<Vec<_>>().join(", ")
-            ),
-            _ => filtered,
+        let expr = if keyed {
+            format!(
+                "when_keyed_filter(v.clone(), {}, &[{}])",
+                when_pairs_literal(rule),
+                discriminators.join(", ")
+            )
+        } else {
+            let collection = model
+                .attributes
+                .iter()
+                .find(|attribute| attribute.name == rule.to)
+                .is_some_and(|attribute| {
+                    matches!(attribute.collection, Collection::Bounded { .. })
+                });
+            let filtered = format!(
+                "when_filter(v.clone(), {}, &[{}], {collection})",
+                when_pairs_literal(rule),
+                discriminators.join(", ")
+            );
+            match strip.get(&rule.to) {
+                Some(keys) if !keys.is_empty() => format!(
+                    "when_strip({filtered}, &[{}])",
+                    keys.iter().map(|key| q(key)).collect::<Vec<_>>().join(", ")
+                ),
+                _ => filtered,
+            }
         };
         writeln!(out, "data.insert({}.into(), {expr});", q(&rule.to)).unwrap();
     }
@@ -1660,23 +1948,24 @@ fn emit_hydrate_body(
     }
     let cx_args = if hooked { ",cx" } else { "" };
     for a in &model.attributes {
+        let keyed_member = keyed.and_then(|k| k.member_for(&a.name));
+        let keyed_root_attr = keyed.is_some_and(|k| k.root) && keyed_member.is_some();
+        let keyed_attr = keyed.is_some_and(|k| !k.root) && keyed_member.is_some();
         writeln!(out, "if let Some(mut v)=data.remove({}){{", q(&a.name)).unwrap();
-        if toml
-            && !keyed
-                .as_ref()
-                .is_some_and(|k| k.root && k.attribute.name == a.name)
-        {
+        if toml && !keyed_root_attr {
             emit_toml_datetime(out, a, id, bindings);
         }
-        if keyed
-            .as_ref()
-            .is_some_and(|k| !k.root && k.attribute.name == a.name)
-        {
-            writeln!(out, "if !v.is_null(){{v=unkey_{name}(v{cx_args},ruby)?;}}").unwrap();
-        } else if !keyed
-            .as_ref()
-            .is_some_and(|k| k.root && k.attribute.name == a.name)
-        {
+        if keyed_attr {
+            let unkey = if keyed.and_then(|k| k.members()).is_some() {
+                format!(
+                    "unkey_{name}_{}",
+                    crate::generator::member_identifier(&a.name)
+                )
+            } else {
+                format!("unkey_{name}")
+            };
+            writeln!(out, "if !v.is_null(){{v={unkey}(v{cx_args},ruby)?;}}").unwrap();
+        } else if !keyed_root_attr {
             #[cfg(feature = "yaml")]
             if yaml {
                 yaml::numeric_member(out, a, id, false);
@@ -1807,7 +2096,28 @@ fn emit_encode_body(
     }
     if root_keyed {
         let k = keyed.unwrap();
-        writeln!(out,"if let Some(v)=data.remove({}){{return key_{name}(v{cx_args},ruby);}}Ok(Value::Object(wire))}}",q(&k.attribute.name)).unwrap();
+        if let Some(members) = k.members() {
+            out.push_str("let mut result=Map::new();\n");
+            for member in members {
+                let ident = crate::generator::member_identifier(&member.attribute.name);
+                writeln!(
+                    out,
+                    "for mut v in data.remove({}).into_iter(){{",
+                    q(&member.attribute.name)
+                )
+                .unwrap();
+                policy(out, member.rule, member.attribute);
+                writeln!(
+                    out,
+                    "if !v.is_null(){{let mapped=key_{name}_{ident}(v{cx_args},ruby)?; when_keyed_merge(&mut result, mapped, {});}}}}",
+                    when_pairs_literal(member.rule)
+                )
+                .unwrap();
+            }
+            out.push_str("Ok(Value::Object(result))}\n");
+        } else {
+            writeln!(out,"if let Some(v)=data.remove({}){{return key_{name}(v{cx_args},ruby);}}Ok(Value::Object(wire))}}",q(&k.attribute.name)).unwrap();
+        }
     } else {
         let groups = partition_groups(rules);
         let mut handled: BTreeSet<String> = BTreeSet::new();
@@ -1816,10 +2126,26 @@ fn emit_encode_body(
             if let Some(members) = groups.get(&wire_key) {
                 if members.contains(&index) {
                     if handled.insert(wire_key.clone()) {
-                        emit_partition_encode(
-                            out, id, model, rules, &wire_key, members, toml, yaml, bundle,
-                            bindings, names, hooked,
-                        )?;
+                        let all_keyed = members.iter().all(|&i| {
+                            rules[i]
+                                .child_mappings
+                                .as_ref()
+                                .is_some_and(|d| !d.is_empty())
+                                || rules[i]
+                                    .root_mappings
+                                    .as_ref()
+                                    .is_some_and(|d| !d.is_empty())
+                        });
+                        if all_keyed {
+                            emit_keyed_partition_encode(
+                                out, name, model, rules, &wire_key, members, cx_args,
+                            )?;
+                        } else {
+                            emit_partition_encode(
+                                out, id, model, rules, &wire_key, members, toml, yaml, bundle,
+                                bindings, names, hooked,
+                            )?;
+                        }
                     }
                     continue;
                 }
@@ -1859,6 +2185,51 @@ fn emit_encode_body(
         }
         out.push_str("Ok(Value::Object(wire))}\n");
     }
+    Ok(())
+}
+
+/// Generated encode of one keyed (`child_mappings`/`root_mappings`)
+/// `when_attribute` partition group: each rule's keyed map is merged under the
+/// shared wire key in declaration order, each entry value stamped with its
+/// rule's discriminator pairs unless it already carries them.
+fn emit_keyed_partition_encode(
+    out: &mut String,
+    name: &str,
+    model: &ModelDocument,
+    rules: &[KeyRule],
+    wire_key: &str,
+    members: &[usize],
+    cx_args: &str,
+) -> ContractResult<()> {
+    out.push_str("let mut __keyed=Map::new(); let mut __keyed_present=false;\n");
+    for &index in members {
+        let rule = &rules[index];
+        let a = model
+            .attributes
+            .iter()
+            .find(|a| a.name == rule.to)
+            .ok_or_else(|| fail("", &rule.to, "keyed partition names unknown attribute"))?;
+        let ident = crate::generator::member_identifier(&a.name);
+        writeln!(
+            out,
+            "for mut v in data.remove({}).into_iter(){{",
+            q(&a.name)
+        )
+        .unwrap();
+        policy(out, rule, a);
+        writeln!(
+            out,
+            "if !v.is_null(){{__keyed_present=true; let mapped=key_{name}_{ident}(v{cx_args},ruby)?; when_keyed_merge(&mut __keyed, mapped, {});}}}}",
+            when_pairs_literal(rule)
+        )
+        .unwrap();
+    }
+    writeln!(
+        out,
+        "if __keyed_present {{ wire.insert({}.into(), Value::Object(__keyed)); }}",
+        q(wire_key)
+    )
+    .unwrap();
     Ok(())
 }
 
@@ -2023,14 +2394,72 @@ fn emit_keyed(
     bundle: &Bundle,
     bindings: &TypeBindings,
 ) -> ContractResult<()> {
-    let child = names.get(target(k.attribute).unwrap()).unwrap();
-    let key = k
-        .paths
+    if let Some(members) = k.members() {
+        for member in members {
+            let ident = crate::generator::member_identifier(&member.attribute.name);
+            emit_keyed_pair(
+                out,
+                id,
+                parent,
+                &format!("unkey_{parent}_{ident}"),
+                &format!("key_{parent}_{ident}"),
+                member.attribute,
+                member.child,
+                &member.paths,
+                names,
+                has_hash,
+                toml,
+                hooked,
+                bundle,
+                bindings,
+            )?;
+        }
+        return Ok(());
+    }
+    emit_keyed_pair(
+        out,
+        id,
+        parent,
+        &format!("unkey_{parent}"),
+        &format!("key_{parent}"),
+        k.attribute,
+        k.child,
+        &k.paths,
+        names,
+        has_hash,
+        toml,
+        hooked,
+        bundle,
+        bindings,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_keyed_pair(
+    out: &mut String,
+    id: &str,
+    parent: &str,
+    unkey_name: &str,
+    key_name: &str,
+    attribute: &Attribute,
+    child_model: &ModelDocument,
+    paths: &BTreeMap<String, Path>,
+    names: &BTreeMap<String, String>,
+    has_hash: bool,
+    toml: bool,
+    hooked: bool,
+    bundle: &Bundle,
+    bindings: &TypeBindings,
+) -> ContractResult<()> {
+    let _ = parent;
+    let _ = attribute;
+    let child = names.get(target(attribute).unwrap()).unwrap();
+    let key = paths
         .iter()
         .find(|(_, p)| matches!(p, Path::Key))
         .unwrap()
         .0;
-    let keyonly = k.paths.len() == 1;
+    let keyonly = paths.len() == 1;
     let cx_params = if hooked { "<S,H:JsonHooks<S>>" } else { "" };
     let cx_arg_decl = if hooked {
         ",cx:&mut JsonCx<'_,S,H>"
@@ -2039,14 +2468,14 @@ fn emit_keyed(
     };
     let cx_args = if hooked { ",cx" } else { "" };
     let with_suffix = if hooked { "_with" } else { "" };
-    writeln!(out,"#[allow(non_snake_case, unused_variables)]\nfn unkey_{parent}{cx_params}(input:Value{cx_arg_decl},ruby:bool)->ContractResult<Value>{{let input=object(input,{})?;let mut items=Vec::new();for (key,body)in input{{",q(id)).unwrap();
+    writeln!(out,"#[allow(non_snake_case, unused_variables)]\nfn {unkey_name}{cx_params}(input:Value{cx_arg_decl},ruby:bool)->ContractResult<Value>{{let input=object(input,{})?;let mut items=Vec::new();for (key,body)in input{{",q(id)).unwrap();
     if keyonly {
         if toml {
             writeln!(
                 out,
                 "lutaml_rs::toml_rt::reject_datetime(&body,{},&key,{},!body.is_object())?;",
                 q(id),
-                q(target(k.attribute).unwrap())
+                q(target(attribute).unwrap())
             )
             .unwrap();
         }
@@ -2060,7 +2489,7 @@ fn emit_keyed(
         out.push_str("let mut item=Map::new();\n");
         if has_hash || toml {
             let mut keep = Vec::new();
-            for path in k.paths.values() {
+            for path in paths.values() {
                 match path {
                     Path::Key => {}
                     Path::Value => keep.push("&[][..]".to_owned()),
@@ -2080,7 +2509,7 @@ fn emit_keyed(
                 writeln!(out, "no_loose_except(&body,&[{keep}],{})?;", q(id)).unwrap();
             }
         }
-        for (member, path) in &k.paths {
+        for (member, path) in paths {
             match path {
                 Path::Key => {}
                 Path::Value => {
@@ -2109,9 +2538,9 @@ fn emit_keyed(
         .unwrap();
     }
     out.push_str("}Ok(Value::Array(items))}\n");
-    writeln!(out,"#[allow(non_snake_case, unused_variables)]\nfn key_{parent}{cx_params}(input:Value{cx_arg_decl},ruby:bool)->ContractResult<Value>{{let _ = ruby;let items=input.as_array().ok_or_else(||failure(ErrorReason::InvalidDocument,{}, {}, \"/output\", \"keyed collection requires array\"))?;let mut result=Map::new();for item in items{{let mut item=object(item.clone(),{})?;let key=item.remove({}).and_then(|v|v.as_str().map(str::to_owned)).ok_or_else(||failure(ErrorReason::InvalidDocument,{}, {}, \"/output\", \"key member requires string\"))?;",q(id),q(&k.attribute.name),q(id),q(key),q(id),q(key)).unwrap();
+    writeln!(out,"#[allow(non_snake_case, unused_variables)]\nfn {key_name}{cx_params}(input:Value{cx_arg_decl},ruby:bool)->ContractResult<Value>{{let _ = ruby;let items=input.as_array().ok_or_else(||failure(ErrorReason::InvalidDocument,{}, {}, \"/output\", \"keyed collection requires array\"))?;let mut result=Map::new();for item in items{{let mut item=object(item.clone(),{})?;let key=item.remove({}).and_then(|v|v.as_str().map(str::to_owned)).ok_or_else(||failure(ErrorReason::InvalidDocument,{}, {}, \"/output\", \"key member requires string\"))?;",q(id),q(&attribute.name),q(id),q(key),q(id),q(key)).unwrap();
     if keyonly {
-        let key_rule = rules(k.child).into_iter().find(|rule| rule.to == *key);
+        let key_rule = rules(child_model).into_iter().find(|rule| rule.to == *key);
         if let Some(wire_key) = key_rule.and_then(|rule| rule.key.into_iter().next()) {
             // The map key is supplied by the envelope, not by the child body.
             writeln!(out, "let mut body=encode_{child}{with_suffix}(Value::Object(item){cx_args},ruby)?; if ruby {{ if let Value::Object(body)=&mut body {{ body.remove({}); }} }}", q(&wire_key)).unwrap();
@@ -2124,12 +2553,11 @@ fn emit_keyed(
         }
     } else {
         out.push_str("let mut body=Value::Null; let mut has_value=false;\n");
-        for (member_name, path) in &k.paths {
+        for (member_name, path) in paths {
             if matches!(path, Path::Key) {
                 continue;
             }
-            let a = k
-                .child
+            let a = child_model
                 .attributes
                 .iter()
                 .find(|a| &a.name == member_name)
@@ -2154,7 +2582,7 @@ fn emit_keyed(
         }
         out.push_str("if !has_value && body.is_null(){body=Value::Object(Map::new());}\n");
     }
-    writeln!(out,"if result.insert(key,body).is_some(){{return Err(failure(ErrorReason::InvalidDocument,{}, {}, \"/output\", \"duplicate collection key\"));}}}}Ok(Value::Object(result))}}",q(id),q(&k.attribute.name)).unwrap();
+    writeln!(out,"if result.insert(key,body).is_some(){{return Err(failure(ErrorReason::InvalidDocument,{}, {}, \"/output\", \"duplicate collection key\"));}}}}Ok(Value::Object(result))}}",q(id),q(&attribute.name)).unwrap();
     Ok(())
 }
 fn member_emit(
