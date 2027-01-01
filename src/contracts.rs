@@ -267,10 +267,35 @@ pub struct Attribute {
     pub initialize_empty: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub discriminator: Option<Discriminator>,
+    /// Scalar member types of an attribute-level polymorphic list
+    /// (`polymorphic: [Type::String, SomeModel]`), in declaration order. Each
+    /// member is a builtin or value type; a non-object document (or
+    /// non-object item in a collection) hydrates as a scalar of the matching
+    /// member type and emits back as that scalar. Boxed so ordinary
+    /// attributes stay small in allocation-gated workloads.
+    #[serde(default, skip_serializing_if = "scalar_members_absent")]
+    #[allow(clippy::box_collection)] // null-pointer storage keeps attribute payloads small
+    pub scalar_members: Option<Box<Vec<TypeRef>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference: Option<ModelId>,
     #[serde(rename = "values", skip_serializing_if = "Option::is_none")]
     pub enumeration: Option<Vec<NeutralValue>>,
+}
+
+#[allow(clippy::box_collection)] // matches the boxed rare-field storage on Attribute
+fn scalar_members_absent<T>(members: &Option<Box<Vec<T>>>) -> bool {
+    members.as_ref().is_none_or(|members| members.is_empty())
+}
+
+impl Attribute {
+    /// Scalar member types of an attribute-level polymorphic list, in
+    /// declaration order (empty for ordinary attributes).
+    pub fn scalar_members(&self) -> &[TypeRef] {
+        self.scalar_members
+            .as_deref()
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ValueType {

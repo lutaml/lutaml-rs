@@ -118,8 +118,14 @@ fn toml_serialize_scalars(graph: &PlanGraph, plan_id: &str, value: Value) -> Val
                 ..
             }) => serialize_scalar_value(scalar_type, *collection, item),
             Some(KvRow::Model {
-                plan, collection, ..
-            }) => serialize_model_value(graph, plan.as_str(), *collection, item),
+                plan,
+                collection,
+                scalar_members,
+                ..
+            }) => {
+                let scalar_members = scalar_members.as_deref().map(Vec::as_slice).unwrap_or(&[]);
+                serialize_model_value(graph, plan.as_str(), scalar_members, *collection, item)
+            }
             Some(KvRow::ChildMap {
                 plan: Some(plan), ..
             }) => serialize_child_map_value(graph, plan.as_str(), item),
@@ -130,15 +136,26 @@ fn toml_serialize_scalars(graph: &PlanGraph, plan_id: &str, value: Value) -> Val
     Value::Object(out)
 }
 
-fn serialize_model_value(graph: &PlanGraph, plan: &str, collection: bool, value: Value) -> Value {
+fn serialize_model_value(
+    graph: &PlanGraph,
+    plan: &str,
+    scalar_members: &[ScalarType],
+    collection: bool,
+    value: Value,
+) -> Value {
+    let convert = |item: Value| {
+        if matches!(item, Value::Object(_)) {
+            toml_serialize_scalars(graph, plan, item)
+        } else if !scalar_members.is_empty() {
+            let member = crate::plan::select_scalar_member(scalar_members, &item);
+            serialize_scalar_item(member, item)
+        } else {
+            item
+        }
+    };
     match value {
-        Value::Array(items) if collection => Value::Array(
-            items
-                .into_iter()
-                .map(|item| toml_serialize_scalars(graph, plan, item))
-                .collect(),
-        ),
-        other => toml_serialize_scalars(graph, plan, other),
+        Value::Array(items) if collection => Value::Array(items.into_iter().map(convert).collect()),
+        other => convert(other),
     }
 }
 

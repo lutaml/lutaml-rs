@@ -78,9 +78,9 @@ Tests:: `tests/xml_kv_parity.rs`, `tests/serialization_lanes.rs`, and `tests/pla
 
 | Polymorphic key-value values
 | polymorphic plan dispatch from a discriminator
-| `KvRow` nested plan selection during hydration
+| `KvRow` nested plan selection during hydration, `scalar_members` on model rows
 | parity
-| `kv_polymorphic_map` hydrates bound case models from a discriminator and emits identical JSON.
+| `kv_polymorphic_map` hydrates bound case models from a discriminator and emits identical JSON. Attribute-level polymorphic list scalar members (`scalar_members`, e.g. Ceradoc's `[Type::String, TextElement]` content collections) hydrate/emit non-object items as scalars beside model objects (`tests/fixtures/polymorphic_scalar_bundle.json`).
 
 | Lane capability probes
 | not exposed as a Ruby runtime API

@@ -252,8 +252,10 @@ fn delta_emit_node(
                 collection,
                 render_nil,
                 render_empty,
+                scalar_members,
                 ..
             } => {
+                let scalar_members = scalar_members.as_deref().map(Vec::as_slice).unwrap_or(&[]);
                 let field = current.field(attribute);
                 match field.and_then(FieldValue::value) {
                     None | Some(HydratedValue::Null) => {
@@ -262,7 +264,7 @@ fn delta_emit_node(
                         }
                     }
                     Some(value) => {
-                        let items = build_model_items(value, *collection, plan_id)?;
+                        let items = build_model_items(value, *collection, scalar_members, plan_id)?;
                         let previous_children = previous_child_ids(previous_node, attribute);
                         let mut built = Vec::with_capacity(items.len());
                         for (index, item) in items.into_iter().enumerate() {

@@ -479,12 +479,19 @@ impl GraphSchema {
                             attribute,
                             plan: child,
                             collection,
+                            scalar_members,
                             ..
                         } if !attribute.is_empty() => {
                             let local = if wire.is_empty() { attribute } else { wire };
-                            let mut spec =
+                            let mut spec = if scalar_members
+                                .as_ref()
+                                .is_none_or(|members| members.is_empty())
+                            {
                                 AttributeSpec::model(id.clone(), attribute.clone(), child.clone())
-                                    .with_name(QualifiedName::unqualified(local.clone()));
+                            } else {
+                                AttributeSpec::any(id.clone(), attribute.clone())
+                            }
+                            .with_name(QualifiedName::unqualified(local.clone()));
                             spec.collection = *collection;
                             spec
                         }

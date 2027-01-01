@@ -163,13 +163,22 @@ Evidence: `src/portable/mod.rs`, `src/plan/xml.rs`,
 |—
 |Declared and rule-level discriminator case maps, static class maps,
 class-level key-value `polymorphic_map` forms (concrete member plans and
-hoisted typed discriminators, with Ruby-strict missing/unknown rejection) and
-trusted dynamic polymorphic bindings hydrate and emit through plan rows. XML
-class-level `polymorphic_map` rows remain refused by name.
-Evidence: `src/lml/validate/graph.rs`, `src/portable/bindings.rs`,
-`src/portable/plan.rs`, `src/plan/mod.rs`, `tests/portable.rs`,
-`tests/generator.rs`, `tests/parity.rs`, `tests/capability_parity.rs`,
-`tests/fixtures/polymorphic_map_bundle.json`.
+hoisted typed discriminators, with Ruby-strict missing/unknown rejection),
+attribute-level polymorphic list scalar members (`scalar_members`: non-object
+items hydrate/emit as scalars beside model objects in KV plan rows, portable
+runtimes and generated JSON/YAML/TOML codecs; generated codecs support one
+scalar member per polymorphic attribute) and trusted dynamic polymorphic
+bindings hydrate and emit through plan rows. XML class-level `polymorphic_map`
+rows remain refused by name; XML mappings targeting an attribute with
+`scalar_members` refuse with an explicit unsupported-mapping diagnostic.
+Evidence: `src/lml/validate/graph.rs`, `src/lml/validate/defaults.rs`,
+`src/portable/bindings.rs`, `src/portable/plan.rs`, `src/plan/mod.rs`,
+`src/executor/hydrate.rs`, `src/executor/emit.rs`, `src/generator/mod.rs`,
+`src/codecs/mod.rs`, `tests/portable.rs`, `tests/plan_executor.rs`,
+`tests/generator.rs`, `tests/json.rs`, `tests/lml.rs`, `tests/parity.rs`,
+`tests/capability_parity.rs`, `tests/fixtures/polymorphic_map_bundle.json`,
+`tests/fixtures/polymorphic_scalar_bundle.json`,
+`tests/fixtures/polymorphic_scalar_cases.json`.
 
 |`model.custom-initialize`
 |`supported`

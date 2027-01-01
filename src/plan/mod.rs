@@ -346,6 +346,12 @@ pub(crate) fn boxed_when_attribute(
     (!pairs.is_empty()).then(|| Box::new(pairs.clone()))
 }
 
+/// Scalar members are omitted from the wire when absent or empty.
+#[allow(clippy::box_collection)] // matches the boxed rare-field storage on KvRow::Model
+fn scalar_members_absent<T>(members: &Option<Box<Vec<T>>>) -> bool {
+    members.as_ref().is_none_or(|members| members.is_empty())
+}
+
 /// One compiled key-value row.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -413,6 +419,21 @@ pub enum KvRow {
         child_register: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         polymorphic_map: Option<PolymorphicMap>,
+        /// Scalar member types an attribute-level polymorphic list admits
+        /// alongside the model cases (`polymorphic: [Type::String, SomeModel]`).
+        /// A non-object item (or non-object document for a singular row)
+        /// hydrates as a scalar of the matching member type and emits back as
+        /// that scalar; object items keep the model and discriminator path.
+        /// Absent for pure-model rows, which stay object-only; boxed so
+        /// ordinary rows stay small in allocation-gated workloads.
+        #[serde(
+            default,
+            alias = "polymorphic_scalars",
+            alias = "polymorphic_scalar_members",
+            skip_serializing_if = "scalar_members_absent"
+        )]
+        #[allow(clippy::box_collection)] // null-pointer storage keeps ordinary rows small
+        scalar_members: Option<Box<Vec<ScalarType>>>,
         #[serde(default)]
         collection: bool,
         #[serde(default = "default_set", alias = "absent")]
@@ -696,6 +717,22 @@ impl KvRow {
         }
     }
 
+    /// Scalar member types admitted by a polymorphic model row. Empty for
+    /// every other row kind and for pure-model rows.
+    pub fn scalar_members(&self) -> &[ScalarType] {
+        match self {
+            Self::Model { scalar_members, .. } => {
+                scalar_members.as_deref().map(Vec::as_slice).unwrap_or(&[])
+            }
+            _ => &[],
+        }
+    }
+
+    /// Whether a model row admits scalar members alongside its model cases.
+    pub fn admits_scalars(&self) -> bool {
+        !self.scalar_members().is_empty()
+    }
+
     pub fn absent_action(&self) -> Option<AbsentAction> {
         match self {
             Self::Scalar { absent_action, .. }
@@ -925,6 +962,59 @@ impl From<UnmappedRow> for KvRow {
             target: row.target,
             claimed: row.claimed,
         }
+    }
+}
+
+/// Pick the scalar member that owns a non-object wire value, mirroring Ruby's
+/// `Attribute#polymorphic_member_type_for`: the first member whose cast keeps
+/// the value's JSON scalar shape, falling back to the first declared member.
+/// `members` must be non-empty.
+pub fn select_scalar_member<'a>(members: &'a [ScalarType], value: &Value) -> &'a ScalarType {
+    members
+        .iter()
+        .find(|member| scalar_member_shape_matches(member, value))
+        .unwrap_or(&members[0])
+}
+
+fn scalar_member_shape_matches(member: &ScalarType, value: &Value) -> bool {
+    let ScalarType::Builtin(builtin) = member else {
+        return false;
+    };
+    match value {
+        Value::Bool(_) => matches!(builtin, BuiltinType::Boolean),
+        Value::Number(_) => matches!(
+            builtin,
+            BuiltinType::Integer
+                | BuiltinType::PositiveInteger
+                | BuiltinType::NonNegativeInteger
+                | BuiltinType::Decimal
+                | BuiltinType::Rational
+                | BuiltinType::Float
+        ),
+        Value::String(_) => matches!(
+            builtin,
+            BuiltinType::String
+                | BuiltinType::Token
+                | BuiltinType::Uri
+                | BuiltinType::UriReference
+                | BuiltinType::Email
+                | BuiltinType::EmailAddress
+                | BuiltinType::Hostname
+                | BuiltinType::Ip
+                | BuiltinType::IpV4Address
+                | BuiltinType::IpV6Address
+                | BuiltinType::Uuid
+                | BuiltinType::Base64Binary
+                | BuiltinType::HexBinary
+                | BuiltinType::IdRefs
+                | BuiltinType::NmTokens
+                | BuiltinType::GYear
+                | BuiltinType::GYearMonth
+                | BuiltinType::GMonth
+                | BuiltinType::GMonthDay
+                | BuiltinType::GDay
+        ),
+        _ => false,
     }
 }
 
@@ -1204,6 +1294,24 @@ impl Plan {
                         type_id: type_id.clone(),
                         clause: RefusalClause::KvUnboundCustomType,
                     });
+                }
+            }
+            if let KvRow::Model {
+                scalar_members: Some(members),
+                ..
+            } = row
+            {
+                for member in members.iter() {
+                    if let ScalarType::Custom(type_id) = member {
+                        if !binding_present(type_bindings, type_id) {
+                            refusals.push(Refusal::CustomTypeWithoutBinding {
+                                plan: self.model.clone(),
+                                attribute: attribute.clone(),
+                                type_id: type_id.clone(),
+                                clause: RefusalClause::KvUnboundCustomType,
+                            });
+                        }
+                    }
                 }
             }
         }

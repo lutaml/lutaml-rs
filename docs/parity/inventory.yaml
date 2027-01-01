@@ -900,8 +900,8 @@ features:
     status: "partial"
     open_task: "https://github.com/lutaml/lutaml-rs/issues/130"
     tracking_issue: "https://github.com/lutaml/lutaml-rs/issues/130"
-    scope: "Declared and rule-level model discriminators work, and key-value class-level polymorphic_map forms resolve concrete member classes (plan rows and generated codecs) with Ruby-strict missing/unknown rejection. XML class-level polymorphic_map rows remain refused by name."
-    rust_evidence: ["src/codecs/mod.rs", "src/generator/mod.rs", "src/portable/plan.rs", "tests/json.rs", "tests/portable.rs", "tests/parity.rs", "tests/fixtures/polymorphic_map_bundle.json", "tests/fixtures/polymorphic_map_cases.json"]
+    scope: "Declared and rule-level model discriminators work, key-value class-level polymorphic_map forms resolve concrete member classes (plan rows and generated codecs) with Ruby-strict missing/unknown rejection, and attribute-level polymorphic list scalar members (`scalar_members`) round-trip non-object items as scalars beside model objects in KV plan rows, portable runtimes and generated JSON/YAML/TOML codecs (one scalar member per generated-codec attribute; multiple scalar members refuse there). XML class-level polymorphic_map rows remain refused by name; XML mappings targeting an attribute with scalar_members refuse with an explicit unsupported-mapping diagnostic."
+    rust_evidence: ["src/codecs/mod.rs", "src/generator/mod.rs", "src/portable/plan.rs", "src/portable/mod.rs", "src/plan/mod.rs", "src/executor/hydrate.rs", "src/executor/emit.rs", "src/executor/delta.rs", "src/lml/validate/defaults.rs", "src/lml/validate/graph.rs", "tests/plan_executor.rs", "tests/portable.rs", "tests/generator.rs", "tests/json.rs", "tests/parity.rs", "tests/fixtures/polymorphic_map_bundle.json", "tests/fixtures/polymorphic_map_cases.json", "tests/fixtures/polymorphic_scalar_bundle.json", "tests/fixtures/polymorphic_scalar_cases.json"]
 
   - id: "union"
     area: "compositors"
