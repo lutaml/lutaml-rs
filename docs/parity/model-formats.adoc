@@ -697,29 +697,33 @@ Evidence: `src/plan/mod.rs`, `src/lanes/mod.rs`, `src/codecs/yaml.rs`,
 |Portable JSON-LD adapter, RDF namespaces/literals, explicit context term
 transforms and the linked-data transform (@id, @type, predicates, @graph
 members, keyword stripping, language maps, URI references) with Ruby-matched
-fixtures; compact/pretty bytes and JsonGeneratorOptions match Ruby's generator.
-LML v2 carries the declaration under `mappings.rdf`; generated Rust codecs
-read/write JSON-LD. Ruby subject/link Procs map to {attribute} templates or
-named trusted host bindings (`format.rdf.host-binding`); JSON adapter engine
-selection remains host-only and the Ruby exporter projection is pending.
+fixtures and Ruby-generated c3 parity corpus cases; compact/pretty bytes and
+JsonGeneratorOptions match Ruby's generator. LML v2 carries the declaration
+under `mappings.rdf` (Ruby exporter projection and importer reconstruction) and
+generated Rust codecs read/write JSON-LD. Ruby subject/link Procs map to
+{attribute} templates or named trusted host bindings
+(`format.rdf.host-binding`); JSON adapter engine selection remains host-only.
 Record: `docs/parity/rdf.adoc`.
 Evidence: `src/rdf/mod.rs`, `src/jsonld/mod.rs`, `src/lml/validate/mapping.rs`,
 `src/codecs/rdf.rs`, `tests/rdf_parity.rs`, `tests/rdf_wire.rs`,
-`tests/rdf_codecs.rs`, `tests/fixtures/rdf_parity/cases.json`.
+`tests/rdf_codecs.rs`, `tests/fixtures/rdf_parity/cases.json`,
+`tests/fixtures/lutaml_corpus/parity/index.json`.
 
 |`format.yamlld`
 |`supported`
 |—
 |Portable YAML-LD adapter over strict YAML safe loading (disallowed Ruby object
 tags, anchors and malformed YAML refused) and the shared linked-data transform
-with Ruby-matched fixtures. With the yaml feature the Psych-compatible block
-emitter reproduces Ruby YAML-LD bytes; generator-only builds fall back to
-serde_yaml. Ruby Psych representation options are host-only and refuse with
-`format.yamlld.representation-options`; LML v2 `mappings.rdf` and generated
-codecs cover YAML-LD. Record: `docs/parity/rdf.adoc`.
+with Ruby-matched fixtures and Ruby-generated c3 parity corpus cases. With the
+yaml feature the Psych-compatible block emitter reproduces Ruby YAML-LD bytes;
+generator-only builds fall back to serde_yaml. Ruby Psych representation
+options are host-only and refuse with `format.yamlld.representation-options`;
+LML v2 `mappings.rdf` (Ruby exporter projection and importer reconstruction)
+and generated codecs cover YAML-LD. Record: `docs/parity/rdf.adoc`.
 Evidence: `src/rdf/mod.rs`, `src/yamlld/mod.rs`, `src/lml/validate/mapping.rs`,
 `src/codecs/rdf.rs`, `tests/rdf_parity.rs`, `tests/rdf_wire.rs`,
-`tests/rdf_codecs.rs`, `tests/fixtures/rdf_parity/cases.json`.
+`tests/rdf_codecs.rs`, `tests/fixtures/rdf_parity/cases.json`,
+`tests/fixtures/lutaml_corpus/parity/index.json`.
 
 |`format.rdf`
 |`supported`
@@ -727,32 +731,36 @@ Evidence: `src/rdf/mod.rs`, `src/yamlld/mod.rs`, `src/lml/validate/mapping.rs`,
 |Portable RDF namespaces/namespace sets, IRIs, literals (language/datatype tags
 and Turtle/JSON-LD terms), Context/TermDefinition transforms, predicate/member
 rules, subject templates and trusted host bindings, declared once in the LML v2
-`mappings.rdf` wire and verified against Ruby fixtures. Executable Ruby
-subject/link Procs refuse with `format.rdf.host-binding`; the Ruby class-bound
-rdf DSL remains host-side and the Ruby exporter projection is pending.
+`mappings.rdf` wire (Ruby exporter projection and importer reconstruction) and
+verified against Ruby fixtures and the Ruby-generated c3 parity corpus.
+Executable Ruby subject/link Procs refuse with `format.rdf.host-binding` and
+map to trusted host bindings; explicit context declarations are an optional
+wire extension that Ruby import refuses by name.
 Record: `docs/parity/rdf.adoc`.
 Evidence: `src/rdf/mod.rs`, `src/contracts.rs`,
 `src/lml/validate/mapping.rs`, `src/codecs/rdf.rs`, `tests/rdf_parity.rs`,
 `tests/rdf_wire.rs`, `tests/rdf_codecs.rs`,
-`tests/fixtures/rdf_parity/cases.json`.
+`tests/fixtures/rdf_parity/cases.json`,
+`tests/fixtures/lutaml_corpus/parity/index.json`.
 
 |`format.turtle`
 |`supported`
 |—
 |Portable Turtle parser/writer and RDF graph serialization/deserialization over
 the RDF mapping (prefixes, compact names, blank nodes/property lists, literals
-with language/datatype tags, numbers/booleans including typed xsd:double,
-member links, missing-subject refusals), Ruby-verified by graph equivalence and
-attribute round trips; `from_turtle` stays lenient-empty like the Ruby adapter
-while `parse_strict` exposes the named parse error. Writer bytes are
-deterministic Rust declaration-order output pinned by named boundary tests
-rather than RDF::Turtle formatting; Ruby adapter options are ignored in Ruby
-itself and no options are accepted here. LML v2 `mappings.rdf` and generated
-codecs cover Turtle. Record: `docs/parity/rdf.adoc`.
+with language/datatype tags, numbers/booleans including canonical xsd:double,
+member links, missing-subject refusals), Ruby-verified by byte-identical writer
+output, graph equivalence and attribute round trips against fixtures and the
+Ruby-generated c3 parity corpus; `from_turtle` stays lenient-empty like the
+Ruby adapter while `parse_strict` exposes the named parse error. Ruby adapter
+options are ignored in Ruby itself and no options are accepted here. LML v2
+`mappings.rdf` (Ruby exporter projection and importer reconstruction) and
+generated codecs cover Turtle. Record: `docs/parity/rdf.adoc`.
 Evidence: `src/rdf/mod.rs`, `src/turtle/mod.rs`,
 `src/lml/validate/mapping.rs`, `src/codecs/rdf.rs`, `tests/rdf_parity.rs`,
 `tests/rdf_wire.rs`, `tests/rdf_codecs.rs`,
-`tests/fixtures/rdf_parity/cases.json`.
+`tests/fixtures/rdf_parity/cases.json`,
+`tests/fixtures/lutaml_corpus/parity/index.json`.
 
 |`format.vformat`
 |`partial`

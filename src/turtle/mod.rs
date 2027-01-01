@@ -1,18 +1,22 @@
 //! Portable Turtle parser/writer and RDF graph serialization.
 //!
-//! The writer produces valid Turtle from a [`Graph`] (prefix declarations,
-//! grouped subject blocks, native integer/boolean literals and compact
-//! prefixed names where safe). The parser accepts the Turtle subset emitted by
-//! Ruby's `rdf-turtle` writer and by this writer: `@prefix`/`@base`, prefixed
-//! names with escaped local characters, IRI references, blank node labels and
-//! property lists, strings with escapes and language/datatype tags, numbers
-//! and booleans, `a`, `;` and `,` lists.
+//! The writer reproduces Ruby `RDF::Turtle::Writer` bytes (used by the Ruby
+//! `Turtle::Transform` `.strip` boundary): sorted used prefixes, ordered
+//! subjects, sorted predicates, PN-escaped prefixed names with longest
+//! namespace match, numeric/boolean shorthands, canonical xsd:double
+//! literals, long-string quoting and blank-node property lists. The parser
+//! accepts the Turtle subset emitted by Ruby's `rdf-turtle` writer and by
+//! this writer: `@prefix`/`@base`, prefixed names with escaped local
+//! characters, IRI references, blank node labels and property lists, strings
+//! with escapes and language/datatype tags, numbers and booleans, `a`, `;`
+//! and `,` lists.
 
 use crate::rdf::{
     self, NamespaceSet, PredicateKind, RdfError, RdfModel, RDF_TYPE, XSD_BOOLEAN, XSD_DOUBLE,
     XSD_INTEGER,
 };
 use serde_json::{Map, Number, Value};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The XML Schema decimal datatype IRI.
 pub const XSD_DECIMAL: &str = "http://www.w3.org/2001/XMLSchema#decimal";
@@ -86,21 +90,43 @@ impl Graph {
     }
 }
 
-fn escape_string(value: &str) -> String {
+fn escape_short_string(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\u{08}' => out.push_str("\\b"),
+            '\u{0c}' => out.push_str("\\f"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '"' => out.push_str("\\\""),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn escape_long_string(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for ch in value.chars() {
         match ch {
             '\\' => out.push_str("\\\\"),
             '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{08}' => out.push_str("\\b"),
-            '\u{0c}' => out.push_str("\\f"),
             other => out.push(other),
         }
     }
     out
+}
+
+/// Ruby `RDF::Turtle::Writer#quoted`: tab/newline/CR select a long string
+/// literal with literal whitespace; short strings use RDF escapes.
+fn quoted_string(value: &str) -> String {
+    if value.contains(['\t', '\n', '\r']) {
+        format!("\"\"\"{}\"\"\"", escape_long_string(value))
+    } else {
+        format!("\"{}\"", escape_short_string(value))
+    }
 }
 
 fn resolve_relative(base: Option<&str>, iri: &str) -> String {
@@ -130,157 +156,593 @@ fn is_name_char(ch: char) -> bool {
     ch.is_ascii_alphanumeric() || ch == '_' || ch == '-'
 }
 
-fn valid_prefixed_local(local: &str) -> bool {
-    !local.is_empty()
-        && !local.ends_with('.')
-        && local
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.'))
+const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
+const DCTERMS_TITLE: &str = "http://purl.org/dc/terms/title";
+const RDFS_CLASS: &str = "http://www.w3.org/2000/01/rdf-schema#Class";
+
+fn is_pn_chars_base(ch: char) -> bool {
+    ch.is_ascii_alphabetic()
+        || matches!(
+            ch as u32,
+            0x00C0..=0x00D6
+                | 0x00D8..=0x00F6
+                | 0x00F8..=0x02FF
+                | 0x0370..=0x037D
+                | 0x037F..=0x1FFF
+                | 0x200C..=0x200D
+                | 0x2070..=0x218F
+                | 0x2C00..=0x2FEF
+                | 0x3001..=0xD7FF
+                | 0xF900..=0xFDCF
+                | 0xFDF0..=0xFFFD
+                | 0x10000..=0xEFFFF
+        )
 }
 
-fn compact_iri(iri: &str, namespaces: &[(String, String)]) -> Option<String> {
-    namespaces.iter().find_map(|(prefix, uri)| {
-        if prefix.is_empty() {
-            return None;
+fn is_pn_chars_u(ch: char) -> bool {
+    ch == '_' || is_pn_chars_base(ch)
+}
+
+fn is_pn_chars(ch: char) -> bool {
+    ch == '-'
+        || ch.is_ascii_digit()
+        || is_pn_chars_u(ch)
+        || matches!(ch as u32, 0x00B7 | 0x0300..=0x036F | 0x203F..=0x2040)
+}
+
+/// Ruby `RDF::URI::PN_ESCAPE_CHARS`: characters escaped in a prefixed-name local.
+fn is_pn_escape_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '~' | '.'
+            | '!'
+            | '$'
+            | '&'
+            | '\''
+            | '('
+            | ')'
+            | '*'
+            | '+'
+            | ','
+            | ';'
+            | '='
+            | '/'
+            | '?'
+            | '#'
+            | '@'
+            | '%'
+    )
+}
+
+fn is_pn_local_esc_char(ch: char) -> bool {
+    is_pn_escape_char(ch) || matches!(ch, '_' | '-')
+}
+
+fn escape_pname_local(local: &str) -> String {
+    let mut out = String::with_capacity(local.len());
+    for ch in local.chars() {
+        if is_pn_escape_char(ch) {
+            out.push('\\');
         }
-        let local = iri.strip_prefix(uri)?;
-        valid_prefixed_local(local).then(|| format!("{prefix}:{local}"))
-    })
-}
-
-fn render_iri(iri: &str, namespaces: &[(String, String)]) -> String {
-    match compact_iri(iri, namespaces) {
-        Some(compact) => compact,
-        None => format!("<{iri}>"),
+        out.push(ch);
     }
+    out
 }
 
-fn render_predicate(predicate: &str, namespaces: &[(String, String)]) -> String {
-    if predicate == RDF_TYPE {
-        "a".to_owned()
-    } else {
-        render_iri(predicate, namespaces)
+/// Ruby `RDF::Turtle::Writer#get_pname` validates the prefixed name against
+/// the Turtle `PNAME_LN` / `PNAME_NS` terminals after escaping.
+fn valid_pname(prefix: &str, escaped_local: &str) -> bool {
+    if !prefix.is_empty() {
+        let mut chars = prefix.chars();
+        let Some(first) = chars.next() else {
+            return false;
+        };
+        if !is_pn_chars_base(first) {
+            return false;
+        }
+        let mut last = first;
+        for ch in chars {
+            if !(ch == '.' || is_pn_chars(ch)) {
+                return false;
+            }
+            last = ch;
+        }
+        if last == '.' {
+            return false;
+        }
     }
+    if escaped_local.is_empty() {
+        return true;
+    }
+    let mut chars = escaped_local.chars();
+    let mut first = true;
+    let mut trailing_dot = false;
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            let Some(escaped) = chars.next() else {
+                return false;
+            };
+            if !is_pn_local_esc_char(escaped) {
+                return false;
+            }
+            first = false;
+            trailing_dot = false;
+            continue;
+        }
+        let allowed = if first {
+            ch == ':' || ch.is_ascii_digit() || is_pn_chars_u(ch)
+        } else {
+            ch == '.' || ch == ':' || is_pn_chars(ch)
+        };
+        if !allowed {
+            return false;
+        }
+        trailing_dot = ch == '.';
+        first = false;
+    }
+    !trailing_dot
 }
 
-fn valid_integer(value: &str) -> bool {
+fn valid_integer_lexical(value: &str) -> bool {
     let digits = value.strip_prefix(['+', '-']).unwrap_or(value);
     !digits.is_empty() && digits.chars().all(|ch| ch.is_ascii_digit())
 }
 
-fn render_literal(
-    value: &str,
-    datatype: Option<&str>,
-    language: Option<&str>,
-    namespaces: &[(String, String)],
-) -> String {
-    if let Some(language) = language {
-        return format!("\"{}\"@{language}", escape_string(value));
-    }
-    if let Some(datatype) = datatype {
-        if datatype == XSD_INTEGER && valid_integer(value) {
-            return value.to_owned();
-        }
-        if datatype == XSD_BOOLEAN && (value == "true" || value == "false") {
-            return value.to_owned();
-        }
-        if datatype == XSD_DOUBLE || datatype == XSD_DECIMAL {
-            let valid = value
-                .chars()
-                .all(|ch| ch.is_ascii_digit() || matches!(ch, '.' | 'e' | 'E' | '+' | '-'))
-                && value.parse::<f64>().is_ok();
-            // Turtle bare DOUBLE literals require an exponent; a bare
-            // decimal with a dot is xsd:decimal, so an xsd:double without an
-            // exponent keeps its typed literal spelling.
-            if valid && datatype == XSD_DOUBLE && (value.contains('e') || value.contains('E')) {
-                return value.to_owned();
-            }
-            if valid
-                && datatype == XSD_DECIMAL
-                && value.contains('.')
-                && !value.contains(['e', 'E'])
-            {
-                return value.to_owned();
-            }
-        }
-        return format!(
-            "\"{}\"^^{}",
-            escape_string(value),
-            render_iri(datatype, namespaces)
-        );
-    }
-    format!("\"{}\"", escape_string(value))
+fn valid_boolean_lexical(value: &str) -> bool {
+    matches!(value, "true" | "false" | "1" | "0")
 }
 
-fn render_term(term: &Term, namespaces: &[(String, String)]) -> String {
+fn ruby_boolean_canonical(value: &str) -> String {
+    match value {
+        "1" => "true".into(),
+        "0" => "false".into(),
+        other => other.into(),
+    }
+}
+
+fn valid_decimal_shorthand(value: &str) -> bool {
+    let rest = value.strip_prefix(['+', '-']).unwrap_or(value);
+    let Some((whole, fraction)) = rest.split_once('.') else {
+        return false;
+    };
+    !whole.is_empty()
+        && !fraction.is_empty()
+        && whole.chars().all(|ch| ch.is_ascii_digit())
+        && fraction.chars().all(|ch| ch.is_ascii_digit())
+}
+
+fn valid_double_lexical(value: &str) -> bool {
+    if matches!(value, "NaN" | "INF" | "+INF" | "-INF") {
+        return true;
+    }
+    let rest = value.strip_prefix(['+', '-']).unwrap_or(value);
+    if rest.is_empty() {
+        return false;
+    }
+    let (mantissa, exponent) = match rest.find(['e', 'E']) {
+        Some(index) => rest.split_at(index),
+        None => (rest, ""),
+    };
+    if !exponent.is_empty() {
+        let exp = &exponent[1..];
+        let digits = exp.strip_prefix(['+', '-']).unwrap_or(exp);
+        if digits.is_empty() || !digits.chars().all(|ch| ch.is_ascii_digit()) {
+            return false;
+        }
+    }
+    if let Some((whole, fraction)) = mantissa.split_once('.') {
+        let whole_ok = whole.chars().all(|ch| ch.is_ascii_digit());
+        let fraction_ok = fraction.chars().all(|ch| ch.is_ascii_digit());
+        whole_ok && fraction_ok && !(whole.is_empty() && fraction.is_empty())
+    } else {
+        !mantissa.is_empty() && mantissa.chars().all(|ch| ch.is_ascii_digit())
+    }
+}
+
+fn double_in_form(value: &str) -> bool {
+    let rest = value.strip_prefix(['+', '-']).unwrap_or(value);
+    let Some(index) = rest.find(['e', 'E']) else {
+        return false;
+    };
+    let (mantissa, exponent) = rest.split_at(index);
+    let exp = &exponent[1..];
+    let exp_digits = exp.strip_prefix(['+', '-']).unwrap_or(exp);
+    if exp_digits.is_empty() || !exp_digits.chars().all(|ch| ch.is_ascii_digit()) {
+        return false;
+    }
+    if let Some((whole, fraction)) = mantissa.split_once('.') {
+        (whole.is_empty() || whole.chars().all(|ch| ch.is_ascii_digit()))
+            && fraction.chars().all(|ch| ch.is_ascii_digit())
+            && !(whole.is_empty() && fraction.is_empty())
+    } else {
+        !mantissa.is_empty() && mantissa.chars().all(|ch| ch.is_ascii_digit())
+    }
+}
+
+/// Ruby `RDF::Literal::Double#canonicalize!` followed by the writer's
+/// `sub('E', 'e')`: `%.15E` mantissa with trailing zeros removed and a
+/// normalized exponent.
+fn ruby_double_canonical(value: &str) -> String {
+    let Ok(number) = value.parse::<f64>() else {
+        return value.to_owned();
+    };
+    if number.is_nan() {
+        return "NaN".into();
+    }
+    if number.is_infinite() {
+        return if number.is_sign_negative() {
+            "-INF".into()
+        } else {
+            "INF".into()
+        };
+    }
+    if number == 0.0 {
+        return "0.0e0".into();
+    }
+    let scientific = format!("{:.15e}", number);
+    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
+    let (integer, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let fraction = fraction.trim_end_matches('0');
+    let fraction = if fraction.is_empty() { "0" } else { fraction };
+    format!("{integer}.{fraction}e{exponent}")
+}
+
+fn term_to_s(term: &Term) -> String {
     match term {
-        Term::Iri(iri) => render_iri(iri, namespaces),
+        Term::Iri(iri) => iri.clone(),
         Term::Blank(label) => format!("_:{label}"),
-        Term::Literal {
-            value,
-            datatype,
-            language,
-        } => render_literal(value, datatype.as_deref(), language.as_deref(), namespaces),
+        Term::Literal { value, .. } => value.clone(),
     }
 }
 
-/// Serializes a graph deterministically: prefix declarations, then each
-/// subject's predicate/object lists in first-appearance order.
+fn spaces(count: usize) -> String {
+    " ".repeat(count)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Position {
+    Subject,
+    Object,
+}
+
+/// Ruby `RDF::Turtle::Writer` over a [`Graph`]: longest-prefix prefixed
+/// names with PN escaping, sorted prefixes, subjects ordered by
+/// `(node?, references, term)` with `rdfs:Class` subjects first, predicates
+/// ordered `rdf:type`, `rdfs:label`, `dcterms:title`, then URI, and blank
+/// node property lists for unreferenced blank nodes.
+struct RubyTurtleWriter<'a> {
+    graph: &'a Graph,
+    uri_to_prefix: Vec<(String, String)>,
+    pname_cache: BTreeMap<String, Option<String>>,
+    used_prefixes: BTreeMap<String, String>,
+    references: BTreeMap<Term, usize>,
+    done: BTreeSet<Term>,
+    output: String,
+}
+
+impl<'a> RubyTurtleWriter<'a> {
+    fn new(graph: &'a Graph) -> Self {
+        let mut uri_to_prefix: Vec<(String, String)> = Vec::new();
+        for (prefix, uri) in &graph.namespaces {
+            if let Some((_, existing)) = uri_to_prefix.iter_mut().find(|(u, _)| u == uri) {
+                *existing = prefix.clone();
+            } else {
+                uri_to_prefix.push((uri.clone(), prefix.clone()));
+            }
+        }
+        let mut references = BTreeMap::new();
+        for triple in &graph.triples {
+            *references.entry(triple.object.clone()).or_insert(0usize) += 1;
+        }
+        Self {
+            graph,
+            uri_to_prefix,
+            pname_cache: BTreeMap::new(),
+            used_prefixes: BTreeMap::new(),
+            references,
+            done: BTreeSet::new(),
+            output: String::new(),
+        }
+    }
+
+    fn get_pname(&mut self, iri: &str) -> Option<String> {
+        if let Some(cached) = self.pname_cache.get(iri) {
+            return cached.clone();
+        }
+        let mut candidates: Vec<(usize, String, String)> = self
+            .uri_to_prefix
+            .iter()
+            .filter(|(uri, _)| !uri.is_empty() && iri.starts_with(uri.as_str()))
+            .map(|(uri, prefix)| (uri.len(), uri.clone(), prefix.clone()))
+            .collect();
+        candidates.sort_by(|a, b| b.0.cmp(&a.0));
+        let result = candidates.first().cloned().and_then(|(len, uri, prefix)| {
+            let local = &iri[len..];
+            let escaped = escape_pname_local(local);
+            let pname = format!("{prefix}:{escaped}");
+            // Ruby registers the matched namespace before validating the
+            // prefixed name, so a prefix can be declared even when the local
+            // falls back to a full IRI.
+            self.used_prefixes.insert(prefix.clone(), uri);
+            valid_pname(&prefix, &escaped).then_some(pname)
+        });
+        self.pname_cache.insert(iri.to_owned(), result.clone());
+        result
+    }
+
+    fn format_uri(&mut self, iri: &str) -> String {
+        self.get_pname(iri)
+            .unwrap_or_else(|| format!("<{iri}>"))
+    }
+
+    fn format_literal(
+        &mut self,
+        value: &str,
+        datatype: Option<&str>,
+        language: Option<&str>,
+    ) -> String {
+        if let Some(datatype) = datatype {
+            match datatype {
+                XSD_BOOLEAN if value == "true" || value == "false" => return value.to_owned(),
+                XSD_BOOLEAN if valid_boolean_lexical(value) => {
+                    return ruby_boolean_canonical(value)
+                }
+                XSD_INTEGER if valid_integer_lexical(value) => return value.to_owned(),
+                XSD_DECIMAL if valid_decimal_shorthand(value) => return value.to_owned(),
+                XSD_DOUBLE if valid_double_lexical(value) => {
+                    if double_in_form(value) {
+                        return value.to_owned();
+                    }
+                    return ruby_double_canonical(value);
+                }
+                _ => {}
+            }
+        }
+        let mut text = quoted_string(value);
+        if let Some(language) = language {
+            text.push('@');
+            text.push_str(language);
+        }
+        if let Some(datatype) = datatype {
+            text.push_str("^^");
+            let uri = self.format_uri(datatype);
+            text.push_str(&uri);
+        }
+        text
+    }
+
+    fn format_term(&mut self, term: &Term) -> String {
+        match term {
+            Term::Iri(iri) => self.format_uri(iri),
+            Term::Blank(label) => format!("_:{label}"),
+            Term::Literal {
+                value,
+                datatype,
+                language,
+            } => self.format_literal(value, datatype.as_deref(), language.as_deref()),
+        }
+    }
+
+    fn blank_node_property_list(&self, term: &Term, position: Position) -> bool {
+        matches!(term, Term::Blank(_))
+            && (!self.done.contains(term) || position == Position::Subject)
+            && self.references.get(term).copied().unwrap_or(0)
+                == if position == Position::Object { 1 } else { 0 }
+    }
+
+    fn write_blank_node_property_list(
+        &mut self,
+        subject: &Term,
+        position: Position,
+        depth: usize,
+    ) {
+        self.done.insert(subject.clone());
+        match position {
+            Position::Subject => {
+                self.output.push('\n');
+                self.output.push_str(&spaces(depth * 2));
+                self.output.push_str(" [");
+            }
+            Position::Object => self.output.push('['),
+        }
+        let count = self.predicate_object_list(subject, true, depth + 1);
+        if count > 1 {
+            self.output.push('\n');
+            self.output.push_str(&spaces(depth * 2 + 2));
+        }
+        match position {
+            Position::Subject => self.output.push_str("] ."),
+            Position::Object => self.output.push(']'),
+        }
+    }
+
+    fn path(&mut self, term: &Term, position: Position, depth: usize) {
+        if self.blank_node_property_list(term, position) {
+            self.write_blank_node_property_list(term, position, depth);
+            return;
+        }
+        let rendered = self.format_term(term);
+        self.output.push_str(&rendered);
+    }
+
+    fn object_list(
+        &mut self,
+        objects: &[Term],
+        depth: usize,
+    ) {
+        for (index, object) in objects.iter().enumerate() {
+            if index > 0 {
+                if self.blank_node_property_list(object, Position::Object) {
+                    self.output.push_str(", ");
+                } else {
+                    self.output.push_str(",\n");
+                    self.output.push_str(&spaces(depth * 2 + 4));
+                }
+            }
+            self.path(object, Position::Object, depth);
+        }
+    }
+
+    fn predicate_object_list(&mut self, subject: &Term, from_bpl: bool, depth: usize) -> usize {
+        let mut properties: Vec<(String, Vec<Term>)> = Vec::new();
+        for triple in &self.graph.triples {
+            if &triple.subject != subject {
+                continue;
+            }
+            if let Some((_, objects)) = properties
+                .iter_mut()
+                .find(|(predicate, _)| predicate == &triple.predicate)
+            {
+                objects.push(triple.object.clone());
+            } else {
+                properties.push((triple.predicate.clone(), vec![triple.object.clone()]));
+            }
+        }
+        let mut prop_list: Vec<String> = Vec::new();
+        for fixed in [RDF_TYPE, RDFS_LABEL, DCTERMS_TITLE] {
+            if properties.iter().any(|(predicate, _)| predicate == fixed) {
+                prop_list.push(fixed.to_owned());
+            }
+        }
+        let mut remaining: Vec<String> = properties
+            .iter()
+            .map(|(predicate, _)| predicate.clone())
+            .filter(|predicate| !prop_list.contains(predicate))
+            .collect();
+        remaining.sort();
+        prop_list.extend(remaining);
+        if from_bpl && properties.len() > 1 {
+            self.output.push('\n');
+            self.output.push_str(&spaces(depth * 2 + 2));
+        }
+        for (index, predicate) in prop_list.iter().enumerate() {
+            if index > 0 {
+                self.output.push_str(";\n");
+                self.output.push_str(&spaces(depth * 2 + 2));
+            }
+            if predicate == RDF_TYPE {
+                self.output.push('a');
+            } else {
+                let rendered = self.format_uri(predicate);
+                self.output.push_str(&rendered);
+            }
+            self.output.push(' ');
+            let objects = properties
+                .iter()
+                .find(|(candidate, _)| candidate == predicate)
+                .map(|(_, objects)| objects.clone())
+                .unwrap_or_default();
+            self.object_list(&objects, depth);
+        }
+        properties.len()
+    }
+
+    fn write(mut self) -> String {
+        let triples = self.graph.triples.clone();
+        // Ruby `preprocess_statement` pre-fetches prefixed names (and thereby
+        // the used prefixes) for every subject, predicate, object and
+        // datatype before the prologue is written.
+        for triple in &triples {
+            if let Term::Iri(iri) = &triple.subject {
+                let _ = self.get_pname(iri);
+            }
+            let _ = self.get_pname(&triple.predicate);
+            match &triple.object {
+                Term::Iri(iri) => {
+                    let _ = self.get_pname(iri);
+                }
+                Term::Literal {
+                    datatype: Some(datatype),
+                    ..
+                } => {
+                    let _ = self.get_pname(datatype);
+                }
+                _ => {}
+            }
+        }
+        let used: Vec<(String, String)> = self
+            .used_prefixes
+            .iter()
+            .map(|(prefix, uri)| (prefix.clone(), uri.clone()))
+            .collect();
+        for (prefix, uri) in used {
+            self.output.push_str(&format!("@prefix {prefix}: <{uri}> .\n"));
+        }
+
+        let mut subject_keys: Vec<Term> = Vec::new();
+        for triple in &triples {
+            if !subject_keys.contains(&triple.subject) {
+                subject_keys.push(triple.subject.clone());
+            }
+        }
+        let mut ordered: Vec<Term> = Vec::new();
+        let mut seen: BTreeSet<Term> = BTreeSet::new();
+        let mut top: Vec<Term> = Vec::new();
+        for triple in &triples {
+            if triple.predicate == RDF_TYPE
+                && triple.object == Term::Iri(RDFS_CLASS.to_owned())
+                && !top.contains(&triple.subject)
+            {
+                top.push(triple.subject.clone());
+            }
+        }
+        top.sort_by(|a, b| term_to_s(a).cmp(&term_to_s(b)));
+        for subject in top {
+            if seen.insert(subject.clone()) {
+                ordered.push(subject);
+            }
+        }
+        let references = &self.references;
+        let mut recursable: Vec<Term> = subject_keys
+            .into_iter()
+            .filter(|subject| !seen.contains(subject))
+            .collect();
+        recursable.sort_by(|a, b| {
+            let key = |term: &Term| {
+                (
+                    if matches!(term, Term::Blank(_)) { 2 } else { 0 },
+                    references.get(term).copied().unwrap_or(0),
+                    term_to_s(term),
+                )
+            };
+            key(a).cmp(&key(b))
+        });
+        ordered.extend(recursable);
+
+        for subject in &ordered {
+            if self.done.contains(subject) {
+                continue;
+            }
+            self.done.insert(subject.clone());
+            if self.blank_node_property_list(subject, Position::Subject) {
+                self.write_blank_node_property_list(subject, Position::Subject, 0);
+            } else {
+                self.output.push('\n');
+                let rendered = self.format_term(subject);
+                self.output.push_str(&rendered);
+                self.output.push(' ');
+                let count = self.predicate_object_list(subject, false, 0);
+                if count > 0 {
+                    self.output.push(' ');
+                }
+                self.output.push('.');
+            }
+            self.output.push('\n');
+        }
+        self.output
+    }
+}
+
+/// Serializes a graph in Ruby `RDF::Turtle::Writer` byte form (the
+/// `Turtle::Transform` `.strip` boundary): sorted used prefixes, ordered
+/// subjects/predicates, PN-escaped prefixed names, canonical numeric
+/// shorthands and blank-node property lists.
 pub fn to_turtle(graph: &Graph) -> String {
     if graph.triples.is_empty() {
         return String::new();
     }
-    let mut output = String::new();
-    for (prefix, uri) in &graph.namespaces {
-        output.push_str(&format!("@prefix {prefix}: <{uri}> .\n"));
-    }
-    if !graph.namespaces.is_empty() {
-        output.push('\n');
-    }
-    let mut subjects: Vec<Term> = Vec::new();
-    for triple in &graph.triples {
-        if !subjects.contains(&triple.subject) {
-            subjects.push(triple.subject.clone());
-        }
-    }
-    for subject in subjects {
-        let mut predicates: Vec<String> = Vec::new();
-        for triple in graph
-            .triples
-            .iter()
-            .filter(|triple| triple.subject == subject)
-        {
-            if !predicates.contains(&triple.predicate) {
-                predicates.push(triple.predicate.clone());
-            }
-        }
-        let rendered_subject = render_term(&subject, &graph.namespaces);
-        let mut first = true;
-        for predicate in predicates {
-            let objects: Vec<String> = graph
-                .triples
-                .iter()
-                .filter(|triple| triple.subject == subject && triple.predicate == predicate)
-                .map(|triple| render_term(&triple.object, &graph.namespaces))
-                .collect();
-            if first {
-                output.push_str(&format!(
-                    "{rendered_subject} {} {}",
-                    render_predicate(&predicate, &graph.namespaces),
-                    objects.join(", ")
-                ));
-                first = false;
-            } else {
-                output.push_str(&format!(
-                    " ;\n  {} {}",
-                    render_predicate(&predicate, &graph.namespaces),
-                    objects.join(", ")
-                ));
-            }
-        }
-        output.push_str(" .\n");
-    }
-    output
+    let writer = RubyTurtleWriter::new(graph);
+    writer.write().trim().to_owned()
 }
 
 struct Parser<'a> {

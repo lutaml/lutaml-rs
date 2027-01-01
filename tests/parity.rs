@@ -61,6 +61,12 @@ fn unexecuted_case_detail(case: &Value) -> String {
             "generated YAML codec requires the `yaml` feature; required case was not executed"
                 .to_owned()
         }
+        "yamlld" if cfg!(feature = "yaml") => "required YAML-LD case was not executed".to_owned(),
+        "yamlld" => {
+            "generated YAML-LD codec requires the `yaml` feature; required case was not executed"
+                .to_owned()
+        }
+        "jsonld" | "turtle" => "required RDF case was not executed".to_owned(),
         format => {
             format!("no generated Rust {format} codec; required case was not executed")
         }
@@ -163,7 +169,7 @@ fn manifests_pin_every_byte_before_replay() {
             .iter()
             .map(|p| p.index["cases"].as_array().unwrap().len())
             .sum::<usize>(),
-        32
+        41
     );
     let files: BTreeMap<String, Vec<u8>> =
         ["manifest.json", "index.json", "schema.json", "schema.yaml"]
@@ -494,7 +500,7 @@ fn replay_model(
     let model = &schema["models"][model_id];
     let mut arms = String::new();
     for format in [
-        "json", "hash", "jsonl", "xml", "toml", "yaml", "yamls", "lml",
+        "json", "hash", "jsonl", "xml", "toml", "yaml", "yamls", "lml", "jsonld", "yamlld", "turtle",
     ] {
         if !cases.iter().any(|c| c["format"] == format) {
             continue;
@@ -612,6 +618,21 @@ fn replay_model(
                 format!("lml_codecs::write_{name}_lml(&m)"),
                 "capture(&m)",
             ),
+            "jsonld" => (
+                format!("rdf_codecs::read_{name}_jsonld(input)"),
+                format!("rdf_codecs::write_{name}_jsonld(&m)"),
+                "capture(&m)",
+            ),
+            "yamlld" => (
+                format!("rdf_codecs::read_{name}_yamlld(input)"),
+                format!("rdf_codecs::write_{name}_yamlld(&m)"),
+                "capture(&m)",
+            ),
+            "turtle" => (
+                format!("rdf_codecs::read_{name}_turtle(input)"),
+                format!("rdf_codecs::write_{name}_turtle(&m)"),
+                "capture(&m)",
+            ),
             _ => unreachable!(),
         };
         arms += &format!(
@@ -678,11 +699,14 @@ use serde_json::{{json, Value}};
         output_path = output_path.to_str().unwrap()
     );
     let cases_json = serde_json::to_string(cases).unwrap();
-    let consumer_features = if cfg!(feature = "toml") {
-        "\"xml\",\"toml\""
-    } else {
-        "\"xml\""
-    };
+    let mut features = vec!["\"xml\""];
+    if cfg!(feature = "toml") {
+        features.push("\"toml\"");
+    }
+    if cfg!(feature = "yaml") && cases.iter().any(|case| case["format"] == "yamlld") {
+        features.push("\"yaml\"");
+    }
+    let consumer_features = features.join(",");
     #[cfg(feature = "yaml")]
     if artifacts.files.contains_key("yaml_codecs.rs") {
         parity::yaml_consumer(
@@ -690,7 +714,7 @@ use serde_json::{{json, Value}};
             &artifacts,
             &[("cases.json", &cases_json)],
             &tail,
-            consumer_features,
+            &consumer_features,
         )?;
         return serde_json::from_slice(&fs::read(output_path).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string());
@@ -701,7 +725,7 @@ use serde_json::{{json, Value}};
         &bytes,
         &[("cases.json", &cases_json)],
         &tail,
-        consumer_features,
+        &consumer_features,
         &bindings,
     );
     if !output.status.success() {
@@ -737,7 +761,8 @@ fn replay_corpus() {
                 Some("json" | "hash" | "jsonl" | "xml" | "lml")
             ) || (cfg!(feature = "toml") && case["format"] == "toml")
                 || (cfg!(feature = "yaml")
-                    && matches!(case["format"].as_str(), Some("yaml" | "yamls")))
+                    && matches!(case["format"].as_str(), Some("yaml" | "yamls" | "yamlld")))
+                || matches!(case["format"].as_str(), Some("jsonld" | "turtle"))
             {
                 groups
                     .entry(case["model_id"].as_str().unwrap())
@@ -949,6 +974,33 @@ fn replay_corpus() {
             parse(&row["actual"]["output"]),
             parse(&expected["expected_output"])
         );
+    }
+    let rdf_row = |id: &str| {
+        report["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == id)
+            .unwrap_or_else(|| panic!("missing RDF parity case {id}"))
+    };
+    for id in [
+        "parity/rdf-concept-jsonld",
+        "parity/rdf-concept-turtle",
+        "parity/rdf-typed-jsonld",
+        "parity/rdf-typed-turtle",
+        "parity/rdf-member-jsonld",
+        "parity/rdf-member-turtle",
+        "parity/rdf-uri-turtle",
+    ] {
+        let row = rdf_row(id);
+        assert_eq!(row["executed"], true, "RDF case must execute: {row}");
+        assert_eq!(row["status"], "passing", "RDF parity regression: {row}");
+    }
+    #[cfg(feature = "yaml")]
+    for id in ["parity/rdf-concept-yamlld", "parity/rdf-typed-yamlld"] {
+        let row = rdf_row(id);
+        assert_eq!(row["executed"], true, "YAML-LD case must execute: {row}");
+        assert_eq!(row["status"], "passing", "YAML-LD parity regression: {row}");
     }
     println!("Parity report: {}", directory.join("report.json").display());
 }

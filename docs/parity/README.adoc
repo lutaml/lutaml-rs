@@ -589,6 +589,10 @@ not a parity-inventory feature.
 
 The vendored `core`, `preservation` and `parity` packages are byte-identical copies
 of `spec/fixtures/lml_conformance/` in lutaml/lutaml at
+`67fd2fad0727974cc3861438a77f0b6baa829e68` (`feat/lml-rdf-mapping-wire`, which
+adds the RDF `mappings.rdf` exporter projection and `parity/rdf-*` cases);
+refreshing from that commit updates only dependency/source metadata in
+`core`/`preservation` and the RDF cases in `parity` relative to
 `5a7389c7df2faae911d42949c9c5ac30c0965ff4` (c2 exporter branch).
 `tests/fixtures/lutaml_corpus/source.json` pins that revision and each manifest's
 SHA-256. Before replay, every manifest and every payload (including both schema
@@ -602,6 +606,10 @@ all exported tags and refusals against this checkout's authoritative inventory.
 The 2026-12-31 reconciliation changed baseline, status, scope, tracking and
 promotion-evidence fields and added model rows for previously untracked
 capabilities; existing feature IDs and vendored corpus bytes are unchanged.
+The 2027-01-01 RDF refresh replaced the four RDF `unsupported_format` refusals
+with matched `parity/rdf-*` cases for the Ruby-projected `mappings.rdf` wire and
+promoted the four RDF rows to `passing`; `core`/`preservation` case payloads are
+unchanged and their dependency/source hashes follow the refreshed Ruby commit.
 The older core/preservation packages have no tags, so `tests/support/parity.rs`
 contains explicit case-to-inventory associations. Unknown new cases or tags fail
 validation; this association table is not a replacement inventory.
@@ -617,8 +625,8 @@ Rust checkout (set the three inputs to the reviewed revisions and checkout):
 [source,sh]
 ----
 LUTAML_RUBY=/path/to/lutaml \
-CORPUS_REVISION=5a7389c7df2faae911d42949c9c5ac30c0965ff4 \
-INVENTORY_REVISION=206aae74e4bfdde79adf18eca33d6b4b9d852693 python3 - <<'PY'
+CORPUS_REVISION=67fd2fad0727974cc3861438a77f0b6baa829e68 \
+INVENTORY_REVISION=41ca3dbdb1b1f60e97c20629071abc9f78aa6f9b python3 - <<'PY'
 import hashlib, json, os, pathlib, subprocess
 repo = os.environ['LUTAML_RUBY']
 revision = subprocess.check_output(
