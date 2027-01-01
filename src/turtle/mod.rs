@@ -471,8 +471,7 @@ impl<'a> RubyTurtleWriter<'a> {
     }
 
     fn format_uri(&mut self, iri: &str) -> String {
-        self.get_pname(iri)
-            .unwrap_or_else(|| format!("<{iri}>"))
+        self.get_pname(iri).unwrap_or_else(|| format!("<{iri}>"))
     }
 
     fn format_literal(
@@ -530,12 +529,7 @@ impl<'a> RubyTurtleWriter<'a> {
                 == if position == Position::Object { 1 } else { 0 }
     }
 
-    fn write_blank_node_property_list(
-        &mut self,
-        subject: &Term,
-        position: Position,
-        depth: usize,
-    ) {
+    fn write_blank_node_property_list(&mut self, subject: &Term, position: Position, depth: usize) {
         self.done.insert(subject.clone());
         match position {
             Position::Subject => {
@@ -565,11 +559,7 @@ impl<'a> RubyTurtleWriter<'a> {
         self.output.push_str(&rendered);
     }
 
-    fn object_list(
-        &mut self,
-        objects: &[Term],
-        depth: usize,
-    ) {
+    fn object_list(&mut self, objects: &[Term], depth: usize) {
         for (index, object) in objects.iter().enumerate() {
             if index > 0 {
                 if self.blank_node_property_list(object, Position::Object) {
@@ -666,7 +656,8 @@ impl<'a> RubyTurtleWriter<'a> {
             .map(|(prefix, uri)| (prefix.clone(), uri.clone()))
             .collect();
         for (prefix, uri) in used {
-            self.output.push_str(&format!("@prefix {prefix}: <{uri}> .\n"));
+            self.output
+                .push_str(&format!("@prefix {prefix}: <{uri}> .\n"));
         }
 
         let mut subject_keys: Vec<Term> = Vec::new();

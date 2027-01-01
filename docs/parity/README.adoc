@@ -589,7 +589,7 @@ not a parity-inventory feature.
 
 The vendored `core`, `preservation` and `parity` packages are byte-identical copies
 of `spec/fixtures/lml_conformance/` in lutaml/lutaml at
-`67fd2fad0727974cc3861438a77f0b6baa829e68` (`feat/lml-rdf-mapping-wire`, which
+`6046a0ba07f1784715c99f84c8aed505e8683bfb` (`feat/lml-rdf-mapping-wire`, which
 adds the RDF `mappings.rdf` exporter projection and `parity/rdf-*` cases);
 refreshing from that commit updates only dependency/source metadata in
 `core`/`preservation` and the RDF cases in `parity` relative to
@@ -625,7 +625,7 @@ Rust checkout (set the three inputs to the reviewed revisions and checkout):
 [source,sh]
 ----
 LUTAML_RUBY=/path/to/lutaml \
-CORPUS_REVISION=67fd2fad0727974cc3861438a77f0b6baa829e68 \
+CORPUS_REVISION=6046a0ba07f1784715c99f84c8aed505e8683bfb \
 INVENTORY_REVISION=41ca3dbdb1b1f60e97c20629071abc9f78aa6f9b python3 - <<'PY'
 import hashlib, json, os, pathlib, subprocess
 repo = os.environ['LUTAML_RUBY']

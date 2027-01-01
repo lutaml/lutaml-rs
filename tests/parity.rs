@@ -500,7 +500,8 @@ fn replay_model(
     let model = &schema["models"][model_id];
     let mut arms = String::new();
     for format in [
-        "json", "hash", "jsonl", "xml", "toml", "yaml", "yamls", "lml", "jsonld", "yamlld", "turtle",
+        "json", "hash", "jsonl", "xml", "toml", "yaml", "yamls", "lml", "jsonld", "yamlld",
+        "turtle",
     ] {
         if !cases.iter().any(|c| c["format"] == format) {
             continue;
