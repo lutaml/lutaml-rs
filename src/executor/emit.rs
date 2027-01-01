@@ -831,10 +831,17 @@ fn scalar_row_value_with_host(
         }
         Some(FieldValue::Value(value)) => {
             let emitted = convert_field_value(value, plan_id)?;
-            let call =
-                HostCall::transform(model.to_owned(), attribute.to_owned(), HostDirection::Write);
-            let emitted = if executor.host_handles(&call) {
-                executor.invoke_host_value(&call, emitted)?
+            let emitted = if executor.host_bridge().is_some() {
+                let call = HostCall::transform(
+                    model.to_owned(),
+                    attribute.to_owned(),
+                    HostDirection::Write,
+                );
+                if executor.host_handles(&call) {
+                    executor.invoke_host_value(&call, emitted)?
+                } else {
+                    emitted
+                }
             } else {
                 emitted
             };

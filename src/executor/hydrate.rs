@@ -434,22 +434,23 @@ fn advance_frame<'p, 'a>(
             // there is nothing to hydrate from the wire key.
             continue;
         }
-        let transformed_value = if matches!(row, KvRow::Scalar { .. }) {
-            let attribute = row.attribute().unwrap_or("");
-            let call = HostCall::transform(
-                frame.plan.model.clone(),
-                attribute.to_owned(),
-                HostDirection::Read,
-            )
-            .with_wire(wire.clone());
-            if executor.host_handles(&call) {
-                Some(executor.invoke_host_value(&call, document.value().clone())?)
+        let transformed_value =
+            if executor.host_bridge().is_some() && matches!(row, KvRow::Scalar { .. }) {
+                let attribute = row.attribute().unwrap_or("");
+                let call = HostCall::transform(
+                    frame.plan.model.clone(),
+                    attribute.to_owned(),
+                    HostDirection::Read,
+                )
+                .with_wire(wire.clone());
+                if executor.host_handles(&call) {
+                    Some(executor.invoke_host_value(&call, document.value().clone())?)
+                } else {
+                    None
+                }
             } else {
                 None
-            }
-        } else {
-            None
-        };
+            };
         let scalar_input = transformed_value
             .as_ref()
             .unwrap_or_else(|| document.value());
@@ -1015,26 +1016,28 @@ fn absent_set_value(
     // A host executable default runs for an absent Set row with no static
     // default. The bridge is consulted only when it handles the call; the
     // returned neutral value casts through the row's scalar type.
-    if let Some(attribute) = row.attribute() {
-        let call = HostCall::executable_default(model.to_owned(), attribute.to_owned());
-        if executor.host_handles(&call) {
-            let value = executor.invoke_host_value(&call, Value::Null)?;
-            return match row {
-                KvRow::Scalar {
-                    scalar_type,
-                    collection,
-                    ..
-                } => hydrate_scalar_field(executor, plan_id, scalar_type, *collection, &value)
-                    .map(Some),
-                KvRow::Model { .. } | KvRow::ChildMap { .. } => {
-                    if value.is_null() {
-                        Ok(Some(FieldValue::Null))
-                    } else {
-                        Ok(Some(FieldValue::Value(HydratedValue::Raw(value))))
+    if executor.host_bridge().is_some() {
+        if let Some(attribute) = row.attribute() {
+            let call = HostCall::executable_default(model.to_owned(), attribute.to_owned());
+            if executor.host_handles(&call) {
+                let value = executor.invoke_host_value(&call, Value::Null)?;
+                return match row {
+                    KvRow::Scalar {
+                        scalar_type,
+                        collection,
+                        ..
+                    } => hydrate_scalar_field(executor, plan_id, scalar_type, *collection, &value)
+                        .map(Some),
+                    KvRow::Model { .. } | KvRow::ChildMap { .. } => {
+                        if value.is_null() {
+                            Ok(Some(FieldValue::Null))
+                        } else {
+                            Ok(Some(FieldValue::Value(HydratedValue::Raw(value))))
+                        }
                     }
-                }
-                KvRow::Unmapped { .. } => Ok(Some(FieldValue::Absent)),
-            };
+                    KvRow::Unmapped { .. } => Ok(Some(FieldValue::Absent)),
+                };
+            }
         }
     }
     if let KvRow::Scalar {

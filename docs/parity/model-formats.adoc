@@ -520,13 +520,6 @@ Evidence: `src/host.rs`, `src/contracts.rs`, `src/executor/cast.rs`,
 `src/portable/mod.rs`, `tests/plan_executor.rs`, `tests/values.rs`,
 `tests/host_bridge.rs`.
 
-|`model.class-allocation-guard`
-|`ruby-host-only`
-|`type.uninitialized-class-guard`
-|Ruby-host-only: the Ruby class allocation guard is host allocation behavior,
-not a portable value type. It is an explicit host boundary with no callback and
-refuses with `type.uninitialized-class-guard`.
-Evidence: `src/host.rs`, `tests/host_bridge.rs`.
 |===
 
 == Serialization format coverage matrix

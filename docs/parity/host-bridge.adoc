@@ -130,11 +130,13 @@ their clause. Every clause above is registered in
 `refused clause <clause-id>: <detail>`.
 
 The capability matrix keeps `model.custom-collection` at `ruby-host-only` with
-its clause and adds the two rows that had no model/library entry:
-`model.type-reference` and `model.class-allocation-guard` (plus
-`library.native-bridge` in the library matrix). The existing model entries for
-the callback families keep their `ruby-host-only`/`refused` declarations;
-their scopes now record the host bridge route.
+its clause and adds `model.type-reference` to the model matrix. The two
+boundary rows are owned by the host matrix (`host.class-allocation-guard`,
+`host.native-bridge`), whose aliases include the inventory row ids
+`type.uninitialized-class-guard` and `library.native-bridge`. The existing
+model entries for the callback families keep their
+`ruby-host-only`/`refused` declarations; their scopes now record the host
+bridge route.
 
 == Versioned callback protocol
 

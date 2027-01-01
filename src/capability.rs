@@ -1128,16 +1128,6 @@ pub static MODEL_CAPABILITIES: &[CapabilityEntry] = &[
         scope: "Ruby-host-only: Type::Reference resolves model instances through Lutaml::Model::Store and carries `ref: [model, key]` attribute metadata. LML v2 has no declarative reference attribute (the portable materializer refuses attribute-level reference) and the Rust contract exposes reference targets only as string key passthrough. Host bridge (#228): the host.reference callback contract resolves a reference key through an installed HostBridge and refuses unhandled calls with model.type-reference.",
         aliases: &["type.reference", "reference-type"],
     },
-    CapabilityEntry {
-        id: "model.class-allocation-guard",
-        area: CapabilityArea::Model,
-        title: "Ruby class allocation guard",
-        status: CapabilityStatus::RubyHostOnly,
-        clause: Some(&TYPE_UNINITIALIZED_CLASS_GUARD),
-        evidence: &["src/host.rs", "tests/host_bridge.rs"],
-        scope: "Ruby-host-only: the Ruby class allocation guard is host object-allocation behavior, not a portable value type. It is an explicit host bridge boundary with no callback and refuses by clause type.uninitialized-class-guard.",
-        aliases: &["type.uninitialized-class-guard", "uninitialized-class-guard"],
-    },
 ];
 
 // ---- Format capability matrix -----------------------------------------------
@@ -1960,21 +1950,6 @@ pub static LIBRARY_CAPABILITIES: &[CapabilityEntry] = &[
         scope: "Ruby-host-only model definitions: Lutaml::Vcard::Card/Property/Name/Organization/Address classes and adapter resolver registration; the portable typed models cover the shipped mappings.",
         aliases: &["vcard-host-models"],
     },
-    CapabilityEntry {
-        id: "library.native-bridge",
-        area: CapabilityArea::Library,
-        title: "Ruby native bridge seam",
-        status: CapabilityStatus::RubyHostOnly,
-        clause: Some(&LIBRARY_NATIVE_BRIDGE),
-        evidence: &[
-            "src/lanes/mod.rs",
-            "src/host.rs",
-            "tests/host_bridge.rs",
-            "docs/native-seam.adoc",
-        ],
-        scope: "Ruby-host-only: the Ruby-side seam converts models and mappings to the native plan wire and hydrates/emits through the bundled lutaml-rs extension; the engine itself is this crate's native lanes and the portable callback ABI is src/host.rs. Addressed as a portable feature it refuses by clause library.native-bridge.",
-        aliases: &["native-bridge", "native-bridge-seam"],
-    },
 ];
 
 /// Host-only feature bridge entries (lutaml/lutaml-rs#228). Each of the
@@ -2158,7 +2133,11 @@ pub static HOST_CAPABILITIES: &[CapabilityEntry] = &[
         clause: Some(&TYPE_UNINITIALIZED_CLASS_GUARD),
         evidence: &["src/host.rs", "tests/host_bridge.rs"],
         scope: "Explicit host boundary: the Ruby class allocation guard is host object-allocation behavior, not a portable value type, so no callback is dispatched and the row refuses by clause type.uninitialized-class-guard.",
-        aliases: &["host-uninitialized-class-guard"],
+        aliases: &[
+            "type.uninitialized-class-guard",
+            "uninitialized-class-guard",
+            "host-uninitialized-class-guard",
+        ],
     },
     CapabilityEntry {
         id: "host.native-bridge",
@@ -2170,10 +2149,15 @@ pub static HOST_CAPABILITIES: &[CapabilityEntry] = &[
             "src/host.rs",
             "src/lanes/mod.rs",
             "tests/host_bridge.rs",
-            "docs/native-seam.adoc",
+            "docs/parity/host-bridge.adoc",
         ],
         scope: "Explicit host boundary: the Ruby-side native seam converts models and mappings to the plan wire and hydrates/emits through the bundled extension in lutaml/lutaml; the portable contract is the plan wire plus this host callback bridge, and the seam itself refuses by clause library.native-bridge when addressed as a portable feature.",
-        aliases: &["host-library-native-bridge"],
+        aliases: &[
+            "library.native-bridge",
+            "native-bridge",
+            "native-bridge-seam",
+            "host-library-native-bridge",
+        ],
     },
 ];
 

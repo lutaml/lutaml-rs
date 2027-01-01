@@ -1171,10 +1171,9 @@ impl Plan {
         host: Option<&dyn HostBridge>,
         phase: HostDirection,
     ) -> Vec<Refusal> {
-        self.refusals(type_bindings)
-            .into_iter()
-            .filter(|refusal| !self.host_resolves_refusal(host, refusal, phase))
-            .collect()
+        let mut refusals = self.refusals(type_bindings);
+        refusals.retain(|refusal| !self.host_resolves_refusal(host, refusal, phase));
+        refusals
     }
 
     fn host_resolves_refusal(

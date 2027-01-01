@@ -213,15 +213,6 @@ Evidence: `src/vobject/mod.rs`, `docs/parity/libraries.adoc`.
 model definitions; the portable typed models cover the shipped mappings.
 Evidence: `src/vcard/mod.rs`, `tests/content_lines_parity.rs`,
 `docs/parity/libraries.adoc`.
-
-|`library.native-bridge`
-|`ruby-host-only`
-|`library.native-bridge`
-|The Ruby-side native seam that converts models and mappings to the plan wire
-and hydrates/emits through the bundled extension in lutaml/lutaml; the
-portable contract is the plan wire plus the versioned host callback bridge.
-Evidence: `src/lanes/mod.rs`, `src/host.rs`, `tests/host_bridge.rs`,
-`docs/parity/host-bridge.adoc`.
 |===
 
 == Path Lens/View over neutral values
@@ -352,8 +343,6 @@ results (including negative indices and unknown keys) replayed by
 * `vformat.mapping-dsl` — `vformat do` mappings and transform.
 * `vobject.mapping-dsl` — `vobject do` mapping DSL and transform.
 * `vcard.host-classes` — Ruby vCard model classes and adapter registration.
-* `library.native-bridge` — the Ruby native seam (explicit host boundary; see
-  `docs/parity/host-bridge.adoc`).
 
 `store::REFUSED_SURFACES` and `store::refusal_clause` expose the store
 boundary clauses; `capability::lookup` resolves every id above to its matrix
