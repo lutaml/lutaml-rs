@@ -1807,7 +1807,7 @@ fn generated_yaml_and_toml_codecs_accept_polymorphic_scalar_members() {
         let sources = codecs::yaml::generate(&bundle, &TypeBindings::new()).unwrap();
         let yaml = &sources["yaml_codecs.rs"];
         assert!(
-            yaml.contains("Ceradoc_AsciiDoc_Model_Paragraph_content_Union"),
+            yaml.contains("read_Ceradoc_AsciiDoc_Model_Paragraph_yaml"),
             "{yaml}"
         );
         assert!(yaml.contains("decode_Ceradoc_AsciiDoc_Model_TextElement"));
@@ -1817,7 +1817,7 @@ fn generated_yaml_and_toml_codecs_accept_polymorphic_scalar_members() {
         let sources = codecs::generate_toml_codecs(&bundle, &TypeBindings::new()).unwrap();
         let toml = &sources["toml_codecs.rs"];
         assert!(
-            toml.contains("Ceradoc_AsciiDoc_Model_Paragraph_content_Union"),
+            toml.contains("read_Ceradoc_AsciiDoc_Model_Paragraph_toml"),
             "{toml}"
         );
         assert!(toml.contains("decode_Ceradoc_AsciiDoc_Model_TextElement"));
