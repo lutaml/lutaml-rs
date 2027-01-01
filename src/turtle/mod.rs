@@ -455,7 +455,7 @@ impl<'a> RubyTurtleWriter<'a> {
             .filter(|(uri, _)| !uri.is_empty() && iri.starts_with(uri.as_str()))
             .map(|(uri, prefix)| (uri.len(), uri.clone(), prefix.clone()))
             .collect();
-        candidates.sort_by(|a, b| b.0.cmp(&a.0));
+        candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.0));
         let result = candidates.first().cloned().and_then(|(len, uri, prefix)| {
             let local = &iri[len..];
             let escaped = escape_pname_local(local);
@@ -688,15 +688,12 @@ impl<'a> RubyTurtleWriter<'a> {
             .into_iter()
             .filter(|subject| !seen.contains(subject))
             .collect();
-        recursable.sort_by(|a, b| {
-            let key = |term: &Term| {
-                (
-                    if matches!(term, Term::Blank(_)) { 2 } else { 0 },
-                    references.get(term).copied().unwrap_or(0),
-                    term_to_s(term),
-                )
-            };
-            key(a).cmp(&key(b))
+        recursable.sort_by_key(|term| {
+            (
+                if matches!(term, Term::Blank(_)) { 2 } else { 0 },
+                references.get(term).copied().unwrap_or(0),
+                term_to_s(term),
+            )
         });
         ordered.extend(recursable);
 
