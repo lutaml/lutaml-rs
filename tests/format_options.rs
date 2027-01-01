@@ -34,8 +34,9 @@ fn hash_and_toml_adapters_ignore_options_like_ruby() {
         fixture["toml"]["to_toml_with_options"]
     );
     // Hash keeps its separate mapping (hsh) while JSON uses its own.
-    assert!(fixture["hash"]["to_hash"].get("hash_title").is_some());
-    assert!(!fixture["hash"]["to_hash"].get("title").is_some());
+    let hash_object = fixture["hash"]["to_hash"].as_object().unwrap();
+    assert!(hash_object.contains_key("hash_title"));
+    assert!(!hash_object.contains_key("title"));
     assert!(fixture["hash"]["to_json"]
         .as_str()
         .unwrap()

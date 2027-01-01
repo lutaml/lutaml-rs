@@ -1073,16 +1073,18 @@ impl RustJsonEmitter {
 fn project_mapping_override(bundle: &Bundle, ids: &BTreeSet<String>, format: &str) -> Bundle {
     let mut projected = bundle.clone();
     for (id, model) in &mut projected.models {
-        if ids.contains(id) {
-            let replacement = match format {
+        let replacement = if ids.contains(id) {
+            match format {
                 "jsonl" => model.mappings.jsonl.clone(),
                 "hash" => model.mappings.hash.clone(),
                 "yamls" => model.mappings.yamls.clone(),
                 _ => None,
-            };
-            if replacement.is_some() {
-                model.mappings.json = replacement;
             }
+        } else {
+            None
+        };
+        if let Some(replacement) = replacement {
+            model.mappings.json = Some(replacement);
         }
         model.mappings.jsonl = None;
         model.mappings.yamls = None;

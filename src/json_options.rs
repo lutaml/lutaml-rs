@@ -118,19 +118,11 @@ impl JsonGeneratorOptions {
 /// allow form keeps the last value at the first key position. LutaML's
 /// `StandardAdapter.parse` delegates to `JSON.parse(json)` and therefore
 /// rejects duplicates by default.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct JsonParserOptions {
     /// `JSON.parse(..., allow_duplicate_key: true)`: later duplicate keys
     /// replace the earlier value while keeping the key's first position.
     pub allow_duplicate_key: bool,
-}
-
-impl Default for JsonParserOptions {
-    fn default() -> Self {
-        Self {
-            allow_duplicate_key: false,
-        }
-    }
 }
 
 impl JsonParserOptions {
@@ -188,10 +180,10 @@ impl std::error::Error for JsonParserError {}
 /// Ruby's truthiness applies to `allow_duplicate_key`: `nil`/`false` reject
 /// duplicates (the default), every other value allows them.
 pub fn filter_parser_options(options: &Map<String, Value>) -> JsonParserOptions {
-    let allow_duplicate_key = match options.get("allow_duplicate_key") {
-        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
-        Some(_) => true,
-    };
+    let allow_duplicate_key = !matches!(
+        options.get("allow_duplicate_key"),
+        None | Some(Value::Null) | Some(Value::Bool(false))
+    );
     JsonParserOptions {
         allow_duplicate_key,
     }

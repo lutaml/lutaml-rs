@@ -426,10 +426,7 @@ fn model(n: &Node, id: Option<&str>, at: &str) -> ContractResult<()> {
             "lml" => Err(failure(
                 ErrorReason::UnsupportedMapping,
                 &loc,
-                "format lml has no portable form (derived key-value mappings \
-                 collapse into their json/yaml twin; Ruby LML v2 materializes \
-                 xml/json/yaml/toml only)"
-                    .to_owned(),
+                "format lml has no portable form (derived key-value mappings collapse into their json/yaml twin; Ruby LML v2 materializes xml/json/yaml/toml only)",
             )),
             _ => {
                 let detail = crate::capability::refusal_clause(format)
