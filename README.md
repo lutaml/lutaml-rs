@@ -8,7 +8,7 @@ name and forwards feature flags one-to-one:
 
 ```toml
 [dependencies]
-lutaml = "0.1.11"
+lutaml = "0.1.12"
 ```
 
 Publish it with the `Release crate` workflow (`package: lutaml`, version
