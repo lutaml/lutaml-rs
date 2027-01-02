@@ -1,12 +1,12 @@
 //! Ruby-generated YAML and YAML-LD representation-option oracle
 //! (`tests/fixtures/yaml_emit_options/generate.rb`).
 //!
-//! Supported Psych option combinations are re-emitted through yeptris
-//! `EmitOptions` and compared byte-for-byte with the Ruby adapter output.
-//! Combinations that need an emitter capability yeptris does not provide
-//! (Psych's libyaml canonical form, folded-block `line_width`, explicit
-//! literal indentation indicators) must refuse with the named
-//! representation-options clause, never emit different bytes.
+//! Every valid Psych option combination (indentation, line_width including
+//! folded `>-` blocks and `|2-` indicators, canonical, header and their
+//! combinations) is emitted through yeptris `EmitOptions::psych(true)` and
+//! compared byte-for-byte with the Ruby adapter output. Psych's option
+//! validation errors (`line_width` below -1 or beyond the C int range)
+//! refuse with the named representation-options clause and Ruby's message.
 #![cfg(all(feature = "generator", feature = "yaml"))]
 
 use lutaml_rs::yaml_options::{filter_yaml_options, YamlSerializeOptions};
@@ -22,76 +22,13 @@ fn options(case: &Value) -> YamlSerializeOptions {
     filter_yaml_options(case["options"].as_object().unwrap()).unwrap()
 }
 
-/// Case names whose Psych output requires a yeptris capability that does not
-/// exist, keyed to the refusal detail marker.
-fn expected_refusals() -> Vec<(String, &'static str)> {
-    let shapes = [
-        "short",
-        "wrap",
-        "long",
-        "multiline",
-        "lead_multiline",
-        "lead_multiline_trailing",
-        "special",
-    ];
-    let mut out = Vec::new();
-    for shape in shapes {
-        for option in ["canonical", "canonical_indent4"] {
-            out.push((format!("{shape}/{option}"), "canonical"));
-        }
-    }
-    // Psych's YAMLTree selects its folded-block scalar style when a string
-    // (key or value) is longer than line_width; yeptris cannot emit it.
-    for (shape, option) in [
-        ("short", "line_width_0"),
-        ("short", "line_width_5"),
-        ("wrap", "line_width_0"),
-        ("wrap", "line_width_5"),
-        ("long", "line_width_0"),
-        ("long", "line_width_5"),
-        ("long", "line_width_20"),
-        ("long", "line_width_40"),
-        ("long", "line_width_80"),
-        ("long", "indent4_line_width_40"),
-        ("multiline", "line_width_0"),
-        ("lead_multiline", "line_width_0"),
-        ("lead_multiline_trailing", "line_width_0"),
-        ("special", "line_width_0"),
-        ("special", "line_width_5"),
-    ] {
-        out.push((format!("{shape}/{option}"), "folded-block"));
-    }
-    // Re-emitting a literal block that needs an explicit indentation
-    // indicator: Psych writes `|2-`, yeptris writes `|-2`.
-    for option in [
-        "indent3",
-        "indent4",
-        "indent9",
-        "line_width_unbounded",
-        "line_width_5",
-        "line_width_20",
-        "line_width_40",
-        "line_width_100",
-        "indent4_line_width_40",
-        "indent4_line_width_unbounded",
-        "indent4_line_width_100",
-        "indent4_header",
-        "line_width_unbounded_header",
-    ] {
-        out.push(("lead_multiline/".to_owned() + option, "|2-"));
-    }
-    out
-}
-
 #[test]
-fn yaml_option_matrix_matches_ruby_or_refuses_by_named_clause() {
+fn yaml_option_matrix_matches_ruby_bytes() {
     let fixture = fixture();
     let data = fixture["data"].as_object().unwrap();
-    let refusals = expected_refusals();
     let cases = fixture["yaml"].as_array().unwrap();
     assert!(!cases.is_empty());
     let mut matched = 0usize;
-    let mut refused = 0usize;
     let mut errored = 0usize;
     for case in cases {
         let name = case["name"].as_str().unwrap();
@@ -110,84 +47,31 @@ fn yaml_option_matrix_matches_ruby_or_refuses_by_named_clause() {
             continue;
         }
         let expected = case["output"].as_str().unwrap();
-        let expected_refusal = refusals.iter().find(|(refused, _)| refused == name);
-        let plan = options.plan(&value);
-        match plan {
-            Ok(plan) => {
-                assert!(
-                    expected_refusal.is_none(),
-                    "{name}: expected refusal {expected_refusal:?}, planned {plan:?}"
-                );
-                let output = lutaml_rs::yamlld::generate_with_options(&value, &options)
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-                assert_eq!(output, expected, "{name}");
-                matched += 1;
-            }
-            Err(error) => {
-                let marker = expected_refusal
-                    .unwrap_or_else(|| panic!("{name}: unexpected refusal {}", error.detail))
-                    .1;
-                assert!(
-                    error.detail.contains(marker),
-                    "{name}: detail {:?} lacks {marker:?}",
-                    error.detail
-                );
-                let refusal = lutaml_rs::yamlld::generate_with_options(&value, &options)
-                    .expect_err("unsupported option must refuse");
-                assert_eq!(
-                    refusal.refusal_clause(),
-                    Some("format.yamlld.representation-options"),
-                    "{name}: {refusal}"
-                );
-                assert!(
-                    refusal
-                        .to_string()
-                        .contains("refused clause format.yamlld.representation-options:"),
-                    "{name}: {refusal}"
-                );
-                refused += 1;
-            }
-        }
+        let output = lutaml_rs::yamlld::generate_with_options(&value, &options)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(output, expected, "{name}");
+        matched += 1;
     }
-    assert_eq!(matched + refused + errored, cases.len());
+    assert_eq!(matched + errored, cases.len());
     assert_eq!(errored, data.len() * 2, "line_width range errors");
-    assert!(refused > 0 && matched > 0);
+    assert!(matched > 0);
 }
 
 #[test]
-fn yamlld_option_matrix_matches_ruby_or_refuses_by_named_clause() {
+fn yamlld_option_matrix_matches_ruby_bytes() {
     let fixture = fixture();
     let data = fixture["data"].as_object().unwrap();
-    let refusals = [
-        ("long/line_width_40", "folded-block"),
-        ("long/canonical", "canonical"),
-    ];
-    let mut matched = 0usize;
-    let mut refused = 0usize;
-    for case in fixture["yamlld"].as_array().unwrap() {
+    let cases = fixture["yamlld"].as_array().unwrap();
+    assert!(!cases.is_empty());
+    for case in cases {
         let name = case["name"].as_str().unwrap();
         let value = data[case["data"].as_str().unwrap()].clone();
         let options = options(case);
         let expected = case["output"].as_str().unwrap();
-        if let Some((_, marker)) = refusals.iter().find(|(refused, _)| *refused == name) {
-            let error = lutaml_rs::yamlld::generate_with_options(&value, &options)
-                .expect_err("unsupported option must refuse");
-            assert_eq!(
-                error.refusal_clause(),
-                Some("format.yamlld.representation-options"),
-                "{name}"
-            );
-            assert!(error.to_string().contains(marker), "{name}: {error}");
-            refused += 1;
-        } else {
-            let output = lutaml_rs::yamlld::generate_with_options(&value, &options)
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            assert_eq!(output, expected, "{name}");
-            matched += 1;
-        }
+        let output = lutaml_rs::yamlld::generate_with_options(&value, &options)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(output, expected, "{name}");
     }
-    assert_eq!(matched, 5);
-    assert_eq!(refused, 2);
 }
 
 #[test]
@@ -227,25 +111,159 @@ fn yaml_option_leaf_roots_keep_psych_inline_form() {
         header: true,
         ..YamlSerializeOptions::default()
     };
+    let line_width_40 = YamlSerializeOptions {
+        line_width: Some(40),
+        ..YamlSerializeOptions::default()
+    };
+    let line_width_0 = YamlSerializeOptions {
+        line_width: Some(0),
+        ..YamlSerializeOptions::default()
+    };
+    let canonical = YamlSerializeOptions {
+        canonical: true,
+        ..YamlSerializeOptions::default()
+    };
+    let canonical_header = YamlSerializeOptions {
+        canonical: true,
+        header: true,
+        ..YamlSerializeOptions::default()
+    };
     // Psych renders a null, empty mapping or empty sequence root inline
-    // regardless of indentation (yeptris would place it on the next line).
-    for (value, inline) in [
-        (serde_json::json!({}), "{}"),
-        (serde_json::json!([]), "[]"),
-        (Value::Null, ""),
+    // regardless of indentation or line_width (yeptris would place the empty
+    // collection on the next line); header adds the directive before the
+    // inline root.
+    for (value, inline, canonical_body) in [
+        (serde_json::json!({}), "{}", "\n{}"),
+        (serde_json::json!([]), "[]", "\n[]"),
+        (Value::Null, "", "\n!!null \"\""),
     ] {
         let expected = if inline.is_empty() {
             "---\n".to_owned()
         } else {
             format!("--- {inline}\n")
         };
-        assert_eq!(
-            lutaml_rs::yamlld::generate_with_options(&value, &indent4).unwrap(),
-            expected
-        );
+        for options in [&indent4, &line_width_40, &line_width_0] {
+            assert_eq!(
+                lutaml_rs::yamlld::generate_with_options(&value, options).unwrap(),
+                expected
+            );
+        }
         assert_eq!(
             lutaml_rs::yamlld::generate_with_options(&value, &header).unwrap(),
             format!("%YAML 1.1\n{expected}")
         );
+        // Canonical leaf roots take Psych's libyaml canonical document
+        // through yeptris psych mode.
+        let canonical_expected = format!("---{canonical_body}\n");
+        assert_eq!(
+            lutaml_rs::yamlld::generate_with_options(&value, &canonical).unwrap(),
+            canonical_expected
+        );
+        assert_eq!(
+            lutaml_rs::yamlld::generate_with_options(&value, &canonical_header).unwrap(),
+            format!("%YAML 1.1\n{canonical_expected}")
+        );
+    }
+}
+
+#[test]
+fn yaml_option_scalar_roots_match_ruby_psych() {
+    let options = |name: &str| match name {
+        "default" => YamlSerializeOptions::default(),
+        "header" => YamlSerializeOptions {
+            header: true,
+            ..YamlSerializeOptions::default()
+        },
+        "canonical" => YamlSerializeOptions {
+            canonical: true,
+            ..YamlSerializeOptions::default()
+        },
+        "indent4" => YamlSerializeOptions {
+            indentation: 4,
+            ..YamlSerializeOptions::default()
+        },
+        "lw0" => YamlSerializeOptions {
+            line_width: Some(0),
+            ..YamlSerializeOptions::default()
+        },
+        "lw40" => YamlSerializeOptions {
+            line_width: Some(40),
+            ..YamlSerializeOptions::default()
+        },
+        other => panic!("unknown option set {other}"),
+    };
+    // Ruby Psych YAML.dump scalar-root bytes across the option matrix.
+    let cases: &[(Value, &[(&str, &str)])] = &[
+        (
+            serde_json::json!("hello"),
+            &[
+                ("default", "--- hello\n"),
+                ("header", "%YAML 1.1\n--- hello\n"),
+                ("canonical", "---\n\"hello\"\n"),
+                ("indent4", "--- hello\n"),
+                ("lw0", "--- >-\n  hello\n"),
+                ("lw40", "--- hello\n"),
+            ],
+        ),
+        (
+            serde_json::json!("has: colon"),
+            &[
+                ("default", "--- 'has: colon'\n"),
+                ("header", "%YAML 1.1\n--- 'has: colon'\n"),
+                ("canonical", "---\n\"has: colon\"\n"),
+                ("lw0", "--- >-\n  has: colon\n"),
+            ],
+        ),
+        (
+            serde_json::json!("yes"),
+            &[
+                ("default", "--- 'yes'\n"),
+                ("canonical", "---\n\"yes\"\n"),
+                ("lw0", "--- >-\n  yes\n"),
+            ],
+        ),
+        (
+            serde_json::json!(" y"),
+            &[
+                ("default", "--- \" y\"\n"),
+                ("canonical", "---\n\" y\"\n"),
+                ("lw0", "--- >2-\n   y\n"),
+            ],
+        ),
+        (
+            serde_json::json!("line1\nline2"),
+            &[
+                ("default", "--- |-\n  line1\n  line2\n"),
+                ("header", "%YAML 1.1\n--- |-\n  line1\n  line2\n"),
+                ("canonical", "---\n\"line1\\nline2\"\n"),
+                ("indent4", "--- |-\n    line1\n    line2\n"),
+                ("lw0", "--- |-\n  line1\n  line2\n"),
+            ],
+        ),
+        (
+            serde_json::json!(7),
+            &[
+                ("default", "--- 7\n"),
+                ("canonical", "---\n! \"7\"\n"),
+                ("lw0", "--- 7\n"),
+            ],
+        ),
+        (
+            serde_json::json!(1.5),
+            &[("default", "--- 1.5\n"), ("canonical", "---\n! \"1.5\"\n")],
+        ),
+        (
+            serde_json::json!(true),
+            &[
+                ("default", "--- true\n"),
+                ("canonical", "---\n! \"true\"\n"),
+            ],
+        ),
+    ];
+    for (value, rows) in cases {
+        for (name, expected) in *rows {
+            let output = lutaml_rs::yamlld::generate_with_options(value, &options(name)).unwrap();
+            assert_eq!(output, *expected, "{value}/{name}");
+        }
     }
 }

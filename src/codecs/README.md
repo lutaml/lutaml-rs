@@ -69,10 +69,11 @@ not forwarded by Ruby LutaML's adapter). Generated readers enforce
 `max_nesting` before serde decoding so Ruby's boundary wins over serde_json's
 recursion limit; default readers use the same Ruby 100 cap.
 `write_<Model>_yaml_with_options` accepts Ruby Psych representation options:
-`indentation`, `line_width` and `header` are wired through yeptris `EmitOptions`
-(Psych-styled document re-emitted by yeptris; `header` prefixes `%YAML 1.1`),
-while `canonical`, folded-block `line_width` strings and explicit literal
-indentation indicators refuse with the named `format.yaml.representation-options`
-clause. Models declaring separate `mappings.jsonl`, `mappings.yamls` or
+`indentation`, `line_width`, `canonical` and `header` are wired through yeptris
+`EmitOptions` with `psych(true)`, producing Ruby-byte-identical output across
+the option matrix including folded blocks, `%YAML 1.1` headers, canonical
+documents and explicit literal indentation indicators; invalid Psych option
+values refuse with the named `format.yaml.representation-options` clause and
+Ruby's message. Models declaring separate `mappings.jsonl`, `mappings.yamls` or
 `mappings.hash` mappings get nested override artifacts compiled from that mapping
 so the `*_jsonl`, `*_yamls` and `*_hash` entry points honor the declared spelling.

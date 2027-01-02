@@ -190,9 +190,9 @@ num-bigint = "=0.4.6"
 num-rational = "=0.4.2"
 num-traits = "=0.2.19"
 moxml = "=0.1.19"
-leptris = "=1.10.22"
-yeptris = "=0.6.131"
-teptris = "=0.4.7"
+leptris = "=1.10.41"
+yeptris = "=0.6.132"
+teptris = "=0.4.12"
 "#,
             serde_json::to_string(root.to_str().unwrap()).unwrap()
         ),
@@ -216,7 +216,7 @@ teptris = "=0.4.7"
 }
 
 #[test]
-fn generated_yaml_options_wire_yeptris_emit_options_and_refuse_unsupported() {
+fn generated_yaml_options_wire_yeptris_emit_options() {
     let schema = json!({
         "lml_bundle": 1,
         "roots": ["Book@default"],
@@ -294,21 +294,27 @@ fn yaml_with_options() {
     ).unwrap();
     assert_eq!(write_Book_yaml(&long).unwrap(),
         "---\ntitle: 'a very long title a very long title a very long title a very long title a\n  very long title '\nmeta:\n  nested:\n    k: v\n");
-    // Psych selects its folded-block style for a string over the width;
-    // yeptris cannot emit it, so the named clause refuses.
+    // Psych folds a string over line_width (libyaml clamps the folding
+    // column and YAMLTree selects the double-quoted folded layout here).
     let folded = YamlSerializeOptions { line_width: Some(40), ..Default::default() };
-    let error = write_Book_yaml_with_options(&long, &folded).unwrap_err();
-    assert_eq!(error.reason, contracts::ErrorReason::UnsupportedMapping);
-    assert_eq!(error.refusal_clause(), Some("format.yaml.representation-options"));
-    assert!(error.detail.unwrap().contains("folded-block"));
-    // canonical is not a yeptris emitter capability.
+    assert_eq!(
+        write_Book_yaml_with_options(&long, &folded).unwrap(),
+        "---\ntitle: \"a very long title a very long title\n  a very long title a very long title a very\n  long title \"\nmeta:\n  nested:\n    k: v\n"
+    );
+    // canonical is Psych's libyaml canonical document (psych+canonical).
     let canonical = YamlSerializeOptions { canonical: true, ..Default::default() };
-    let error = write_Book_yaml_with_options(&book, &canonical).unwrap_err();
-    assert_eq!(error.reason, contracts::ErrorReason::UnsupportedMapping);
-    assert!(error.detail.unwrap().contains("refused clause format.yaml.representation-options:"));
+    assert_eq!(
+        write_Book_yaml_with_options(&book, &canonical).unwrap(),
+        "---\n{\n  ? \"title\"\n  : \"alpha beta gamma\",\n  ? \"meta\"\n  : {\n    ? \"nested\"\n    : {\n      ? \"k\"\n      : \"v\",\n    },\n  },\n}\n"
+    );
+    assert_eq!(
+        write_Book_yaml_with_options(&long, &canonical).unwrap(),
+        "---\n{\n  ? \"title\"\n  : \"a very long title a very long title a very long title a very long title a very\n    long title \",\n  ? \"meta\"\n  : {\n    ? \"nested\"\n    : {\n      ? \"k\"\n      : \"v\",\n    },\n  },\n}\n"
+    );
     // Ruby's ArgumentError line_width range check is preserved.
     let invalid = YamlSerializeOptions { line_width: Some(-2), ..Default::default() };
     let error = write_Book_yaml_with_options(&book, &invalid).unwrap_err();
+    assert_eq!(error.reason, contracts::ErrorReason::UnsupportedMapping);
     assert!(error.detail.unwrap().contains("Invalid line_width -2"));
 }
 "##,

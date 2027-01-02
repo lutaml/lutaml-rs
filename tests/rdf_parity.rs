@@ -1221,20 +1221,74 @@ fn host_option_boundaries_match_ruby() {
             header: true,
             ..Default::default()
         };
+        let header_output =
+            lutaml_rs::yamlld::to_yamlld_with_options(&basic_attrs, &basic_model, &header).unwrap();
+        assert_eq!(header_output, yamlld_options["header"].as_str().unwrap());
+        assert_eq!(header_output, format!("%YAML 1.1\n{default_yaml}"));
+        let canonical = lutaml_rs::yamlld::YamlLdOptions {
+            canonical: true,
+            ..Default::default()
+        };
         assert_eq!(
-            lutaml_rs::yamlld::to_yamlld_with_options(&basic_attrs, &basic_model, &header).unwrap(),
-            format!("%YAML 1.1\n{default_yaml}")
+            lutaml_rs::yamlld::to_yamlld_with_options(&basic_attrs, &basic_model, &canonical)
+                .unwrap(),
+            yamlld_options["canonical"].as_str().unwrap(),
+            "Psych/libyaml canonical YAML-LD bytes"
         );
+        let canonical_header = lutaml_rs::yamlld::YamlLdOptions {
+            canonical: true,
+            header: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            lutaml_rs::yamlld::to_yamlld_with_options(
+                &basic_attrs,
+                &basic_model,
+                &canonical_header
+            )
+            .unwrap(),
+            yamlld_options["canonical_header"].as_str().unwrap(),
+            "canonical header YAML-LD bytes"
+        );
+        let line_width20 = lutaml_rs::yamlld::YamlLdOptions {
+            line_width: Some(20),
+            ..Default::default()
+        };
+        let folded =
+            lutaml_rs::yamlld::to_yamlld_with_options(&basic_attrs, &basic_model, &line_width20)
+                .unwrap();
+        assert_eq!(
+            folded,
+            yamlld_options["line_width20"].as_str().unwrap(),
+            "folded-block YAML-LD bytes"
+        );
+        assert!(folded.contains(">-"), "{folded}");
     }
     #[cfg(not(feature = "yaml"))]
     {
-        let error = lutaml_rs::yamlld::to_yamlld_with_options(&basic_attrs, &basic_model, &indent4)
-            .unwrap_err();
-        assert_eq!(
-            error.refusal_clause(),
-            Some("format.yamlld.representation-options")
-        );
-        assert!(error.to_string().contains("`yaml` feature"));
+        for options in [
+            lutaml_rs::yamlld::YamlLdOptions {
+                indentation: 4,
+                ..Default::default()
+            },
+            lutaml_rs::yamlld::YamlLdOptions {
+                canonical: true,
+                ..Default::default()
+            },
+            lutaml_rs::yamlld::YamlLdOptions {
+                line_width: Some(20),
+                ..Default::default()
+            },
+        ] {
+            let error =
+                lutaml_rs::yamlld::to_yamlld_with_options(&basic_attrs, &basic_model, &options)
+                    .unwrap_err();
+            assert_eq!(
+                error.refusal_clause(),
+                Some("format.yamlld.representation-options")
+            );
+            assert!(error.to_string().contains("`yaml` feature"));
+        }
         assert_eq!(
             adapter
                 .to_yamlld_with_options(&indent4)
@@ -1243,19 +1297,6 @@ fn host_option_boundaries_match_ruby() {
             Some("format.yamlld.representation-options")
         );
     }
-    // canonical is not a yeptris emitter capability in either build.
-    let canonical = lutaml_rs::yamlld::YamlLdOptions {
-        canonical: true,
-        ..Default::default()
-    };
-    let error = lutaml_rs::yamlld::to_yamlld_with_options(&basic_attrs, &basic_model, &canonical)
-        .unwrap_err();
-    assert_eq!(
-        error.refusal_clause(),
-        Some("format.yamlld.representation-options")
-    );
-    assert!(error.to_string().contains("refused clause"));
-    assert!(error.to_string().contains("canonical"));
 
     // Ruby's Turtle adapter accepts and ignores parse/write options.
     let adapter_case = &options["turtle_adapter"];

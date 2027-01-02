@@ -9,28 +9,24 @@
 //! before the libyaml emitter lays them out.
 //!
 //! The Psych-compatible default layout is emitted by the existing
-//! Psych block emitter. Non-default layouts keep those Psych scalar styles
-//! and are re-emitted through yeptris `EmitOptions` (`indent`,
-//! `line_width`, `explicit_document_start`). Psych options that
-//! need an emitter capability yeptris does not provide refuse with the
-//! named `format.yaml.representation-options` clause:
+//! Psych block emitter. Every non-default layout keeps those Psych scalar
+//! styles and is re-emitted through yeptris `EmitOptions` with
+//! `EmitOptions::psych(true)` (Psych YAMLTree scalar-style parity,
+//! including folded `>-` blocks, Psych quoting and null rendering, and the
+//! forced `---`), the effective `indent`, the raw `line_width`, the
+//! `%YAML 1.1` directive via `EmitOptions::header(true)` and the
+//! Psych/libyaml canonical document via `EmitOptions::canonical(true)`.
+//! Psych's raw `line_width` selects YAMLTree's folded style even where
+//! libyaml clamps the folding column, so `Some(0)` and widths at or below
+//! twice the indent remain distinct from `None`.
 //!
-//! * `canonical`: Psych's libyaml canonical form (explicit `?`/`:` keys and
-//!   typed tags), which differs from yeptris's fixed flow canonical form;
-//! * `line_width` on a document whose strings cross the width: YAMLTree
-//!   selects its folded scalar style (a folded `>-` block, or a
-//!   double-quoted fallback), and yeptris does not emit folded block
-//!   scalars;
-//! * re-emission of a chomped literal block that needs an explicit
-//!   indentation indicator (first content line starts with a space and the
-//!   string has no trailing newline): Psych writes `|2-` while yeptris
-//!   writes the indicator after the chomping mark (`|-2`).
-//!
-//! `header` is supported: Psych emits `%YAML 1.1` before the document,
-//! and yeptris has no version-directive option, so the directive is
-//! prefixed to the yeptris-emitted document. Ruby's Hash and TOML adapters
-//! accept and ignore option arguments (`to_hash(_options = {})`,
-//! `to_toml(*)`), so there is no portable option surface for them.
+//! Psych's leaf roots (null, empty mapping, empty sequence) are rendered
+//! inline (`---`, `--- {}`, `--- []`); yeptris places empty collections on
+//! the following line, so the non-canonical leaf-root layout stays on the
+//! Psych block emitter. Canonical leaf roots match Psych through yeptris.
+//! Ruby's Hash and TOML adapters accept and ignore option arguments
+//! (`to_hash(_options = {})`, `to_toml(*)`), so there is no portable option
+//! surface for them.
 
 use crate::capability::{clause_detail, FORMAT_YAML_REPRESENTATION_OPTIONS};
 use crate::contracts::{ContractError, ErrorReason};
@@ -63,21 +59,25 @@ impl Default for YamlSerializeOptions {
 
 /// The effective emission plan for one value under [`YamlSerializeOptions`].
 ///
-/// Generated YAML codecs pass these primitives to the shared
+/// Generated YAML codecs pass this plan to the shared
 /// `yaml_psych_dump_with_options` runtime: `default_layout` selects the
-/// byte-stable Psych default emitter directly, otherwise the Psych-styled
-/// document is re-emitted through yeptris with `indent`, `line_width` and
-/// `explicit_document_start(true)`. `header` prefixes the `%YAML 1.1`
-/// directive.
+/// byte-stable Psych default emitter directly (when `header` is false),
+/// otherwise the Psych-styled document is re-emitted through yeptris with
+/// `EmitOptions::psych(true)` plus the plan's `indent`, raw `line_width`,
+/// `canonical` and `header` settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct YamlEmitPlan {
     /// Effective libyaml `best_indent` (`2..=9`; out-of-range values reset
     /// to 2 exactly as libyaml does).
     pub indent: u8,
-    /// Effective libyaml `best_width`: `-1` means unlimited, otherwise the
-    /// column count (80 is the default and the libyaml clamp for widths at
-    /// or below twice the indent).
-    pub line_width: i64,
+    /// Raw Psych `line_width` option: `None` is Psych's absent option (no
+    /// YAMLTree folded-style selection and libyaml's default 80-column
+    /// width), `Some(-1)` is unlimited, `Some(n)` folds at `n` columns.
+    /// Widths at or below twice the indent still select Psych's folded
+    /// block scalar style and are therefore kept unclamped.
+    pub line_width: Option<i64>,
+    /// Psych `canonical: true`: emit Psych's libyaml canonical document.
+    pub canonical: bool,
     /// Psych `header: true`: emit the leading `%YAML 1.1` directive.
     pub header: bool,
     /// True when the requested layout is byte-identical to Psych's default
@@ -94,10 +94,9 @@ impl YamlSerializeOptions {
     /// Validates the option values Psych validates before emitting.
     ///
     /// Negative `line_width` other than `-1` is a Ruby `ArgumentError`; a
-    /// width above the C `int` range is a Ruby `RangeError`. `canonical`
-    /// refuses with the named representation-options clause because yeptris
-    /// has no libyaml canonical emitter. `indentation` out of libyaml's
-    /// `2..=9` range is reset to 2 (Psych's behavior), not refused.
+    /// width above the C `int` range is a Ruby `RangeError`. `indentation`
+    /// out of libyaml's `2..=9` range is reset to 2 (Psych's behavior), not
+    /// refused. Every valid value in the option matrix emits Psych's bytes.
     pub fn validate(&self) -> Result<(), YamlOptionError> {
         if let Some(width) = self.line_width {
             if width < -1 {
@@ -111,42 +110,18 @@ impl YamlSerializeOptions {
                 )));
             }
         }
-        if self.canonical {
-            return Err(YamlOptionError::new(
-                "canonical: Psych's libyaml canonical form is not emitted by yeptris",
-            ));
-        }
         Ok(())
     }
 
     /// Resolves the effective emission plan for `value`.
-    pub fn plan(&self, value: &serde_json::Value) -> Result<YamlEmitPlan, YamlOptionError> {
+    pub fn plan(&self, _value: &serde_json::Value) -> Result<YamlEmitPlan, YamlOptionError> {
         self.validate()?;
-        if let Some(width) = self.line_width.filter(|width| *width >= 0) {
-            if let Some(length) = folded_style_trigger(value, width) {
-                return Err(YamlOptionError::new(format!(
-                    "line_width {width}: a {length}-character string needs Psych's folded-block scalar style, which yeptris does not emit"
-                )));
-            }
-        }
         let indent = effective_indent(self.indentation);
-        let line_width = match self.line_width {
-            None => 80,
-            Some(-1) => -1,
-            Some(width) if width <= 2 * i64::from(indent) => 80,
-            Some(width) => width,
-        };
-        let default_layout = indent == 2 && line_width == 80;
-        if !default_layout {
-            if let Some(length) = literal_indicator_trigger(value) {
-                return Err(YamlOptionError::new(format!(
-                    "re-emitting a {length}-character multiline string would need an explicit literal indentation indicator: Psych writes `|2-`, yeptris writes `|-2`"
-                )));
-            }
-        }
+        let default_layout = indent == 2 && self.line_width.is_none() && !self.canonical;
         Ok(YamlEmitPlan {
             indent,
-            line_width,
+            line_width: self.line_width,
+            canonical: self.canonical,
             header: self.header,
             default_layout,
         })
@@ -160,104 +135,6 @@ fn effective_indent(indentation: i64) -> u8 {
         indentation as u8
     } else {
         2
-    }
-}
-
-/// Ruby's `\n(?!\Z)`: a newline not at end of string and not the single
-/// final newline (`Psych::Visitors::YAMLTree#visit_String` selects a literal
-/// block for such strings before considering `line_width`).
-fn yaml_tree_interior_newline(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    let ends_at_or_before_final_newline = |position: usize| {
-        position == bytes.len() || (bytes.last() == Some(&b'\n') && position + 1 == bytes.len())
-    };
-    bytes
-        .iter()
-        .enumerate()
-        .any(|(index, byte)| *byte == b'\n' && !ends_at_or_before_final_newline(index + 1))
-}
-
-/// The length of the first string that Psych's YAMLTree would route to its
-/// folded scalar style for this `line_width`.
-///
-/// YAMLTree checks `binary?`, interior newlines (literal), `<<` (tagged
-/// single-quoted) and the single-letter booleans `y`/`Y`/`n`/`N`
-/// (double-quoted) before `@line_width && string.length > @line_width`.
-/// Keys are visited as strings too, so object keys participate.
-fn folded_style_trigger(value: &serde_json::Value, width: i64) -> Option<usize> {
-    fn check(text: &str, width: i64) -> Option<usize> {
-        if yaml_tree_interior_newline(text) || text == "<<" || matches!(text, "y" | "Y" | "n" | "N")
-        {
-            return None;
-        }
-        let length = text.chars().count();
-        (length as i64 > width).then_some(length)
-    }
-    match value {
-        serde_json::Value::String(text) => check(text, width),
-        serde_json::Value::Array(items) => items
-            .iter()
-            .find_map(|item| folded_style_trigger(item, width)),
-        serde_json::Value::Object(map) => map.iter().find_map(|(key, item)| {
-            check(key, width).or_else(|| folded_style_trigger(item, width))
-        }),
-        _ => None,
-    }
-}
-
-/// The length of the first multiline string the Psych-compatible block
-/// emitter renders as a chomped literal block with an explicit `2`
-/// indentation indicator (`yaml_literal_allowed` plus a first line that
-/// starts with a space in `src/codecs/yaml_runtime.rs.txt`).
-fn literal_indicator_trigger(value: &serde_json::Value) -> Option<usize> {
-    fn check(text: &str) -> Option<usize> {
-        if !text.contains('\n') {
-            return None;
-        }
-        for c in text.chars() {
-            if c != '\n'
-                && (c == '\r'
-                    || c == '\t'
-                    || c < ' '
-                    || c == '\u{7f}'
-                    || ('\u{80}'..='\u{9f}').contains(&c))
-            {
-                return None;
-            }
-        }
-        let trailing = text.chars().rev().take_while(|c| *c == '\n').count();
-        if trailing > 1 {
-            return None;
-        }
-        let body = if trailing == 1 {
-            &text[..text.len() - 1]
-        } else {
-            text
-        };
-        if !body.contains('\n') {
-            return None;
-        }
-        if body
-            .split('\n')
-            .any(|line| line.ends_with(' ') || line.ends_with('\t'))
-        {
-            return None;
-        }
-        let first_line = body.split('\n').next().unwrap_or("");
-        // A keep-chomped literal (`|2`) has no chomping mark, so yeptris's
-        // indicator order (`|4`) matches Psych; only the chomped `|2-`
-        // header differs (`|-2` from yeptris).
-        if trailing == 0 && first_line.starts_with(' ') {
-            Some(text.chars().count())
-        } else {
-            None
-        }
-    }
-    match value {
-        serde_json::Value::String(text) => check(text),
-        serde_json::Value::Array(items) => items.iter().find_map(literal_indicator_trigger),
-        serde_json::Value::Object(map) => map.values().find_map(literal_indicator_trigger),
-        _ => None,
     }
 }
 

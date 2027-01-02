@@ -104,7 +104,7 @@ unsafe-libyaml = { version = "=0.2.11", optional = true }
 # feature (moxml-rs#57), hence the 0.1.19 floor.
 moxml = { version = "0.1.19", optional = true }
 teptris = { version = "0.4.7", optional = true, default-features = false }
-yeptris = { version = "0.6.131", optional = true }
+yeptris = { version = "0.6.132", optional = true }
 parsanol = { version = "1.8.30", optional = true, default-features = false }
 canon-rs = { version = "=0.1.13", optional = true }
 

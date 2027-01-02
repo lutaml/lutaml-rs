@@ -17,10 +17,11 @@ pub enum YamlLdError {
     Generate(String),
     Transform(RdfError),
     /// Ruby's `to_yamlld(options)` forwards Psych dump/representation options
-    /// (`indentation`, `line_width`, `canonical`, `header`). Supported options
-    /// re-emit through yeptris `EmitOptions`; the options yeptris cannot emit
-    /// (and non-default options in generator-only builds) refuse with the
-    /// named `format.yamlld.representation-options` clause.
+    /// (`indentation`, `line_width`, `canonical`, `header`). With the `yaml`
+    /// feature the full option matrix re-emits through yeptris `EmitOptions`
+    /// (`psych`, raw `line_width`, `canonical`, `header`); non-default options
+    /// in generator-only builds and Psych's option validation errors refuse
+    /// with the named `format.yamlld.representation-options` clause.
     RepresentationOption(String),
 }
 
@@ -88,11 +89,12 @@ impl From<RdfError> for YamlLdError {
 /// Ruby `YAML.dump` representation options accepted by `to_yamlld(options)`.
 ///
 /// The same option set as [`crate::yaml_options::YamlSerializeOptions`]:
-/// `indentation` and `line_width` re-emit the Psych-styled document through
-/// yeptris `EmitOptions`, `header` adds the `%YAML 1.1` directive, and
-/// `canonical` plus `line_width` folded-block strings refuse with the named
-/// `format.yamlld.representation-options` clause (see
-/// [`crate::yaml_options::YamlSerializeOptions::plan`]).
+/// with the `yaml` feature `indentation`, `line_width`, `canonical` and
+/// `header` re-emit the Psych-styled document through yeptris `EmitOptions`
+/// with Psych's scalar styles and folded blocks (see
+/// [`crate::yaml_options::YamlSerializeOptions::plan`]); generator-only
+/// builds refuse non-default options with the named
+/// `format.yamlld.representation-options` clause.
 pub type YamlLdOptions = crate::yaml_options::YamlSerializeOptions;
 
 fn node_to_value(node: &crate::lml::Node) -> Value {
@@ -145,10 +147,10 @@ pub fn generate(value: &Value) -> Result<String, YamlLdError> {
 }
 
 /// Generates a YAML-LD document. Ruby's `to_yamlld(options)` forwards Psych
-/// dump/representation options; `indentation`, `line_width` and `header`
-/// re-emit through yeptris `EmitOptions`, while options yeptris cannot emit
-/// (canonical, folded-block line widths, explicit literal indicators) refuse
-/// with the named `format.yamlld.representation-options` clause.
+/// dump/representation options; with the `yaml` feature the full option
+/// matrix (indentation, line_width, canonical, header) re-emits through
+/// yeptris `EmitOptions`, while generator-only builds refuse non-default
+/// options with the named `format.yamlld.representation-options` clause.
 pub fn generate_with_options(
     value: &Value,
     options: &YamlLdOptions,
@@ -162,6 +164,7 @@ pub fn generate_with_options(
             value,
             plan.indent,
             plan.line_width,
+            plan.canonical,
             plan.header,
             plan.default_layout,
         )

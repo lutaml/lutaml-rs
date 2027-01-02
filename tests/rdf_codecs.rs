@@ -231,10 +231,15 @@ fn generated_jsonld_graph_and_yamlld_match_ruby() {
             ..Default::default()
         },
     )
-    .unwrap_err();
+    .unwrap();
     assert_eq!(
-        canonical.refusal_clause(),
-        Some("format.yamlld.representation-options")
+        lutaml_rs::yamlld::parse(&canonical).unwrap(),
+        parsed,
+        "canonical keeps the YAML-LD data model"
+    );
+    assert!(
+        canonical.starts_with("---\n{\n  ? \"@context\""),
+        "canonical bytes: {canonical}"
     );
 }
 
