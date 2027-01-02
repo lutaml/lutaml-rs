@@ -190,9 +190,9 @@ num-bigint = "=0.4.6"
 num-rational = "=0.4.2"
 num-traits = "=0.2.19"
 moxml = "=0.1.19"
-leptris = "=1.10.22"
+leptris = "=1.10.41"
 yeptris = "=0.6.131"
-teptris = "=0.4.7"
+teptris = "=0.4.12"
 "#,
             serde_json::to_string(root.to_str().unwrap()).unwrap()
         ),
