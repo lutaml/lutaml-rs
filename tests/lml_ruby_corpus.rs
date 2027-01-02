@@ -41,7 +41,11 @@ fn ruby_corpus_differential_matches_canonical_bytes_and_acceptance() {
     let expected: BTreeMap<String, Expected> =
         serde_json::from_str(&expected_text).expect("expected.json parses");
 
-    assert_eq!(expected.len(), 188, "the Ruby LML fixture corpus is complete");
+    assert_eq!(
+        expected.len(),
+        188,
+        "the Ruby LML fixture corpus is complete"
+    );
     let mut accepted = 0usize;
     let mut rejected = Vec::new();
     let mut mismatched = Vec::new();
@@ -69,8 +73,9 @@ fn ruby_corpus_differential_matches_canonical_bytes_and_acceptance() {
                     ));
                     continue;
                 }
-                let reparsed = parse_lml(&canonical)
-                    .unwrap_or_else(|error| panic!("canonical output for {relative} re-parses: {error}"));
+                let reparsed = parse_lml(&canonical).unwrap_or_else(|error| {
+                    panic!("canonical output for {relative} re-parses: {error}")
+                });
                 assert_eq!(
                     format_canonical(&reparsed),
                     canonical,
@@ -96,7 +101,10 @@ fn ruby_corpus_differential_matches_canonical_bytes_and_acceptance() {
         expected.len(),
         mismatched.join("\n\n")
     );
-    assert_eq!(accepted, 187, "187 of 188 fixtures are accepted by both parsers");
+    assert_eq!(
+        accepted, 187,
+        "187 of 188 fixtures are accepted by both parsers"
+    );
     assert_eq!(
         rejected,
         vec!["dsl/broken_diagram.lutaml".to_string()],

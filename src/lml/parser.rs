@@ -31,9 +31,7 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
-use parsanol::batch::{
-    BatchError, BatchGrammar, FlatDecodeError, FlatEvent, FlatTree,
-};
+use parsanol::batch::{BatchError, BatchGrammar, FlatDecodeError, FlatEvent, FlatTree};
 use parsanol::portable::ParseError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -397,10 +395,7 @@ pub struct LmlParser {
 }
 
 impl LmlParser {
-    fn compile_batch(
-        artifact: &GrammarArtifact,
-        entry: &str,
-    ) -> Result<Arc<BatchGrammar>, String> {
+    fn compile_batch(artifact: &GrammarArtifact, entry: &str) -> Result<Arc<BatchGrammar>, String> {
         BatchGrammar::from_artifact(artifact.parsanol(), entry)
             .map(Arc::new)
             .map_err(|error| error.to_string())

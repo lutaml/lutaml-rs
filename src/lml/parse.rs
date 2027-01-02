@@ -343,8 +343,7 @@ impl<'a> Parser<'a> {
                 self.pos = save;
                 break;
             };
-            let starts_run =
-                next.is_ascii_alphanumeric() || matches!(next, '_' | '-' | ':' | '.');
+            let starts_run = next.is_ascii_alphanumeric() || matches!(next, '_' | '-' | ':' | '.');
             if !starts_run {
                 self.pos = save;
                 break;
@@ -1508,15 +1507,12 @@ impl<'a> Parser<'a> {
                 }
                 continue;
             }
-            if self.peek_keyword_sp("value")
-                && kind == BodyKind::Enum
-                && {
-                    let mut probe = self.clone();
-                    probe.consume_keyword_now("value");
-                    probe.skip_inline();
-                    !matches!(probe.peek_char(), Some('{' | '}'))
-                }
-            {
+            if self.peek_keyword_sp("value") && kind == BodyKind::Enum && {
+                let mut probe = self.clone();
+                probe.consume_keyword_now("value");
+                probe.skip_inline();
+                !matches!(probe.peek_char(), Some('{' | '}'))
+            } {
                 self.consume_keyword_now("value");
                 let name = self.read_scalar()?;
                 let member = self.parse_enum_value_member(name, false)?;

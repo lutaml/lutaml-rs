@@ -89,9 +89,12 @@ fn slice_leaf(object: &Map<String, Value>) -> Option<Leaf> {
 
 fn normalize_shape(value: &Value, leaves: &mut Vec<Leaf>) -> Value {
     match value {
-        Value::Array(items) => {
-            Value::Array(items.iter().map(|item| normalize_shape(item, leaves)).collect())
-        }
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| normalize_shape(item, leaves))
+                .collect(),
+        ),
         Value::Object(object) => {
             if let Some(leaf) = slice_leaf(object) {
                 leaves.push(leaf.clone());
@@ -131,11 +134,7 @@ fn push_value(stack: &mut [Frame], root: &mut Option<Value>, value: Value) {
     }
 }
 
-fn flat_to_value(
-    tree: &FlatTree,
-    input: &str,
-    leaves: &mut Vec<Leaf>,
-) -> Value {
+fn flat_to_value(tree: &FlatTree, input: &str, leaves: &mut Vec<Leaf>) -> Value {
     let mut stack: Vec<Frame> = Vec::new();
     let mut root: Option<Value> = None;
     tree.visit(input, |event| match event {
