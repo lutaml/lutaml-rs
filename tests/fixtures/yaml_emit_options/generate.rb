@@ -71,6 +71,13 @@ SHAPES = {
     "title" => "has: colon", "text" => " leading",
     "meta" => { "octal" => "007", "yes" => "yes", "y" => "y", "trailing" => "trailing " },
   },
+  "nulls" => {
+    "meta" => {
+      "nil" => nil, "empty_arr" => [], "empty_hash" => {},
+      "empty_str" => "", "arr_nil" => [nil],
+      "nested" => [{ "a" => nil, "b" => [] }],
+    },
+  },
 }.freeze
 
 OPTIONS = {
@@ -106,10 +113,18 @@ YAMLLD_CASES = [
   ["short", "indent4", { indentation: 4 }],
   ["short", "header", { header: true }],
   ["short", "line_width_unbounded", { line_width: -1 }],
+  ["short", "line_width_0", { line_width: 0 }],
   ["wrap", "line_width_40", { line_width: 40 }],
+  ["wrap", "line_width_5", { line_width: 5 }],
   ["long", "indent4_line_width_100", { indentation: 4, line_width: 100 }],
   ["long", "line_width_40", { line_width: 40 }],
   ["long", "canonical", { canonical: true }],
+  ["long", "canonical_header", { canonical: true, header: true }],
+  ["lead_multiline", "indent4", { indentation: 4 }],
+  ["lead_multiline", "header", { header: true }],
+  ["special", "canonical", { canonical: true }],
+  ["nulls", "indent4", { indentation: 4 }],
+  ["nulls", "canonical", { canonical: true }],
 ].freeze
 
 def capture

@@ -805,29 +805,92 @@ pub(super) fn cases() -> Vec<Value> {
             json!({"error": {"reason": "unsupported_mapping", "detail": indent_error.to_string()}}),
         );
     }
-    let canonical_error = lutaml_rs::yamlld::to_yamlld_with_options(
+    let canonical = lutaml_rs::yamlld::to_yamlld_with_options(
         &basic_attrs,
         &basic,
         &lutaml_rs::yamlld::YamlLdOptions {
             canonical: true,
             ..Default::default()
         },
-    )
-    .unwrap_err();
-    let mut canonical_case = case(
-        "yamlld-canonical-refusal",
-        "RdfFixture@default",
-        "yamlld",
-        "data",
-        &["format.yamlld", "format.rdf"],
-        Value::Null,
-        Value::Null,
     );
-    canonical_case["expected_error"] = json!({"reason": "unsupported_mapping"});
-    record(
-        canonical_case,
-        json!({"error": {"reason": "unsupported_mapping", "detail": canonical_error.to_string()}}),
-    );
+    #[cfg(feature = "yaml")]
+    {
+        let rdf_data = rdf::model_to_data(&basic_attrs, &basic).unwrap();
+        record(
+            case(
+                "yamlld-canonical-bytes",
+                "RdfFixture@default",
+                "yamlld",
+                "bytes",
+                &["format.yamlld", "format.rdf"],
+                rdf_data.clone(),
+                fixture["host_option_cases"]["yamlld"]["canonical"].clone(),
+            ),
+            json!({"data": rdf_data, "output": canonical.unwrap()}),
+        );
+        let header = lutaml_rs::yamlld::to_yamlld_with_options(
+            &basic_attrs,
+            &basic,
+            &lutaml_rs::yamlld::YamlLdOptions {
+                header: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let rdf_data = rdf::model_to_data(&basic_attrs, &basic).unwrap();
+        record(
+            case(
+                "yamlld-header-bytes",
+                "RdfFixture@default",
+                "yamlld",
+                "bytes",
+                &["format.yamlld", "format.rdf"],
+                rdf_data.clone(),
+                fixture["host_option_cases"]["yamlld"]["header"].clone(),
+            ),
+            json!({"data": rdf_data, "output": header}),
+        );
+        let folded = lutaml_rs::yamlld::to_yamlld_with_options(
+            &basic_attrs,
+            &basic,
+            &lutaml_rs::yamlld::YamlLdOptions {
+                line_width: Some(20),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let rdf_data = rdf::model_to_data(&basic_attrs, &basic).unwrap();
+        record(
+            case(
+                "yamlld-folded-bytes",
+                "RdfFixture@default",
+                "yamlld",
+                "bytes",
+                &["format.yamlld", "format.rdf"],
+                rdf_data.clone(),
+                fixture["host_option_cases"]["yamlld"]["line_width20"].clone(),
+            ),
+            json!({"data": rdf_data, "output": folded}),
+        );
+    }
+    #[cfg(not(feature = "yaml"))]
+    {
+        let canonical_error = canonical.unwrap_err();
+        let mut canonical_case = case(
+            "yamlld-canonical-refusal",
+            "RdfFixture@default",
+            "yamlld",
+            "data",
+            &["format.yamlld", "format.rdf"],
+            Value::Null,
+            Value::Null,
+        );
+        canonical_case["expected_error"] = json!({"reason": "unsupported_mapping"});
+        record(
+            canonical_case,
+            json!({"error": {"reason": "unsupported_mapping", "detail": canonical_error.to_string()}}),
+        );
+    }
 
     // Turtle adapter leniency and ignored options.
     let adapter_case = &fixture["host_option_cases"]["turtle_adapter"];

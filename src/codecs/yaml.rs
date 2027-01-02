@@ -4,7 +4,7 @@ use crate::contracts::*;
 use std::{collections::BTreeMap, fmt::Write};
 
 /// Emits YAML and YAMLS functions for the same static types as the JSON codec.
-/// The consuming crate needs `yeptris = "=0.6.131"` and the `lutaml-rs/yaml` feature.
+/// The consuming crate needs `yeptris = "=0.6.132"` and the `lutaml-rs/yaml` feature.
 pub fn generate(bundle: &Bundle, bindings: &TypeBindings) -> ContractResult<SourceMap> {
     let mut projected = bundle.clone();
     for (id, model) in &mut projected.models {
@@ -276,7 +276,7 @@ pub fn write_{name}_yaml(model: &{name}) -> ContractResult<String> {{
 pub fn write_{name}_yaml_with_options(model: &{name}, options: &lutaml_rs::yaml_options::YamlSerializeOptions) -> ContractResult<String> {{
     let wire = write_{name}_yaml_wire(model)?;
     let plan = options.plan(&wire).map_err(|error| error.to_contract_error(Some({id})))?;
-    yaml_psych_dump_with_options(&wire, plan.indent, plan.line_width, plan.header, plan.default_layout)
+    yaml_psych_dump_with_options(&wire, plan.indent, plan.line_width, plan.canonical, plan.header, plan.default_layout)
         .map_err(|e| yaml_failure({id}, "/output", e))
 }}
 #[allow(non_snake_case)]

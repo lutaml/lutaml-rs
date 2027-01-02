@@ -164,15 +164,16 @@ host-only (`format.engine-selection`).
 `YAML.dump` bytes byte-for-byte for the fixture (`tests/rdf_parity.rs` with
 `--features yaml`). Generator-only builds use the serde_yaml fallback with the
 same data model (documented boundary). `YamlLdOptions` aliases
-`yaml_options::YamlSerializeOptions`: `indentation`, `line_width` and `header`
-re-emit through yeptris `EmitOptions` with Ruby-byte parity (`indentation4` in
+`yaml_options::YamlSerializeOptions`: with the `yaml` feature the full option
+matrix (`indentation`, `line_width`, `canonical`, `header`) re-emits through
+yeptris `EmitOptions` with Psych scalar styles, folded blocks, canonical
+documents and `%YAML 1.1` headers, with Ruby-byte parity (`indentation4`,
+`header`, `canonical`, `canonical_header` and `line_width20` in
 `tests/rdf_parity.rs` and the option matrix in
-`tests/fixtures/yaml_emit_options`); `canonical`, folded-block `line_width`
-strings and chomped explicit literal indentation indicators refuse with the named
+`tests/fixtures/yaml_emit_options`); non-default options in generator-only
+builds and invalid Psych option values refuse with the named
 `format.yamlld.representation-options` clause via
-`yamlld::generate_with_options` / `to_yamlld_with_options`, and non-default
-options in generator-only builds also refuse with that clause because they
-need the `yaml` feature.
+`yamlld::generate_with_options` / `to_yamlld_with_options`.
 
 |Turtle
 |Writer bytes reproduce Ruby `RDF::Turtle::Writer` output byte-for-byte:
@@ -298,9 +299,12 @@ Fixtures/tests: as above plus `src/jsonld/mod.rs`, `src/codecs/rdf.rs`.
 |Corpus cases: `parity/rdf-concept-yamlld`, `parity/rdf-typed-yamlld`.
 Supplemental cases: every `transforms[].yamlld_output` (Psych byte parity
 with the `yaml` feature), `host_option_cases.yamlld` (`default`,
-`indentation4` bytes), `host_option_cases.yamlld_parse_cases`,
-`yamlld-indentation4-bytes`, `yamlld-canonical-refusal`, plus the `yamlld`
-option matrix in `tests/fixtures/yaml_emit_options`.
+`indentation4`, `header`, `canonical`, `canonical_header`, `line_width20`
+bytes), `host_option_cases.yamlld_parse_cases`, `yamlld-indentation4-bytes`,
+`yamlld-indentation4-refusal` (generator-only builds), `yamlld-canonical-bytes`,
+`yamlld-header-bytes`, `yamlld-folded-bytes`, `yamlld-canonical-refusal`
+(generator-only builds), plus the `yamlld` option matrix in
+`tests/fixtures/yaml_emit_options`.
 Fixtures/tests: as above plus `src/yamlld/mod.rs`, `src/capability.rs`
 (`format.yamlld.representation-options`), `tests/yaml_emit_options.rs`.
 
@@ -324,7 +328,9 @@ generated Rust codecs; the Turtle writer now reproduces Ruby
 `RDF::Turtle::Writer` bytes. The intrinsically Ruby-host-only boundaries are
 named and tracked: executable subject/link Procs refuse with clause
 `format.rdf.host-binding` and map to trusted `RdfHostBindings` (they are not
-an open portable behavior), YAML-LD Psych representation options refuse with
-`format.yamlld.representation-options`, JSON adapter engine selection is
+an open portable behavior), YAML-LD Psych representation options are emitted
+through yeptris on the `yaml` feature and refuse with
+`format.yamlld.representation-options` only for invalid Psych values or
+non-default options in generator-only builds, JSON adapter engine selection is
 tracked under `adapters.engine-selection`, and the optional explicit `context`
 wire extension refuses Ruby import by name (no Ruby DSL context block).

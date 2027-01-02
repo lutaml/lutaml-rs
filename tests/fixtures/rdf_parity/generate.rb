@@ -770,6 +770,10 @@ host_option_cases = {
   "yamlld" => {
     "default" => basic_option_instance.to_yamlld,
     "indentation4" => basic_option_instance.to_yamlld(indentation: 4),
+    "header" => basic_option_instance.to_yamlld(header: true),
+    "canonical" => basic_option_instance.to_yamlld(canonical: true),
+    "canonical_header" => basic_option_instance.to_yamlld(canonical: true, header: true),
+    "line_width20" => basic_option_instance.to_yamlld(line_width: 20),
   },
   "turtle_adapter" => {
     "parse_default_count" => Lutaml::Turtle::Adapter.parse(adapter_sample).count,

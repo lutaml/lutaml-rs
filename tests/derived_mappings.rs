@@ -261,9 +261,8 @@ mod derived_mapping_tests {
             write_DerivedFixtures_YamlsRecord_yaml(&docs[0]).unwrap(),
             fixture["yamls"]["ruby_yaml_documents"][0].as_str().unwrap()
         );
-        // The YAML options entry point accepts the Psych defaults, wires
-        // indentation/header through yeptris, and refuses canonical with the
-        // named clause.
+        // The YAML options entry point accepts the Psych defaults and wires
+        // indentation, header and canonical through yeptris EmitOptions.
         let default_options = lutaml_rs::yaml_options::YamlSerializeOptions::default();
         let default_output = write_DerivedFixtures_YamlsRecord_yaml(&docs[0]).unwrap();
         assert_eq!(
@@ -292,18 +291,10 @@ mod derived_mapping_tests {
             canonical: true,
             ..lutaml_rs::yaml_options::YamlSerializeOptions::default()
         };
-        let error =
-            write_DerivedFixtures_YamlsRecord_yaml_with_options(&docs[0], &canonical).unwrap_err();
         assert_eq!(
-            error.reason,
-            super::contracts::ErrorReason::UnsupportedMapping
+            write_DerivedFixtures_YamlsRecord_yaml_with_options(&docs[0], &canonical).unwrap(),
+            "---\n{\n  ? \"yaml_text\"\n  : \"a\",\n  ? \"num\"\n  : ! \"1\",\n}\n"
         );
-        assert!(error
-            .detail
-            .as_deref()
-            .unwrap()
-            .contains("refused clause format.yaml.representation-options:"));
-        assert!(error.detail.as_deref().unwrap().contains("canonical"));
     }
 }
 "####,

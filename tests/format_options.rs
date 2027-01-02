@@ -4,8 +4,9 @@
 //! * Ruby Hash/TOML adapters accept and ignore option arguments;
 //! * Ruby's standard YAML adapter forwards Psych representation options
 //!   (indentation, line_width, canonical, header), which lutaml-rs wires
-//!   through yeptris `EmitOptions` where yeptris can reproduce Psych bytes
-//!   and refuses with clause `format.yaml.representation-options` otherwise;
+//!   through yeptris `EmitOptions` for Psych byte parity across the option
+//!   matrix; invalid Psych option values refuse with clause
+//!   `format.yaml.representation-options`;
 //! * Ruby YAML casts a naive timestamp in the host timezone, while Rust
 //!   canonicalizes it as UTC (host-local boundary);
 //! * Ruby YAML casts `.inf`/`-.inf`/`.nan` to non-finite Floats, outside the
@@ -55,7 +56,7 @@ fn hash_and_toml_adapters_ignore_options_like_ruby() {
 }
 
 #[test]
-fn yaml_representation_options_support_and_refuse_with_named_clause() {
+fn yaml_representation_options_match_ruby_bytes() {
     let fixture = fixture();
     let yaml = &fixture["yaml"];
     // Ruby's standard adapter changes bytes for every representation option.
@@ -79,7 +80,8 @@ fn yaml_representation_options_support_and_refuse_with_named_clause() {
     let default_plan = default_options.plan(&format_options_record()).unwrap();
     assert!(default_plan.default_layout);
     assert_eq!(default_plan.indent, 2);
-    assert_eq!(default_plan.line_width, 80);
+    assert_eq!(default_plan.line_width, None);
+    assert!(!default_plan.canonical);
     assert!(!default_plan.header);
 
     // indentation is wired through yeptris EmitOptions::indent.
@@ -91,7 +93,7 @@ fn yaml_representation_options_support_and_refuse_with_named_clause() {
     let plan = indented.plan(&format_options_record()).unwrap();
     assert!(!plan.default_layout);
     assert_eq!(plan.indent, 4);
-    assert_eq!(plan.line_width, 80);
+    assert_eq!(plan.line_width, None);
     // libyaml resets indentation outside 2..=9 to 2 (Ruby parity).
     for out_of_range in [0, 1, 10, 20] {
         let plan = YamlSerializeOptions {
@@ -101,6 +103,7 @@ fn yaml_representation_options_support_and_refuse_with_named_clause() {
         .plan(&serde_json::json!({"a": "b"}))
         .unwrap();
         assert_eq!(plan.indent, 2, "indentation {out_of_range}");
+        assert!(plan.default_layout, "indentation {out_of_range}");
     }
 
     // header is the %YAML 1.1 directive Psych emits before the document.
@@ -119,76 +122,38 @@ fn yaml_representation_options_support_and_refuse_with_named_clause() {
         ..YamlSerializeOptions::default()
     };
     let plan = unbounded.plan(&format_options_record()).unwrap();
-    assert_eq!(plan.line_width, -1);
+    assert_eq!(plan.line_width, Some(-1));
     assert!(!plan.default_layout);
 
-    // Positive line_width with no string over the width maps to Columns; at
-    // or below twice the indent libyaml clamps to 80.
+    // A positive line_width is carried raw: Psych's YAMLTree folded-style
+    // selection uses the raw width even where libyaml clamps the folding
+    // column, so widths at or below twice the indent stay distinct from the
+    // absent option.
     let narrow = YamlSerializeOptions {
         line_width: Some(20),
         ..YamlSerializeOptions::default()
     };
-    let plan = narrow.plan(&serde_json::json!({"title": "short"})).unwrap();
-    assert_eq!(plan.line_width, 20);
+    let plan = narrow.plan(&format_options_record()).unwrap();
+    assert_eq!(plan.line_width, Some(20));
+    assert!(!plan.default_layout);
     let clamped = YamlSerializeOptions {
         line_width: Some(1),
         ..YamlSerializeOptions::default()
     };
     let plan = clamped.plan(&serde_json::json!({"a": "b"})).unwrap();
-    assert_eq!(plan.line_width, 80);
-    assert!(plan.default_layout);
+    assert_eq!(plan.line_width, Some(1));
+    assert_eq!(plan.indent, 2);
+    assert!(!plan.default_layout);
 
-    // A string over the width makes Psych select its folded-block style,
-    // which yeptris does not emit: refuse with the named clause.
-    let clause = clause_by_id("format.yaml.representation-options").unwrap();
-    assert_eq!(clause.id, "format.yaml.representation-options");
-    let folded = narrow.plan(&format_options_record()).unwrap_err();
-    assert_eq!(folded.refusal_clause(), clause.id);
-    assert!(folded
-        .to_string()
-        .contains("refused clause format.yaml.representation-options:"));
-    assert!(folded.detail.contains("folded-block"));
-    // Keys participate in Psych's line_width style selection.
-    let long_key = narrow
-        .plan(&serde_json::json!({"a_very_long_key_name_that_exceeds_twenty": "v"}))
-        .unwrap_err();
-    assert!(long_key.detail.contains("folded-block"));
-
-    // canonical refuses: yeptris's fixed flow canonical form is not
-    // Psych's libyaml canonical output.
-    for options in [
-        YamlSerializeOptions {
-            canonical: true,
-            ..YamlSerializeOptions::default()
-        },
-        YamlSerializeOptions {
-            indentation: 4,
-            canonical: true,
-            ..YamlSerializeOptions::default()
-        },
-    ] {
-        let error = options.validate().unwrap_err();
-        assert_eq!(error.refusal_clause(), clause.id);
-        assert!(error
-            .to_string()
-            .contains("refused clause format.yaml.representation-options:"));
-        assert!(error.detail.contains("canonical"));
-        let contract = error.to_contract_error(Some("Model@default"));
-        assert_eq!(contract.reason, ErrorReason::UnsupportedMapping);
-        assert_eq!(contract.format.as_deref(), Some("yaml"));
-        assert_eq!(contract.model_id.as_deref(), Some("Model@default"));
-        assert!(contract
-            .detail
-            .as_deref()
-            .unwrap()
-            .contains("refused clause format.yaml.representation-options:"));
-    }
-
-    // Re-emission under non-default layout refuses a literal block needing
-    // an explicit indentation indicator (Psych |2-, yeptris |-2).
-    let lead_multiline = serde_json::json!({"text": "  indented\nline2"});
-    let error = unbounded.plan(&lead_multiline).unwrap_err();
-    assert!(error.detail.contains("|2-") && error.detail.contains("|-2"));
+    // canonical rides yeptris EmitOptions::canonical with psych mode.
+    let canonical = YamlSerializeOptions {
+        canonical: true,
+        ..YamlSerializeOptions::default()
+    };
+    assert!(canonical.validate().is_ok());
+    let plan = canonical.plan(&format_options_record()).unwrap();
+    assert!(plan.canonical);
+    assert!(!plan.default_layout);
 
     // Psych's line_width validation errors: ArgumentError below -1 and
     // RangeError above the C int range.
@@ -212,28 +177,44 @@ fn yaml_representation_options_support_and_refuse_with_named_clause() {
         too_big.detail,
         "integer 2147483648 too big to convert to 'int'"
     );
+    // Option validation errors keep the named contract shape.
+    let clause = clause_by_id("format.yaml.representation-options").unwrap();
+    assert_eq!(clause.id, "format.yaml.representation-options");
+    assert_eq!(negative.refusal_clause(), clause.id);
+    assert!(negative
+        .to_string()
+        .contains("refused clause format.yaml.representation-options:"));
+    let contract = negative.to_contract_error(Some("Model@default"));
+    assert_eq!(contract.reason, ErrorReason::UnsupportedMapping);
+    assert_eq!(contract.format.as_deref(), Some("yaml"));
+    assert_eq!(contract.model_id.as_deref(), Some("Model@default"));
+    assert!(contract
+        .detail
+        .as_deref()
+        .unwrap()
+        .contains("refused clause format.yaml.representation-options:"));
 
-    // Ruby-byte parity for the supported combinations (yeptris emitter).
+    // Ruby-byte parity across the option matrix (yeptris psych emitter).
     #[cfg(feature = "yaml")]
     {
         let record = format_options_record();
+        for (options, key) in [
+            (YamlSerializeOptions::default(), "default"),
+            (indented.clone(), "indentation"),
+            (narrow.clone(), "line_width"),
+            (canonical.clone(), "canonical"),
+            (header.clone(), "header"),
+        ] {
+            assert_eq!(
+                lutaml_rs::yamlld::generate_with_options(&record, &options).unwrap(),
+                yaml[key].as_str().unwrap(),
+                "{key}"
+            );
+        }
+        let lead_multiline = serde_json::json!({"text": "  indented\nline2"});
         assert_eq!(
-            lutaml_rs::yamlld::generate_with_options(&record, &YamlSerializeOptions::default())
-                .unwrap(),
-            default
-        );
-        assert_eq!(
-            lutaml_rs::yamlld::generate_with_options(&record, &indented).unwrap(),
-            yaml["indentation"].as_str().unwrap()
-        );
-        assert_eq!(
-            lutaml_rs::yamlld::generate_with_options(&record, &header).unwrap(),
-            yaml["header"].as_str().unwrap()
-        );
-        let error = lutaml_rs::yamlld::generate_with_options(&record, &narrow).unwrap_err();
-        assert_eq!(
-            error.refusal_clause(),
-            Some("format.yamlld.representation-options")
+            lutaml_rs::yamlld::generate_with_options(&lead_multiline, &unbounded).unwrap(),
+            "---\ntext: |2-\n    indented\n  line2\n"
         );
     }
 }
