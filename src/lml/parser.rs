@@ -40,7 +40,7 @@ use serde_json::Value;
 
 use crate::grammar::artifact::{ArtifactCache, ArtifactError, GrammarArtifact};
 
-use super::bounds::{BoundError, BoundKind, LmlSecurityBounds};
+use super::bounds::{BoundError, LmlSecurityBounds};
 
 /// The entry point of the sealed LML grammar artifact.
 pub const LML_ENTRY: &str = "diagram";

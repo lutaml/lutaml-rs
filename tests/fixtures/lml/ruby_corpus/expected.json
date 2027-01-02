@@ -1,0 +1,753 @@
+{
+  "constructs/associations.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nclass Owner {\n  attribute name, String\n}\n\nclass Member {\n  attribute name, String\n}\n\nassociation Has {\n  owner_type Owner\n\n  member_type Member\n}\n\nassociation Ends {\n  owner Owner#parts [0..n]\n\n  member Member#owner [1]\n}\n"
+  },
+  "constructs/declarations.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\n** Documented class\n\nnamespace ns {\n  uri \"urn:example:ns\"\n  prefix ex\n}\n\nclass Widget < Base <<mixin>> {\n  attribute label {\n    type String\n    cardinality 1\n  }\n\n  -secret: String\n\n  ~internal: String\n\n  attribute colour {\n    type String\n    values { red, green }\n    default = \"red\"\n    pattern /(red|green)/\n  }\n\n  role: String as :element\n\n  calc(x : Integer, y : String = \"a\"): String[0..n] { pure, query }\n\n  -reset(): Boolean\n\n  derive slug: String\n\n  string_format code_id {\n    artifact code_fmt\n    root code\n  }\n}\n\nabstract class Base {\n  definition \"Base class\"\n}\n\nprivate class Hidden {\n  attribute id, String\n}\n\nenum Colour {\n  member_fields {\n    abbreviation String\n    urn_segment String\n  }\n\n  value red {\n    abbreviation = \"R\"\n\n    urn_segment = \"red\"\n  }\n\n  value green\n\n  value \"Pale Blue\" {\n    definition \"A pale blue\"\n\n    abbreviation = \"PB\"\n  }\n}\n\nenum Stage {\n  member_fields {\n    abbreviation String\n  }\n\n  from_table stages {\n    artifact code_fmt\n  }\n}\n\ndata_type Money {\n  attribute amount, String\n\n  attribute currency, String\n}\n\nprimitive Image\n"
+  },
+  "constructs/expected_canonical/associations.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nclass Owner {\n  attribute name, String\n}\n\nclass Member {\n  attribute name, String\n}\n\nassociation Has {\n  owner_type Owner\n\n  member_type Member\n}\n\nassociation Ends {\n  owner Owner#parts [0..n]\n\n  member Member#owner [1]\n}\n"
+  },
+  "constructs/expected_canonical/declarations.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\n** Documented class\n\nnamespace ns {\n  uri \"urn:example:ns\"\n  prefix ex\n}\n\nclass Widget < Base <<mixin>> {\n  attribute label {\n    type String\n    cardinality 1\n  }\n\n  -secret: String\n\n  ~internal: String\n\n  attribute colour {\n    type String\n    values { red, green }\n    default = \"red\"\n    pattern /(red|green)/\n  }\n\n  role: String as :element\n\n  calc(x : Integer, y : String = \"a\"): String[0..n] { pure, query }\n\n  -reset(): Boolean\n\n  derive slug: String\n\n  string_format code_id {\n    artifact code_fmt\n    root code\n  }\n}\n\nabstract class Base {\n  definition \"Base class\"\n}\n\nprivate class Hidden {\n  attribute id, String\n}\n\nenum Colour {\n  member_fields {\n    abbreviation String\n    urn_segment String\n  }\n\n  value red {\n    abbreviation = \"R\"\n\n    urn_segment = \"red\"\n  }\n\n  value green\n\n  value \"Pale Blue\" {\n    definition \"A pale blue\"\n\n    abbreviation = \"PB\"\n  }\n}\n\nenum Stage {\n  member_fields {\n    abbreviation String\n  }\n\n  from_table stages {\n    artifact code_fmt\n  }\n}\n\ndata_type Money {\n  attribute amount, String\n\n  attribute currency, String\n}\n\nprimitive Image\n"
+  },
+  "constructs/expected_canonical/grammar_lens.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels Ini {\n  class Setting {\n    attribute key {\n      type String\n      cardinality 1\n    }\n\n    attribute value, String\n  }\n}\n\ngrammar ini {\n  source \"ini.parg\"\n  root main\n  rule setting -> Setting\n  put settings \"{key} = {value}\\n\"\n}\n"
+  },
+  "constructs/expected_canonical/instances_collections.lml": {
+    "ok": true,
+    "canonical": "instances {\n  import {\n    xml \"test_data/products.xml\" {\n      map_to = \"Product\"\n\n      where = \"/product\"\n    }\n  }\n\n  import {\n    csv \"test_data/components.csv\" {\n      map_to = \"Component\"\n\n      columns = { id = \"component_id\" type = \"component_type\" quantity = \"count\" }\n    }\n  }\n\n  collection \"test_suite_1\" {\n    includes [\"laptop_123\", \"desktop_1\", \"desktop_2\"]\n\n    validation {\n      condition \"count >= 3\"\n      condition \"all? { |i| i.components.count > 0 }\"\n    }\n  }\n\n  collection \"test_suite_2\" {\n    includes [\"gaming_pc\"]\n  }\n\n  export {\n    format xml {\n      file = \"output/products.xml\"\n\n      indent = true\n\n      encoding = \"UTF-8\"\n    }\n  }\n\n  export {\n    format step {\n      file = \"output/products.stp\"\n\n      reference_format = \"#%{id}\"\n    }\n  }\n\n  Product \"base_computer\" {\n    template {\n      components = Component \"base_cpu\" {\n        type = \"electronic\"\n\n        quantity = 1\n      }\n    }\n  }\n\n  Product \"gaming_pc\" extends \"base_computer\" {\n    name = \"Gaming PC\"\n\n    components += Component \"gpu_1\" {\n      id = \"GPU001\"\n\n      type = \"electronic\"\n\n      quantity = 1\n    }\n  }\n}\n"
+  },
+  "constructs/expected_canonical/mappings.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nnamespace ns {\n  uri \"urn:example:ns\"\n  prefix ex\n}\n\nclass Mapped {\n  attribute name, String\n\n  attribute id, String\n\n  mapping json {\n    map_element \"mapped-name\" name\n    map_attribute \"mapped-id\" id\n    map_key to_instance id\n    map_value to_instance name\n  }\n\n  mapping xml {\n    element \"mapped\"\n    namespace ns\n    map mixed_content\n    map_content name\n  }\n}\n"
+  },
+  "constructs/expected_canonical/models_version.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels Shop version \"1.2.3\" {\n  namespace shop {\n    uri \"urn:example:shop\"\n    prefix s\n  }\n\n  class Item {\n    attribute name, String\n  }\n}\n"
+  },
+  "constructs/expected_canonical/views.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels MyView {\n}\n\nview MyView {\n  import \"other.view.lml\"\n\n  show A, B\n\n  hide C\n}\n"
+  },
+  "constructs/grammar_lens.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels Ini {\n  class Setting {\n    attribute key {\n      type String\n      cardinality 1\n    }\n\n    attribute value, String\n  }\n}\n\ngrammar ini {\n  source \"ini.parg\"\n  root main\n  rule setting -> Setting\n  put settings \"{key} = {value}\\n\"\n}\n"
+  },
+  "constructs/instances_collections.lml": {
+    "ok": true,
+    "canonical": "instances {\n  import {\n    xml \"test_data/products.xml\" {\n      map_to = \"Product\"\n\n      where = \"/product\"\n    }\n  }\n\n  import {\n    csv \"test_data/components.csv\" {\n      map_to = \"Component\"\n\n      columns = { id = \"component_id\" type = \"component_type\" quantity = \"count\" }\n    }\n  }\n\n  collection \"test_suite_1\" {\n    includes [\"laptop_123\", \"desktop_1\", \"desktop_2\"]\n\n    validation {\n      condition \"count >= 3\"\n      condition \"all? { |i| i.components.count > 0 }\"\n    }\n  }\n\n  collection \"test_suite_2\" {\n    includes [\"gaming_pc\"]\n  }\n\n  export {\n    format xml {\n      file = \"output/products.xml\"\n\n      indent = true\n\n      encoding = \"UTF-8\"\n    }\n  }\n\n  export {\n    format step {\n      file = \"output/products.stp\"\n\n      reference_format = \"#%{id}\"\n    }\n  }\n\n  Product \"base_computer\" {\n    template {\n      components = Component \"base_cpu\" {\n        type = \"electronic\"\n\n        quantity = 1\n      }\n    }\n  }\n\n  Product \"gaming_pc\" extends \"base_computer\" {\n    name = \"Gaming PC\"\n\n    components += Component \"gpu_1\" {\n      id = \"GPU001\"\n\n      type = \"electronic\"\n\n      quantity = 1\n    }\n  }\n}\n"
+  },
+  "constructs/mappings.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nnamespace ns {\n  uri \"urn:example:ns\"\n  prefix ex\n}\n\nclass Mapped {\n  attribute name, String\n\n  attribute id, String\n\n  mapping json {\n    map_element \"mapped-name\" name\n    map_attribute \"mapped-id\" id\n    map_key to_instance id\n    map_value to_instance name\n  }\n\n  mapping xml {\n    element \"mapped\"\n    namespace ns\n    map mixed_content\n    map_content name\n  }\n}\n"
+  },
+  "constructs/models_version.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels Shop version \"1.2.3\" {\n  namespace shop {\n    uri \"urn:example:shop\"\n    prefix s\n  }\n\n  class Item {\n    attribute name, String\n  }\n}\n"
+  },
+  "constructs/views.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels MyView {\n}\n\nview MyView {\n  import \"other.view.lml\"\n\n  show A, B\n\n  hide C\n}\n"
+  },
+  "dsl/broken_diagram.lutaml": {
+    "ok": false
+  },
+  "dsl/diagram.lutaml": {
+    "ok": true,
+    "canonical": "models MyView {\n  class Foo {\n  }\n}\n"
+  },
+  "dsl/diagram_attributes.lutaml": {
+    "ok": true,
+    "canonical": "models MyView {\n  title \"my diagram, another symbols: text.\"\n\n  caption \"Block elements of StandardDocument, adapted from BasicDocument. Another - symbol\"\n\n  fontname \"Arial\"\n\n  class Foo {\n  }\n}\n"
+  },
+  "dsl/diagram_blank_definion.lutaml": {
+    "ok": true,
+    "canonical": "models MyView {\n  class ImageMapAreaType {\n  }\n}\n"
+  },
+  "dsl/diagram_blank_entities.lutaml": {
+    "ok": true,
+    "canonical": "models MyView {\n  class ImageMapAreaType {\n  }\n\n  enum SomeEnum {\n  }\n\n  data_type SomeEnum {\n  }\n}\n"
+  },
+  "dsl/diagram_class_assocation.lutaml": {
+    "ok": true,
+    "canonical": "models MyView {\n  title \"my diagram\"\n\n  class AddressClassProfile {\n    addressClassProfile\n  }\n\n  class AttributeProfile {\n    attributeProfile\n  }\n\n  association BidirectionalAsscoiation {\n    owner_type aggregation\n\n    member_type direct\n\n    owner AddressClassProfile#addressClassProfile\n\n    member AttributeProfile#attributeProfile [0..n]\n  }\n\n  association DirectAsscoiation {\n    member_type direct\n\n    owner AddressClassProfile\n\n    member AttributeProfile#attributeProfile\n  }\n\n  association ReverseAsscoiation {\n    owner_type aggregation\n\n    owner AddressClassProfile#addressClassProfile\n\n    member AttributeProfile\n  }\n}\n"
+  },
+  "dsl/diagram_class_fields.lutaml": {
+    "ok": true,
+    "canonical": "models MyView {\n  title \"my diagram\"\n\n  class Component {\n  }\n\n  class AddressClassProfile {\n    attribute addressClassProfile, CharacterString\n  }\n\n  class AttributeProfile {\n    attribute imlicistAttributeProfile, CharacterString\n\n    attributeProfile: <<BasicDocument>> LocalizedString\n\n    attributeProfile1: <<BasicDocument>> \"LocalizedString\"\n\n    -privateAttributeProfile: CharacterString [1]\n\n    ~friendlyAttributeProfile: <<Type>> \"CharacterString\" [1..n]\n\n    ~friendlyAttributeProfile1: <<Type>> \"CharacterString\"\n\n    #protectedAttributeProfile: CharacterString\n\n    attribute type/text, String\n\n    attribute slashType, slash/type\n\n    application/docbook+xml\n\n    application/tei+xml\n\n    \"text/x-asciidoc\"\n\n    \"application/x-isodoc+xml\"\n  }\n}\n"
+  },
+  "dsl/diagram_commented_includes.lutaml": {
+    "ok": true,
+    "canonical": "** include ../models/bipm_document/BipmCommitteeAcronym.lutaml\n\nmodels MyView {\n  title \"my diagram\"\n}\n"
+  },
+  "dsl/diagram_comments.lutaml": {
+    "ok": true,
+    "canonical": "** My comment\n\n*|this is multiline\n    comment with {} special\n    chars/\n\n    +-|/|*\n\nmodels MyView {\n  title \"my diagram\"\n\n  class Component {\n  }\n\n  class AddressClassProfile {\n    attribute addressClassProfile, CharacterString\n  }\n\n  class AttributeProfile {\n    ** this is attribute comment\n\n    *|this is another comment line\n    with multiply lines|*\n\n    attribute imlicistAttributeProfile, CharacterString\n  }\n}\n"
+  },
+  "dsl/diagram_concept_model.lutaml": {
+    "ok": true,
+    "canonical": "models Designations {\n  title \"Designation models\"\n\n  class Designation {\n    normativeStatus: \"NormativeStatus\"\n\n    absent: \"Boolean\"\n\n    geographicArea: \"Iso3166Code\" [0..n]\n\n    sources: \"ConceptSource\" [0..n]\n  }\n\n  class ExpressionDesignation {\n    text: \"GlossaristTextElementType\"\n\n    language: \"Iso639ThreeCharCode\"\n\n    script: \"Iso15924Code\"\n\n    pronunciation: <<BasicDocument>> \"LocalizedString\" [0..n]\n\n    grammarInfo: \"GrammarInfo\" [0..n]\n  }\n\n  class GrammarInfo {\n    gender: \"GrammarGender\" [0..n]\n\n    isPreposition: \"Boolean\"\n\n    isParticiple: \"Boolean\"\n\n    isAdjective: \"Boolean\"\n\n    isVerb: \"Boolean\"\n\n    isAdverb: \"Boolean\"\n\n    isNoun: \"Boolean\"\n  }\n\n  class SymbolDesignation {\n    isInternational: \"Boolean\"\n  }\n\n  class PrefixDesignation {\n  }\n\n  class SuffixDesignation {\n  }\n\n  class AbbreviationDesignation {\n    isInternational: \"Boolean\"\n\n    abbreviationType: \"AbbreviationType\"\n  }\n\n  class LetterSymbolDesignation {\n    text: <<BasicDocument>> \"LocalizedString\"\n\n    language: \"Iso639ThreeCharCode\"\n\n    script: \"Iso15924Code\"\n  }\n\n  class GraphicalSymbolDesignation {\n    text: <<BasicDocument>> \"LocalizedString\"\n\n    image: \"Image\"\n\n    isInternational: \"Boolean\"\n  }\n\n  enum NormativeStatus {\n  }\n\n  enum AbbreviationType {\n  }\n\n  enum GrammarGender {\n  }\n\n  association {\n    member_type direct\n\n    owner NormativeStatus\n\n    member Designation\n  }\n\n  association {\n    member_type inheritance\n\n    owner PrefixDesignation\n\n    member ExpressionDesignation\n  }\n\n  association {\n    member_type inheritance\n\n    owner SuffixDesignation\n\n    member ExpressionDesignation\n  }\n\n  association {\n    member_type inheritance\n\n    owner AbbreviationDesignation\n\n    member ExpressionDesignation\n  }\n\n  association {\n    member_type direct\n\n    owner GrammarInfo\n\n    member ExpressionDesignation\n  }\n\n  association {\n    member_type direct\n\n    owner AbbreviationType\n\n    member AbbreviationDesignation\n  }\n\n  association {\n    member_type direct\n\n    owner GrammarGender\n\n    member GrammarInfo\n  }\n\n  association {\n    member_type inheritance\n\n    owner GlossaristTextElementType\n\n    member TextElementType\n  }\n\n  association {\n    member_type direct\n\n    owner GlossaristTextElementType\n\n    member ExpressionDesignation\n  }\n\n  association {\n    member_type inheritance\n\n    owner TextElement\n\n    member GlossaristTextElement\n  }\n\n  association {\n    member_type inheritance\n\n    owner EmptySlot\n\n    member GlossaristTextElement\n  }\n\n  association {\n    member_type direct\n\n    owner GlossaristTextElement\n\n    member GlossaristTextElementType\n  }\n\n  association {\n    member_type inheritance\n\n    owner ExpressionDesignation\n\n    member Designation\n  }\n\n  association {\n    member_type inheritance\n\n    owner SymbolDesignation\n\n    member Designation\n  }\n\n  association {\n    member_type inheritance\n\n    owner LetterSymbolDesignation\n\n    member SymbolDesignation\n  }\n\n  association {\n    member_type inheritance\n\n    owner GraphicalSymbolDesignation\n\n    member SymbolDesignation\n  }\n}\n"
+  },
+  "dsl/diagram_data_types.lutaml": {
+    "ok": true,
+    "canonical": "models MyView {\n  title \"my diagram\"\n\n  enum MyEnum {\n  }\n\n  enum AddressClassProfile <<my_keyword>> {\n    attribute addressClassProfile, CharacterString\n  }\n\n  enum Profile {\n    attribute imlicistAttributeProfile, CharacterString\n\n    attribute attributeProfile, CharacterString\n\n    -privateAttributeProfile: CharacterString\n\n    ~friendlyAttributeProfile: CharacterString\n\n    #protectedAttributeProfile: CharacterString\n  }\n\n  data_type Banking Information {\n    definition \"Common code types used in banking.\"\n\n    \"art code\" {\n      definition \"The bank ART code.\"\n    }\n\n    \"CCT Number\"\n  }\n\n  data_type DateTimeType {\n    definition \"Type of date time value.\"\n\n    year {\n      definition \"The value only provides year.\"\n    }\n\n    monthYear\n\n    dayMonthYear\n  }\n\n  primitive Integer\n}\n"
+  },
+  "dsl/diagram_definitions.lutaml": {
+    "ok": true,
+    "canonical": "models MyView {\n  title \"my diagram\"\n\n  class AddressClassProfile {\n    definition {\n      this is multiline with `ascidoc`\n      comments\n      and list\n      \\{foo\\} \\{name\\}\n    }\n\n    attribute addressClassProfile, CharacterString\n  }\n\n  class AttributeProfile {\n    imlicistAttributeProfile: CharacterString {\n      definition {\n        this is attribute definition\n        with multiply lines\n        \\{foo\\} \\{name\\}\n        end definition\n      }\n    }\n  }\n}\n"
+  },
+  "dsl/diagram_includes.lutaml": {
+    "ok": true,
+    "canonical": "include shared.lutaml\ninclude shared1.lutaml\n\nmodels MyView {\n  title \"my diagram\"\n\n  fontname \"Arial\"\n}\n"
+  },
+  "dsl/diagram_multiply_classes.lutaml": {
+    "ok": true,
+    "canonical": "models MyView {\n  title \"my diagram\"\n\n  class Foo {\n  }\n\n  class Doo {\n  }\n\n  class Koo {\n  }\n\n  class NamespacedClass <<MyNamespace>> {\n  }\n}\n"
+  },
+  "dsl/diagram_non_existing_include.lutaml": {
+    "ok": true,
+    "canonical": "include none_existing.lutaml\ninclude none_existing1.lutaml\n\nmodels MyView {\n  title \"my diagram\"\n\n  fontname \"Arial\"\n}\n"
+  },
+  "dsl/shared.lutaml": {
+    "ok": true,
+    "canonical": "class Foo {\n}\n\nclass Doo {\n}\n\nclass Koo {\n}\n"
+  },
+  "dsl/shared1.lutaml": {
+    "ok": true,
+    "canonical": "class AttributeProfile {\n  attribute imlicistAttributeProfile, CharacterString\n\n  attributeProfile: <<BasicDocument>> LocalizedString\n}\n"
+  },
+  "grammar_lens/ini.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels Ini {\n  class Setting {\n    attribute key {\n      type String\n      cardinality 1\n    }\n\n    attribute value, String\n  }\n\n  class Section {\n    attribute name {\n      type String\n      cardinality 1\n    }\n  }\n\n  class Comment {\n    attribute text, String\n  }\n\n  class IniFile {\n    attribute sections {\n      type Section\n      cardinality 0..n\n    }\n\n    attribute settings {\n      type Setting\n      cardinality 0..n\n    }\n\n    attribute comments {\n      type Comment\n      cardinality 0..n\n    }\n  }\n}\n"
+  },
+  "grammar_lens/ini_block.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels Ini {\n  class Setting {\n    attribute key {\n      type String\n      cardinality 1\n    }\n\n    attribute value, String\n  }\n\n  class Section {\n    attribute name {\n      type String\n      cardinality 1\n    }\n  }\n\n  class IniFile {\n    attribute sections {\n      type Section\n      cardinality 0..n\n    }\n\n    attribute settings {\n      type Setting\n      cardinality 0..n\n    }\n  }\n}\n\ngrammar ini {\n  source \"ini.parg\"\n  root main\n  rule section -> Section\n  rule setting -> Setting\n  put sections \"[{name}]\\n\"\n  put settings \"{key} = {value}\\n\"\n}\n"
+  },
+  "grammar_lens/pubid_gb.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels PubidGb {\n  class GbIdentifier {\n    attribute publisher_code {\n      type String\n      cardinality 1\n    }\n\n    attribute number {\n      type String\n      cardinality 1\n    }\n\n    attribute part, String\n\n    attribute year, String\n  }\n}\n\ngrammar pubid_gb {\n  source \"pubid_gb.parg\"\n  root main\n  rule identifier -> GbIdentifier\n  put publisher_code \"{value} \"\n  put number \"{value}\"\n  put part \".{value}\"\n  put year \"-{value}\"\n}\n"
+  },
+  "lml/data_s102_check.lml": {
+    "ok": true,
+    "canonical": "require \"iho_s102_check.lml\"\n\ninstance S158Checks {\n  type = \"ValidationChecks\"\n\n  checks = [\n    instance IhoS102Check::ValidationCheck {\n      dev_id = \"S102_Dev1001\"\n\n      classification = \"CheckClassification::critical_error\"\n\n      check_message = \"No feature information group\"\n\n      check_description = \"IF the root group does not have exactly one group member named Group_F\"\n\n      check_solution = \"Add feature information group\"\n\n      standards_document_reference = \"PS\"\n\n      clause_reference = \"10.2\"\n\n      data_quality_measure = [\"Logical Consistency\", \"Format Consistency\"]\n\n      introduced = \"2.3.0 draft\"\n\n      terminate_if_failure = true\n\n      uploaded_date = \"2023-08-24T00:00:00\"\n\n      old_dev_id = \"S102_1004\"\n    }\n    instance IhoS102Check::ValidationCheck {\n      dev_id = \"S102_Dev1002\"\n\n      classification = \"CheckClassification::critical_error\"\n\n      check_message = \"Mandatory General Metadata attribute missing\"\n\n      check_description = \"FOR EACH attribute in the PS Table 8 with multiplicity lower bound = 1, WHERE an HDF5 attribute with the identical camel case name does not exist in the root group\"\n\n      check_solution = \"Add missing general metadata attribute\"\n\n      standards_document_reference = \"PS\"\n\n      clause_reference = \"Table 8 (Root group attributes)\"\n\n      data_quality_measure = [\"Logical Consistency\", \"Format Consistency\"]\n\n      introduced = \"2.3.0 draft\"\n\n      terminate_if_failure = true\n\n      uploaded_date = \"2023-08-24T00:00:00\"\n\n      old_dev_id = \"S102_1005\"\n    }\n    instance IhoS102Check::ValidationCheck {\n      dev_id = \"S102_Dev1009\"\n\n      classification = \"CheckClassification::critical_error\"\n\n      check_message = \"S-102 must use one of the CRS in Table 1\"\n\n      check_description = \"IF attribute horizontalCRS ≠ one of the CRS EPSG codes in Table 1 of the PS\"\n\n      check_solution = \"Correct horizontalCRS value\"\n\n      standards_document_reference = \"PS\"\n\n      clause_reference = \"Table 1 (S-102 Coordinate Reference Systems), Table 8\"\n\n      data_quality_measure = [\"Logical Consistency\", \"Conceptual Consistency\"]\n\n      introduced = \"2.3.0 draft\"\n\n      uploaded_date = \"2023-08-24T00:00:00\"\n\n      old_dev_id = \"S102_1012\"\n    }\n    instance IhoS102Check::ValidationCheck {\n      dev_id = \"S102_Dev1010\"\n\n      classification = \"CheckClassification::warning\"\n\n      check_message = \"Attribute nameOfHorizontalCRS must be populated with the name of the projected CRS\"\n\n      check_description = \"IF attribute nameOfHorizontalCRS is not populated\"\n\n      check_solution = \"Populate nameOfHorizontalCRS\"\n\n      standards_document_reference = \"PS\"\n\n      clause_reference = \"Table 8\"\n\n      data_quality_measure = [\"Logical Consistency\", \"Conceptual Consistency\"]\n\n      introduced = \"2.3.0 draft\"\n\n      prerequisites = [\"S102_Dev1009\"]\n\n      uploaded_date = \"2023-08-24T00:00:00\"\n\n      old_dev_id = \"S102_1013\"\n    }\n  ]\n}\n"
+  },
+  "lml/data_s158_metadata.lml": {
+    "ok": true,
+    "canonical": "require \"iho_data_models.lml\"\n\ninstance S158Metadata {\n  instance IhoDataModels::IhoMetadata {\n    document_number = \"S-158:102\"\n\n    title = \"Bathymetric Surface Validation Checks\"\n\n    document_type = \"Standard\"\n\n    document_stage = \"Working\"\n\n    edition = \"0.1.0\"\n\n    issued_date = \"2024-10-15T00:00:00\"\n\n    copyright_year = \"2024-10-15T00:00:00\"\n\n    committee = \"HSSC\"\n\n    wg_pt = \"S100WG/S-100 Validation Checks\"\n\n    compliant_standards = [\n      instance CompliantStandard {\n        title = \"S-102 PS\"\n\n        based = \"2.3.0 (Aug. 2023, unpub.)\"\n\n        # applied_without_revision = \"\"\n      }\n      instance CompliantStandard {\n        title = \"S-102 FC\"\n\n        based = \"???\"\n\n        # applied_without_revision = \"\"\n      }\n    ]\n  }\n}\n"
+  },
+  "lml/iho_data_models.lml": {
+    "ok": true,
+    "canonical": "models IhoDataModels {\n  class IhoMetadata {\n    attribute document_number {\n      type String\n      cardinality 1\n    }\n\n    attribute title {\n      type String\n      cardinality 1\n    }\n\n    attribute document_type {\n      type String\n      cardinality 1\n    }\n\n    attribute document_stage {\n      type String\n      cardinality 1\n    }\n\n    attribute edition {\n      type String\n      cardinality 1\n    }\n\n    attribute issued_date {\n      type date_time\n      cardinality 1\n    }\n\n    attribute copyright_year {\n      type String\n      cardinality 1\n    }\n\n    attribute committee {\n      type String\n      cardinality 1\n    }\n\n    attribute wg_pt {\n      type String\n      cardinality 1\n    }\n\n    attribute compliant_standards {\n      type CompliantStandard\n      cardinality 0..n\n    }\n  }\n\n  class CompliantStandard {\n    attribute title {\n      type String\n      cardinality 1\n    }\n\n    attribute based {\n      type String\n      cardinality 1\n    }\n\n    attribute applied_without_revision, Boolean\n  }\n}\n"
+  },
+  "lml/iho_s102_check.lml": {
+    "ok": true,
+    "canonical": "models IhoS102Check {\n  class ValidationChecks {\n    attribute checks {\n      type ValidationCheck\n      cardinality 0..n\n    }\n  }\n\n  class ValidationCheck {\n    attribute dev_id {\n      type String\n      cardinality 1\n      description = \"Dev ID: Development identifier for the check\"\n    }\n\n    attribute check_id {\n      type String\n      description = \"Check ID: Public identifier for the check\"\n    }\n\n    attribute classification {\n      type Classification\n      cardinality 1\n    }\n\n    attribute check_message {\n      type String\n      description = \"Brief description of the error condition\"\n    }\n\n    attribute check_description {\n      type String\n      description = \"Detailed description of when the check applies\"\n    }\n\n    attribute check_solution {\n      type String\n      description = \"How to resolve the issue\"\n    }\n\n    attribute standards_document_reference, String\n\n    attribute clause_reference, String\n\n    attribute data_quality_measure {\n      type String\n      cardinality 0..n\n    }\n\n    attribute introduced {\n      type String\n      description = \"Version where check was introduced\"\n    }\n\n    attribute modified, String\n\n    attribute deleted, String\n\n    attribute prerequisites {\n      type reference:(ValidationCheck.dev_id)\n      cardinality 0..n\n    }\n\n    attribute terminate_if_failure, Boolean\n\n    attribute uploaded_date {\n      type date_time\n      cardinality 1\n      description = \"Uploaded date (Internal tracking information)\"\n    }\n\n    attribute old_dev_id {\n      type String\n      description = \"Old Dev_ID (internal tracking)\"\n    }\n\n    attribute notes {\n      type String\n      description = \"Notes (internal)\"\n    }\n  }\n}\n"
+  },
+  "mixed_lml/diagram.lml": {
+    "ok": true,
+    "canonical": "models MyView {\n  title \"my diagram\"\n\n  class AddressClassProfile {\n    definition {\n      this is multiline with `ascidoc`\n      comments\n      and list\n    }\n\n    attribute addressClassProfile, CharacterString\n\n    attribute address {\n      type String\n      cardinality 1\n      description = \"Street address\"\n    }\n  }\n\n  class AttributeProfile {\n    imlicistAttributeProfile: CharacterString {\n      definition {\n        this is attribute definition\n        with multiply lines\n      }\n    }\n  }\n}\n"
+  },
+  "mixed_lml/instances.lml": {
+    "ok": true,
+    "canonical": "instances {\n  import {\n    xml \"test_data/products.xml\" {\n      map_to = \"Product\"\n\n      where = \"/product\"\n    }\n  }\n\n  import {\n    csv \"test_data/components.csv\" {\n      map_to = \"Component\"\n\n      columns = { id = \"component_id\" type = \"component_type\" quantity = \"count\" }\n    }\n  }\n\n  collection \"test_suite_1\" {\n    includes [\"laptop_123\", \"desktop_1\", \"desktop_2\"]\n\n    validation {\n      condition \"count >= 3\"\n      condition \"all? { |i| i.components.count > 0 }\"\n    }\n  }\n\n  collection \"test_suite_2\" {\n    includes [\"gaming_pc\"]\n  }\n\n  export {\n    format xml {\n      file = \"output/products.xml\"\n\n      indent = true\n\n      encoding = \"UTF-8\"\n    }\n  }\n\n  export {\n    format step {\n      file = \"output/products.stp\"\n\n      reference_format = \"#%{id}\"\n    }\n  }\n\n  Product \"base_computer\" {\n    template {\n      components = Component \"base_cpu\" {\n        type = \"electronic\"\n\n        quantity = 1\n      }\n    }\n  }\n\n  Product \"gaming_pc\" extends \"base_computer\" {\n    name = \"Gaming PC\"\n\n    components += Component \"gpu_1\" {\n      id = \"GPU001\"\n\n      type = \"electronic\"\n\n      quantity = 1\n    }\n  }\n}\n"
+  },
+  "mixed_lml/model.lml": {
+    "ok": true,
+    "canonical": "models IhoS102Check {\n  class ValidationChecks < Array {\n    attribute member_type, ValidationCheck\n\n    attribute member_unique, dev_id\n  }\n\n  class ValidationCheck {\n    attribute dev_id {\n      type String\n      cardinality 1\n      description = \"Dev ID: Development identifier for the check\"\n    }\n\n    attribute classification {\n      type Classification\n      cardinality 1\n    }\n\n    attribute check_message {\n      type String\n      description = \"Brief description of the error condition\"\n    }\n\n    attribute data_quality_measure {\n      type String\n      cardinality 0..n\n    }\n\n    attribute old_dev_id {\n      type String\n      description = \"Old Dev_ID (internal tracking)\"\n    }\n  }\n}\n"
+  },
+  "profiles/expected_canonical/foreign-manifest.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"acme/2.0\"\n\nmodels acme {\n  namespace AcmeNamespace {\n    uri \"urn:acme:vocab:\"\n    prefix acme\n  }\n\n  class Profile {\n    definition \"Profile manifest of the Acme language profile.\"\n\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Widget {\n    definition \"A foreign widget.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute label, String\n  }\n}\n\ninstance \"acme\" acme::Profile {\n  name = \"acme\"\n\n  version = \"2.0\"\n\n  namespace = \"acme\"\n\n  uri = \"urn:acme:vocab:\"\n\n  evaluator = \"acme-runtime\"\n\n  constructs = [\"acme::Widget\"]\n}\n\ninstances AcmeWidgets {\n  instance \"ACME_001\" acme::Widget {\n    id = \"ACME_001\"\n\n    label = \"Preserved foreign widget\"\n  }\n}\n"
+  },
+  "profiles/expected_canonical/mixed/document.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/1.0\"\nrequire \"selagraph/1.0\"\n\nnamespace PrimmelNamespace {\n  uri \"urn:primmel:vocab:\"\n  prefix primmel\n}\n\nnamespace SelmNamespace {\n  uri \"https://www.selagraph.org/ns/selm#\"\n  prefix selm\n}\n\ninstances MixedGraph {\n  instance \"REQ_001\" primmel::Requirement {\n    id = \"REQ_001\"\n\n    statement = \"Every Selagraph section declares its type.\"\n\n    check = ref:(MixedGraph.CHK_001)\n  }\n\n  instance \"CHK_001\" primmel::Check {\n    id = \"CHK_001\"\n\n    expression = \"section.type != null\"\n\n    posture = \"mandatory\"\n  }\n\n  instance \"DOC_001\" selm::Document {\n    id = \"DOC_001\"\n\n    title = \"Mixed profile document\"\n\n    sections = [ref:(MixedGraph.SECTION_001)]\n  }\n\n  instance \"SECTION_001\" selm::Section {\n    id = \"SECTION_001\"\n\n    type = \"selm::Section\"\n\n    title = \"Scope\"\n  }\n}\n"
+  },
+  "profiles/expected_canonical/mixed-profiles.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/1.0\"\nrequire \"selagraph/1.0\"\n\nnamespace PrimmelNamespace {\n  uri \"urn:primmel:vocab:\"\n  prefix primmel\n}\n\nnamespace SelmNamespace {\n  uri \"https://www.selagraph.org/ns/selm#\"\n  prefix selm\n}\n\ninstances MixedGraph {\n  instance \"REQ_001\" primmel::Requirement {\n    id = \"REQ_001\"\n\n    statement = \"Every Selagraph section declares its type.\"\n\n    check = ref:(MixedGraph.CHK_001)\n  }\n\n  instance \"CHK_001\" primmel::Check {\n    id = \"CHK_001\"\n\n    expression = \"section.type != null\"\n\n    posture = \"mandatory\"\n  }\n\n  instance \"DOC_001\" selm::Document {\n    id = \"DOC_001\"\n\n    title = \"Mixed profile document\"\n\n    sections = [ref:(MixedGraph.SECTION_001)]\n  }\n\n  instance \"SECTION_001\" selm::Section {\n    id = \"SECTION_001\"\n\n    type = \"selm::Section\"\n\n    title = \"Scope\"\n  }\n}\n"
+  },
+  "profiles/expected_canonical/negative/conflicting-profile-versions.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/1.0\"\nrequire \"primmel/2.0\"\n\nnamespace PrimmelNamespace {\n  uri \"urn:primmel:vocab:\"\n  prefix primmel\n}\n"
+  },
+  "profiles/expected_canonical/negative/duplicate-profile-requirement.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/1.0\"\nrequire \"primmel/1.0\"\n\nnamespace PrimmelNamespace {\n  uri \"urn:primmel:vocab:\"\n  prefix primmel\n}\n"
+  },
+  "profiles/expected_canonical/negative/invalid-profile-requirement.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/latest\"\n\nnamespace PrimmelNamespace {\n  uri \"urn:primmel:vocab:\"\n  prefix primmel\n}\n"
+  },
+  "profiles/expected_canonical/negative/malformed-manifest-bad-version.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels primmel {\n  namespace PrimmelNamespace {\n    uri \"urn:primmel:vocab:\"\n    prefix primmel\n  }\n\n  class Profile {\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Requirement {\n  }\n\n  class Check {\n  }\n}\n\ninstance \"primmel\" primmel::Profile {\n  name = \"primmel\"\n\n  version = \"one\"\n\n  namespace = \"primmel\"\n\n  uri = \"urn:primmel:vocab:\"\n\n  evaluator = \"primmel-runtime\"\n\n  constructs = [\"primmel::Requirement\"]\n}\n"
+  },
+  "profiles/expected_canonical/negative/malformed-manifest-construct-unknown.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels primmel {\n  namespace PrimmelNamespace {\n    uri \"urn:primmel:vocab:\"\n    prefix primmel\n  }\n\n  class Profile {\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Requirement {\n  }\n\n  class Check {\n  }\n}\n\ninstance \"primmel\" primmel::Profile {\n  name = \"primmel\"\n\n  version = \"1.0\"\n\n  namespace = \"primmel\"\n\n  uri = \"urn:primmel:vocab:\"\n\n  evaluator = \"primmel-runtime\"\n\n  constructs = [\"primmel::Missing\"]\n}\n"
+  },
+  "profiles/expected_canonical/negative/malformed-manifest-missing-field.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels primmel {\n  namespace PrimmelNamespace {\n    uri \"urn:primmel:vocab:\"\n    prefix primmel\n  }\n\n  class Profile {\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Requirement {\n  }\n\n  class Check {\n  }\n}\n\ninstance \"primmel\" primmel::Profile {\n  name = \"primmel\"\n\n  version = \"1.0\"\n\n  namespace = \"primmel\"\n\n  evaluator = \"primmel-runtime\"\n\n  constructs = [\"primmel::Requirement\"]\n}\n"
+  },
+  "profiles/expected_canonical/negative/malformed-manifest-no-instance.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels primmel {\n  namespace PrimmelNamespace {\n    uri \"urn:primmel:vocab:\"\n    prefix primmel\n  }\n\n  class Profile {\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Requirement {\n  }\n\n  class Check {\n  }\n}\n"
+  },
+  "profiles/expected_canonical/negative/malformed-manifest-reserved-uri.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels primmel {\n  namespace PrimmelNamespace {\n    uri \"urn:primmel:vocab:\"\n    prefix primmel\n  }\n\n  class Profile {\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Requirement {\n  }\n\n  class Check {\n  }\n}\n\ninstance \"primmel\" primmel::Profile {\n  name = \"primmel\"\n\n  version = \"1.0\"\n\n  namespace = \"primmel\"\n\n  uri = \"urn:wrong:primmel:\"\n\n  evaluator = \"primmel-runtime\"\n\n  constructs = [\"primmel::Requirement\"]\n}\n"
+  },
+  "profiles/expected_canonical/negative/malformed-manifest-unsorted-constructs.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels primmel {\n  namespace PrimmelNamespace {\n    uri \"urn:primmel:vocab:\"\n    prefix primmel\n  }\n\n  class Profile {\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Requirement {\n  }\n\n  class Check {\n  }\n}\n\ninstance \"primmel\" primmel::Profile {\n  name = \"primmel\"\n\n  version = \"1.0\"\n\n  namespace = \"primmel\"\n\n  uri = \"urn:primmel:vocab:\"\n\n  evaluator = \"primmel-runtime\"\n\n  constructs = [\"primmel::Requirement\", \"primmel::Check\"]\n}\n"
+  },
+  "profiles/expected_canonical/negative/manifest-require-version-conflict.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/2.0\"\n\nmodels primmel {\n  namespace PrimmelNamespace {\n    uri \"urn:primmel:vocab:\"\n    prefix primmel\n  }\n\n  class Profile {\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Requirement {\n  }\n\n  class Check {\n  }\n}\n\ninstance \"primmel\" primmel::Profile {\n  name = \"primmel\"\n\n  version = \"1.0\"\n\n  namespace = \"primmel\"\n\n  uri = \"urn:primmel:vocab:\"\n\n  evaluator = \"primmel-runtime\"\n\n  constructs = [\"primmel::Requirement\"]\n}\n"
+  },
+  "profiles/expected_canonical/negative/namespace-uri-mismatch.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/1.0\"\n\nnamespace PrimmelNamespace {\n  uri \"urn:wrong:primmel:\"\n  prefix primmel\n}\n"
+  },
+  "profiles/expected_canonical/negative/unknown-version.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/9.9\"\n\nnamespace PrimmelNamespace {\n  uri \"urn:primmel:vocab:\"\n  prefix primmel\n}\n"
+  },
+  "profiles/expected_canonical/primmel/document.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/1.0\"\n\nnamespace PrimmelNamespace {\n  uri \"urn:primmel:vocab:\"\n  prefix primmel\n}\n\ninstances PrimmelRequirements {\n  instance \"REQ_001\" primmel::Requirement {\n    id = \"REQ_001\"\n\n    statement = \"Every datum declares its type.\"\n\n    check = ref:(PrimmelRequirements.CHK_001)\n  }\n\n  instance \"CHK_001\" primmel::Check {\n    id = \"CHK_001\"\n\n    expression = \"datum.type != null\"\n\n    posture = \"mandatory\"\n  }\n}\n"
+  },
+  "profiles/expected_canonical/primmel/profile.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels primmel {\n  namespace PrimmelNamespace {\n    uri \"urn:primmel:vocab:\"\n    prefix primmel\n  }\n\n  class Profile {\n    definition \"Profile manifest of the Primmel language profile.\"\n\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Requirement {\n    definition \"A Primmel requirement.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute statement {\n      type String\n      cardinality 1\n    }\n\n    attribute check, Check\n  }\n\n  class Check {\n    definition \"An executable check attached to a Primmel requirement.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute expression {\n      type String\n      cardinality 1\n    }\n\n    attribute posture {\n      type String\n      values { mandatory, recommended, optional }\n    }\n  }\n}\n\ninstance \"primmel\" primmel::Profile {\n  name = \"primmel\"\n\n  version = \"1.0\"\n\n  namespace = \"primmel\"\n\n  uri = \"urn:primmel:vocab:\"\n\n  evaluator = \"primmel-runtime\"\n\n  constructs = [\"primmel::Check\", \"primmel::Requirement\"]\n}\n"
+  },
+  "profiles/expected_canonical/primmel-document.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/1.0\"\n\nnamespace PrimmelNamespace {\n  uri \"urn:primmel:vocab:\"\n  prefix primmel\n}\n\ninstances PrimmelRequirements {\n  instance \"REQ_001\" primmel::Requirement {\n    id = \"REQ_001\"\n\n    statement = \"Every datum declares its type.\"\n\n    check = ref:(PrimmelRequirements.CHK_001)\n  }\n\n  instance \"CHK_001\" primmel::Check {\n    id = \"CHK_001\"\n\n    expression = \"datum.type != null\"\n\n    posture = \"mandatory\"\n  }\n}\n"
+  },
+  "profiles/expected_canonical/primmel-manifest.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels primmel {\n  namespace PrimmelNamespace {\n    uri \"urn:primmel:vocab:\"\n    prefix primmel\n  }\n\n  class Profile {\n    definition \"Profile manifest of the Primmel language profile.\"\n\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Requirement {\n    definition \"A Primmel requirement.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute statement {\n      type String\n      cardinality 1\n    }\n\n    attribute check, Check\n  }\n\n  class Check {\n    definition \"An executable check attached to a Primmel requirement.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute expression {\n      type String\n      cardinality 1\n    }\n\n    attribute posture {\n      type String\n      values { mandatory, recommended, optional }\n    }\n  }\n}\n\ninstance \"primmel\" primmel::Profile {\n  name = \"primmel\"\n\n  version = \"1.0\"\n\n  namespace = \"primmel\"\n\n  uri = \"urn:primmel:vocab:\"\n\n  evaluator = \"primmel-runtime\"\n\n  constructs = [\"primmel::Check\", \"primmel::Requirement\"]\n}\n"
+  },
+  "profiles/expected_canonical/selagraph-document.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"selagraph/1.0\"\n\nnamespace SelmNamespace {\n  uri \"https://www.selagraph.org/ns/selm#\"\n  prefix selm\n}\n\ninstances SelagraphGraph {\n  instance \"DOC_001\" selm::Document {\n    id = \"DOC_001\"\n\n    title = \"Sample Selagraph document\"\n\n    sections = [ref:(SelagraphGraph.SECTION_001)]\n  }\n\n  instance \"SECTION_001\" selm::Section {\n    id = \"SECTION_001\"\n\n    type = \"selm::Section\"\n\n    title = \"Scope\"\n  }\n}\n"
+  },
+  "profiles/expected_canonical/selagraph-manifest.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels selm {\n  namespace SelmNamespace {\n    uri \"https://www.selagraph.org/ns/selm#\"\n    prefix selm\n  }\n\n  class Profile {\n    definition \"Profile manifest of the Selagraph language profile.\"\n\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Document {\n    definition \"A Selagraph document node in the model graph.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute title, String\n\n    attribute sections {\n      type Section\n      cardinality 0..n\n    }\n  }\n\n  class Section {\n    definition \"A typed section of a Selagraph document.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute type {\n      type String\n      cardinality 1\n    }\n\n    attribute title, String\n  }\n}\n\ninstance \"selagraph\" selm::Profile {\n  name = \"selagraph\"\n\n  version = \"1.0\"\n\n  namespace = \"selm\"\n\n  uri = \"https://www.selagraph.org/ns/selm#\"\n\n  evaluator = \"selagraph-engine\"\n\n  constructs = [\"selm::Document\", \"selm::Section\"]\n}\n"
+  },
+  "profiles/expected_canonical/selm/document.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"selagraph/1.0\"\n\nnamespace SelmNamespace {\n  uri \"https://www.selagraph.org/ns/selm#\"\n  prefix selm\n}\n\ninstances SelagraphGraph {\n  instance \"DOC_001\" selm::Document {\n    id = \"DOC_001\"\n\n    title = \"Sample Selagraph document\"\n\n    sections = [ref:(SelagraphGraph.SECTION_001)]\n  }\n\n  instance \"SECTION_001\" selm::Section {\n    id = \"SECTION_001\"\n\n    type = \"selm::Section\"\n\n    title = \"Scope\"\n  }\n}\n"
+  },
+  "profiles/expected_canonical/selm/profile.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels selm {\n  namespace SelmNamespace {\n    uri \"https://www.selagraph.org/ns/selm#\"\n    prefix selm\n  }\n\n  class Profile {\n    definition \"Profile manifest of the Selagraph language profile.\"\n\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Document {\n    definition \"A Selagraph document node in the model graph.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute title, String\n\n    attribute sections {\n      type Section\n      cardinality 0..n\n    }\n  }\n\n  class Section {\n    definition \"A typed section of a Selagraph document.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute type {\n      type String\n      cardinality 1\n    }\n\n    attribute title, String\n  }\n}\n\ninstance \"selagraph\" selm::Profile {\n  name = \"selagraph\"\n\n  version = \"1.0\"\n\n  namespace = \"selm\"\n\n  uri = \"https://www.selagraph.org/ns/selm#\"\n\n  evaluator = \"selagraph-engine\"\n\n  constructs = [\"selm::Document\", \"selm::Section\"]\n}\n"
+  },
+  "profiles/expected_canonical/selm-document.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"selagraph/1.0\"\n\nnamespace SelmNamespace {\n  uri \"https://www.selagraph.org/ns/selm#\"\n  prefix selm\n}\n\ninstances SelagraphGraph {\n  instance \"DOC_001\" selm::Document {\n    id = \"DOC_001\"\n\n    title = \"Sample Selagraph document\"\n\n    sections = [ref:(SelagraphGraph.SECTION_001)]\n  }\n\n  instance \"SECTION_001\" selm::Section {\n    id = \"SECTION_001\"\n\n    type = \"selm::Section\"\n\n    title = \"Scope\"\n  }\n}\n"
+  },
+  "profiles/expected_canonical/selm-manifest.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels selm {\n  namespace SelmNamespace {\n    uri \"https://www.selagraph.org/ns/selm#\"\n    prefix selm\n  }\n\n  class Profile {\n    definition \"Profile manifest of the Selagraph language profile.\"\n\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Document {\n    definition \"A Selagraph document node in the model graph.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute title, String\n\n    attribute sections {\n      type Section\n      cardinality 0..n\n    }\n  }\n\n  class Section {\n    definition \"A typed section of a Selagraph document.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute type {\n      type String\n      cardinality 1\n    }\n\n    attribute title, String\n  }\n}\n\ninstance \"selagraph\" selm::Profile {\n  name = \"selagraph\"\n\n  version = \"1.0\"\n\n  namespace = \"selm\"\n\n  uri = \"https://www.selagraph.org/ns/selm#\"\n\n  evaluator = \"selagraph-engine\"\n\n  constructs = [\"selm::Document\", \"selm::Section\"]\n}\n"
+  },
+  "profiles/expected_canonical/unknown/document.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"acme/2.0\"\n\nnamespace AcmeNamespace {\n  uri \"urn:acme:vocab:\"\n  prefix acme\n}\n\ninstances AcmeWidgets {\n  instance \"ACME_001\" acme::Widget {\n    id = \"ACME_001\"\n\n    label = \"Preserved foreign widget\"\n\n    flags = [\"alpha\", \"beta\"]\n  }\n}\n"
+  },
+  "profiles/expected_canonical/unknown-profile.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"acme/2.0\"\n\nnamespace AcmeNamespace {\n  uri \"urn:acme:vocab:\"\n  prefix acme\n}\n\ninstances AcmeWidgets {\n  instance \"ACME_001\" acme::Widget {\n    id = \"ACME_001\"\n\n    label = \"Preserved foreign widget\"\n\n    flags = [\"alpha\", \"beta\"]\n  }\n}\n"
+  },
+  "profiles/expected_canonical/unknown-rich.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"acme/2.0\"\n\n** A widget in the foreign profile\n\nnamespace AcmeNamespace {\n  uri \"urn:acme:vocab:\"\n  prefix acme\n}\n\nclass acme::Widget {\n  definition \"A widget\"\n\n  attribute name, String\n\n  attribute label {\n    type String\n    cardinality 0..n\n  }\n\n  attribute origin {\n    type String\n    values { a, b }\n    default = \"a\"\n    pattern /[ab]+/\n  }\n\n  attribute related, acme::Widget\n\n  derive slug: String\n\n  string_format json {\n    root widget\n  }\n\n  mapping json {\n    map_element \"widget-name\" name\n    map_attribute \"kind\" label\n  }\n}\n\ninstance \"w1\" acme::Widget {\n  # the first widget\n\n  name = \"one\"\n\n  label = [\"x\", \"y\"]\n\n  origin = \"a\"\n\n  related = ref:(Widgets.w0)\n\n  meta = { k = 1 s = \"v\" }\n}\n\ninstances Widgets {\n  instance \"w2\" acme::Widget {\n    name = \"two\"\n  }\n\n  instance \"w0\" acme::Widget {\n    name = \"zero\"\n  }\n}\n"
+  },
+  "profiles/foreign-manifest.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"acme/2.0\"\n\nmodels acme {\n  namespace AcmeNamespace {\n    uri \"urn:acme:vocab:\"\n    prefix acme\n  }\n\n  class Profile {\n    definition \"Profile manifest of the Acme language profile.\"\n\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Widget {\n    definition \"A foreign widget.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute label, String\n  }\n}\n\ninstance \"acme\" acme::Profile {\n  name = \"acme\"\n\n  version = \"2.0\"\n\n  namespace = \"acme\"\n\n  uri = \"urn:acme:vocab:\"\n\n  evaluator = \"acme-runtime\"\n\n  constructs = [\"acme::Widget\"]\n}\n\ninstances AcmeWidgets {\n  instance \"ACME_001\" acme::Widget {\n    id = \"ACME_001\"\n\n    label = \"Preserved foreign widget\"\n  }\n}\n"
+  },
+  "profiles/mixed/document.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/1.0\"\nrequire \"selagraph/1.0\"\n\nnamespace PrimmelNamespace {\n  uri \"urn:primmel:vocab:\"\n  prefix primmel\n}\n\nnamespace SelmNamespace {\n  uri \"https://www.selagraph.org/ns/selm#\"\n  prefix selm\n}\n\ninstances MixedGraph {\n  instance \"REQ_001\" primmel::Requirement {\n    id = \"REQ_001\"\n\n    statement = \"Every Selagraph section declares its type.\"\n\n    check = ref:(MixedGraph.CHK_001)\n  }\n\n  instance \"CHK_001\" primmel::Check {\n    id = \"CHK_001\"\n\n    expression = \"section.type != null\"\n\n    posture = \"mandatory\"\n  }\n\n  instance \"DOC_001\" selm::Document {\n    id = \"DOC_001\"\n\n    title = \"Mixed profile document\"\n\n    sections = [ref:(MixedGraph.SECTION_001)]\n  }\n\n  instance \"SECTION_001\" selm::Section {\n    id = \"SECTION_001\"\n\n    type = \"selm::Section\"\n\n    title = \"Scope\"\n  }\n}\n"
+  },
+  "profiles/mixed-profiles.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/1.0\"\nrequire \"selagraph/1.0\"\n\nnamespace PrimmelNamespace {\n  uri \"urn:primmel:vocab:\"\n  prefix primmel\n}\n\nnamespace SelmNamespace {\n  uri \"https://www.selagraph.org/ns/selm#\"\n  prefix selm\n}\n\ninstances MixedGraph {\n  instance \"REQ_001\" primmel::Requirement {\n    id = \"REQ_001\"\n\n    statement = \"Every Selagraph section declares its type.\"\n\n    check = ref:(MixedGraph.CHK_001)\n  }\n\n  instance \"CHK_001\" primmel::Check {\n    id = \"CHK_001\"\n\n    expression = \"section.type != null\"\n\n    posture = \"mandatory\"\n  }\n\n  instance \"DOC_001\" selm::Document {\n    id = \"DOC_001\"\n\n    title = \"Mixed profile document\"\n\n    sections = [ref:(MixedGraph.SECTION_001)]\n  }\n\n  instance \"SECTION_001\" selm::Section {\n    id = \"SECTION_001\"\n\n    type = \"selm::Section\"\n\n    title = \"Scope\"\n  }\n}\n"
+  },
+  "profiles/negative/conflicting-profile-versions.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/1.0\"\nrequire \"primmel/2.0\"\n\nnamespace PrimmelNamespace {\n  uri \"urn:primmel:vocab:\"\n  prefix primmel\n}\n"
+  },
+  "profiles/negative/duplicate-profile-requirement.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/1.0\"\nrequire \"primmel/1.0\"\n\nnamespace PrimmelNamespace {\n  uri \"urn:primmel:vocab:\"\n  prefix primmel\n}\n"
+  },
+  "profiles/negative/invalid-profile-requirement.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/latest\"\n\nnamespace PrimmelNamespace {\n  uri \"urn:primmel:vocab:\"\n  prefix primmel\n}\n"
+  },
+  "profiles/negative/malformed-manifest-bad-version.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels primmel {\n  namespace PrimmelNamespace {\n    uri \"urn:primmel:vocab:\"\n    prefix primmel\n  }\n\n  class Profile {\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Requirement {\n  }\n\n  class Check {\n  }\n}\n\ninstance \"primmel\" primmel::Profile {\n  name = \"primmel\"\n\n  version = \"one\"\n\n  namespace = \"primmel\"\n\n  uri = \"urn:primmel:vocab:\"\n\n  evaluator = \"primmel-runtime\"\n\n  constructs = [\"primmel::Requirement\"]\n}\n"
+  },
+  "profiles/negative/malformed-manifest-construct-unknown.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels primmel {\n  namespace PrimmelNamespace {\n    uri \"urn:primmel:vocab:\"\n    prefix primmel\n  }\n\n  class Profile {\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Requirement {\n  }\n\n  class Check {\n  }\n}\n\ninstance \"primmel\" primmel::Profile {\n  name = \"primmel\"\n\n  version = \"1.0\"\n\n  namespace = \"primmel\"\n\n  uri = \"urn:primmel:vocab:\"\n\n  evaluator = \"primmel-runtime\"\n\n  constructs = [\"primmel::Missing\"]\n}\n"
+  },
+  "profiles/negative/malformed-manifest-missing-field.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels primmel {\n  namespace PrimmelNamespace {\n    uri \"urn:primmel:vocab:\"\n    prefix primmel\n  }\n\n  class Profile {\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Requirement {\n  }\n\n  class Check {\n  }\n}\n\ninstance \"primmel\" primmel::Profile {\n  name = \"primmel\"\n\n  version = \"1.0\"\n\n  namespace = \"primmel\"\n\n  evaluator = \"primmel-runtime\"\n\n  constructs = [\"primmel::Requirement\"]\n}\n"
+  },
+  "profiles/negative/malformed-manifest-no-instance.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels primmel {\n  namespace PrimmelNamespace {\n    uri \"urn:primmel:vocab:\"\n    prefix primmel\n  }\n\n  class Profile {\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Requirement {\n  }\n\n  class Check {\n  }\n}\n"
+  },
+  "profiles/negative/malformed-manifest-reserved-uri.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels primmel {\n  namespace PrimmelNamespace {\n    uri \"urn:primmel:vocab:\"\n    prefix primmel\n  }\n\n  class Profile {\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Requirement {\n  }\n\n  class Check {\n  }\n}\n\ninstance \"primmel\" primmel::Profile {\n  name = \"primmel\"\n\n  version = \"1.0\"\n\n  namespace = \"primmel\"\n\n  uri = \"urn:wrong:primmel:\"\n\n  evaluator = \"primmel-runtime\"\n\n  constructs = [\"primmel::Requirement\"]\n}\n"
+  },
+  "profiles/negative/malformed-manifest-unsorted-constructs.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels primmel {\n  namespace PrimmelNamespace {\n    uri \"urn:primmel:vocab:\"\n    prefix primmel\n  }\n\n  class Profile {\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Requirement {\n  }\n\n  class Check {\n  }\n}\n\ninstance \"primmel\" primmel::Profile {\n  name = \"primmel\"\n\n  version = \"1.0\"\n\n  namespace = \"primmel\"\n\n  uri = \"urn:primmel:vocab:\"\n\n  evaluator = \"primmel-runtime\"\n\n  constructs = [\"primmel::Requirement\", \"primmel::Check\"]\n}\n"
+  },
+  "profiles/negative/manifest-require-version-conflict.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/2.0\"\n\nmodels primmel {\n  namespace PrimmelNamespace {\n    uri \"urn:primmel:vocab:\"\n    prefix primmel\n  }\n\n  class Profile {\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Requirement {\n  }\n\n  class Check {\n  }\n}\n\ninstance \"primmel\" primmel::Profile {\n  name = \"primmel\"\n\n  version = \"1.0\"\n\n  namespace = \"primmel\"\n\n  uri = \"urn:primmel:vocab:\"\n\n  evaluator = \"primmel-runtime\"\n\n  constructs = [\"primmel::Requirement\"]\n}\n"
+  },
+  "profiles/negative/namespace-uri-mismatch.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/1.0\"\n\nnamespace PrimmelNamespace {\n  uri \"urn:wrong:primmel:\"\n  prefix primmel\n}\n"
+  },
+  "profiles/negative/unknown-version.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/9.9\"\n\nnamespace PrimmelNamespace {\n  uri \"urn:primmel:vocab:\"\n  prefix primmel\n}\n"
+  },
+  "profiles/primmel/document.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/1.0\"\n\nnamespace PrimmelNamespace {\n  uri \"urn:primmel:vocab:\"\n  prefix primmel\n}\n\ninstances PrimmelRequirements {\n  instance \"REQ_001\" primmel::Requirement {\n    id = \"REQ_001\"\n\n    statement = \"Every datum declares its type.\"\n\n    check = ref:(PrimmelRequirements.CHK_001)\n  }\n\n  instance \"CHK_001\" primmel::Check {\n    id = \"CHK_001\"\n\n    expression = \"datum.type != null\"\n\n    posture = \"mandatory\"\n  }\n}\n"
+  },
+  "profiles/primmel/profile.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels primmel {\n  namespace PrimmelNamespace {\n    uri \"urn:primmel:vocab:\"\n    prefix primmel\n  }\n\n  class Profile {\n    definition \"Profile manifest of the Primmel language profile.\"\n\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Requirement {\n    definition \"A Primmel requirement.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute statement {\n      type String\n      cardinality 1\n    }\n\n    attribute check, Check\n  }\n\n  class Check {\n    definition \"An executable check attached to a Primmel requirement.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute expression {\n      type String\n      cardinality 1\n    }\n\n    attribute posture {\n      type String\n      values { mandatory, recommended, optional }\n    }\n  }\n}\n\ninstance \"primmel\" primmel::Profile {\n  name = \"primmel\"\n\n  version = \"1.0\"\n\n  namespace = \"primmel\"\n\n  uri = \"urn:primmel:vocab:\"\n\n  evaluator = \"primmel-runtime\"\n\n  constructs = [\"primmel::Check\", \"primmel::Requirement\"]\n}\n"
+  },
+  "profiles/primmel-document.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"primmel/1.0\"\n\nnamespace PrimmelNamespace {\n  uri \"urn:primmel:vocab:\"\n  prefix primmel\n}\n\ninstances PrimmelRequirements {\n  instance \"REQ_001\" primmel::Requirement {\n    id = \"REQ_001\"\n\n    statement = \"Every datum declares its type.\"\n\n    check = ref:(PrimmelRequirements.CHK_001)\n  }\n\n  instance \"CHK_001\" primmel::Check {\n    id = \"CHK_001\"\n\n    expression = \"datum.type != null\"\n\n    posture = \"mandatory\"\n  }\n}\n"
+  },
+  "profiles/primmel-manifest.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels primmel {\n  namespace PrimmelNamespace {\n    uri \"urn:primmel:vocab:\"\n    prefix primmel\n  }\n\n  class Profile {\n    definition \"Profile manifest of the Primmel language profile.\"\n\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Requirement {\n    definition \"A Primmel requirement.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute statement {\n      type String\n      cardinality 1\n    }\n\n    attribute check, Check\n  }\n\n  class Check {\n    definition \"An executable check attached to a Primmel requirement.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute expression {\n      type String\n      cardinality 1\n    }\n\n    attribute posture {\n      type String\n      values { mandatory, recommended, optional }\n    }\n  }\n}\n\ninstance \"primmel\" primmel::Profile {\n  name = \"primmel\"\n\n  version = \"1.0\"\n\n  namespace = \"primmel\"\n\n  uri = \"urn:primmel:vocab:\"\n\n  evaluator = \"primmel-runtime\"\n\n  constructs = [\"primmel::Check\", \"primmel::Requirement\"]\n}\n"
+  },
+  "profiles/selagraph-document.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"selagraph/1.0\"\n\nnamespace SelmNamespace {\n  uri \"https://www.selagraph.org/ns/selm#\"\n  prefix selm\n}\n\ninstances SelagraphGraph {\n  instance \"DOC_001\" selm::Document {\n    id = \"DOC_001\"\n\n    title = \"Sample Selagraph document\"\n\n    sections = [ref:(SelagraphGraph.SECTION_001)]\n  }\n\n  instance \"SECTION_001\" selm::Section {\n    id = \"SECTION_001\"\n\n    type = \"selm::Section\"\n\n    title = \"Scope\"\n  }\n}\n"
+  },
+  "profiles/selagraph-manifest.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels selm {\n  namespace SelmNamespace {\n    uri \"https://www.selagraph.org/ns/selm#\"\n    prefix selm\n  }\n\n  class Profile {\n    definition \"Profile manifest of the Selagraph language profile.\"\n\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Document {\n    definition \"A Selagraph document node in the model graph.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute title, String\n\n    attribute sections {\n      type Section\n      cardinality 0..n\n    }\n  }\n\n  class Section {\n    definition \"A typed section of a Selagraph document.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute type {\n      type String\n      cardinality 1\n    }\n\n    attribute title, String\n  }\n}\n\ninstance \"selagraph\" selm::Profile {\n  name = \"selagraph\"\n\n  version = \"1.0\"\n\n  namespace = \"selm\"\n\n  uri = \"https://www.selagraph.org/ns/selm#\"\n\n  evaluator = \"selagraph-engine\"\n\n  constructs = [\"selm::Document\", \"selm::Section\"]\n}\n"
+  },
+  "profiles/selm/document.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"selagraph/1.0\"\n\nnamespace SelmNamespace {\n  uri \"https://www.selagraph.org/ns/selm#\"\n  prefix selm\n}\n\ninstances SelagraphGraph {\n  instance \"DOC_001\" selm::Document {\n    id = \"DOC_001\"\n\n    title = \"Sample Selagraph document\"\n\n    sections = [ref:(SelagraphGraph.SECTION_001)]\n  }\n\n  instance \"SECTION_001\" selm::Section {\n    id = \"SECTION_001\"\n\n    type = \"selm::Section\"\n\n    title = \"Scope\"\n  }\n}\n"
+  },
+  "profiles/selm/profile.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels selm {\n  namespace SelmNamespace {\n    uri \"https://www.selagraph.org/ns/selm#\"\n    prefix selm\n  }\n\n  class Profile {\n    definition \"Profile manifest of the Selagraph language profile.\"\n\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Document {\n    definition \"A Selagraph document node in the model graph.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute title, String\n\n    attribute sections {\n      type Section\n      cardinality 0..n\n    }\n  }\n\n  class Section {\n    definition \"A typed section of a Selagraph document.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute type {\n      type String\n      cardinality 1\n    }\n\n    attribute title, String\n  }\n}\n\ninstance \"selagraph\" selm::Profile {\n  name = \"selagraph\"\n\n  version = \"1.0\"\n\n  namespace = \"selm\"\n\n  uri = \"https://www.selagraph.org/ns/selm#\"\n\n  evaluator = \"selagraph-engine\"\n\n  constructs = [\"selm::Document\", \"selm::Section\"]\n}\n"
+  },
+  "profiles/selm-document.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"selagraph/1.0\"\n\nnamespace SelmNamespace {\n  uri \"https://www.selagraph.org/ns/selm#\"\n  prefix selm\n}\n\ninstances SelagraphGraph {\n  instance \"DOC_001\" selm::Document {\n    id = \"DOC_001\"\n\n    title = \"Sample Selagraph document\"\n\n    sections = [ref:(SelagraphGraph.SECTION_001)]\n  }\n\n  instance \"SECTION_001\" selm::Section {\n    id = \"SECTION_001\"\n\n    type = \"selm::Section\"\n\n    title = \"Scope\"\n  }\n}\n"
+  },
+  "profiles/selm-manifest.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels selm {\n  namespace SelmNamespace {\n    uri \"https://www.selagraph.org/ns/selm#\"\n    prefix selm\n  }\n\n  class Profile {\n    definition \"Profile manifest of the Selagraph language profile.\"\n\n    attribute name {\n      type String\n      cardinality 1\n    }\n\n    attribute version {\n      type String\n      cardinality 1\n    }\n\n    attribute namespace {\n      type String\n      cardinality 1\n    }\n\n    attribute uri {\n      type String\n      cardinality 1\n    }\n\n    attribute evaluator, String\n\n    attribute constructs {\n      type String\n      cardinality 1..n\n    }\n  }\n\n  class Document {\n    definition \"A Selagraph document node in the model graph.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute title, String\n\n    attribute sections {\n      type Section\n      cardinality 0..n\n    }\n  }\n\n  class Section {\n    definition \"A typed section of a Selagraph document.\"\n\n    attribute id {\n      type String\n      cardinality 1\n    }\n\n    attribute type {\n      type String\n      cardinality 1\n    }\n\n    attribute title, String\n  }\n}\n\ninstance \"selagraph\" selm::Profile {\n  name = \"selagraph\"\n\n  version = \"1.0\"\n\n  namespace = \"selm\"\n\n  uri = \"https://www.selagraph.org/ns/selm#\"\n\n  evaluator = \"selagraph-engine\"\n\n  constructs = [\"selm::Document\", \"selm::Section\"]\n}\n"
+  },
+  "profiles/unknown/document.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"acme/2.0\"\n\nnamespace AcmeNamespace {\n  uri \"urn:acme:vocab:\"\n  prefix acme\n}\n\ninstances AcmeWidgets {\n  instance \"ACME_001\" acme::Widget {\n    id = \"ACME_001\"\n\n    label = \"Preserved foreign widget\"\n\n    flags = [\"alpha\", \"beta\"]\n  }\n}\n"
+  },
+  "profiles/unknown-profile.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"acme/2.0\"\n\nnamespace AcmeNamespace {\n  uri \"urn:acme:vocab:\"\n  prefix acme\n}\n\ninstances AcmeWidgets {\n  instance \"ACME_001\" acme::Widget {\n    id = \"ACME_001\"\n\n    label = \"Preserved foreign widget\"\n\n    flags = [\"alpha\", \"beta\"]\n  }\n}\n"
+  },
+  "profiles/unknown-rich.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nrequire \"acme/2.0\"\n\n** A widget in the foreign profile\n\nnamespace AcmeNamespace {\n  uri \"urn:acme:vocab:\"\n  prefix acme\n}\n\nclass acme::Widget {\n  definition \"A widget\"\n\n  attribute name, String\n\n  attribute label {\n    type String\n    cardinality 0..n\n  }\n\n  attribute origin {\n    type String\n    values { a, b }\n    default = \"a\"\n    pattern /[ab]+/\n  }\n\n  attribute related, acme::Widget\n\n  derive slug: String\n\n  string_format json {\n    root widget\n  }\n\n  mapping json {\n    map_element \"widget-name\" name\n    map_attribute \"kind\" label\n  }\n}\n\ninstance \"w1\" acme::Widget {\n  # the first widget\n\n  name = \"one\"\n\n  label = [\"x\", \"y\"]\n\n  origin = \"a\"\n\n  related = ref:(Widgets.w0)\n\n  meta = { k = 1 s = \"v\" }\n}\n\ninstances Widgets {\n  instance \"w2\" acme::Widget {\n    name = \"two\"\n  }\n\n  instance \"w0\" acme::Widget {\n    name = \"zero\"\n  }\n}\n"
+  },
+  "real_world/basicdoc-models/AdmonitionType.lutaml": {
+    "ok": true,
+    "canonical": "enum AdmonitionType {\n  definition \"Subclass of admonition determining how it is to be rendered.\"\n\n  warning {\n    definition \"Warning to reader, note of risk to be avoided.\"\n  }\n\n  note {\n    definition \"Supplementary, explanatory information.\"\n  }\n\n  tip {\n    definition \"Instructive information to assist in the fulfilment of tasks related to content.\"\n  }\n\n  important {\n    definition \"Note to reader of something crucial to be borne in mind.\"\n  }\n\n  caution {\n    definition \"Caution to reader, note of potential surprise or difficulty.\"\n  }\n}\n"
+  },
+  "real_world/basicdoc-models/BasicBlock.lutaml": {
+    "ok": true,
+    "canonical": "class BasicBlock {\n  definition \"Block of textual content in BasicDocument.\"\n\n  notes: NoteBlock [0..n] {\n    definition \"Notes whose scope is the current block.\"\n  }\n}\n"
+  },
+  "real_world/basicdoc-models/BasicDocument.lutaml": {
+    "ok": true,
+    "canonical": "class BasicDocument {\n  *|Diagram:        BasicDocument\r\nDateCreate:     28/07/2018\r\nDescription:    BasicDocument / SecureDoc is a family of document models that forms the basis of Metanorma IsoDoc (via Metanorma StandardDocument), which is used to represent ISO Standards and similarly structured standards.\r\n                It is also the document model that Selagraph operates on.\r\n                The Relaton Bibliography UML models used in these models are located here: Relaton BibModels.\r\n                BasicDocument itself is a document model that can serve as a transit data structure for document conversion, such as taking input from AsciiDoc or Markdown and converting them into an output format, such as Metanorma IsoDoc\r\n\r\nHistory of changes:\r\n> 22/08/2018      \r\n    - diagram configuration updated\r\n    - update of the class \"VersionInfo\"\r\n> 11/12/2018\r\n    - remove VersionInfo, appears in BibData instead|*\n\n  definition \"Class modelling a basic document.\"\n\n  identifier: UniqueIdentifier {\n    definition \"A globally unique identifier for the document in an agreed identifier schema. The identifier is to be used for tracking interactions with the document without depending on formal document registries; it would be exemplified by a GUID, rather than a document registry identifier such as \\\"`ISO 639`\\\", which belongs to `bibdata`.\"\n  }\n\n  bibdata: BibData {\n    definition \"A bibliographic description, capturing bibliographic metadata about the document itself, including authors, title, and date of production.\"\n  }\n\n  sections: BasicSection [1..n] {\n    definition \"Hierarchically arranged units of textual content within the document.\"\n  }\n\n  integrityValue: IntegrityValue [0..n] {\n    definition \"A digital signature of the contribution.\"\n  }\n}\n"
+  },
+  "real_world/basicdoc-models/BasicSection.lutaml": {
+    "ok": true,
+    "canonical": "class BasicSection {\n  definition \"Group of blocks within text, which is a leaf node in the hierarchical organisation of text (does not contain any sections of its own).\"\n\n  title: TextElement [0..n] {\n    definition \"Title of the section.\"\n  }\n\n  id: String {\n    definition \"Identifier for the section, to be used for cross-references within the document. (Citations of references are modelled as cross-references to the corresponding bibliographical item in the References section.)\"\n  }\n\n  language: Iso639Code [0..n] {\n    definition \"Language tags for the section, coded as ISO 639 codes.\"\n  }\n\n  script: Iso15924Code [0..n] {\n    definition \"Script tags for the section, coded as ISO 15924 codes.\"\n  }\n\n  blocks: BasicBlock [0..n] {\n    definition {\n      Blocks, containing the textual content of the section\n      (but excluding subsections, which are only present in Hierarchical Sections).\n    }\n  }\n\n  notes: NoteBlock [0..n] {\n    definition \"Any notes whose scope is the entire section, rather than a specific block.\"\n  }\n}\n"
+  },
+  "real_world/basicdoc-models/BibliographicItem.lutaml": {
+    "ok": true,
+    "canonical": "class BibliographicItem <<Bibliography>> {\n  definition \"Bibliographic description of a document.\"\n}\n"
+  },
+  "real_world/basicdoc-models/FigureBlock.lutaml": {
+    "ok": true,
+    "canonical": "class FigureBlock {\n  definition \"Block containing a figure: a visual rather than textual asset, possibly with accompanying text.\"\n\n  source: String {\n    definition \"A URI or other reference intended to link to an externally hosted image (or equivalent).\"\n  }\n\n  unnumbered: Boolean {\n    definition \"The block should be excluded from any automatic numbering of blocks of this class in the document.\"\n  }\n\n  subsequence: String {\n    definition {\n      Define a subsequence for numbering of this block; e.g. if this block would be numbered\n      as 7, but it has a subsequence value of XYZ, this block, and all consecutive blocks\n      of the same class and with the same subsequence value, will be numbered consecutively\n      with the same number and in a subsequence: 7a, 7b, 7c etc.\n    }\n  }\n\n  name: TextElement [0..n] {\n    definition \"The caption of the block.\"\n  }\n\n  class: LocalizedString {\n    definition \"The semantic category of the figure. This is to allow different classes of figure (e.g. _Plate_, _Chart_, _Diagram_) to be auto-numbered and captioned differently.\"\n  }\n\n  image: Image {\n    definition \"The image file to be included in the figure as its main content.\"\n  }\n\n  video: Video {\n    definition \"The video file to be included in the figure as its main content.\"\n  }\n\n  audio: Audio {\n    definition \"The audio file to be included in the figure as its main content.\"\n  }\n\n  figure: Subfigure [0..n] {\n    definition \"Figures embedded within the main figure.\"\n  }\n\n  definitions: DefinitionList {\n    definition \"An optional definitions list defining any symbols used in the figure.\"\n  }\n\n  footnotes: ReferenceToldWithParagraphElement [0..n] {\n    definition \"Optional footnotes specific to the figure.\"\n  }\n}\n"
+  },
+  "real_world/basicdoc-models/FormattedString.lutaml": {
+    "ok": true,
+    "canonical": "class FormattedString {\n  definition \"String with presentation markup.\"\n\n  format: StringFormat {\n    definition {\n      Convention used for markup of presentation.\n      Defaults to \"plain\".\n    }\n  }\n}\n"
+  },
+  "real_world/basicdoc-models/List.lutaml": {
+    "ok": true,
+    "canonical": "class List {\n  definition \"List block.\"\n\n  listitem: ListItem [0..n] {\n    definition \"Item in a list block.\"\n  }\n}\n"
+  },
+  "real_world/basicdoc-models/OrderedListType.lutaml": {
+    "ok": true,
+    "canonical": "enum OrderedListType {\n  definition \"Type of numbering applied to the list items in an ordered list.\"\n\n  roman {\n    definition \"Lowercase Roman numbers.\"\n  }\n\n  alphabet {\n    definition \"Ordered lowercase Roman letters.\"\n  }\n\n  arabic {\n    definition \"Arabic numbers.\"\n  }\n\n  romanUpper {\n    definition \"Uppercase Roman numbers.\"\n  }\n\n  alphabetUpper {\n    definition \"Ordered uppercase Roman letters.\"\n  }\n}\n"
+  },
+  "real_world/basicdoc-models/Signature.lutaml": {
+    "ok": true,
+    "canonical": "class Signature {\n  definition \"Digital signature.\"\n\n  algorithm: Iso14888Oid {\n    definition \"Algorithm used to derive digital signature, as defined in ISO 14888.\"\n  }\n\n  publicKey: String {\n    definition \"Public key used to encode digital signature.\"\n  }\n\n  signature: String {\n    definition \"Digital signature value.\"\n  }\n}\n"
+  },
+  "real_world/basicdoc-models/String.lutaml": {
+    "ok": true,
+    "canonical": "primitive String\n"
+  },
+  "real_world/basicdoc-models/TableBlock.lutaml": {
+    "ok": true,
+    "canonical": "class TableBlock {\n  definition \"Tabular arrangement of text\"\n\n  name: TextElement [0..n] {\n    definition \"Caption for the table.\"\n  }\n\n  unnumbered: Boolean {\n    definition \"The table should be excluded from any automatic numbering of tables in the document.\"\n  }\n\n  subsequence: String {\n    definition {\n      Define a subsequence for numbering of this table; e.g. if this table would be numbered\n      as 7, but it has a subsequence value of XYZ, this table, and all consecutive table\n      with the same subsequence value, will be numbered consecutively\n      with the same number and in a subsequence: 7a, 7b, 7c etc.\n    }\n  }\n\n  alt: String {\n    definition \"Accessible description of the tabular text, in case the table cannot be rendered accessibly.\"\n  }\n\n  summary: String {\n    definition \"Alternative more extensive summary of table to be provided for accessibility purposes, in case the table cannot be rendered accessibly.\"\n  }\n\n  uri: Uri {\n    definition \"Online location of content of table (in case the table is available as a separate external document).\"\n  }\n\n  head: TextTableRow {\n    definition \"Table rows constituting the table header.\"\n  }\n\n  body: TextTableRow [1..n] {\n    definition \"Table rows constituting the table body.\"\n  }\n\n  foot: TextTableRow {\n    definition \"Table rows constituting the table footer.\"\n  }\n\n  definitions: DefinitionList {\n    definition \"Definitions list defining any symbols used in the table.\"\n  }\n}\n"
+  },
+  "real_world/basicdoc-models/TextElement.lutaml": {
+    "ok": true,
+    "canonical": "class TextElement {\n  definition {\n    Inline element containing text and associated formatting information,\n    but which does not contain any associated identifiers or references to identifiers.\n  }\n\n  content: TextElementType {\n    definition \"Content of the Text Element. May recursively contain other Text Elements.\"\n  }\n}\n"
+  },
+  "real_world/basicdoc-models/Uri.lutaml": {
+    "ok": true,
+    "canonical": "data_type Uri {\n  definition \"URI, as defined in IETF RFC 3986.\"\n}\n"
+  },
+  "real_world/glossarist-concept-model/basic_document/Definition.lutaml": {
+    "ok": true,
+    "canonical": "class Definition <<BasicDocument>> {\n  definition \"Definition of a term.\"\n}\n"
+  },
+  "real_world/glossarist-concept-model/basic_document/TextElement.lutaml": {
+    "ok": true,
+    "canonical": "class TextElement <<BasicDocument>> {\n  definition \"Inline text element.\"\n}\n"
+  },
+  "real_world/glossarist-concept-model/basic_document/TextElementType.lutaml": {
+    "ok": true,
+    "canonical": "class TextElementType <<BasicDocument>> {\n  definition \"String consisting of Text Elements.\"\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/AbbreviationDesignation.lutaml": {
+    "ok": true,
+    "canonical": "class AbbreviationDesignation {\n  definition \"Designation of an abbrevation.\"\n\n  isInternational: Boolean {\n    definition \"Whether an abbreviation is the same across languages, or language-specific.\"\n  }\n\n  abbreviationType: AbbreviationType {\n    definition \"Type of abbreviation, according to how it is formed.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/AbbreviationType.lutaml": {
+    "ok": true,
+    "canonical": "enum AbbreviationType {\n  definition \"Type of abbreviation, according to how it is formed.\"\n\n  truncation {\n    definition \"Abbrevation formed by truncating constituent words.\"\n  }\n\n  acronym {\n    definition \"Abbrevation formed from the initials of its constituent words, and pronounced as a new word.\"\n  }\n\n  initialism {\n    definition \"Abbrevation formed from the initials of its constituent words, and pronounced as a sequence of letters.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/Concept.lutaml": {
+    "ok": true,
+    "canonical": "class Concept {\n  definition \"A managed terminological entry with its definition.\"\n\n  id: String {\n    definition \"An optional identifier for the term, to be used in cross-references.\"\n  }\n\n  designations: Designation [1..n] {\n    definition \"A name under which the term being defined is known.\"\n  }\n\n  domain: <<BasicDocument>> LocalizedString {\n    definition \"An optional semantic domain for the term being defined, in case the term is ambiguous between several semantic domains.\"\n  }\n\n  subject: <<BasicDocument>> LocalizedString {\n    definition \"Subject of the term.\"\n  }\n\n  definition: DetailedDefinition [0..n] {\n    definition \"The definition of the term.\"\n  }\n\n  nonverbalrep: NonVerbRep [0..n] {\n    definition \"A non-verbal representation used to help define the term.\"\n  }\n\n  notes: DetailedDefinition [0..n] {\n    definition \"Zero or more notes about the term.\"\n  }\n\n  examples: DetailedDefinition [0..n] {\n    definition \"Zero or more examples of how the term is to be used.\"\n  }\n\n  sources: ConceptSource [0..n] {\n    definition \"Zero or more bibliographical sources for the term.\"\n  }\n\n  related: RelatedConcept [0..n] {\n    definition \"Zero or more terms related to the current term.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/ConceptDate.lutaml": {
+    "ok": true,
+    "canonical": "class ConceptDate {\n  definition \"A date relevant to the lifecycle of the managed term.\"\n\n  date: Iso8601Date {\n    definition \"The date associated with the managed term.\"\n  }\n\n  type: ConceptDateType {\n    definition \"The event which occured on the given date and associated with the lifecycle of the managed term.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/ConceptDateType.lutaml": {
+    "ok": true,
+    "canonical": "enum ConceptDateType {\n  definition \"Kinds of events associated with the lifecycle of a managed term on nominated dates.\"\n\n  accepted {\n    definition \"An event of the term being accepted by an authority.\"\n  }\n\n  amended {\n    definition \"An event of the term being amended by an authority.\"\n  }\n\n  retired {\n    definition \"An event of the term being retired by an authority.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/ConceptSource.lutaml": {
+    "ok": true,
+    "canonical": "class ConceptSource {\n  definition \"Bibliographic source for a managed term.\"\n\n  status: ConceptSourceStatus {\n    definition \"The status of the managed term in the present context, relative to the term as found in the bibliographic source.\"\n  }\n\n  type: ConceptSourceType {\n    definition \"The type of the managed term in the present context.\"\n  }\n\n  origin: <<Bibliography>> Citation {\n    definition \"The bibliographic citation for the managed term.\"\n  }\n\n  modification: <<BasicDocument>> ParagraphBlock {\n    definition \"A description of the modification to the cited definition of the term, if any, as it is to be applied in the present context.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/ConceptSourceStatus.lutaml": {
+    "ok": true,
+    "canonical": "enum ConceptSourceStatus {\n  definition \"The status of the managed term in the present context, relative to the term as found in the bibliographic source.\"\n\n  identical {\n    definition \"The managed term in the present context is identical to the term as found in the bibliographic source.\"\n  }\n\n  modified {\n    definition \"The managed term in the present context has been modified from the term as found in the bibliographic source.\"\n  }\n\n  restyled {\n    definition \"The managed term in the present context has been restyled from the term as found in the bibliographic source.\"\n  }\n\n  \"context-added\" {\n    definition \"The managed term in the present context has had context added to it, relative to the term as found in the bibliographic source.\"\n  }\n\n  generalisation {\n    definition \"The managed term in the present context is a generalisation of the term as found in the bibliographic source.\"\n  }\n\n  specialisation {\n    definition \"The managed term in the present context is a specialisation of the term as found in the bibliographic source.\"\n  }\n\n  unspecified {\n    definition \"The managed term in the present context is in an unspecified relation to the term as found in the bibliographic source.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/ConceptSourceType.lutaml": {
+    "ok": true,
+    "canonical": "enum ConceptSourceType {\n  definition \"The type of the managed term in the present context.\"\n\n  authoritative {\n    definition \"The managed term is authoritative in the present context.\"\n  }\n\n  lineage {\n    definition \"The managed term constitutes lineage in the present context.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/ConceptStatus.lutaml": {
+    "ok": true,
+    "canonical": "enum ConceptStatus {\n  definition \"The normative status of the managed term.\"\n\n  draft {\n    definition \"The term is under development, and is not yet valid.\"\n  }\n\n  notValid {\n    definition \"The term is not valid.\"\n  }\n\n  valid {\n    definition \"The term is valid and in force.\"\n  }\n\n  superseded {\n    definition \"The term is not valid, and has been superseded by a new valid term.\"\n  }\n\n  retired {\n    definition \"The term was formerly valid, and is no longer valid.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/Designation.lutaml": {
+    "ok": true,
+    "canonical": "class Designation {\n  definition \"A name under which a managed term is known.\"\n\n  normativeStatus: NormativeStatus {\n    definition \"The normative status of the term designation.\"\n  }\n\n  absent: Boolean {\n    definition \"Indication that the term designation is missing.\"\n  }\n\n  fieldofapplication: <<BasicDocument>> LocalizedString {\n    definition {\n      Text used to disambiguate a designation from other, homonymous designations,\n      by describing the subject field that the designation is used in. The fieldofapplication\n      is derived from a domain, but is supplementary, language-specific text appended\n      to the designation.\n    }\n  }\n\n  usageinfo: <<BasicDocument>> LocalizedString {\n    definition {\n      Text used to disambiguate a designation from other, homonymous designations,\n      by describing how the designation is used. The usageinfo\n      is supplementary, language-specific text appended\n      to the designation.\n    }\n  }\n\n  geographicArea: Iso3166Code [0..n] {\n    definition \"The geographic area in which the managed term is known under this designation.\"\n  }\n\n  sources: ConceptSource [0..n] {\n    definition \"Bibliographic references for this designation of the managed term.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/DetailedDefinition.lutaml": {
+    "ok": true,
+    "canonical": "class DetailedDefinition {\n  definition \"A definition of the managed term.\"\n\n  content: ParagraphBlock [1..n] {\n    definition \"The text of the definition of the managed term.\"\n  }\n\n  sources: ConceptSource [0..n] {\n    definition \"Bibliographic references for this particular definition of the managed term.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/ExpressionDesignation.lutaml": {
+    "ok": true,
+    "canonical": "class ExpressionDesignation {\n  definition \"A designation realised as a linguistic form.\"\n\n  text: GlossaristTextElementType {\n    definition \"The textual form of the designation.\"\n  }\n\n  language: Iso639ThreeCharCode {\n    definition \"The language of the designation, as an ISO-639 3-letter code.\"\n  }\n\n  script: Iso15924Code {\n    definition \"The script of the designation, as an ISO-15924 code.\"\n  }\n\n  pronunciation: <<BasicDocument>> LocalizedString [0..n] {\n    definition \"A pronunciation guide to the designation.\"\n  }\n\n  grammarInfo: GrammarInfo [0..n] {\n    definition \"Grammatical information about the designation.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/GrammarGender.lutaml": {
+    "ok": true,
+    "canonical": "enum GrammarGender {\n  definition \"The grammatical gender of the designation.\"\n\n  masculine {\n    definition \"Masculine gender.\"\n  }\n\n  feminine {\n    definition \"Feminine gender.\"\n  }\n\n  neuter {\n    definition \"Neuter gender.\"\n  }\n\n  common {\n    definition \"Masculine + Feminine gender.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/GrammarInfo.lutaml": {
+    "ok": true,
+    "canonical": "class GrammarInfo {\n  definition \"Grammatical information about a designation.\"\n\n  gender: GrammarGender [0..n] {\n    definition \"The grammatical gender of the designation.\"\n  }\n\n  number: GrammarNumber [0..n] {\n    definition \"The grammatical number of the designation.\"\n  }\n\n  isPreposition: Boolean {\n    definition \"The designation is a preposition.\"\n  }\n\n  isParticiple: Boolean {\n    definition \"The designation is a participle.\"\n  }\n\n  isAdjective: Boolean {\n    definition \"The designation is an adjective.\"\n  }\n\n  isVerb: Boolean {\n    definition \"The designation is a verb.\"\n  }\n\n  isAdverb: Boolean {\n    definition \"The designation is an adverb.\"\n  }\n\n  isNoun: Boolean {\n    definition \"The designation is a noun.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/GrammarNumber.lutaml": {
+    "ok": true,
+    "canonical": "enum GrammarNumber {\n  definition \"The grammatical number of the designation.\"\n\n  singular {\n    definition \"Singular number.\"\n  }\n\n  dual {\n    definition \"Dual number.\"\n  }\n\n  plural {\n    definition \"Plural number.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/GraphicalSymbolDesignation.lutaml": {
+    "ok": true,
+    "canonical": "class GraphicalSymbolDesignation {\n  definition \"A designation realised as a graphical symbol.\"\n\n  text: <<BasicDocument>> LocalizedString {\n    definition \"A textual description of the designation.\"\n  }\n\n  image: Image {\n    definition \"The graphical symbol form of the designation.\"\n  }\n\n  isInternational: Boolean {\n    definition \"Whether the designation is valid in all regions, or is region-specific.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/LetterSymbolDesignation.lutaml": {
+    "ok": true,
+    "canonical": "class LetterSymbolDesignation {\n  definition \"A designation realised as a symbol consisting of letters.\"\n\n  text: <<BasicDocument>> LocalizedString {\n    definition \"The letter symbol form of the designation.\"\n  }\n\n  language: Iso639ThreeCharCode {\n    definition \"The language of the designation, as an ISO-639 3-letter code.\"\n  }\n\n  script: Iso15924Code {\n    definition \"The script of the designation, as an ISO-15924 code.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/LocalizedConcept.lutaml": {
+    "ok": true,
+    "canonical": "class LocalizedConcept {\n  definition \"A managed term, localised to a speficic language.\"\n\n  language: Iso639ThreeCharCode {\n    definition \"The language of the localisation, as an ISO-639 3-letter code.\"\n  }\n\n  script: Iso15924Code {\n    definition \"The script of the localisation, as an ISO-15924 code.\"\n  }\n\n  concept: Concept {\n    definition \"The localised version of the managed term.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/ManagedConcept.lutaml": {
+    "ok": true,
+    "canonical": "class ManagedConcept {\n  definition \"A managed term, including its relations with other terms.\"\n\n  related: RelatedConcept [0..n] {\n    definition \"Terms related to the term.\"\n  }\n\n  status: ConceptStatus {\n    definition \"The normative status of the term.\"\n  }\n\n  dates: ConceptDate [0..n] {\n    definition \"Dates in the lifecycle of the management of the term.\"\n  }\n\n  sources: ConceptSource [0..n] {\n    definition \"Zero or more bibliographical sources for the term.\"\n  }\n\n  localizedConcepts: LocalizedConcept {\n    definition \"Localisations of the term to different languages.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/ManagedConceptCollection.lutaml": {
+    "ok": true,
+    "canonical": "class ManagedConceptCollection {\n  definition \"A collection of managed terms.\"\n\n  concepts: ManagedConcept [0..n] {\n    definition \"Zero or more managed terms.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/NonVerbRep.lutaml": {
+    "ok": true,
+    "canonical": "class NonVerbRep {\n  definition \"A non-verbal representation of the term, used to help define it.\"\n\n  image: <<BasicDocument>> Image {\n    definition \"An image used to help define a term.\"\n  }\n\n  table: <<BasicDocument>> Table {\n    definition \"A table used to help define a term.\"\n  }\n\n  formula: <<BasicDocument>> FormulaBlock {\n    definition \"A formula used to help define a term.\"\n  }\n\n  sources: ConceptSource [0..n] {\n    definition \"Bibliographic source for the non-verbal representation of the term.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/NormativeStatus.lutaml": {
+    "ok": true,
+    "canonical": "enum NormativeStatus {\n  definition \"Normative status of a designation of a term.\"\n\n  preferred {\n    definition \"This is the preferred designation of a term.\"\n  }\n\n  admitted {\n    definition \"This is an acceptable designation of a term.\"\n  }\n\n  deprecated {\n    definition \"This is a deprecated designation of a term.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/PrefixDesignation.lutaml": {
+    "ok": true,
+    "canonical": "class PrefixDesignation {\n  definition \"A designation realised as a prefix.\"\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/RelatedConcept.lutaml": {
+    "ok": true,
+    "canonical": "class RelatedConcept {\n  definition \"A term related to the current term.\"\n\n  type: RelatedConceptType {\n    definition \"The relation of the term to the current term.\"\n  }\n\n  content: <<BasicDocument>> LocalizedString {\n    definition \"The designation of the related term.\"\n  }\n\n  ref: <<StandardDocument>> ReferenceToTermbase {\n    definition \"A citation of the related term, in a Termbase.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/RelatedConceptType.lutaml": {
+    "ok": true,
+    "canonical": "enum RelatedConceptType {\n  definition \"The relation of a term to the current term.\"\n\n  deprecates {\n    definition \"The current term deprecates the related term.\"\n  }\n\n  supersedes {\n    definition \"The current term supersedes the related term.\"\n  }\n\n  narrower {\n    definition \"The current term is narrower in denotation than the related term.\"\n  }\n\n  broader {\n    definition \"The current term is broader in denotation than the related term.\"\n  }\n\n  equivalent {\n    definition \"The current term is equivalent in denotation than the related term.\"\n  }\n\n  compare {\n    definition \"The current term may be compared to the related term.\"\n  }\n\n  contrast {\n    definition \"The current term is understood in contrast to the related term.\"\n  }\n\n  see {\n    definition \"Refer to the related term for the definition of the current term.\"\n  }\n\n  \"see-also\" {\n    definition \"For a better understanding of the current term, one should also see the related term.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/SuffixDesignation.lutaml": {
+    "ok": true,
+    "canonical": "class SuffixDesignation {\n  definition \"A designation realised as a suffix.\"\n}\n"
+  },
+  "real_world/glossarist-concept-model/concepts/SymbolDesignation.lutaml": {
+    "ok": true,
+    "canonical": "class SymbolDesignation {\n  definition \"A designation realised as a symbol (graphical or textual)\"\n\n  isInternational: Boolean {\n    definition \"Whether the designation is valid across all regions, or is region-specific.\"\n  }\n}\n"
+  },
+  "real_world/glossarist-concept-model/data_types/Iso15924Code.lutaml": {
+    "ok": true,
+    "canonical": "data_type Iso15924Code {\n  definition \"Code identifying a language script, from ISO 15924.\"\n}\n"
+  },
+  "real_world/glossarist-concept-model/data_types/Iso3166Code.lutaml": {
+    "ok": true,
+    "canonical": "data_type Iso3166Code {\n  definition \"Code identifying a region, from ISO 3166.\"\n}\n"
+  },
+  "real_world/glossarist-concept-model/data_types/Iso639ThreeCharCode.lutaml": {
+    "ok": true,
+    "canonical": "data_type Iso639ThreeCharCode {\n  definition \"3-letter code identifying a language, from ISO 639.\"\n}\n"
+  },
+  "real_world/metanorma-model-iso/BibliographicItem.lutaml": {
+    "ok": true,
+    "canonical": "class BibliographicItem <<Relaton>> {\n}\n"
+  },
+  "real_world/metanorma-model-iso/IsoAdmonitionType.lutaml": {
+    "ok": true,
+    "canonical": "enum IsoAdmonitionType {\n  definition \"Types of admonition specific to ISO/IEC.\"\n\n  danger {\n    definition \"Danger.\"\n  }\n\n  caution {\n    definition \"Caution.\"\n  }\n\n  warning {\n    definition \"Warning.\"\n  }\n\n  important {\n    definition \"Important.\"\n  }\n\n  safetyPrecautions {\n    definition \"Safety Precautions.\"\n  }\n}\n"
+  },
+  "real_world/metanorma-model-iso/IsoBibDataExtensionType.lutaml": {
+    "ok": true,
+    "canonical": "class IsoBibDataExtensionType {\n  definition \"Extension point for bibliographical definitions of ISO/IEC documents.\"\n\n  horizontal: Boolean {\n    definition \"The document is a horizontal standard.\"\n  }\n\n  editorialGroup: IsoProjectGroup {\n    definition \"Editorial groups associated with the production of the document.\"\n  }\n\n  approval: IsoProjectGroup {\n    definition \"Editorial groups associated with the confirmation of the document.\"\n  }\n\n  stageName: StageName {\n    definition \"Name of the publication stage of the document.\"\n  }\n\n  category: IecDocumentCategory {\n    definition \"Category of IEC Standard applicable.\"\n  }\n\n  updatesDocumentType: DocumentType {\n    definition \"Type of document being updated by this document, if it is an amendment, addendum, or technical corrigendum.\"\n  }\n\n  \"fast-track\": Boolean {\n    definition \"Whether this is a fast-track document\"\n  }\n}\n"
+  },
+  "real_world/metanorma-model-iso/IsoSections.lutaml": {
+    "ok": true,
+    "canonical": "class IsoSections {\n  definition \"Main body of ISO/IEC document.\"\n\n  note: NoteBlock [0..n] {\n    definition \"Notes applicable to the entire document (e.g. footnotes on title).\"\n  }\n\n  admonition: AdmonitionBlock [0..n] {\n    definition \"Admonitions applicable to the entire document (appearing before the initial clause).\"\n  }\n\n  terms: TermsSection {\n    definition \"Terms & Definitions clause.\"\n  }\n\n  definitions: DefinitionsSection {\n    definition \"Symbols & Abbreviated Terms clause.\"\n  }\n\n  clause: ClauseSection [1..n] {\n    definition \"Normal Clauses.\"\n  }\n}\n"
+  },
+  "real_world/metanorma-model-iso/IsoStandardDocument.lutaml": {
+    "ok": true,
+    "canonical": "class IsoStandardDocument {\n  definition \"ISO Standards document.\"\n\n  version: String {\n    definition \"Version number of the schema used for this standards document.\"\n  }\n\n  bibdata: IsoBibliographicItem {\n    definition {\n      Bibliographic description of the document itself, expressed in the Relaton\n      model.\n    }\n  }\n\n  termSources: <<Relaton>> Citation [0..n] {\n    definition \"Citations for sources of term definitions.\"\n  }\n\n  preface: IsoPreface {\n    definition \"Zero or more optional _preface_ sections.\"\n  }\n\n  sections: IsoSections {\n    definition \"One or more _sections_.\"\n  }\n\n  annex: IsoAnnexSection [0..n] {\n    definition \"Zero or more _annexes_.\"\n  }\n\n  bibliography: StandardReferencesSection [0..2] {\n    definition \"Zero to two _bibliographies_.\"\n  }\n\n  indexsect: BasicSection {\n    definition \"Index of a standards document.\"\n  }\n}\n"
+  },
+  "real_world/metanorma-model-iso/IsoTerm.lutaml": {
+    "ok": true,
+    "canonical": "class IsoTerm {\n  definition \"Term subclause specific to ISO/IEC documents.\"\n\n  preferred: <<BasicDocument>> LocalizedString {\n    definition \"ISO/IEC documents have only a single preferred term name per term subclause.\"\n  }\n\n  related: RelatedTerm [0] {\n    definition \"ISO/IEC documents do not use related terms.\"\n  }\n\n  term: IsoTerm [0..n] {\n    definition \"Terms nested within terms, under systematic term ordering.\"\n  }\n}\n"
+  },
+  "real_world/metanorma-model-iso/StandardBibDataExtensionType.lutaml": {
+    "ok": true,
+    "canonical": "class StandardBibDataExtensionType <<StandardDocument>> {\n}\n"
+  },
+  "real_world/metanorma-model-iso/StandardDocument.lutaml": {
+    "ok": true,
+    "canonical": "class StandardDocument <<StandardDocument>> {\n}\n"
+  },
+  "rs3001/01_class_tail_comment.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nclass Studio {\n  attribute location, String\n}\n"
+  },
+  "rs3001/02_definition_block.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nclass Matte {\n  definition {\n    Non-reflective finish.\n\n    A matte finish is a non-reflective finish that is often used in ceramics.\n  }\n}\n"
+  },
+  "rs3001/03_package_ceramics.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\npackage Ceramics {\n  class CeramicTile {\n    attribute dimensions {\n      type float\n      cardinality 2\n    }\n\n    attribute firing_profile, FiringProfile\n  }\n\n  enum FiringProfile {\n    value low\n\n    value medium\n\n    value high\n  }\n}\n"
+  },
+  "rs3001/04_attribute_definition_form.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels M {\n  class Studio {\n    attribute location {\n      type String\n      definition = \"Location of the studio\"\n    }\n  }\n}\n"
+  },
+  "rs3001/05_attribute_cardinality_unbounded.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels M {\n  class Studio {\n    attribute batch_ids {\n      type String\n      cardinality 0..n\n    }\n  }\n}\n"
+  },
+  "rs3001/06_attribute_values_set.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels M {\n  class Studio {\n    attribute firing_profile {\n      type FiringProfile\n      values { low, medium, high }\n    }\n  }\n}\n"
+  },
+  "rs3001/07_attribute_pattern.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels M {\n  class Studio {\n    attribute color {\n      type String\n      pattern /\\A#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})\\z/\n    }\n  }\n}\n"
+  },
+  "rs3001/08_attribute_default_colon.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels M {\n  class Glaze {\n    attribute color {\n      type String\n      default = \"Clear\"\n    }\n\n    attribute temperature {\n      type Integer\n      default = 1050\n    }\n  }\n}\n"
+  },
+  "rs3001/09_value_porcelain.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels M {\n  enum Finish {\n    value Porcelain {\n      definition \"Ceramic material made from kaolin clay\"\n    }\n  }\n}\n"
+  },
+  "rs3001/10_enum_glaze_technique.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels M {\n  enum GlazeTechnique {\n    definition \"Techniques for glazing ceramics\"\n\n    value Celadon {\n      definition \"Technique that creates glaze in a pale green color\"\n    }\n\n    value Raku {\n      definition \"Technique that creates a crackled glaze\"\n    }\n\n    value Majolica {\n      definition \"Technique that creates a white glaze\"\n    }\n  }\n}\n"
+  },
+  "rs3001/11_enum_values_as_instances.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels M {\n  class GlazeType {\n    attribute name, String\n\n    attribute description, String\n  }\n\n  enum GlazeTypes {\n    definition \"Types of glaze finishes\"\n\n    value matte {\n      instance {\n        name = \"matte\"\n\n        definition = \"Non-reflective finish\"\n      }\n    }\n\n    value gloss {\n      instance {\n        name = \"gloss\"\n\n        definition = \"Reflective finish\"\n      }\n    }\n  }\n}\n"
+  },
+  "rs3001/12_instance_named.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels M {\n  class Studio {\n    attribute location, String\n  }\n}\n\ninstances {\n  Studio \"paris\" {\n    location = \"Paris\"\n  }\n}\n"
+  },
+  "rs3001/13_instances_collection_refs.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\ninstances Glazes {\n  GlazeFormula \"blue_matte\" {\n    components = [\"silica\", \"cobalt\"]\n  }\n\n  CeramicTile \"tile_002\" {\n    glaze = ref:(Glazes.blue_matte)\n  }\n}\n"
+  },
+  "rs3001/14_require_models.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels Ceramics {\n  class Kiln {\n    attribute program, String\n  }\n}\n"
+  },
+  "rs3001/15_comment_line.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n"
+  },
+  "rs3001/16_comment_tail.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nclass Studio {\n  attribute location, String\n}\n"
+  },
+  "rs3001/17_comment_documented_class.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nclass Ceramic {\n  attribute glazeType, GlazeType\n}\n"
+  },
+  "rs3001/18_comment_block.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nclass Materials::CeramicTile {\n}\n"
+  },
+  "rs3001/19_top_level_instance_definition.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nclass Studio {\n  attribute location, String\n\n  attribute potter, String\n\n  attribute kiln, String\n}\n\ninstance \"Studio\" {\n  location = \"Paris\"\n\n  potter = \"Marie\"\n\n  kiln = \"Electric\"\n\n  definition {\n    Marie's studio in Paris.\n  }\n}\n"
+  },
+  "rs3001/20_instance_typed_definition.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nclass CeramicTile {\n  definition \"Types of ceramic tiles.\"\n\n  attribute dimensions {\n    type Float\n    cardinality 2\n  }\n\n  attribute firing_profile, FiringProfile\n}\n\nCeramicTile \"square\" {\n  dimensions = [30.5, 30.5]\n\n  firing_profile = \"high\"\n\n  definition {\n    A square ceramic tile used for various applications.\n  }\n}\n"
+  },
+  "rs3001/21_instance_collection_studios.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\ninstances Studios {\n  instance Studio {\n    location = \"Paris\"\n\n    potter = \"Marie\"\n\n    kiln = \"Electric\"\n  }\n\n  instance Studio {\n    location = \"Berlin\"\n\n    potter = \"Hans\"\n\n    kiln = \"Gas\"\n  }\n}\n"
+  },
+  "rs3001/22_instance_collection_tiles.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\ninstances Tiles {\n  CeramicTile \"square\" {\n    dimensions = [30.5, 30.5]\n\n    firing_profile = \"high\"\n  }\n\n  CeramicTile \"circle\" {\n    dimensions = [20.5, 20.5]\n\n    firing_profile = \"medium\"\n  }\n}\n"
+  },
+  "rs3001/23_reference_cross_collection.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\ninstances Glazes {\n  GlazeFormula \"blue_matte\" {\n    components = [\"silica\", \"cobalt\"]\n  }\n\n  CeramicTile \"tile_002\" {\n    glaze = ref:(Glazes.blue_matte)\n  }\n}\n"
+  },
+  "rs3001/24_null_and_empty.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels NullStore {\n  class Tracked {\n    attribute note, String\n\n    attribute absent, String\n  }\n}\n\ninstance Tracked {\n  note = \"\"\n\n  absent = null\n}\n"
+  },
+  "rs3001/25_string_escapes.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\nmodels Glaze {\n  class Glaze {\n    attribute name, String\n\n    attribute description, String\n\n    attribute note, String\n\n    attribute retired, String\n  }\n}\n\ninstance \"Glaze\" {\n  name = \"Raku \\\"kiln\\\" fired\"\n\n  description = \"say \\\"hi\\\" and 'bye'\"\n\n  note = \"\"\n\n  retired = null\n}\n"
+  },
+  "rs3001/26_quoted_keys.lml": {
+    "ok": true,
+    "canonical": "lml \"1.0\"\n\ninstance Store {\n  \"art code\" = \"A-1\"\n\n  \"quote\\\"key\" = \"v\"\n}\n"
+  },
+  "test.lutaml": {
+    "ok": true,
+    "canonical": "models MyView {\n  title \"my diagram\"\n\n  class AddressClassProfile {\n    definition {\n      this is multiline with `ascidoc`\n      comments\n      and list\n    }\n\n    attribute addressClassProfile, CharacterString\n  }\n\n  class AttributeProfile {\n    imlicistAttributeProfile: CharacterString {\n      definition {\n        this is attribute definition\n        with multiply lines\n      }\n    }\n  }\n}\n"
+  },
+  "view/cycle_a.lutaml": {
+    "ok": true,
+    "canonical": "models CycleA {\n}\n\nview CycleA {\n  import \"cycle_b.lutaml\"\n}\n"
+  },
+  "view/cycle_b.lutaml": {
+    "ok": true,
+    "canonical": "models CycleB {\n}\n\nview CycleB {\n  import \"cycle_a.lutaml\"\n}\n"
+  },
+  "view/import_model.lutaml": {
+    "ok": true,
+    "canonical": "models ImportModel {\n}\n\nview ImportModel {\n  import \"models/*.lutaml\"\n}\n"
+  },
+  "view/import_view.lutaml": {
+    "ok": true,
+    "canonical": "models NestedView {\n}\n\nview NestedView {\n  import \"import_model.lutaml\"\n}\n"
+  },
+  "view/import_with_hide.lutaml": {
+    "ok": true,
+    "canonical": "models ImportWithHide {\n}\n\nview ImportWithHide {\n  import \"models/*.lutaml\"\n\n  hide Baz\n}\n"
+  },
+  "view/import_with_show.lutaml": {
+    "ok": true,
+    "canonical": "models ImportWithShow {\n}\n\nview ImportWithShow {\n  import \"models/*.lutaml\"\n\n  show Foo, Bar\n}\n"
+  },
+  "view/models/bar.lutaml": {
+    "ok": true,
+    "canonical": "class Bar {\n  attribute title, String\n}\n"
+  },
+  "view/models/baz.lutaml": {
+    "ok": true,
+    "canonical": "class Baz {\n  attribute count, Integer\n}\n"
+  },
+  "view/models/foo.lutaml": {
+    "ok": true,
+    "canonical": "class Foo {\n  attribute name, String\n\n  attribute value, Integer\n}\n"
+  }
+}
