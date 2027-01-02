@@ -77,3 +77,11 @@ values refuse with the named `format.yaml.representation-options` clause and
 Ruby's message. Models declaring separate `mappings.jsonl`, `mappings.yamls` or
 `mappings.hash` mappings get nested override artifacts compiled from that mapping
 so the `*_jsonl`, `*_yamls` and `*_hash` entry points honor the declared spelling.
+Generated TOML codecs ride teptris 0.4.13 `EmitOptions::toml_rb()` for Ruby
+toml_rb basic string/key quoting and `FloatStyle::Ruby` floats, emit
+arbitrary-precision integers and finite `BigDecimal#inspect` lexemes through
+teptris `Value::RawNumber`, and refuse non-finite BigDecimal and Rational with
+`type.decimal.toml-emit`. `write_<Model>_toml_to(model, writer)` and
+`lutaml_rs::toml_rt::dump_to` stream the same bytes through teptris `Writer`;
+documents whose toml_rb output omits implicit parent tables buffer for the
+header-removal pass before writing.

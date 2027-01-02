@@ -42,6 +42,10 @@ edition = "2021"
 lutaml-rs = {{ path = {root}, default-features = false, features = ["runtime"] }}
 serde = {{ version = "1.0", features = ["derive"] }}
 serde_json = {{ version = "1.0", features = ["arbitrary_precision"] }}
+moxml = "=0.1.19"
+leptris = "=1.10.41"
+teptris = "=0.4.13"
+yeptris = "=0.6.132"
 "#
         ),
     )

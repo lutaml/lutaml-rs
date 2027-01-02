@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "generator": "tests/fixtures/toml_parity/generate.rb",
+  "ruby_release": "4.0.7",
+  "toml_rb_version": "6.1.0",
+  "cases": [
+    {
+      "id": "keys",
+      "wire": "{\"bare-key_1\":1,\"a.b\":2,\"say \\\"hi\\\"\":3,\"back\\\\slash\":4,\"tab\\there\":5,\"ctrl\\u0001\":6,\"del\\u007f\":7,\"it's\":8}",
+      "expected": "\"a.b\" = 2\n\"back\\\\slash\" = 4\nbare-key_1 = 1\n\"ctrl\\u0001\" = 6\n\"del\\u007F\" = 7\n\"it's\" = 8\n\"say \\\"hi\\\"\" = 3\n\"tab\\there\" = 5\n"
+    },
+    {
+      "id": "strings",
+      "wire": "{\"apostrophe\":\"it's\",\"ctrl\":\"\\u0001\\b\\f\\u007f\",\"empty\":\"\",\"esc\":\"back\\\\slash\",\"hash\":\"has # hash\",\"lines\":\"a\\nb\\tc\",\"multiline\":\"multi\\nline\",\"quoted\":\"say \\\"hi\\\"\",\"single\":\"single\"}",
+      "expected": "apostrophe = \"it's\"\nctrl = \"\\u0001\\b\\f\\u007F\"\nempty = \"\"\nesc = \"back\\\\slash\"\nhash = \"has # hash\"\nlines = \"a\\nb\\tc\"\nmultiline = \"multi\\nline\"\nquoted = \"say \\\"hi\\\"\"\nsingle = \"single\"\n"
+    },
+    {
+      "id": "nested-implicit-parents",
+      "wire": "{\"label\":\"hi\",\"extra\":{},\"items\":{\"a\":{\"path\":{\"name\":\"A\"}},\"b\":{\"path\":{\"name\":\"B\"}}}}",
+      "expected": "label = \"hi\"\n[extra]\n[items.a.path]\nname = \"A\"\n[items.b.path]\nname = \"B\"\n"
+    },
+    {
+      "id": "nested-quoted-keys",
+      "wire": "{\"a.b\":{\"c\":1},\"q.r\":{\"s\":{\"v\":3}},\"t\":{\"x.y\":{\"z\":2}}}",
+      "expected": "[\"a.b\"]\nc = 1\n[\"q.r\".s]\nv = 3\n[t.\"x.y\"]\nz = 2\n"
+    },
+    {
+      "id": "mixed-tables-and-array-of-tables",
+      "wire": "{\"a\":{\"x\":1,\"b\":{\"y\":2}},\"items\":[{\"x\":1},{\"x\":2}],\"t\":{\"q\":1}}",
+      "expected": "[a]\nx = 1\n[a.b]\ny = 2\n[t]\nq = 1\n[[items]]\nx = 1\n[[items]]\nx = 2\n"
+    },
+    {
+      "id": "numbers",
+      "wire": "{\"big\":1000000000000000000000000000000,\"dec\":0.15e1,\"dec2\":0.123e1,\"decneg\":-0.5e0,\"dec_zero\":0.0,\"dec_neg_zero\":-0.0,\"fixed\":0.0001,\"large\":1.0e+15,\"negbig\":-1000000000000000000000000000000,\"precise\":0.12345678901234567890123456789e20,\"ratio\":1.0e-05,\"zero\":-0.0}",
+      "expected": "big = 1000000000000000000000000000000\ndec = 0.15e1\ndec2 = 0.123e1\ndec_neg_zero = -0.0\ndec_zero = 0.0\ndecneg = -0.5e0\nfixed = 0.0001\nlarge = 1.0e+15\nnegbig = -1000000000000000000000000000000\nprecise = 0.12345678901234567890123456789e20\nratio = 1.0e-05\nzero = -0.0\n"
+    },
+    {
+      "id": "raw-numbers-in-arrays-and-inline-table",
+      "wire": "{\"arr\":[0.15e1,1000000000000000000000000000000,1.0e-05],\"inline\":{\"n\":-0.5e0}}",
+      "expected": "arr = [0.15e1, 1000000000000000000000000000000, 1.0e-05]\n[inline]\nn = -0.5e0\n"
+    }
+  ]
+}

@@ -784,11 +784,11 @@ fn identifier_list_tokenization_matches_ruby() {
 #[test]
 fn ruby_native_cast_helpers_match_ruby() {
     use values::facets::{
-        canonical_integer_text, decimal_f_spelling, ruby_bigdecimal_to_s, ruby_boolean_value,
-        ruby_decimal_value, ruby_float_to_s, ruby_hash_normalize, ruby_hash_value,
-        ruby_integer_cast, ruby_integer_cast_result, ruby_integer_encode_text, ruby_integer_native,
-        ruby_json_float, ruby_json_text_value, ruby_string_to_f, ruby_symbol_name,
-        ruby_symbol_wire, ruby_to_s, ruby_valid_integer_domain,
+        canonical_integer_text, decimal_f_spelling, ruby_bigdecimal_lexeme, ruby_bigdecimal_to_s,
+        ruby_bigdecimal_toml_lexeme, ruby_boolean_value, ruby_decimal_value, ruby_float_to_s,
+        ruby_hash_normalize, ruby_hash_value, ruby_integer_cast, ruby_integer_cast_result,
+        ruby_integer_encode_text, ruby_integer_native, ruby_json_float, ruby_json_text_value,
+        ruby_string_to_f, ruby_symbol_name, ruby_symbol_wire, ruby_to_s, ruby_valid_integer_domain,
     };
     // Ruby Type::Integer.cast
     assert_eq!(ruby_integer_cast("0123").as_deref(), Some("83"));
@@ -881,6 +881,31 @@ fn ruby_native_cast_helpers_match_ruby() {
         Some("-Infinity")
     );
     assert_eq!(ruby_bigdecimal_to_s("NaN").as_deref(), Some("NaN"));
+    // toml_rb BigDecimal lexeme classification and canonical spelling.
+    assert_eq!(ruby_bigdecimal_lexeme("0.15e1").as_deref(), Some("0.15e1"));
+    assert_eq!(ruby_bigdecimal_lexeme("0.15e+1").as_deref(), Some("0.15e1"));
+    assert_eq!(ruby_bigdecimal_lexeme("-0.5e+0").as_deref(), Some("-0.5e0"));
+    assert_eq!(
+        ruby_bigdecimal_lexeme("0.1500e+2").as_deref(),
+        Some("0.15e2")
+    );
+    assert_eq!(ruby_bigdecimal_lexeme("0.1e-2").as_deref(), Some("0.1e-2"));
+    assert_eq!(ruby_bigdecimal_lexeme("-0.000e+1").as_deref(), Some("-0.0"));
+    assert_eq!(ruby_bigdecimal_lexeme("1.0e+15"), None);
+    assert_eq!(ruby_bigdecimal_lexeme("0.0001"), None);
+    assert_eq!(ruby_bigdecimal_lexeme("0.0"), None);
+    assert_eq!(ruby_bigdecimal_lexeme("0.15"), None);
+    assert_eq!(
+        ruby_bigdecimal_toml_lexeme("1.5").as_deref(),
+        Some("0.15e1")
+    );
+    assert_eq!(
+        ruby_bigdecimal_toml_lexeme("1.2300").as_deref(),
+        Some("0.123e1")
+    );
+    assert_eq!(ruby_bigdecimal_toml_lexeme("NaN"), None);
+    assert_eq!(ruby_bigdecimal_toml_lexeme("Infinity"), None);
+    assert_eq!(ruby_bigdecimal_toml_lexeme("-Infinity"), None);
     assert_eq!(decimal_f_spelling("1_0.5").as_deref(), Some("10.5"));
     assert_eq!(decimal_f_spelling("1_0").as_deref(), Some("10.0"));
     assert_eq!(ruby_string_to_f("1_0.5"), 10.5);

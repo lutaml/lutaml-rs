@@ -737,6 +737,55 @@ pub fn ruby_bigdecimal_to_s(text: &str) -> Option<String> {
     }
 }
 
+/// Canonical Ruby `BigDecimal#to_s`/`#inspect` lexeme for a wire number in
+/// BigDecimal shape (`0.15e1`, `0.1e-2`). `serde_json` rewrites a bare positive
+/// exponent to an explicit `+` (`0.15e+1`), and a caller may pass equivalent
+/// trailing fraction zeros; this returns the canonical spelling. The shape
+/// never matches a Ruby JSON float spelling, whose exponential mantissa starts
+/// with a nonzero digit (`1.0e+15`, `1e-10`), so TOML wire numbers can be
+/// classified exactly.
+pub fn ruby_bigdecimal_lexeme(text: &str) -> Option<String> {
+    let (negative, unsigned) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let (mantissa, exponent) = unsigned.split_once('e')?;
+    let fraction = mantissa.strip_prefix("0.")?;
+    if fraction.is_empty() || !fraction.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let (exp_negative, exp_digits) = match exponent.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, exponent.strip_prefix('+').unwrap_or(exponent)),
+    };
+    if exp_digits.is_empty() || !exp_digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let fraction = fraction.trim_end_matches('0');
+    if fraction.is_empty() {
+        return Some(if negative { "-0.0" } else { "0.0" }.to_owned());
+    }
+    let exp_digits = exp_digits.trim_start_matches('0');
+    let exponent = if exp_digits.is_empty() {
+        "0".to_owned()
+    } else if exp_negative {
+        format!("-{exp_digits}")
+    } else {
+        exp_digits.to_owned()
+    };
+    let sign = if negative { "-" } else { "" };
+    Some(format!("{sign}0.{fraction}e{exponent}"))
+}
+
+/// Finite Ruby `BigDecimal#inspect`/`#to_s` spelling for `toml_rb` TOML
+/// emission (`1.5` -> `"0.15e1"`), or `None` for the non-finite specials
+/// (`NaN`, `Infinity`, `-Infinity`) that `toml_rb` refuses with
+/// `Cannot dump BigDecimal to TOML`.
+pub fn ruby_bigdecimal_toml_lexeme(text: &str) -> Option<String> {
+    let spelled = ruby_bigdecimal_to_s(text)?;
+    (!matches!(spelled.as_str(), "NaN" | "Infinity" | "-Infinity")).then_some(spelled)
+}
+
 /// Ruby `Float#to_s` for a finite value: the shared shortest round-trip digits
 /// with Ruby's signed, minimum two-digit exponent spelling (`1.0e+20`,
 /// `1.0e-05`).

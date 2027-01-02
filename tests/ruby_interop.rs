@@ -85,7 +85,7 @@ fn rust_reads_ruby_portable_output() {
     }
     tail += &format!("assert!(read_{name}_json(r#\"{{\"count\":5}}\"#).is_err()); }} }}\n");
     std::fs::write(dir.join("src/lib.rs"), format!("pub mod contracts {{ pub use lutaml_rs::contracts::*; }}\npub mod values;\npub mod models;\npub mod json_codecs;\npub use lutaml_rs::json_options;\n{tail}")).unwrap();
-    std::fs::write(dir.join("Cargo.toml"), format!("[package]\nname=\"ruby-interop-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nlutaml-rs={{path={}}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\"]}}\nregex=\"=1.13.2\"\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\n", serde_json::to_string(root.to_str().unwrap()).unwrap())).unwrap();
+    std::fs::write(dir.join("Cargo.toml"), format!("[package]\nname=\"ruby-interop-consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[dependencies]\nlutaml-rs={{path={}}}\nserde={{version=\"1.0\",features=[\"derive\"]}}\nserde_json={{version=\"1.0\",features=[\"arbitrary_precision\"]}}\nregex=\"=1.13.2\"\nnum-bigint=\"=0.4.6\"\nnum-rational=\"=0.4.2\"\nnum-traits=\"=0.2.19\"\nmoxml=\"=0.1.19\"\nleptris=\"=1.10.41\"\nteptris=\"=0.4.13\"\nyeptris=\"=0.6.132\"\n", serde_json::to_string(root.to_str().unwrap()).unwrap())).unwrap();
     let r = std::process::Command::new(env!("CARGO"))
         .args(["test", "--offline", "--manifest-path"])
         .arg(dir.join("Cargo.toml"))

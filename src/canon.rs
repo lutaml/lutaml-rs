@@ -297,6 +297,10 @@ impl From<canon_rs::Error> for CanonError {
             | canon_rs::Error::Rdfc(_)
             | canon_rs::Error::JsonLd(_)
             | canon_rs::Error::JsonLdRemoteContext(_)
+            | canon_rs::Error::CborLd { .. }
+            | canon_rs::Error::Cose { .. }
+            | canon_rs::Error::DataIntegrity { .. }
+            | canon_rs::Error::AgentPayloadSigning { .. }
             | canon_rs::Error::Io(_)
             | canon_rs::Error::PatchError { .. }
             | canon_rs::Error::PatchUnrepresentable(_)

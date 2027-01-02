@@ -192,7 +192,7 @@ num-traits = "=0.2.19"
 moxml = "=0.1.19"
 leptris = "=1.10.41"
 yeptris = "=0.6.132"
-teptris = "=0.4.12"
+teptris = "=0.4.13"
 "#,
             serde_json::to_string(root.to_str().unwrap()).unwrap()
         ),
