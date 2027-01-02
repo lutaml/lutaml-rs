@@ -909,7 +909,7 @@ num-rational = {{ version = "=0.4.2", features = ["serde", "num-bigint"] }}
 num-traits = "=0.2.19"
 yeptris = "=0.6.131"
 moxml = {{ version = "=0.1.19", default-features = false }}
-leptris = {{ version = "=1.10.29", default-features = false }}
+leptris = {{ version = "=1.10.41", default-features = false }}
 teptris = {{ version = "=0.4.12", default-features = false }}
 crypto-common = {{ version = "=0.1.6", default-features = false }}
 generic-array = {{ version = "=0.14.9", default-features = false }}

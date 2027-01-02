@@ -46,18 +46,53 @@ in place. Retained heap memory is bounded by the largest document, not by the
 document count; the input slice is the one whole-stream allocation.
 
 |XML
-|`xml` with an `XmlStreamSpec`
+|`xml` with an `XmlStreamSpec` (or derived from the record plan with
+`XmlStreamSpec::from_plan`)
 |Record elements: direct children of the wrapper root element declared by
 `XmlStreamSpec` (`record_plan`, `record_element`, optional
-`record_namespace`). Each record subtree is built as a neutral `XmlDocument`,
-hydrated through the record plan, delivered to the sink and dropped. Records
-emit as standalone XML documents (`XmlEmitFraming::Records`).
-|leptris lane (feature `leptris`) over the leptris SAX parser. The Rust SAX
-binding takes a contiguous `&[u8]`; the C engine also has a chunk-feed SAX
-parser that the Rust binding does not wrap yet, so the caller supplies the
-whole document bytes. The neutral XML tree and hydrated models are
-record-bounded.
+`record_namespace`). The incremental reader pulls the document from any
+`std::io::Read` in bounded chunks, builds each record subtree as a neutral
+`XmlDocument`, hydrates it through the record plan, and delivers or queues it
+one record at a time. Records emit as standalone XML documents
+(`XmlEmitFraming::Records`), with optional declaration, encoding, indentation
+and empty-element form (`XmlEmitOptions`).
+|leptris-rs 1.10.41+ (engine v1.10.38 vendored; native builds with the
+default `generator` or `runtime` feature; the separate `leptris` feature is
+not required for streaming). The reader drives the safe
+`leptris::sax::SaxParser` chunk-feed API: tokens and split UTF-8 sequences
+that straddle a chunk boundary are carried inside the parser, callback panics
+are contained and resumed at the caller, and retained memory is bounded by
+the 16 KiB chunk plus the parser carry and the current record subtree, never
+by the document length. The writer emits standalone record documents through
+the safe `leptris::XmlWriter` streaming sink, which performs escaping,
+namespace declarations, declaration and indentation rules without an
+intermediate DOM or string.
 |===
+
+=== Plan-free XML event stream
+
+For documents that are not a wrapper root of homogeneous record elements
+(for example Metanorma `metanorma` documents), `stream::xml` also exposes the
+event lane over the same chunk-feed SAX driver:
+
+* `XmlEventReader` / `xml_event_reader(reader, options)` yields `XmlEvent`
+  values in document order (`StartDocument`, `StartElement` with attributes
+  and namespace declarations, `Text`, `CData`, `Comment`,
+  `ProcessingInstruction`, `EndElement`, `EndDocument`) without a plan or
+  `XmlStreamSpec`.
+* `visit_xml_events(source, options, sink)` is the push-sink form; the sink
+  returns `Result<Flow, StreamError>` so `Flow::Stop`, errors, bounds and
+  cancellation stop reading between chunks/events.
+* `XmlEventStats` (serializable with `to_json`) reports delivered events,
+  element/text/CDATA/comment/PI counts, input bytes, chunks, maximum depth,
+  peak event payload bytes, elapsed time and stop state. On the event lane
+  `max_records` bounds delivered events and `max_record_bytes` bounds a single
+  event payload.
+
+This is the measurable hook for host layers such as Metanorma::Document and
+MXG: a consumer can stream a multi-megabyte document, apply backpressure,
+cancel, and record event/depth/byte/memory figures without building a DOM or
+a record plan.
 
 === Single-document formats
 
@@ -84,9 +119,11 @@ such as `<items><record/></items>`
 root content and nested record paths require whole-tree resolution)
 
 |Wrapper-framed XML emission (`XmlEmitFraming::Wrapper`)
-|`stream.xml.wrapper-emit`
+|`stream.xml.wrapper-emit` (wrapper composition is not implemented by the
+streaming record writer; records emit as standalone documents or through the
+batch lane)
 
-|XML streaming without the `leptris` feature
+|XML streaming on a build without the XML engine (WebAssembly target)
 |`stream.lane-unavailable`
 |===
 
@@ -100,9 +137,11 @@ the record plan's normal XML rows.
 
 * `stream.full-tree-required`: a single-document format, or a streaming call
   against a plan with no record boundary.
-* `stream.lane-unavailable`: the format's native streaming lane (`yaml` for
-  YAMLS, `leptris` for XML) is not compiled into this build. The WASM surface
-  reports this clause for formats whose lane is absent.
+* `stream.lane-unavailable`: the format's native streaming lane is not
+  compiled into this build: YAMLS without the `yaml` feature, and XML on a
+  target that does not link the XML engine (WebAssembly). Native builds link
+  the XML engine through `moxml` in the default and `runtime` feature sets, so
+  XML streaming is advertised there and does not use this clause.
 
 Every clause is registered in `capability::REFUSAL_CLAUSES`, resolvable with
 `capability::lookup` / `capability::refusal_clause` / `capability::clause_by_id`,
@@ -128,9 +167,10 @@ any byte is written). Violation returns `StreamError::RecordTooLarge`.
 `StreamError::RecordLimit`; the record beyond the limit is not delivered.
 
 |`max_total_bytes`
-|Cumulative input bytes: bytes read from a JSONL reader, or the input slice
-length for YAMLS and XML (checked up front). Violation returns
-`StreamError::ByteLimit`.
+|Cumulative input bytes: bytes read from a JSONL reader or an XML chunk
+reader (enforced as chunks are read), or the supplied input slice length for
+YAMLS and the slice-based `hydrate_xml_records` push path (checked up front).
+Violation returns `StreamError::ByteLimit`.
 
 |`max_duration`
 |Wall-clock bound measured from stream construction and checked between
@@ -157,13 +197,22 @@ Backpressure:
   fails; the bytes already accepted stay written and the stream stops.
 * The XML record sink returns `Result<Flow, StreamError>` from inside the SAX
   parser; `Flow::Stop`, an error, a bound or cancellation stops building and
-  delivering records.
+  delivering records. The chunk-feed driver stops feeding the engine between
+  chunks, so a stop, cancellation or bound also stops reading the source.
+* Pull XML readers count a record toward `max_records` when it is hydrated
+  into the bounded queue and toward `stats.records` when the consumer pulls
+  it; the queue holds only the records completed by the current chunk (16
+  KiB of input), so backpressure and the record bound both hold when several
+  records arrive in one chunk.
 
-Engine limit, stated honestly: the leptris SAX parse cannot be aborted from a
-callback, so for XML a bound or cancellation stops building and delivering
-records (bounding memory) and returns the error after the SAX call unwinds;
-the parse itself runs to completion. JSONL and YAMLS stop reading/pulling
-immediately at the next record boundary.
+Engine envelope, stated honestly: XML reading uses `leptris::sax::SaxParser`
+and XML writing uses `leptris::XmlWriter`, so no direct libleptris FFI
+declarations remain in this crate. Wrapper-framed XML emission is still
+refused with `stream.xml.wrapper-emit` because wrapper composition is not
+implemented by the streaming record writer (the engine writer can back it in
+a follow-up); records emit as standalone XML documents. YAMLS remains
+slice-based (the yeptris stream iterator borrows the whole stream); JSONL and
+XML stop reading/pulling immediately at the next record boundary or chunk.
 
 == Complement preservation
 
@@ -188,13 +237,24 @@ refused rather than dropped.
 * `stream::yamls` (feature `yaml`): `yamls_reader`,
   `yamls_reader_with_warnings`, `YamlsReader`, `yamls_writer`, `YamlsWriter`,
   `write_yamls`, `pump_yamls`
-* `stream::xml` (feature `leptris`): `XmlStreamSpec`, `XmlEmitFraming`,
-  `XmlWrapperSpec`, `hydrate_xml_records`, `xml_record_writer`,
-  `XmlRecordWriter`, `write_xml_records`
+* `stream::xml` (native builds with the XML engine):
+  `XmlStreamSpec` (`new`, `with_namespace`, `from_plan`), `XmlEmitFraming`,
+  `XmlWrapperSpec`, `XmlEmitOptions`, `XmlRecordReader`, `xml_record_reader`,
+  `xml_reader`, `pump_xml`, `hydrate_xml_records`, `XmlRecordWriter`,
+  `xml_record_writer`, `xml_record_writer_with_options`, `write_xml_records`;
+  event stream `XmlEvent`, `XmlEventReader`, `xml_event_reader`,
+  `visit_xml_events`, `XmlEventStats`; metrics `XmlStreamMetrics`
+  (`XmlRecordReader::metrics`), `XmlWriteMetrics` (`XmlRecordWriter::metrics`)
+* `stream::XML_STREAM_LANE_AVAILABLE` reports whether the XML stream lane is
+  compiled into the build.
 
 Writers emit records separated by a single `\n` with no trailing newline,
 matching `emit_stream_lane` byte for byte for JSONL and YAMLS. XML records
-emit as standalone XML documents separated by a single `\n`.
+emit as standalone XML documents separated by a single `\n`, matching the
+batch XML lane's serializer bytes by default; `XmlEmitOptions` selects the XML
+declaration, encoding, indentation (spaces or a custom unit) and empty-element
+form. Escaping, namespace declarations and indentation are performed by the
+engine serializer; the crate never concatenates XML strings.
 
 == WASM binding surface
 
@@ -203,9 +263,10 @@ emit as standalone XML documents separated by a single `\n`.
 * `portable_stream_capabilities()` — per-format capability probe, options
   fields and refusal clauses.
 * `portable_stream_hydrate(handle, format, model_id, input, options_json)` —
-  hydrates JSONL (always) and YAMLS (when the `yaml` feature is compiled in)
-  and returns `{"format", "documents": [<document wire>], "warnings": [...],
-  "stats": {...}}`.
+  hydrates JSONL (always), YAMLS (when the `yaml` feature is compiled in) and
+  XML on native builds (the record shape is derived from the model plan's root
+  element and namespace) and returns `{"format", "documents": [<document
+  wire>], "warnings": [...], "stats": {...}}`.
 * `portable_stream_emit(handle, format, model_id, documents_json,
   options_json)` — emits records one at a time and returns `{"format",
   "output", "stats"}`.
@@ -216,9 +277,9 @@ emit as standalone XML documents separated by a single `\n`.
 
 Formats with no record boundary return a structured `ContractError` whose
 detail carries `refused clause stream.full-tree-required: ...`; a lane not
-compiled into the WASM build returns `stream.lane-unavailable`; XML streaming
-requires an `XmlStreamSpec` record element and is refused on the string-in /
-string-out WASM surface. The Ruby and Python binding repositories live
+compiled into the build returns `stream.lane-unavailable` (WebAssembly builds
+do not link the XML engine, so XML streaming reports that clause there).
+The Ruby and Python binding repositories live
 outside this crate; they can call the same Rust API (or the WASM surface)
 and must propagate `StreamError::to_contract_error()` unchanged so the
 refusal clauses stay structured across the boundary.
@@ -230,27 +291,43 @@ on the fly (no committed large fixture), runs the batch path and the streaming
 path over the same data, and checks:
 
 * byte parity: full-output digests for JSONL and YAMLS; per-record batch-lane
-  digests for XML (the report's XML streaming run hydrates each record's
-  standalone document through the batch lane inside the stream and checks the
-  streaming writer's bytes against it record for record);
+  digests for XML (each standalone record's batch-lane emission when the
+  `leptris` feature is compiled in, otherwise the canonical standalone record
+  bytes; the streaming writer's bytes must match record for record);
 * peak live allocation of the streaming pipeline against `--memory-cap-bytes`
   (default 4 MiB) using the perf-ledger counting allocator;
 * bounds on the streaming path (`--max-record-bytes`, `--max-records`,
-  `--max-total-bytes`).
+  `--max-total-bytes`);
+* with `--streaming-only`, the batch materialization is skipped, the reference
+  digest is computed one record at a time, and the process peak RSS is measured
+  against `--rss-cap-bytes` (default 64 MiB);
+* with `--xml-file FILE`, profiles one real XML document through the generic
+  event stream and reports event/element/text/CDATA/comment/PI counts, input
+  bytes, chunks, maximum depth, peak event payload, wall time, counting
+  allocator peak live bytes and process peak RSS against the configured caps.
 
 [source,shell]
 ----
-# default feature build: JSONL lane
+# default feature build: JSONL + XML streaming lanes
 cargo run --release --bin stream-report -- --target-mb 100
 
-# with the native lanes compiled in: JSONL + YAMLS + XML
+# with the YAMLS and batch XML lanes compiled in: JSONL + YAMLS + XML
 cargo run --release --features "yaml leptris" --bin stream-report -- --target-mb 100
+
+# streaming-only benchmark with a measured RSS ceiling (64 MiB default)
+cargo run --release --bin stream-report -- --streaming-only --formats xml \
+  --target-mb 64 --rss-cap-bytes 67108864
+
+# profile a real XML document through the event stream (events, depth, RSS)
+cargo run --release --bin stream-report -- \
+  --xml-file /path/to/document.xml --format json
 
 # machine-readable report
 cargo run --release --bin stream-report -- --format json --out target/stream-report.json
 ----
 
-The command exits nonzero on a parity mismatch or a memory-cap breach.
+The command exits nonzero on a parity mismatch, a memory-cap breach, or (in
+`--streaming-only` mode) an RSS-cap breach.
 
 === Reported results
 
@@ -271,11 +348,46 @@ allocation counters and digests are the meaningful figures):
 |`stream.yamls.batch` |4080 |8,393,769 |- |-
 |`stream.yamls.streaming` |4080 |4,343 |yes |yes
 |`stream.xml.batch` |4080 |22,373,810 |- |-
-|`stream.xml.streaming` |4080 |9,588 |yes |yes
+|`stream.xml.streaming` |4080 |118,580 |yes |yes
 |===
 
 The configured memory cap of 4,194,304 bytes (4 MiB) passed for every
-streaming workload.
+streaming workload. The XML streaming row now runs the incremental chunk-feed
+reader (`GeneratedXml -> XmlRecordReader -> XmlRecordWriter`); the previous
+slice-based run held the whole 16 MiB input and reported a low live-byte
+figure only because the input was allocated outside the counted region.
+
+`stream-report --streaming-only --formats xml --target-mb 16` (debug build,
+65,280 records x 256 bytes, 15,275,539 input bytes): streaming peak live
+allocation 118,580 bytes, peak record 234 bytes, process peak RSS 7,880,704
+bytes against the 64 MiB RSS cap, parity true — a document more than 1,000
+times the retained live heap.
+
+`tests/streaming_memory_xml.rs` (debug test build, 8192 records x 256 bytes,
+about 2.6 MiB input, 512 KiB cap): streaming peak live allocation 164,944
+bytes versus materialized peak 13,751,002 bytes, output digest equal to the
+standalone record bytes.
+
+`stream-report --xml-file` over the ISO 10303-41 SRL outputs in this
+environment (debug build, so wall times are not production figures):
+
+[cols="2,4",options="header"]
+|===
+|Document |Measured event-stream figures
+
+|`document.xml` (semantic, 5,279,397 bytes)
+|73,544 events, 27,684 start/end elements, 18,174 text events, max depth 10,
+peak event payload 116,616 bytes, 92 ms, peak live allocation 390,171 bytes,
+peak RSS 10,108,928 bytes (64 MiB cap)
+
+|`document.presentation.xml` (presentation, 13,137,894 bytes)
+|200,992 events, 75,030 start/end elements, 50,930 text events, max depth 12,
+peak event payload 116,616 bytes, 218 ms, peak live allocation 390,171 bytes,
+peak RSS 17,383,424 bytes (64 MiB cap)
+|===
+
+Both documents are streamed with no DOM and no whole-file buffer: retained
+live memory stays at 390,171 bytes at 13 MiB input on the debug build.
 
 == Tests
 
@@ -283,26 +395,54 @@ streaming workload.
   fixtures, complement preservation, record/byte/time/cancellation bounds,
   sink errors and backpressure, chunked-reader line handling, YAMLS parity
   against `hydrate_stream_lane`/`emit_stream_lane`, XML record parity against
-  the batch lane, inherited namespaces, root-content refusals, wrapper-emit
-  refusal, capability probes and wire helpers.
+  the batch lane, incremental XML pulls across tiny chunk boundaries, split
+  UTF-8 reassembly and callback-panic containment, spec derivation from the
+  record plan, XML bounds/cancellation/IO errors,
+  namespace/text/CDATA/comment/PI preservation, emit options
+  (declaration/encoding/indent/indent unit/empty form), event stream ordering
+  and counters, bounds/stop/IO errors on the event lane, reader/writer metrics
+  snapshots, root-content refusals, wrapper-emit refusal, capability probes
+  and wire helpers.
 * `tests/streaming_memory.rs` — 8192 x 256-byte (about 2.1 MiB) generated
   JSONL stream processed under a 512 KiB peak live-allocation cap with output
   equal to the batch path. Measured in the debug test build: streaming peak
   live allocation 68,654 bytes versus batch peak 14,910,583 bytes.
+* `tests/streaming_memory_xml.rs` — 8192 x 256-byte generated XML stream read
+  incrementally and emitted under a 512 KiB peak live-allocation cap with
+  output equal to the standalone record bytes. Measured in the debug test
+  build: streaming peak live allocation 164,944 bytes versus materialized peak
+  13,751,002 bytes.
 * `tests/capability_parity.rs` — the capability matrix invariants include the
   `execution.streaming` and stream refusal entries.
 
 == Remaining gaps
 
-* The YAMLS and XML engines are slice-based in the Rust bindings; only JSONL
-  gives true incremental byte input today. The yeptris recorder feed and the
-  leptris chunk-feed SAX parser exist in the C engines and can be bound later
-  without changing the stream API.
+* YAMLS remains slice-based: the yeptris stream iterator borrows the whole
+  stream bytes, so retained heap is bounded by the largest document while the
+  caller-owned input slice is the one whole-stream allocation. The yeptris
+  recorder feed exists in the C engine and can be bound later without changing
+  the stream API.
+* The XML reader and writer use the safe leptris-rs 1.10.41 APIs
+  (`leptris::sax::SaxParser` and `leptris::XmlWriter`); the earlier direct
+  chunk-feed SAX FFI shim was removed once leptris-rs 1.10.41 shipped
+  (leptris/leptris-rs#218 and #215).
 * Wrapper-framed XML emission is refused (`stream.xml.wrapper-emit`) because
-  the leptris serializer emits one complete tree at a time; a streaming XML
-  writer in the engine would lift this clause.
+  wrapper composition is not implemented by the streaming record writer;
+  records emit as standalone XML documents through `XmlWriter`. The engine
+  now exposes the streaming writer needed to lift the clause in a follow-up.
+* WebAssembly builds do not link the XML engine, so the WASM stream surface
+  advertises XML as `stream.lane-unavailable`; the native portable stream
+  surface derives the record shape from the model plan.
 * Ruby and Python binding wrappers are maintained in their own repositories;
   this crate exposes the Rust API and the WASM surface, and the contract error
-  shape needed to forward clause refusals.
+  shape needed to forward clause refusals. The Ruby extension's native stream
+  binding (lutaml/lutaml) still needs an XML arm that calls the new event/record
+  APIs; until then Metanorma::Document and MXG can consume the Rust event lane
+  or `stream-report --xml-file` for profiling.
+* Metanorma::Document and MXG have not yet adopted the event lane in their
+  document pipelines (their current XML paths read the whole file into a DOM);
+  the hooks are exposed and measured here, and wiring them is a downstream
+  change. For ISO 10303-41, the semantic (5.3 MB) and presentation (13.1 MB)
+  outputs profile in well under the 4 MiB live-memory cap on the event lane.
 * JSON arrays inside a single JSON document have no per-element streaming
   path; they refuse with `stream.full-tree-required`.

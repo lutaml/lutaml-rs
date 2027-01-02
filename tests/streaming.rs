@@ -655,7 +655,7 @@ fn stream_capability_probes_and_refusal_clauses_are_stable() {
     assert_eq!(yamls.available, cfg!(feature = "yaml"));
     assert_eq!(yamls.lane, Some("yeptris"));
     let xml = stream_capability(PlanFormat::Xml);
-    assert_eq!(xml.available, cfg!(feature = "leptris"));
+    assert_eq!(xml.available, lutaml_rs::stream::XML_STREAM_LANE_AVAILABLE);
     assert_eq!(xml.lane, Some("leptris"));
     if !cfg!(feature = "yaml") {
         assert_eq!(yamls.refused_clause, Some("stream.lane-unavailable"));
@@ -671,10 +671,23 @@ fn stream_capability_probes_and_refusal_clauses_are_stable() {
         let contract = error.to_contract_error();
         assert_eq!(contract.refusal_clause(), Some("stream.lane-unavailable"));
     }
-    if !cfg!(feature = "leptris") {
+    if lutaml_rs::stream::XML_STREAM_LANE_AVAILABLE {
+        assert_eq!(xml.refused_clause, None);
+        assert_eq!(
+            require_stream_format(PlanFormat::Xml),
+            Ok(StreamFormat::Xml)
+        );
+    } else {
         assert_eq!(xml.refused_clause, Some("stream.lane-unavailable"));
         let error = require_stream_format(PlanFormat::Xml).unwrap_err();
         assert_eq!(error.refusal_clause_id(), Some("stream.lane-unavailable"));
+        assert!(matches!(
+            error,
+            StreamError::LaneUnavailable {
+                format: PlanFormat::Xml,
+                lane: "leptris"
+            }
+        ));
     }
 
     // Every streaming clause is in the shared capability catalogue and
@@ -1073,14 +1086,20 @@ mod yamls {
 
 // ---- XML -------------------------------------------------------------------
 
-#[cfg(feature = "leptris")]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(feature = "generator", feature = "runtime")
+))]
 mod xml {
     use super::*;
+    use lutaml_rs::executor::xml::{XmlAttribute, XmlDocument, XmlElement, XmlName, XmlNode};
     use lutaml_rs::plan::{XmlNamespaceForm, XmlRow, XmlRowKind};
     use lutaml_rs::stream::xml::{
-        hydrate_xml_records, write_xml_records, xml_record_writer, XmlEmitFraming, XmlStreamSpec,
-        XmlWrapperSpec,
+        hydrate_xml_records, pump_xml, visit_xml_events, write_xml_records, xml_event_reader,
+        xml_reader, xml_record_reader, xml_record_writer, xml_record_writer_with_options,
+        XmlEmitFraming, XmlEmitOptions, XmlEvent, XmlRecordReader, XmlStreamSpec, XmlWrapperSpec,
     };
+    use std::io::Read;
 
     fn xml_graph(namespace: Option<&str>) -> PlanGraph {
         let ns_form = namespace.map(|uri| XmlNamespaceForm::Exact {
@@ -1133,6 +1152,25 @@ mod xml {
         XmlStreamSpec::new("record@default", "record")
     }
 
+    fn record_neutral(id: &str, title: &str, namespace: Option<&str>) -> Value {
+        let name = |local: &str| XmlName::qualified(local, namespace.map(str::to_owned), None);
+        let root = XmlElement {
+            name: name("record"),
+            namespaces: Vec::new(),
+            attributes: vec![XmlAttribute {
+                name: XmlName::plain("id"),
+                value: id.to_owned(),
+            }],
+            content: vec![XmlNode::Element(XmlElement {
+                name: name("title"),
+                namespaces: Vec::new(),
+                attributes: Vec::new(),
+                content: vec![XmlNode::Text(title.to_owned())],
+            })],
+        };
+        XmlDocument::new(root).to_value()
+    }
+
     #[test]
     fn xml_record_streaming_matches_batch_lane_records() {
         let graph = xml_graph(None);
@@ -1144,11 +1182,7 @@ mod xml {
             "  <record id=\"3\"><title>three</title></record>\n",
             "</records>\n"
         );
-        let standalone = [
-            "<record id=\"1\"><title>one</title></record>",
-            "<record id=\"2\"><title>two</title></record>",
-            "<record id=\"3\"><title>three</title></record>",
-        ];
+        let expected_records = [("1", "one"), ("2", "two"), ("3", "three")];
         let mut records = Vec::new();
         let stats = hydrate_xml_records(
             &executor,
@@ -1166,25 +1200,30 @@ mod xml {
         assert_eq!(stats.input_bytes, wrapper.len());
         assert_eq!(records.len(), 3);
         for (index, document) in records.iter().enumerate() {
+            let (id, title) = expected_records[index];
+            let expected_input = record_neutral(id, title, None);
             let batch = executor
-                .hydrate_lane(&graph, "record@default", standalone[index].as_bytes())
+                .hydrate(&graph, "record@default", &expected_input)
                 .unwrap();
             let stream_emitted = executor.emit(&graph, "record@default", document).unwrap();
             let batch_emitted = executor.emit(&graph, "record@default", &batch).unwrap();
             assert_eq!(stream_emitted, batch_emitted, "record {index}");
             assert_eq!(
                 document.root_node().value("id").and_then(|v| v.as_text()),
-                Some((index + 1).to_string().as_str()),
+                Some(id),
                 "record {index}"
             );
         }
 
         // Batch lane over the whole wrapper agrees on the record set size.
-        let whole = executor
-            .hydrate_lane(&graph, "root@default", wrapper.as_bytes())
-            .unwrap();
-        let records_field = whole.root_node().value("records").unwrap();
-        assert_eq!(records_field.as_array().map(|items| items.len()), Some(3));
+        #[cfg(feature = "leptris")]
+        {
+            let whole = executor
+                .hydrate_lane(&graph, "root@default", wrapper.as_bytes())
+                .unwrap();
+            let records_field = whole.root_node().value("records").unwrap();
+            assert_eq!(records_field.as_array().map(|items| items.len()), Some(3));
+        }
     }
 
     #[test]
@@ -1219,11 +1258,19 @@ mod xml {
         let emitted = String::from_utf8(out).unwrap();
         let lines: Vec<&str> = emitted.split('\n').collect();
         assert_eq!(lines.len(), 2);
+        let expected = [
+            "<record id=\"1\"><title>one</title></record>",
+            "<record id=\"2\"><title>two</title></record>",
+        ];
         for (index, line) in lines.iter().enumerate() {
-            let batch = executor
-                .emit_lane(&graph, "record@default", &records[index])
-                .unwrap();
-            assert_eq!(line.as_bytes(), batch.as_slice(), "record {index}");
+            assert_eq!(*line, expected[index], "record {index}");
+            #[cfg(feature = "leptris")]
+            {
+                let batch = executor
+                    .emit_lane(&graph, "record@default", &records[index])
+                    .unwrap();
+                assert_eq!(line.as_bytes(), batch.as_slice(), "record {index}");
+            }
         }
 
         // Wrapper-framed emission is refused with its named clause.
@@ -1271,18 +1318,44 @@ mod xml {
         assert_eq!(stats.records, 2);
         assert_eq!(records.len(), 2);
         for (index, document) in records.iter().enumerate() {
-            let id = index + 1;
+            let id = (index + 1).to_string();
             let title = ["one", "two"][index];
-            let expected =
-                format!("<record xmlns=\"urn:test\" id=\"{id}\"><title>{title}</title></record>");
+            let expected = record_neutral(&id, title, Some("urn:test"));
             let batch = executor
-                .hydrate_lane(&graph, "record@default", expected.as_bytes())
+                .hydrate(&graph, "record@default", &expected)
                 .unwrap();
             assert_eq!(
                 executor.emit(&graph, "record@default", document).unwrap(),
                 executor.emit(&graph, "record@default", &batch).unwrap(),
                 "record {index}"
             );
+            let emitted = emit_records(
+                &executor,
+                &graph,
+                &ns_spec,
+                std::slice::from_ref(document),
+                XmlEmitOptions::default(),
+            )
+            .unwrap();
+            let expected_bytes = format!(
+                "<record xmlns=\"urn:test\" id=\"{id}\"><title xmlns=\"urn:test\">{title}</title></record>"
+            );
+            assert_eq!(
+                String::from_utf8(emitted).unwrap(),
+                expected_bytes,
+                "record {index} bytes"
+            );
+            #[cfg(feature = "leptris")]
+            {
+                let batch_bytes = executor
+                    .emit_lane(&graph, "record@default", document)
+                    .unwrap();
+                assert_eq!(
+                    batch_bytes,
+                    expected_bytes.as_bytes(),
+                    "record {index} batch bytes"
+                );
+            }
         }
 
         // The same document with a non-matching namespace spec refuses the
@@ -1468,6 +1541,1084 @@ mod xml {
         .err()
         .unwrap();
         assert!(matches!(error, StreamError::Config { .. }));
+    }
+
+    struct ChunkedRead {
+        data: Vec<u8>,
+        position: usize,
+        chunk: usize,
+    }
+
+    impl ChunkedRead {
+        fn new(data: impl Into<Vec<u8>>, chunk: usize) -> Self {
+            Self {
+                data: data.into(),
+                position: 0,
+                chunk,
+            }
+        }
+    }
+
+    impl Read for ChunkedRead {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let remaining = &self.data[self.position..];
+            let take = remaining.len().min(buf.len()).min(self.chunk);
+            buf[..take].copy_from_slice(&remaining[..take]);
+            self.position += take;
+            Ok(take)
+        }
+    }
+
+    struct FailingRead {
+        data: Vec<u8>,
+        delivered: bool,
+    }
+
+    impl Read for FailingRead {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.delivered {
+                return Err(std::io::Error::other("source failed"));
+            }
+            self.delivered = true;
+            let take = self.data.len().min(buf.len());
+            buf[..take].copy_from_slice(&self.data[..take]);
+            Ok(take)
+        }
+    }
+
+    fn multi_wrapper() -> &'static str {
+        concat!(
+            "<records>\n",
+            "  <record id=\"1\"><title>one</title></record>\n",
+            "  <record id=\"2\"><title>two</title></record>\n",
+            "  <record id=\"3\"><title>three</title></record>\n",
+            "</records>\n"
+        )
+    }
+
+    fn rich_graph() -> PlanGraph {
+        let record_rows = vec![
+            XmlRow {
+                kind: XmlRowKind::Attribute,
+                attribute: Some("id".into()),
+                spelling: vec!["id".into()],
+                value_type: Some(ScalarType::Builtin(BuiltinType::String)),
+                ..XmlRow::default()
+            },
+            XmlRow {
+                kind: XmlRowKind::Attribute,
+                attribute: Some("note".into()),
+                spelling: vec!["note".into()],
+                value_type: Some(ScalarType::Builtin(BuiltinType::String)),
+                ..XmlRow::default()
+            },
+            XmlRow {
+                kind: XmlRowKind::Scalar,
+                attribute: Some("title".into()),
+                spelling: vec!["title".into()],
+                value_type: Some(ScalarType::Builtin(BuiltinType::String)),
+                ..XmlRow::default()
+            },
+            XmlRow {
+                kind: XmlRowKind::Raw,
+                attribute: Some("payload".into()),
+                spelling: vec!["payload".into()],
+                ..XmlRow::default()
+            },
+            XmlRow {
+                kind: XmlRowKind::Raw,
+                attribute: Some("empty".into()),
+                spelling: vec!["empty".into()],
+                ..XmlRow::default()
+            },
+        ];
+        let mut graph = PlanGraph::new();
+        graph.insert(
+            "record@default",
+            Plan::xml("Record@default", Some("default".into()), record_rows, None)
+                .with_root("record"),
+        );
+        graph.validate().unwrap();
+        graph
+    }
+
+    const RICH_WRAPPER: &str = concat!(
+        "<records>",
+        "<record id=\"1\" note=\"a&amp;b&quot;c\">",
+        "<title>a &amp; b &lt;c&gt;</title>",
+        "<payload>text<![CDATA[x<y]]><!-- c --><?pi data?><inner>v</inner></payload>",
+        "<empty/>",
+        "</record>",
+        "</records>"
+    );
+
+    const RICH_RECORD: &str = concat!(
+        "<record id=\"1\" note=\"a&amp;b&quot;c\">",
+        "<title>a &amp; b &lt;c&gt;</title>",
+        "<payload>text<![CDATA[x<y]]><!-- c --><?pi data?><inner>v</inner></payload>",
+        "<empty/>",
+        "</record>"
+    );
+
+    fn emit_records(
+        executor: &Executor,
+        graph: &PlanGraph,
+        spec: &XmlStreamSpec,
+        documents: &[HydratedDocument],
+        emit_options: XmlEmitOptions,
+    ) -> Result<Vec<u8>, StreamError> {
+        let mut out = Vec::new();
+        let mut writer = xml_record_writer_with_options(
+            executor,
+            graph,
+            spec,
+            XmlEmitFraming::Records,
+            &mut out,
+            StreamOptions::default(),
+            emit_options,
+        )?;
+        for document in documents {
+            writer.write_record(document)?;
+        }
+        writer.finish()?;
+        Ok(out)
+    }
+
+    #[test]
+    fn xml_incremental_reader_feeds_tiny_chunks_and_implements_record_stream() {
+        let graph = xml_graph(None);
+        let executor = Executor::new();
+        let wrapper = multi_wrapper();
+        let spec = spec();
+
+        let mut reader: XmlRecordReader<'_, _> = xml_record_reader(
+            &executor,
+            &graph,
+            &spec,
+            ChunkedRead::new(wrapper.as_bytes().to_vec(), 3),
+            StreamOptions::default(),
+        )
+        .unwrap();
+        let mut records = Vec::new();
+        while let Some(record) = reader.next_record() {
+            records.push(record.unwrap());
+        }
+        let stats = reader.stats();
+        assert_eq!(stats.records, 3);
+        assert_eq!(stats.input_bytes, wrapper.len());
+        assert!(stats.peak_record_bytes > 0);
+        assert!(!stats.stopped);
+        let expected = [("1", "one"), ("2", "two"), ("3", "three")];
+        for (index, document) in records.iter().enumerate() {
+            let (id, title) = expected[index];
+            let expected_doc = executor
+                .hydrate(&graph, "record@default", &record_neutral(id, title, None))
+                .unwrap();
+            assert_eq!(
+                executor.emit(&graph, "record@default", document).unwrap(),
+                executor
+                    .emit(&graph, "record@default", &expected_doc)
+                    .unwrap(),
+                "record {index}"
+            );
+        }
+
+        // The alias and Iterator impl follow the JSONL/YAMLS reader contract.
+        let collected: Result<Vec<_>, _> = xml_reader(
+            &executor,
+            &graph,
+            &spec,
+            ChunkedRead::new(wrapper.as_bytes().to_vec(), 7),
+            StreamOptions::default(),
+        )
+        .unwrap()
+        .collect();
+        assert_eq!(collected.unwrap().len(), 3);
+
+        // Backpressure: the pump stops after the first pulled record and the
+        // queued remainder is not counted as delivered.
+        let mut reader = xml_record_reader(
+            &executor,
+            &graph,
+            &spec,
+            std::io::Cursor::new(wrapper.as_bytes()),
+            StreamOptions::default(),
+        )
+        .unwrap();
+        let mut seen = 0usize;
+        let stats = pump(&mut reader, |_| {
+            seen += 1;
+            Ok(Flow::Stop)
+        })
+        .unwrap();
+        assert_eq!(seen, 1);
+        assert_eq!(stats.records, 1);
+        assert!(stats.stopped);
+
+        // pump_xml pipes a pull reader into a writer one record at a time.
+        let mut reader = xml_record_reader(
+            &executor,
+            &graph,
+            &spec,
+            ChunkedRead::new(wrapper.as_bytes().to_vec(), 5),
+            StreamOptions::default(),
+        )
+        .unwrap();
+        let mut out = Vec::new();
+        let stats = pump_xml(
+            &executor,
+            &graph,
+            &spec,
+            &mut out,
+            &mut reader,
+            StreamOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(stats.records, 3);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            [
+                "<record id=\"1\"><title>one</title></record>",
+                "<record id=\"2\"><title>two</title></record>",
+                "<record id=\"3\"><title>three</title></record>",
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
+    fn xml_stream_spec_derives_from_the_record_plan() {
+        let namespaced = xml_graph(Some("urn:test"));
+        let derived = XmlStreamSpec::from_plan(&namespaced, "record@default").unwrap();
+        assert_eq!(derived.record_element, "record");
+        assert_eq!(derived.record_namespace.as_deref(), Some("urn:test"));
+        assert_eq!(derived.record_plan, "record@default");
+
+        let plain = XmlStreamSpec::from_plan(&xml_graph(None), "record@default").unwrap();
+        assert_eq!(plain.record_element, "record");
+        assert_eq!(plain.record_namespace, None);
+
+        let kv = record_graph(PlanFormat::Jsonl, false);
+        assert!(matches!(
+            XmlStreamSpec::from_plan(&kv, PLAN_ID),
+            Err(StreamError::Config { .. })
+        ));
+        assert!(matches!(
+            XmlStreamSpec::from_plan(&namespaced, "missing@default"),
+            Err(StreamError::Execution(ExecutionError::UnknownPlan { .. }))
+        ));
+    }
+
+    #[test]
+    fn xml_incremental_reader_enforces_bounds_cancellation_and_errors() {
+        let graph = xml_graph(None);
+        let executor = Executor::new();
+        let wrapper = multi_wrapper();
+        let spec = spec();
+
+        // Record subtree bound: the first record fails before delivery.
+        let mut reader = xml_record_reader(
+            &executor,
+            &graph,
+            &spec,
+            std::io::Cursor::new(wrapper.as_bytes()),
+            StreamOptions::default().with_max_record_bytes(10),
+        )
+        .unwrap();
+        let error = reader.next_record().unwrap().unwrap_err();
+        assert!(matches!(
+            error,
+            StreamError::RecordTooLarge { limit: 10, .. }
+        ));
+        assert!(reader.next_record().is_none());
+
+        // Record count bound: the first record is delivered, the second
+        // start trips the limit even when both arrived in the same chunk.
+        let mut reader = xml_record_reader(
+            &executor,
+            &graph,
+            &spec,
+            std::io::Cursor::new(wrapper.as_bytes()),
+            StreamOptions::default().with_max_records(1),
+        )
+        .unwrap();
+        assert!(reader.next_record().unwrap().is_ok());
+        let error = reader.next_record().unwrap().unwrap_err();
+        assert_eq!(error, StreamError::RecordLimit { limit: 1 });
+        assert!(reader.next_record().is_none());
+
+        // Total byte bound is enforced while reading chunks.
+        let mut reader = xml_record_reader(
+            &executor,
+            &graph,
+            &spec,
+            std::io::Cursor::new(wrapper.as_bytes()),
+            StreamOptions::default().with_max_total_bytes(10),
+        )
+        .unwrap();
+        let error = reader.next_record().unwrap().unwrap_err();
+        assert!(matches!(
+            error,
+            StreamError::ByteLimit { limit: 10, observed } if observed >= 10
+        ));
+
+        // Pre-cancelled token stops before the first read.
+        let token = CancelToken::new();
+        token.cancel();
+        let mut reader = xml_record_reader(
+            &executor,
+            &graph,
+            &spec,
+            std::io::Cursor::new(wrapper.as_bytes()),
+            StreamOptions::default().with_cancel(token),
+        )
+        .unwrap();
+        assert_eq!(
+            reader.next_record().unwrap().unwrap_err(),
+            StreamError::Cancelled
+        );
+
+        // Cancellation between records wins over already-queued records.
+        let token = CancelToken::new();
+        let mut reader = xml_record_reader(
+            &executor,
+            &graph,
+            &spec,
+            std::io::Cursor::new(wrapper.as_bytes()),
+            StreamOptions::default().with_cancel(token.clone()),
+        )
+        .unwrap();
+        assert!(reader.next_record().unwrap().is_ok());
+        token.cancel();
+        assert_eq!(
+            reader.next_record().unwrap().unwrap_err(),
+            StreamError::Cancelled
+        );
+
+        // Zero duration expires immediately.
+        let mut reader = xml_record_reader(
+            &executor,
+            &graph,
+            &spec,
+            std::io::Cursor::new(wrapper.as_bytes()),
+            StreamOptions::default().with_max_duration(Duration::ZERO),
+        )
+        .unwrap();
+        assert!(matches!(
+            reader.next_record().unwrap().unwrap_err(),
+            StreamError::TimeLimit { limit_ms: 0 }
+        ));
+
+        // Source IO failure after a chunk carrying records: the queued
+        // records are delivered first, then the IO error.
+        let mut reader = xml_record_reader(
+            &executor,
+            &graph,
+            &spec,
+            FailingRead {
+                data: wrapper.as_bytes().to_vec(),
+                delivered: false,
+            },
+            StreamOptions::default(),
+        )
+        .unwrap();
+        assert!(reader.next_record().unwrap().is_ok());
+        assert!(reader.next_record().unwrap().is_ok());
+        assert!(reader.next_record().unwrap().is_ok());
+        let error = reader.next_record().unwrap().unwrap_err();
+        assert!(matches!(error, StreamError::Io { .. }), "{error}");
+        assert!(reader.next_record().is_none());
+
+        // Malformed XML is fatal and structured.
+        let mut reader = xml_record_reader(
+            &executor,
+            &graph,
+            &spec,
+            std::io::Cursor::new(b"<records><record id=\"1\">".as_slice()),
+            StreamOptions::default(),
+        )
+        .unwrap();
+        assert!(matches!(
+            reader.next_record().unwrap().unwrap_err(),
+            StreamError::InvalidInput { .. }
+        ));
+
+        // Empty and rootless inputs are rejected.
+        for input in [b"".as_slice(), b"<!-- comment only -->".as_slice()] {
+            let mut reader = xml_record_reader(
+                &executor,
+                &graph,
+                &spec,
+                std::io::Cursor::new(input),
+                StreamOptions::default(),
+            )
+            .unwrap();
+            let error = reader.next_record().unwrap().unwrap_err();
+            assert!(
+                matches!(&error, StreamError::InvalidInput { detail } if detail.contains("root")),
+                "{error}"
+            );
+        }
+
+        // A record element that does not match the plan root is a config
+        // error at construction time.
+        let bad_spec = XmlStreamSpec::new("record@default", "item");
+        let error = xml_record_reader(
+            &executor,
+            &graph,
+            &bad_spec,
+            std::io::Cursor::new(wrapper.as_bytes()),
+            StreamOptions::default(),
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(error, StreamError::Config { .. }));
+
+        // A non-XML plan is a plan-format error.
+        let kv = record_graph(PlanFormat::Jsonl, false);
+        let error = xml_record_reader(
+            &executor,
+            &kv,
+            &XmlStreamSpec::new(PLAN_ID, "record"),
+            std::io::Cursor::new(wrapper.as_bytes()),
+            StreamOptions::default(),
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(
+            error,
+            StreamError::PlanFormat {
+                expected: PlanFormat::Xml,
+                found: PlanFormat::Jsonl,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn xml_reader_and_writer_preserve_text_cdata_comment_pi_and_namespaces() {
+        let graph = rich_graph();
+        let executor = Executor::new();
+        let spec = XmlStreamSpec::new("record@default", "record");
+        let mut reader = xml_record_reader(
+            &executor,
+            &graph,
+            &spec,
+            ChunkedRead::new(RICH_WRAPPER.as_bytes().to_vec(), 5),
+            StreamOptions::default(),
+        )
+        .unwrap();
+        let document = reader.next_record().unwrap().unwrap();
+        assert!(reader.next_record().is_none());
+        assert_eq!(
+            document
+                .root_node()
+                .value("id")
+                .and_then(|value| value.as_text()),
+            Some("1")
+        );
+        assert_eq!(
+            document
+                .root_node()
+                .value("note")
+                .and_then(|value| value.as_text()),
+            Some("a&b\"c")
+        );
+        assert_eq!(
+            document
+                .root_node()
+                .value("title")
+                .and_then(|value| value.as_text()),
+            Some("a & b <c>")
+        );
+
+        let bytes = emit_records(
+            &executor,
+            &graph,
+            &spec,
+            std::slice::from_ref(&document),
+            XmlEmitOptions::default(),
+        )
+        .unwrap();
+        let emitted = String::from_utf8(bytes).unwrap();
+        assert_eq!(emitted, RICH_RECORD);
+        let text = emitted.find("<title>").unwrap();
+        let cdata = emitted.find("<![CDATA[x<y]]>").unwrap();
+        let comment = emitted.find("<!-- c -->").unwrap();
+        let pi = emitted.find("<?pi data?>").unwrap();
+        let inner = emitted.find("<inner>v</inner>").unwrap();
+        assert!(text < cdata && cdata < comment && comment < pi && pi < inner);
+
+        // The emitted record hydrates back to the same bytes.
+        let wrapper = format!("<records>{emitted}</records>");
+        let mut records = Vec::new();
+        hydrate_xml_records(
+            &executor,
+            &graph,
+            &spec,
+            wrapper.as_bytes(),
+            StreamOptions::default(),
+            |document| {
+                records.push(document);
+                Ok(Flow::Continue)
+            },
+        )
+        .unwrap();
+        assert_eq!(records.len(), 1);
+        let round_trip = emit_records(
+            &executor,
+            &graph,
+            &spec,
+            &records,
+            XmlEmitOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(String::from_utf8(round_trip).unwrap(), RICH_RECORD);
+    }
+
+    #[test]
+    fn xml_writer_emit_options_cover_declaration_indent_and_empty_form() {
+        let graph = rich_graph();
+        let executor = Executor::new();
+        let spec = XmlStreamSpec::new("record@default", "record");
+        let mut reader = xml_record_reader(
+            &executor,
+            &graph,
+            &spec,
+            std::io::Cursor::new(RICH_WRAPPER.as_bytes()),
+            StreamOptions::default(),
+        )
+        .unwrap();
+        let document = reader.next_record().unwrap().unwrap();
+        let documents = [document];
+
+        let default = String::from_utf8(
+            emit_records(
+                &executor,
+                &graph,
+                &spec,
+                &documents,
+                XmlEmitOptions::default(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(default, RICH_RECORD);
+
+        let expanded = String::from_utf8(
+            emit_records(
+                &executor,
+                &graph,
+                &spec,
+                &documents,
+                XmlEmitOptions::default().with_expand_empty(true),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(expanded, RICH_RECORD.replace("<empty/>", "<empty></empty>"));
+
+        let declared = String::from_utf8(
+            emit_records(
+                &executor,
+                &graph,
+                &spec,
+                &documents,
+                XmlEmitOptions::default()
+                    .with_declaration(true)
+                    .with_encoding("UTF-8"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            declared,
+            format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>{RICH_RECORD}")
+        );
+
+        let indented = String::from_utf8(
+            emit_records(
+                &executor,
+                &graph,
+                &spec,
+                &documents,
+                XmlEmitOptions::default()
+                    .with_declaration(true)
+                    .with_indent(2),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(
+            indented.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<record"),
+            "{indented}"
+        );
+        assert!(
+            indented.contains("\n  <title>a &amp; b &lt;c&gt;</title>"),
+            "{indented}"
+        );
+        assert!(indented.contains("\n  <payload>"), "{indented}");
+        assert!(indented.ends_with("\n</record>"), "{indented}");
+
+        let tabbed = String::from_utf8(
+            emit_records(
+                &executor,
+                &graph,
+                &spec,
+                &documents,
+                XmlEmitOptions::default()
+                    .with_indent(1)
+                    .with_indent_unit("\t"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(tabbed.contains("\n\t<title>"), "{tabbed}");
+
+        // indent_unit without an indent is rejected.
+        let error = xml_record_writer_with_options(
+            &executor,
+            &graph,
+            &spec,
+            XmlEmitFraming::Records,
+            Vec::<u8>::new(),
+            StreamOptions::default(),
+            XmlEmitOptions::default().with_indent_unit("\t"),
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(error, StreamError::Config { .. }));
+
+        // Wrapper framing is still refused when emit options are supplied.
+        let error = xml_record_writer_with_options(
+            &executor,
+            &graph,
+            &spec,
+            XmlEmitFraming::Wrapper(XmlWrapperSpec {
+                root_element: "records".into(),
+                root_namespace: None,
+            }),
+            Vec::<u8>::new(),
+            StreamOptions::default(),
+            XmlEmitOptions::default().with_declaration(true),
+        )
+        .err()
+        .unwrap();
+        assert_eq!(error.refusal_clause_id(), Some("stream.xml.wrapper-emit"));
+
+        // Writer bounds fail before writing any byte.
+        let mut out: Vec<u8> = Vec::new();
+        {
+            let mut writer = xml_record_writer(
+                &executor,
+                &graph,
+                &spec,
+                XmlEmitFraming::Records,
+                &mut out,
+                StreamOptions::default().with_max_record_bytes(5),
+            )
+            .unwrap();
+            let error = writer.write_record(&documents[0]).unwrap_err();
+            assert!(matches!(
+                error,
+                StreamError::RecordTooLarge { limit: 5, .. }
+            ));
+        }
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn xml_event_reader_and_visitor_yield_document_order_events() {
+        let xml = concat!(
+            "<records xmlns=\"urn:test\" version=\"1\">",
+            "<record id=\"1\">a &amp; b<![CDATA[x<y]]><!-- c --><?pi data?></record>",
+            "</records>"
+        );
+        let events: Vec<XmlEvent> = xml_event_reader(
+            std::io::Cursor::new(xml.as_bytes()),
+            StreamOptions::default(),
+        )
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+        assert_eq!(events.first(), Some(&XmlEvent::StartDocument));
+        assert_eq!(events.last(), Some(&XmlEvent::EndDocument));
+
+        let start_records = events
+            .iter()
+            .find_map(|event| match event {
+                XmlEvent::StartElement {
+                    name,
+                    attributes,
+                    namespaces,
+                } if name == "records" => Some((attributes, namespaces)),
+                _ => None,
+            })
+            .expect("records start element");
+        assert_eq!(
+            start_records.0,
+            &vec![("version".to_owned(), "1".to_owned())]
+        );
+        assert_eq!(
+            start_records
+                .1
+                .iter()
+                .map(|decl| (decl.prefix.clone(), decl.uri.as_str()))
+                .collect::<Vec<_>>(),
+            vec![(None, "urn:test")]
+        );
+        let record_position = events
+            .iter()
+            .position(|event| {
+                matches!(
+                    event,
+                    XmlEvent::StartElement { name, attributes, .. }
+                        if name == "record"
+                            && attributes == &vec![("id".to_owned(), "1".to_owned())]
+                )
+            })
+            .expect("record start element");
+        let end_record = events
+            .iter()
+            .position(|event| matches!(event, XmlEvent::EndElement { name } if name == "record"))
+            .expect("record end element");
+        assert!(record_position < end_record);
+        let inner = &events[record_position + 1..end_record];
+        let text: String = inner
+            .iter()
+            .filter_map(|event| match event {
+                XmlEvent::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(text, "a & b");
+        assert!(inner
+            .iter()
+            .any(|event| matches!(event, XmlEvent::CData(value) if value == "x<y")));
+        assert!(inner
+            .iter()
+            .any(|event| matches!(event, XmlEvent::Comment(value) if value.trim() == "c")));
+        assert!(inner.iter().any(|event| matches!(
+            event,
+            XmlEvent::ProcessingInstruction { target, data }
+                if target == "pi" && data == "data"
+        )));
+        let order: Vec<usize> = [
+            inner
+                .iter()
+                .position(|event| matches!(event, XmlEvent::Text(_))),
+            inner
+                .iter()
+                .position(|event| matches!(event, XmlEvent::CData(_))),
+            inner
+                .iter()
+                .position(|event| matches!(event, XmlEvent::Comment(_))),
+            inner
+                .iter()
+                .position(|event| matches!(event, XmlEvent::ProcessingInstruction { .. })),
+        ]
+        .into_iter()
+        .map(|position| position.expect("content event"))
+        .collect();
+        assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+
+        let mut reader = xml_event_reader(
+            ChunkedRead::new(xml.as_bytes().to_vec(), 5),
+            StreamOptions::default(),
+        )
+        .unwrap();
+        let mut events = Vec::new();
+        while let Some(event) = reader.next_event() {
+            events.push(event.unwrap());
+        }
+        let stats = reader.stats();
+        assert_eq!(stats.start_elements, 2);
+        assert_eq!(stats.end_elements, 2);
+        let streamed_text: String = events
+            .iter()
+            .filter_map(|event| match event {
+                XmlEvent::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(streamed_text, "a & b");
+        assert_eq!(
+            stats.text_events,
+            events
+                .iter()
+                .filter(|event| matches!(event, XmlEvent::Text(_)))
+                .count()
+        );
+        assert_eq!(stats.cdata_events, 1);
+        assert_eq!(stats.comment_events, 1);
+        assert_eq!(stats.processing_instruction_events, 1);
+        assert_eq!(stats.events, events.len());
+        assert_eq!(stats.input_bytes, xml.len());
+        assert_eq!(stats.max_depth, 2);
+        assert!(stats.chunks > 1);
+        assert!(stats.peak_event_bytes >= "urn:test".len());
+        assert!(!stats.stopped);
+        // Event counts match the JSON wire shape used by host bindings.
+        let json: serde_json::Value = serde_json::from_str(&stats.to_json()).unwrap();
+        assert_eq!(json["start_elements"], 2);
+        assert_eq!(json["max_depth"], 2);
+
+        // Push visitor hook: the sink sees events and can stop early.
+        let mut seen = Vec::new();
+        let stats = visit_xml_events(
+            std::io::Cursor::new(xml.as_bytes()),
+            StreamOptions::default(),
+            |event| {
+                seen.push(event);
+                Ok(Flow::Continue)
+            },
+        )
+        .unwrap();
+        assert_eq!(stats.events, seen.len());
+        assert_eq!(stats.start_elements, 2);
+
+        let mut stopped_events = 0usize;
+        let stats = visit_xml_events(
+            std::io::Cursor::new(xml.as_bytes()),
+            StreamOptions::default(),
+            |event| {
+                stopped_events += 1;
+                if matches!(event, XmlEvent::StartElement { name, .. } if name == "record") {
+                    Ok(Flow::Stop)
+                } else {
+                    Ok(Flow::Continue)
+                }
+            },
+        )
+        .unwrap();
+        assert!(stats.stopped);
+        assert_eq!(stats.events, stopped_events);
+        assert_eq!(stats.start_elements, 2);
+    }
+
+    #[test]
+    fn xml_event_stream_bounds_cancellation_and_errors() {
+        let xml = RICH_WRAPPER;
+
+        // max_records bounds delivered events on the event lane.
+        let mut reader = xml_event_reader(
+            std::io::Cursor::new(xml.as_bytes()),
+            StreamOptions::default().with_max_records(2),
+        )
+        .unwrap();
+        assert!(reader.next_event().unwrap().is_ok());
+        assert!(reader.next_event().unwrap().is_ok());
+        let error = reader.next_event().unwrap().unwrap_err();
+        assert_eq!(error, StreamError::RecordLimit { limit: 2 });
+        assert!(reader.next_event().is_none());
+
+        // max_record_bytes bounds one event payload.
+        let error = visit_xml_events(
+            std::io::Cursor::new(xml.as_bytes()),
+            StreamOptions::default().with_max_record_bytes(5),
+            |_| Ok(Flow::Continue),
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(
+            error,
+            StreamError::RecordTooLarge { limit: 5, .. }
+        ));
+
+        // Pre-cancelled token stops before reading.
+        let token = CancelToken::new();
+        token.cancel();
+        let error = visit_xml_events(
+            std::io::Cursor::new(xml.as_bytes()),
+            StreamOptions::default().with_cancel(token),
+            |_| Ok(Flow::Continue),
+        )
+        .err()
+        .unwrap();
+        assert_eq!(error, StreamError::Cancelled);
+
+        // Zero duration expires immediately.
+        let error = visit_xml_events(
+            std::io::Cursor::new(xml.as_bytes()),
+            StreamOptions::default().with_max_duration(Duration::ZERO),
+            |_| Ok(Flow::Continue),
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(error, StreamError::TimeLimit { limit_ms: 0 }));
+
+        // Sink errors propagate unchanged.
+        let error = visit_xml_events(
+            std::io::Cursor::new(xml.as_bytes()),
+            StreamOptions::default(),
+            |_| Err(StreamError::Cancelled),
+        )
+        .err()
+        .unwrap();
+        assert_eq!(error, StreamError::Cancelled);
+
+        // Malformed and rootless documents are structured input errors.
+        for input in [
+            b"<records><record id=\"1\">".as_slice(),
+            b"".as_slice(),
+            b"<!-- comment only -->".as_slice(),
+        ] {
+            let mut reader =
+                xml_event_reader(std::io::Cursor::new(input), StreamOptions::default()).unwrap();
+            let error = loop {
+                match reader.next_event() {
+                    Some(Ok(_)) => continue,
+                    Some(Err(error)) => break error,
+                    None => panic!("expected an input error"),
+                }
+            };
+            assert!(matches!(error, StreamError::InvalidInput { .. }), "{error}");
+        }
+
+        // Source IO errors surface as Io after queued events drain.
+        let mut reader = xml_event_reader(
+            FailingRead {
+                data: xml.as_bytes().to_vec(),
+                delivered: false,
+            },
+            StreamOptions::default(),
+        )
+        .unwrap();
+        let error = loop {
+            match reader.next_event() {
+                Some(Ok(_)) => continue,
+                Some(Err(error)) => break error,
+                None => panic!("expected an IO error"),
+            }
+        };
+        assert!(matches!(error, StreamError::Io { .. }), "{error}");
+    }
+
+    #[test]
+    fn xml_record_and_writer_metrics_expose_profile_hooks() {
+        let graph = rich_graph();
+        let executor = Executor::new();
+        let spec = XmlStreamSpec::new("record@default", "record");
+        let mut reader = xml_record_reader(
+            &executor,
+            &graph,
+            &spec,
+            std::io::Cursor::new(RICH_WRAPPER.as_bytes()),
+            StreamOptions::default(),
+        )
+        .unwrap();
+        let document = reader.next_record().unwrap().unwrap();
+        assert!(reader.next_record().is_none());
+        let metrics = reader.metrics();
+        assert!(metrics.events > 0);
+        assert!(metrics.elements >= 2);
+        assert_eq!(metrics.records_hydrated, 1);
+        assert_eq!(metrics.records_delivered, 1);
+        assert_eq!(metrics.input_bytes, RICH_WRAPPER.len());
+        assert!(metrics.peak_record_bytes > 0);
+        assert!(metrics.hydrate_nanos <= metrics.elapsed_nanos);
+        let json: serde_json::Value = serde_json::from_str(&metrics.to_json()).unwrap();
+        assert_eq!(json["records_hydrated"], 1);
+        assert!(json["hydrate_nanos"].as_u64().is_some());
+
+        let mut out = Vec::new();
+        let mut writer = xml_record_writer(
+            &executor,
+            &graph,
+            &spec,
+            XmlEmitFraming::Records,
+            &mut out,
+            StreamOptions::default(),
+        )
+        .unwrap();
+        writer.write_record(&document).unwrap();
+        let metrics = writer.metrics();
+        assert_eq!(metrics.records, 1);
+        assert_eq!(metrics.output_bytes, RICH_RECORD.len());
+        assert!(metrics.emit_nanos <= metrics.elapsed_nanos);
+        assert!(metrics.serialize_nanos <= metrics.elapsed_nanos);
+        let json: serde_json::Value = serde_json::from_str(&metrics.to_json()).unwrap();
+        assert_eq!(json["records"], 1);
+        writer.finish().unwrap();
+    }
+
+    #[test]
+    fn xml_reader_reassembles_split_utf8_and_contains_callback_panics() {
+        let graph = xml_graph(None);
+        let executor = Executor::new();
+        let spec = spec();
+        let title = "café — 日本語 😀";
+        let wrapper =
+            format!("<records><record id=\"1\"><title>{title}</title></record></records>");
+        // One byte per read splits every multi-byte UTF-8 sequence across chunks.
+        let mut reader = xml_record_reader(
+            &executor,
+            &graph,
+            &spec,
+            ChunkedRead::new(wrapper.as_bytes().to_vec(), 1),
+            StreamOptions::default(),
+        )
+        .unwrap();
+        let document = reader.next_record().unwrap().unwrap();
+        assert!(reader.next_record().is_none());
+        assert_eq!(
+            document
+                .root_node()
+                .value("title")
+                .and_then(|value| value.as_text()),
+            Some(title)
+        );
+        let emitted = emit_records(
+            &executor,
+            &graph,
+            &spec,
+            std::slice::from_ref(&document),
+            XmlEmitOptions::default(),
+        )
+        .unwrap();
+        assert!(String::from_utf8(emitted).unwrap().contains(title));
+
+        // The event lane reassembles the same split UTF-8 text.
+        let mut events = Vec::new();
+        let mut reader = xml_event_reader(
+            ChunkedRead::new(wrapper.as_bytes().to_vec(), 1),
+            StreamOptions::default(),
+        )
+        .unwrap();
+        while let Some(event) = reader.next_event() {
+            events.push(event.unwrap());
+        }
+        let streamed: String = events
+            .iter()
+            .filter_map(|event| match event {
+                XmlEvent::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(streamed, title);
+        assert_eq!(reader.stats().input_bytes, wrapper.len());
+
+        // A panic in a push sink is caught by the parser wrapper and resumed
+        // in the caller rather than crossing the engine boundary.
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            hydrate_xml_records(
+                &executor,
+                &graph,
+                &spec,
+                wrapper.as_bytes(),
+                StreamOptions::default(),
+                |_| -> Result<Flow, StreamError> { panic!("record sink panic") },
+            )
+        }));
+        assert!(panicked.is_err());
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            visit_xml_events(
+                std::io::Cursor::new(wrapper.as_bytes()),
+                StreamOptions::default(),
+                |_| -> Result<Flow, StreamError> { panic!("event sink panic") },
+            )
+        }));
+        assert!(panicked.is_err());
     }
 }
 

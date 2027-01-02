@@ -13,9 +13,16 @@ delta-put streaming are not measured here (see "Remaining gaps").
 The bounded-memory streaming path (issue #197) has its own report command,
 `cargo run --release --bin stream-report` (source in
 `src/bin/stream-report.rs`), which checks batch parity and a configured peak
-live-allocation ceiling for JSONL, YAMLS and XML record streams. It reuses the
-counting allocator in `src/bin/perf-ledger/alloc.rs`. See
-`docs/streaming.adoc` for the supported shapes, bounds and report options.
+live-allocation ceiling for JSONL, YAMLS and XML record streams. The XML row
+reads the generated fixture incrementally through the chunk-feed SAX reader,
+so the whole document never exists in memory on the streaming path. It reuses
+the counting allocator in `src/bin/perf-ledger/alloc.rs` and, with
+`--streaming-only`, the process peak RSS probe in
+`src/bin/perf-ledger/rss.rs` against `--rss-cap-bytes`; `--xml-file FILE`
+profiles a real XML document through the plan-free event stream and reports
+event/element counts, maximum depth, peak event payload, wall time, peak live
+bytes and peak RSS. See `docs/streaming.adoc` for the supported shapes, bounds
+and report options.
 
 ## Layout
 
@@ -303,7 +310,9 @@ option bytes and digests are asserted by `tests/json_generator_options.rs` and
   compile/gate-only).
 - Expressir here is a synthetic expressir-shaped fixture, not a vendored
   real EXPRESS corpus; the five dependent corpora are not committed.
-- Peak memory is the counting allocator's net live-byte delta, not OS RSS.
+- Peak memory in the ledger is the counting allocator's net live-byte delta,
+  not OS RSS; `stream-report --streaming-only` measures the process peak RSS
+  against `--rss-cap-bytes` separately for the streaming benchmark.
 - Wall time on a different machine is protected by the documented
   cross-machine multiplier; refreshing a CI-native baseline remains an
   owner decision.

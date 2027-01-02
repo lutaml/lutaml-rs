@@ -888,9 +888,11 @@ pub fn portable_grammar_constrained_generate(
 // it uses the host `Value` parser and the plan executor) and YAMLS streaming
 // when the `yaml` feature is compiled in. Formats with no record boundary
 // (single-document JSON/YAML/TOML/Hash) refuse with `stream.full-tree-required`;
-// a lane that is not compiled in refuses with `stream.lane-unavailable`; XML
-// record streaming needs an `XmlStreamSpec` record element and is refused on
-// this string-in/string-out surface. Every refusal is a structured
+// a lane that is not compiled in refuses with `stream.lane-unavailable`. On
+// native builds the XML record lane derives its `XmlStreamSpec` from the
+// model plan's root element and declared namespace; WebAssembly builds do not
+// link the XML engine and refuse XML with `stream.lane-unavailable`. Every
+// refusal is a structured
 // `ContractError` whose `detail` carries `refused clause <id>: ...` and whose
 // `rule` carries the clause id.
 
@@ -1055,6 +1057,47 @@ pub fn portable_stream_hydrate(
                     ))
                 })
             }
+            #[cfg(all(
+                not(target_arch = "wasm32"),
+                any(feature = "generator", feature = "runtime")
+            ))]
+            PlanFormat::Xml => {
+                let graph = runtime
+                    .stream_graph(PlanFormat::Xml)
+                    .map_err(|e| js_error(*e))?;
+                let spec = crate::stream::xml::XmlStreamSpec::from_plan(&graph, model_id)
+                    .map_err(|e| stream_js_error(&e))?;
+                let executor = runtime.executor();
+                let mut reader = crate::stream::xml::xml_record_reader(
+                    &executor,
+                    &graph,
+                    &spec,
+                    input.as_bytes(),
+                    options,
+                )
+                .map_err(|e| stream_js_error(&e))?;
+                let mut documents = Vec::new();
+                while let Some(record) = reader.next_record() {
+                    let document = record.map_err(|e| stream_js_error(&e))?;
+                    documents.push(RuntimeDocument::to_value(&document));
+                }
+                let stats = reader.stats();
+                drop(reader);
+                let warnings: Vec<String> = Vec::new();
+                let wire = serde_json::json!({
+                    "format": "xml",
+                    "documents": documents,
+                    "warnings": warnings,
+                    "stats": stats,
+                });
+                serde_json::to_string(&wire).map_err(|e| {
+                    js_error(*error(
+                        ErrorReason::InvalidDocument,
+                        "/output",
+                        e.to_string(),
+                    ))
+                })
+            }
             other => Err(stream_js_error(&stream_refusal_for(other, "hydrate"))),
         }
     })
@@ -1167,6 +1210,49 @@ pub fn portable_stream_emit(
                     ))
                 })?;
                 let wire = serde_json::json!({"format": "yamls", "output": output, "stats": stats});
+                serde_json::to_string(&wire).map_err(|e| {
+                    js_error(*error(
+                        ErrorReason::InvalidDocument,
+                        "/output",
+                        e.to_string(),
+                    ))
+                })
+            }
+            #[cfg(all(
+                not(target_arch = "wasm32"),
+                any(feature = "generator", feature = "runtime")
+            ))]
+            PlanFormat::Xml => {
+                let graph = runtime
+                    .stream_graph(PlanFormat::Xml)
+                    .map_err(|e| js_error(*e))?;
+                let spec = crate::stream::xml::XmlStreamSpec::from_plan(&graph, model_id)
+                    .map_err(|e| stream_js_error(&e))?;
+                let executor = runtime.executor();
+                let mut out: Vec<u8> = Vec::new();
+                let mut writer = crate::stream::xml::xml_record_writer(
+                    &executor,
+                    &graph,
+                    &spec,
+                    crate::stream::xml::XmlEmitFraming::Records,
+                    &mut out,
+                    options,
+                )
+                .map_err(|e| stream_js_error(&e))?;
+                for document in &documents {
+                    writer
+                        .write_record(document)
+                        .map_err(|e| stream_js_error(&e))?;
+                }
+                let stats = writer.finish().map_err(|e| stream_js_error(&e))?;
+                let output = String::from_utf8(out).map_err(|e| {
+                    js_error(*error(
+                        ErrorReason::InvalidDocument,
+                        "/output",
+                        e.to_string(),
+                    ))
+                })?;
+                let wire = serde_json::json!({"format": "xml", "output": output, "stats": stats});
                 serde_json::to_string(&wire).map_err(|e| {
                     js_error(*error(
                         ErrorReason::InvalidDocument,
@@ -1294,6 +1380,71 @@ pub fn portable_stream_roundtrip(
                 })?;
                 let wire = serde_json::json!({
                     "format": "yamls",
+                    "output": output,
+                    "records": reader_stats.records,
+                    "skipped": reader_stats.skipped,
+                    "input_bytes": reader_stats.input_bytes,
+                    "output_bytes": writer_stats.output_bytes,
+                    "peak_record_bytes": reader_stats.peak_record_bytes.max(writer_stats.peak_record_bytes),
+                    "elapsed_ms": writer_stats.elapsed_ms,
+                    "warnings": warnings,
+                });
+                serde_json::to_string(&wire).map_err(|e| {
+                    js_error(*error(
+                        ErrorReason::InvalidDocument,
+                        "/output",
+                        e.to_string(),
+                    ))
+                })
+            }
+            #[cfg(all(
+                not(target_arch = "wasm32"),
+                any(feature = "generator", feature = "runtime")
+            ))]
+            PlanFormat::Xml => {
+                let graph = runtime
+                    .stream_graph(PlanFormat::Xml)
+                    .map_err(|e| js_error(*e))?;
+                let spec = crate::stream::xml::XmlStreamSpec::from_plan(&graph, model_id)
+                    .map_err(|e| stream_js_error(&e))?;
+                let executor = runtime.executor();
+                let mut reader = crate::stream::xml::xml_record_reader(
+                    &executor,
+                    &graph,
+                    &spec,
+                    input.as_bytes(),
+                    options.clone(),
+                )
+                .map_err(|e| stream_js_error(&e))?;
+                let mut out: Vec<u8> = Vec::new();
+                let mut writer = crate::stream::xml::xml_record_writer(
+                    &executor,
+                    &graph,
+                    &spec,
+                    crate::stream::xml::XmlEmitFraming::Records,
+                    &mut out,
+                    options,
+                )
+                .map_err(|e| stream_js_error(&e))?;
+                while let Some(record) = reader.next_record() {
+                    let document = record.map_err(|e| stream_js_error(&e))?;
+                    writer
+                        .write_record(&document)
+                        .map_err(|e| stream_js_error(&e))?;
+                }
+                let reader_stats = reader.stats();
+                drop(reader);
+                let writer_stats = writer.finish().map_err(|e| stream_js_error(&e))?;
+                let output = String::from_utf8(out).map_err(|e| {
+                    js_error(*error(
+                        ErrorReason::InvalidDocument,
+                        "/output",
+                        e.to_string(),
+                    ))
+                })?;
+                let warnings: Vec<String> = Vec::new();
+                let wire = serde_json::json!({
+                    "format": "xml",
                     "output": output,
                     "records": reader_stats.records,
                     "skipped": reader_stats.skipped,

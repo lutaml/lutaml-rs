@@ -18,12 +18,17 @@
 //!   document in place; only the current document's tree is materialized and
 //!   dropped. Retained heap memory is bounded by the largest document, not by
 //!   the number of documents.
-//! - **XML** streams repeated record elements through the leptris SAX parser.
-//!   The SAX parser is slice-based (whole input bytes are caller-owned); the
-//!   neutral XML tree is built one record element at a time and dropped after
-//!   hydration. Wrapper-framed XML emission is refused with
-//!   `stream.xml.wrapper-emit` because the leptris serializer emits one
-//!   complete document tree at a time.
+//! - **XML** streams repeated record elements through the safe leptris-rs
+//!   chunk-feed SAX parser (`leptris::sax::SaxParser`, linked on native builds
+//!   with `leptris` 1.10.41+; no separate `leptris` feature is required for
+//!   streaming). The incremental reader pulls from any [`std::io::Read`] in
+//!   bounded chunks, and each record subtree is built into the neutral XML
+//!   tree one record at a time and dropped after hydration. Retained memory is
+//!   bounded by the chunk plus the current record, never by the document
+//!   length. Records emit as standalone XML documents through the safe
+//!   `leptris::XmlWriter` streaming sink; wrapper-framed XML emission is
+//!   refused with `stream.xml.wrapper-emit` (wrapper composition is not wired
+//!   into the record writer).
 //! - **Single-document JSON, YAML, TOML and Hash** plans have no record
 //!   boundary and refuse with `stream.full-tree-required`.
 //!
@@ -38,10 +43,24 @@
 //! errors and stop requests back to the producer.
 
 pub mod jsonl;
-#[cfg(feature = "leptris")]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(feature = "generator", feature = "runtime")
+))]
 pub mod xml;
 #[cfg(feature = "yaml")]
 pub mod yamls;
+
+/// Whether the XML stream lane is compiled into this build.
+///
+/// The lane drives the libleptris chunk-feed SAX parser and engine serializer,
+/// which native builds link through the `moxml` dependency (`generator` and
+/// `runtime` features). WebAssembly builds do not link the engine and report
+/// `stream.lane-unavailable` for XML streams.
+pub const XML_STREAM_LANE_AVAILABLE: bool = cfg!(all(
+    not(target_arch = "wasm32"),
+    any(feature = "generator", feature = "runtime")
+));
 
 use crate::capability::{self, RefusalClause};
 use crate::contracts::{ContractError, ErrorReason};
@@ -91,8 +110,9 @@ pub struct StreamOptions {
     /// Maximum records delivered or written in one run. Encountering one more
     /// record fails with [`StreamError::RecordLimit`].
     pub max_records: Option<usize>,
-    /// Maximum cumulative input bytes: bytes read from the JSONL reader, or
-    /// the supplied input slice length for YAMLS and XML.
+    /// Maximum cumulative input bytes: bytes read from a JSONL or XML record
+    /// reader (enforced as chunks arrive), or the supplied input slice length
+    /// for YAMLS and the slice-based XML push path.
     pub max_total_bytes: Option<usize>,
     /// Wall-clock bound checked between records.
     pub max_duration: Option<Duration>,
@@ -525,9 +545,9 @@ pub fn capability(format: PlanFormat) -> StreamCapability {
         PlanFormat::Xml => StreamCapability {
             format,
             lane: Some("leptris"),
-            available: cfg!(feature = "leptris"),
+            available: XML_STREAM_LANE_AVAILABLE,
             shape: "xml-record-element-stream",
-            refused_clause: (!cfg!(feature = "leptris"))
+            refused_clause: (!XML_STREAM_LANE_AVAILABLE)
                 .then_some(capability::STREAM_LANE_UNAVAILABLE.id),
         },
         PlanFormat::Json | PlanFormat::Yaml | PlanFormat::Toml | PlanFormat::Hash => {
@@ -574,7 +594,7 @@ pub fn require_stream_format(format: PlanFormat) -> Result<StreamFormat, StreamE
             }
         }
         PlanFormat::Xml => {
-            if cfg!(feature = "leptris") {
+            if XML_STREAM_LANE_AVAILABLE {
                 Ok(StreamFormat::Xml)
             } else {
                 Err(lane_unavailable(format, "leptris"))
@@ -633,6 +653,11 @@ pub(crate) struct RunState {
     options: StreamOptions,
     started: Instant,
     stats: StreamStats,
+    /// Records accepted for delivery so far. Pull readers count a record when
+    /// it is hydrated into their bounded queue, so `max_records` bounds the
+    /// producer even when several records complete within one input chunk;
+    /// `stats.records` still counts records handed to the consumer.
+    accepted_records: usize,
 }
 
 impl RunState {
@@ -641,6 +666,7 @@ impl RunState {
             options,
             started: Instant::now(),
             stats: StreamStats::default(),
+            accepted_records: 0,
         }
     }
 
@@ -654,11 +680,31 @@ impl RunState {
         stats
     }
 
+    /// Elapsed wall time in nanoseconds since the run was constructed.
+    #[allow(dead_code)]
+    pub(crate) fn elapsed_nanos(&self) -> u64 {
+        self.started.elapsed().as_nanos().min(u64::MAX as u128) as u64
+    }
+
     pub(crate) fn note_skipped(&mut self) {
         self.stats.skipped += 1;
     }
 
     pub(crate) fn record_delivered(&mut self) {
+        self.accepted_records += 1;
+        self.stats.records += 1;
+    }
+
+    /// Count a record hydrated into a pull reader's queue (`stats.records` is
+    /// incremented when the consumer pulls it).
+    #[allow(dead_code)]
+    pub(crate) fn record_accepted(&mut self) {
+        self.accepted_records += 1;
+    }
+
+    /// Count a queued record handed to the pull consumer.
+    #[allow(dead_code)]
+    pub(crate) fn record_popped(&mut self) {
         self.stats.records += 1;
     }
 
@@ -686,7 +732,7 @@ impl RunState {
     pub(crate) fn check_record_start(&self) -> Result<(), StreamError> {
         self.check_control()?;
         if let Some(limit) = self.options.max_records {
-            if self.stats.records >= limit {
+            if self.accepted_records >= limit {
                 return Err(StreamError::RecordLimit { limit });
             }
         }
@@ -721,8 +767,9 @@ impl RunState {
         Ok(())
     }
 
-    /// Record a whole-buffer input (YAMLS, XML) and enforce `max_total_bytes`.
-    #[cfg(any(feature = "yaml", feature = "leptris"))]
+    /// Record a whole-buffer input (YAMLS, whole-slice XML push streams) and
+    /// enforce `max_total_bytes`.
+    #[allow(dead_code)]
     pub(crate) fn set_input_bytes(&mut self, bytes: usize) -> Result<(), StreamError> {
         if let Some(limit) = self.options.max_total_bytes {
             if bytes > limit {

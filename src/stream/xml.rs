@@ -1,4 +1,4 @@
-//! Record-at-a-time XML streaming over the leptris SAX parser.
+//! Bounded-memory XML record streaming over the leptris-rs chunk-feed SAX parser.
 //!
 //! # Supported shape
 //!
@@ -13,44 +13,67 @@
 //!
 //! Each `<record>` element is built into its own neutral XML tree
 //! (`XmlDocument::new(record_element)`), hydrated through the record plan,
-//! delivered to the sink and dropped before the next record is built. The
+//! delivered to the consumer and dropped before the next record is built. The
 //! record subtree's complement (unmodeled XML content inside the record) is
 //! preserved by the record plan exactly as in the batch lane. Inherited
 //! namespace prefixes resolve through the SAX scope stack and travel on the
 //! resolved record element, so a record hydrates identically to the same
-//! element inside a standalone document.
+//! element inside a standalone document. Text, CDATA, comments and processing
+//! instructions inside a record are preserved in the neutral tree and exercise
+//! the record plan's normal XML rows.
 //!
-//! # Engine limit, stated honestly
+//! # Incremental reader
 //!
-//! `leptris::sax::parse` takes a contiguous `&[u8]` (the C engine also has a
-//! chunk-feed SAX parser, which the Rust binding does not wrap yet), so the
-//! caller supplies the whole document bytes. The neutral XML tree and hydrated
-//! models are record-bounded; the input slice is the one whole-document
-//! allocation. The SAX parse cannot be aborted from a callback, so a bound or
-//! cancellation stops building and delivering records (bounding memory) and
-//! returns the error after the parse call unwinds; the parse itself runs to
-//! completion.
+//! [`xml_record_reader`] reads the document from any [`std::io::Read`] in
+//! bounded chunks and feeds the engine's streaming SAX state machine. Tokens
+//! that straddle a chunk boundary are carried inside the engine; retained
+//! heap memory is bounded by the chunk size, the parser's token carry and the
+//! current record subtree — never by the document length. The reader is
+//! pull-based ([`RecordStream`]), so the consumer controls the pace and drops
+//! each record before pulling the next. [`hydrate_xml_records`] is the
+//! push-sink convenience over a caller-owned slice: it checks the total input
+//! length up front and feeds the slice in chunks, stopping between chunks when
+//! the sink asks to stop.
+//!
+//! # Engine envelope
+//!
+//! Reading uses the safe `leptris::sax::SaxParser` chunk-feed API (token carry
+//! across chunks, UTF-8 reassembly and panic-safe callbacks); writing uses the
+//! safe `leptris::XmlWriter` streaming sink through `crate::xml::engine`, which
+//! performs escaping, namespace declarations, declaration and indentation
+//! rules for standalone record documents. Wrapper-framed emission is not wired
+//! into the record writer yet, so records emit as standalone XML documents and
+//! wrapper framing refuses with `stream.xml.wrapper-emit`.
 //!
 //! # Refused shapes (named clauses)
 //!
 //! - `stream.xml.unsupported-root-content`: root attributes, mixed root text
 //!   and non-record root sibling elements (including container paths such as
 //!   `<items><record/></items>`) have no per-record representation.
-//! - `stream.xml.wrapper-emit`: wrapper-framed emission requires assembling
-//!   one whole document tree, which the leptris serializer does not do
-//!   incrementally. Records emit as standalone XML documents.
+//! - `stream.xml.wrapper-emit`: wrapper-framed emission is not implemented by
+//!   the streaming record writer; records emit as standalone XML documents or
+//!   through the batch lane.
 
-use super::{check_plan, Flow, RunState, StreamError, StreamOptions, StreamStats};
+use super::{check_plan, Flow, RecordStream, RunState, StreamError, StreamOptions, StreamStats};
 use crate::capability;
 use crate::executor::xml::{
     XmlAttribute, XmlDocument, XmlElement, XmlName, XmlNamespaceDecl, XmlNode,
 };
-use crate::executor::{Executor, HydratedDocument};
+use crate::executor::{ExecutionError, Executor, HydratedDocument};
 use crate::plan::{PlanFormat, PlanGraph};
+use crate::xml::engine::{self, EngineSerializeOptions};
+use leptris::sax::{Handler, SaxParser};
+use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
-use std::collections::BTreeMap;
-use std::io::Write;
+use std::collections::{BTreeMap, VecDeque};
+use std::io::{Read, Write};
 use std::rc::Rc;
+use std::time::Instant;
+
+/// Bytes read and fed to the SAX state machine per step. Retained input
+/// memory is one chunk plus the parser's token carry, independent of document
+/// length.
+const XML_CHUNK_BYTES: usize = 16 * 1024;
 
 /// Declares which element is the stream record and which plan executes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,18 +100,46 @@ impl XmlStreamSpec {
         self.record_namespace = Some(uri.into());
         self
     }
+
+    /// Derive the record shape from an XML plan: the plan's root element name
+    /// (explicit `root`, else the model name) and its declared root namespace.
+    pub fn from_plan(graph: &PlanGraph, plan_id: impl Into<String>) -> Result<Self, StreamError> {
+        let plan_id = plan_id.into();
+        let plan = graph.plan(&plan_id).ok_or_else(|| {
+            StreamError::Execution(ExecutionError::UnknownPlan {
+                plan_id: plan_id.clone(),
+            })
+        })?;
+        if plan.format != PlanFormat::Xml {
+            return Err(StreamError::Config {
+                detail: format!(
+                    "plan {plan_id} has format {}, not xml; xml streaming needs an xml record plan",
+                    plan.format
+                ),
+            });
+        }
+        Ok(Self {
+            record_element: plan.root_element_name(),
+            record_namespace: plan
+                .namespace
+                .as_ref()
+                .map(|namespace| namespace.uri.clone()),
+            record_plan: plan_id,
+        })
+    }
 }
 
 /// How an XML record writer frames its records.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum XmlEmitFraming {
     /// Each record is written as a complete standalone XML document (no XML
-    /// declaration), separated by a single `\n`.
+    /// declaration unless [`XmlEmitOptions::declaration`] asks for one),
+    /// separated by a single `\n`.
     Records,
     /// A wrapper root element surrounding all records (one XML document).
-    /// Refused with `stream.xml.wrapper-emit`: the engine serializer emits one
-    /// complete tree at a time and wrapper assembly would be whole-document
-    /// concatenation.
+    /// Refused with `stream.xml.wrapper-emit`: wrapper composition is not
+    /// implemented by the streaming record writer; records emit as standalone
+    /// XML documents or through the batch lane.
     Wrapper(XmlWrapperSpec),
 }
 
@@ -99,20 +150,111 @@ pub struct XmlWrapperSpec {
     pub root_namespace: Option<String>,
 }
 
+/// Per-run measurement hooks for a pull XML record stream.
+///
+/// Snapshot of the counters and timings accumulated so far: event and element
+/// counts observed by the SAX handler, records hydrated through the record
+/// plan versus records delivered to the consumer, input bytes, peak record
+/// size, cumulative hydration time and wall time. Host bindings and profilers
+/// can sample this between pulls or after the stream ends without changing
+/// the streaming contract.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XmlStreamMetrics {
+    pub events: usize,
+    pub elements: usize,
+    pub records_hydrated: usize,
+    pub records_delivered: usize,
+    pub input_bytes: usize,
+    pub peak_record_bytes: usize,
+    pub hydrate_nanos: u64,
+    pub elapsed_nanos: u64,
+}
+
+impl XmlStreamMetrics {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).expect("xml stream metrics serialize")
+    }
+}
+
+/// Per-run measurement hooks for an XML record writer.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XmlWriteMetrics {
+    pub records: usize,
+    pub output_bytes: usize,
+    pub emit_nanos: u64,
+    pub serialize_nanos: u64,
+    pub elapsed_nanos: u64,
+}
+
+impl XmlWriteMetrics {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).expect("xml write metrics serialize")
+    }
+}
+
+/// Document options for standalone record emission.
+///
+/// The defaults reproduce the batch plan lane's compact record bytes: no XML
+/// declaration, short empty elements and no indentation. The engine serializer
+/// owns escaping, namespace declarations and indentation; nothing is rendered
+/// as XML strings in this crate.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct XmlEmitOptions {
+    /// Include the `<?xml ...?>` declaration on each emitted record document.
+    pub declaration: bool,
+    /// Declaration encoding; `None` keeps the engine default (`UTF-8`).
+    pub encoding: Option<String>,
+    /// `None` or `Some(0)` = compact; `Some(n)` = pretty-print with `n`
+    /// spaces per level.
+    pub indent: Option<usize>,
+    /// Per-level indent unit replacing `indent` spaces (requires indent > 0).
+    pub indent_unit: Option<String>,
+    /// Emit `<a></a>` instead of `<a/>` for empty elements.
+    pub expand_empty: bool,
+}
+
+impl XmlEmitOptions {
+    pub fn with_declaration(mut self, declaration: bool) -> Self {
+        self.declaration = declaration;
+        self
+    }
+
+    pub fn with_encoding(mut self, encoding: impl Into<String>) -> Self {
+        self.encoding = Some(encoding.into());
+        self
+    }
+
+    pub fn with_indent(mut self, spaces: usize) -> Self {
+        self.indent = Some(spaces);
+        self
+    }
+
+    pub fn with_indent_unit(mut self, unit: impl Into<String>) -> Self {
+        self.indent_unit = Some(unit.into());
+        self
+    }
+
+    pub fn with_expand_empty(mut self, expand_empty: bool) -> Self {
+        self.expand_empty = expand_empty;
+        self
+    }
+}
+
 fn validate_spec(
     executor: &Executor,
     graph: &PlanGraph,
     spec: &XmlStreamSpec,
+    direction: crate::host::HostDirection,
 ) -> Result<(), StreamError> {
     check_plan(
         executor,
         graph,
         &spec.record_plan,
         PlanFormat::Xml,
-        crate::host::HostDirection::Read,
+        direction,
     )?;
     let plan = graph.plan(&spec.record_plan).ok_or_else(|| {
-        StreamError::Execution(crate::executor::ExecutionError::UnknownPlan {
+        StreamError::Execution(ExecutionError::UnknownPlan {
             plan_id: spec.record_plan.clone(),
         })
     })?;
@@ -202,12 +344,114 @@ fn element_size(element: &XmlElement) -> usize {
     size
 }
 
-struct RecordState<'a, F> {
+fn push_text(current: &mut XmlElement, text: &str, cdata: bool) {
+    if cdata {
+        if let Some(XmlNode::CData(existing)) = current.content.last_mut() {
+            existing.push_str(text);
+        } else {
+            current.content.push(XmlNode::CData(text.to_owned()));
+        }
+    } else if let Some(XmlNode::Text(existing)) = current.content.last_mut() {
+        existing.push_str(text);
+    } else {
+        current.content.push(XmlNode::Text(text.to_owned()));
+    }
+}
+
+// ---- Record delivery ------------------------------------------------------
+
+/// Where completed records go: a push sink (immediate) or the pull reader's
+/// bounded queue.
+trait RecordDelivery {
+    fn deliver(&mut self, document: HydratedDocument) -> Result<Flow, StreamError>;
+
+    /// Pop one queued record (pull mode only).
+    fn pop_queued(&mut self) -> Option<HydratedDocument> {
+        None
+    }
+
+    /// Whether any queued record is waiting (pull mode only).
+    fn has_queued(&self) -> bool {
+        false
+    }
+
+    /// Push sinks count a record when it is handed over; pull readers count
+    /// when the consumer pulls it.
+    fn counts_on_hydrate(&self) -> bool {
+        true
+    }
+}
+
+struct SinkDelivery<F>(F);
+
+impl<F> RecordDelivery for SinkDelivery<F>
+where
+    F: FnMut(HydratedDocument) -> Result<Flow, StreamError>,
+{
+    fn deliver(&mut self, document: HydratedDocument) -> Result<Flow, StreamError> {
+        (self.0)(document)
+    }
+}
+
+struct QueueDelivery {
+    queue: VecDeque<HydratedDocument>,
+}
+
+impl QueueDelivery {
+    fn new() -> Self {
+        Self {
+            queue: VecDeque::new(),
+        }
+    }
+}
+
+impl RecordDelivery for QueueDelivery {
+    fn deliver(&mut self, document: HydratedDocument) -> Result<Flow, StreamError> {
+        self.queue.push_back(document);
+        Ok(Flow::Continue)
+    }
+
+    fn pop_queued(&mut self) -> Option<HydratedDocument> {
+        self.queue.pop_front()
+    }
+
+    fn has_queued(&self) -> bool {
+        !self.queue.is_empty()
+    }
+
+    fn counts_on_hydrate(&self) -> bool {
+        false
+    }
+}
+
+// ---- SAX event handler contract ------------------------------------------
+
+/// Common event surface implemented by the record state machine and the
+/// generic event stream state. The safe `leptris::sax::SaxParser` callbacks
+/// dispatch into these methods; panics are contained by the parser wrapper
+/// and surfaced by [`SaxDriver::feed`].
+trait SaxEventHandler {
+    fn start_document(&mut self) {}
+    fn end_document(&mut self) {}
+    fn start_element(&mut self, name: &str, attrs: &[(String, String)]);
+    fn end_element(&mut self, name: &str);
+    fn characters(&mut self, text: &str);
+    fn cdata(&mut self, text: &str);
+    fn comment(&mut self, text: &str);
+    fn processing_instruction(&mut self, target: &str, data: &str);
+    fn start_prefix_mapping(&mut self, prefix: &str, uri: &str);
+    fn take_error(&mut self) -> Option<StreamError>;
+    fn has_root(&self) -> bool;
+}
+
+// ---- SAX record state machine --------------------------------------------
+
+struct RecordState<'a, D: RecordDelivery> {
     executor: &'a Executor,
     graph: &'a PlanGraph,
     spec: &'a XmlStreamSpec,
     run: RunState,
-    sink: F,
+    delivery: D,
     scopes: Vec<BTreeMap<String, String>>,
     pending: Vec<XmlNamespaceDecl>,
     depth: usize,
@@ -217,26 +461,26 @@ struct RecordState<'a, F> {
     stop: bool,
     stopped_by_sink: bool,
     error: Option<StreamError>,
-    sax_error: Option<String>,
+    events: usize,
+    elements: usize,
+    hydrated_records: usize,
+    hydrate_nanos: u64,
 }
 
-impl<'a, F> RecordState<'a, F>
-where
-    F: FnMut(HydratedDocument) -> Result<Flow, StreamError>,
-{
+impl<'a, D: RecordDelivery> RecordState<'a, D> {
     fn new(
         executor: &'a Executor,
         graph: &'a PlanGraph,
         spec: &'a XmlStreamSpec,
         run: RunState,
-        sink: F,
+        delivery: D,
     ) -> Self {
         Self {
             executor,
             graph,
             spec,
             run,
-            sink,
+            delivery,
             scopes: vec![BTreeMap::new()],
             pending: Vec::new(),
             depth: 0,
@@ -246,7 +490,10 @@ where
             stop: false,
             stopped_by_sink: false,
             error: None,
-            sax_error: None,
+            events: 0,
+            elements: 0,
+            hydrated_records: 0,
+            hydrate_nanos: 0,
         }
     }
 
@@ -349,6 +596,7 @@ where
             return;
         }
         let neutral = XmlDocument::new(element).to_value();
+        let hydrate_started = std::time::Instant::now();
         let hydrated = match self
             .executor
             .hydrate(self.graph, &self.spec.record_plan, &neutral)
@@ -359,8 +607,15 @@ where
                 return;
             }
         };
-        self.run.record_delivered();
-        match (self.sink)(hydrated) {
+        let hydrate_nanos = hydrate_started.elapsed().as_nanos().min(u64::MAX as u128) as u64;
+        self.hydrate_nanos = self.hydrate_nanos.saturating_add(hydrate_nanos);
+        self.hydrated_records += 1;
+        if self.delivery.counts_on_hydrate() {
+            self.run.record_delivered();
+        } else {
+            self.run.record_accepted();
+        }
+        match self.delivery.deliver(hydrated) {
             Ok(Flow::Continue) => {}
             Ok(Flow::Stop) => {
                 self.stopped_by_sink = true;
@@ -437,17 +692,156 @@ where
     }
 }
 
-fn push_text(current: &mut XmlElement, text: &str, cdata: bool) {
-    if cdata {
-        if let Some(XmlNode::CData(existing)) = current.content.last_mut() {
-            existing.push_str(text);
-        } else {
-            current.content.push(XmlNode::CData(text.to_owned()));
+impl<D: RecordDelivery> SaxEventHandler for RecordState<'_, D> {
+    fn start_document(&mut self) {
+        self.events += 1;
+    }
+
+    fn end_document(&mut self) {
+        self.events += 1;
+    }
+
+    fn start_element(&mut self, name: &str, attrs: &[(String, String)]) {
+        self.events += 1;
+        self.elements += 1;
+        self.on_start(name, attrs);
+    }
+
+    fn end_element(&mut self, name: &str) {
+        self.events += 1;
+        self.on_end(name);
+    }
+
+    fn characters(&mut self, text: &str) {
+        self.events += 1;
+        self.on_text(text, false);
+    }
+
+    fn cdata(&mut self, text: &str) {
+        self.events += 1;
+        self.on_text(text, true);
+    }
+
+    fn comment(&mut self, text: &str) {
+        self.events += 1;
+        self.on_comment(text);
+    }
+
+    fn processing_instruction(&mut self, target: &str, data: &str) {
+        self.events += 1;
+        self.on_pi(target, data);
+    }
+
+    fn start_prefix_mapping(&mut self, prefix: &str, uri: &str) {
+        self.events += 1;
+        self.on_start_prefix(prefix, uri);
+    }
+
+    fn take_error(&mut self) -> Option<StreamError> {
+        self.error.take()
+    }
+
+    fn has_root(&self) -> bool {
+        self.root_seen
+    }
+}
+
+// ---- SAX driver -----------------------------------------------------------
+
+/// Owns the safe leptris-rs chunk-feed SAX parser and the shared state its
+/// handler closures feed. `leptris::sax::SaxParser` carries split tokens and
+/// UTF-8 sequences across chunk boundaries and contains callback panics.
+struct SaxDriver<'a, H: SaxEventHandler> {
+    state: Rc<RefCell<H>>,
+    parser: SaxParser<'a>,
+}
+
+impl<'a, H: SaxEventHandler + 'a> SaxDriver<'a, H> {
+    fn new(state: Rc<RefCell<H>>) -> Result<Self, StreamError> {
+        let doc_start = Rc::clone(&state);
+        let doc_end = Rc::clone(&state);
+        let start = Rc::clone(&state);
+        let end = Rc::clone(&state);
+        let chars = Rc::clone(&state);
+        let cdata = Rc::clone(&state);
+        let comment = Rc::clone(&state);
+        let pi = Rc::clone(&state);
+        let ns = Rc::clone(&state);
+        let handler = Handler {
+            start_document: Some(Box::new(move || doc_start.borrow_mut().start_document())),
+            end_document: Some(Box::new(move || doc_end.borrow_mut().end_document())),
+            start_element: Some(Box::new(move |name, attrs| {
+                start.borrow_mut().start_element(name, attrs);
+            })),
+            end_element: Some(Box::new(move |name| end.borrow_mut().end_element(name))),
+            characters: Some(Box::new(move |text| chars.borrow_mut().characters(text))),
+            comment: Some(Box::new(move |text| comment.borrow_mut().comment(text))),
+            cdata: Some(Box::new(move |text| cdata.borrow_mut().cdata(text))),
+            processing_instruction: Some(Box::new(move |target, data| {
+                pi.borrow_mut().processing_instruction(target, data);
+            })),
+            start_prefix_mapping: Some(Box::new(move |prefix, uri| {
+                ns.borrow_mut().start_prefix_mapping(prefix, uri);
+            })),
+            end_prefix_mapping: None,
+            error: None,
+        };
+        let parser = SaxParser::new(handler).map_err(|error| StreamError::InvalidInput {
+            detail: format!("leptris could not create xml sax parser: {error}"),
+        })?;
+        Ok(Self { state, parser })
+    }
+
+    /// Feed one chunk to the engine. Returns a bound/sink/parse error when one
+    /// fired during this chunk; a consumer-requested stop (`Flow::Stop`) is
+    /// not an error and is observed through the state.
+    fn feed(&mut self, chunk: &[u8], is_final: bool) -> Result<(), StreamError> {
+        let result = self.parser.feed_chunk(chunk, is_final);
+        {
+            let mut state = self.state.borrow_mut();
+            if let Some(error) = state.take_error() {
+                return Err(error);
+            }
         }
-    } else if let Some(XmlNode::Text(existing)) = current.content.last_mut() {
-        existing.push_str(text);
-    } else {
-        current.content.push(XmlNode::Text(text.to_owned()));
+        match result {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                if let Some(parse_error) = leptris::sax::last_error() {
+                    if let Some(payload) = parse_error
+                        .message
+                        .strip_prefix("handler callback panicked: ")
+                    {
+                        std::panic::resume_unwind(Box::new(payload.to_owned()));
+                    }
+                    let detail = if parse_error.line > 0 {
+                        format!(
+                            "{} (line {}, column {})",
+                            parse_error.message, parse_error.line, parse_error.column
+                        )
+                    } else {
+                        parse_error.message
+                    };
+                    return Err(StreamError::InvalidInput {
+                        detail: format!("xml parse failed: {detail}"),
+                    });
+                }
+                Err(StreamError::InvalidInput {
+                    detail: format!("xml parse failed: {error}"),
+                })
+            }
+        }
+    }
+
+    /// Confirm the document had a root element once the final chunk is fed.
+    fn finish_check(&self) -> Result<(), StreamError> {
+        let state = self.state.borrow();
+        if state.has_root() {
+            Ok(())
+        } else {
+            Err(StreamError::InvalidInput {
+                detail: "xml document has no root element".into(),
+            })
+        }
     }
 }
 
@@ -456,7 +850,9 @@ fn push_text(current: &mut XmlElement, text: &str, cdata: bool) {
 ///
 /// The sink is the backpressure point: returning [`Flow::Stop`] stops building
 /// and delivering further records (`stats.stopped == true`), and returning an
-/// error stops the stream with that error.
+/// error stops the stream with that error. The input slice is fed through the
+/// engine's chunk-feed SAX parser in bounded chunks, so a stop or cancellation
+/// stops the parser between chunks.
 pub fn hydrate_xml_records<F>(
     executor: &Executor,
     graph: &PlanGraph,
@@ -468,91 +864,296 @@ pub fn hydrate_xml_records<F>(
 where
     F: FnMut(HydratedDocument) -> Result<Flow, StreamError>,
 {
-    validate_spec(executor, graph, spec)?;
+    validate_spec(executor, graph, spec, crate::host::HostDirection::Read)?;
     let mut run = RunState::new(options);
     run.set_input_bytes(input.len())?;
     let state = Rc::new(RefCell::new(RecordState::new(
-        executor, graph, spec, run, sink,
+        executor,
+        graph,
+        spec,
+        run,
+        SinkDelivery(sink),
     )));
-
-    let mut handler = leptris::sax::Handler::default();
-
-    let start_state = Rc::clone(&state);
-    handler.start_element = Some(Box::new(move |name, attrs| {
-        start_state.borrow_mut().on_start(name, attrs);
-    }));
-
-    let end_state = Rc::clone(&state);
-    handler.end_element = Some(Box::new(move |name| {
-        end_state.borrow_mut().on_end(name);
-    }));
-
-    let text_state = Rc::clone(&state);
-    handler.characters = Some(Box::new(move |text| {
-        text_state.borrow_mut().on_text(text, false);
-    }));
-
-    let cdata_state = Rc::clone(&state);
-    handler.cdata = Some(Box::new(move |text| {
-        cdata_state.borrow_mut().on_text(text, true);
-    }));
-
-    let comment_state = Rc::clone(&state);
-    handler.comment = Some(Box::new(move |text| {
-        comment_state.borrow_mut().on_comment(text);
-    }));
-
-    let pi_state = Rc::clone(&state);
-    handler.processing_instruction = Some(Box::new(move |target, data| {
-        pi_state.borrow_mut().on_pi(target, data);
-    }));
-
-    let ns_state = Rc::clone(&state);
-    handler.start_prefix_mapping = Some(Box::new(move |prefix, uri| {
-        ns_state.borrow_mut().on_start_prefix(prefix, uri);
-    }));
-
-    let error_state = Rc::clone(&state);
-    handler.error = Some(Box::new(move |message, line, column| {
-        error_state.borrow_mut().sax_error =
-            Some(format!("{message} (line {line}, column {column})"));
-    }));
-
-    let parse_result = leptris::sax::parse(input, &mut handler);
-    drop(handler);
-    let mut state = state.borrow_mut();
-    if let Some(error) = state.error.take() {
-        return Err(error);
-    }
-    let mut stats = state.run.stats();
-    stats.stopped = state.stopped_by_sink;
-    match parse_result {
-        Ok(()) => {
-            if !state.root_seen {
-                return Err(StreamError::InvalidInput {
-                    detail: "xml document has no root element".into(),
-                });
-            }
-            Ok(stats)
+    let mut driver = SaxDriver::new(Rc::clone(&state))?;
+    let mut offset = 0usize;
+    loop {
+        if state.borrow().stop {
+            break;
         }
-        Err(error) => {
-            let detail = state.sax_error.take().unwrap_or_else(|| error.to_string());
-            Err(StreamError::InvalidInput {
-                detail: format!("xml parse failed: {detail}"),
-            })
+        state.borrow().run.check_control()?;
+        let end = (offset + XML_CHUNK_BYTES).min(input.len());
+        let is_final = end >= input.len();
+        driver.feed(&input[offset..end], is_final)?;
+        offset = end;
+        if is_final {
+            break;
+        }
+    }
+    let stopped_by_sink = state.borrow().stopped_by_sink;
+    if !stopped_by_sink {
+        driver.finish_check()?;
+    }
+    let state = state.borrow();
+    let mut stats = state.run.stats();
+    stats.stopped = stopped_by_sink;
+    Ok(stats)
+}
+
+// ---- Pull reader ----------------------------------------------------------
+
+/// Pull-based XML record reader over any [`Read`].
+///
+/// Chunks are read from the source on demand and fed to the engine's
+/// chunk-feed SAX state machine; records completed within a chunk are queued
+/// for delivery and dropped by the consumer one at a time. Retained memory is
+/// bounded by the chunk size plus the current record subtree, never by the
+/// document length. Bounds, cancellation, statistics and backpressure follow
+/// the same contract as the JSONL and YAMLS readers.
+pub struct XmlRecordReader<'a, R: Read> {
+    state: Rc<RefCell<RecordState<'a, QueueDelivery>>>,
+    driver: SaxDriver<'a, RecordState<'a, QueueDelivery>>,
+    reader: R,
+    buffer: Vec<u8>,
+    pending_error: Option<StreamError>,
+    final_sent: bool,
+    done: bool,
+}
+
+/// Open a bounded XML record stream over `reader`.
+pub fn xml_record_reader<'a, R: Read>(
+    executor: &'a Executor,
+    graph: &'a PlanGraph,
+    spec: &'a XmlStreamSpec,
+    reader: R,
+    options: StreamOptions,
+) -> Result<XmlRecordReader<'a, R>, StreamError> {
+    validate_spec(executor, graph, spec, crate::host::HostDirection::Read)?;
+    let state = Rc::new(RefCell::new(RecordState::new(
+        executor,
+        graph,
+        spec,
+        RunState::new(options),
+        QueueDelivery::new(),
+    )));
+    let driver = SaxDriver::new(Rc::clone(&state))?;
+    Ok(XmlRecordReader {
+        state,
+        driver,
+        reader,
+        buffer: vec![0u8; XML_CHUNK_BYTES],
+        pending_error: None,
+        final_sent: false,
+        done: false,
+    })
+}
+
+/// Alias for [`xml_record_reader`], matching the `jsonl_reader` /
+/// `yamls_reader` naming.
+pub fn xml_reader<'a, R: Read>(
+    executor: &'a Executor,
+    graph: &'a PlanGraph,
+    spec: &'a XmlStreamSpec,
+    reader: R,
+    options: StreamOptions,
+) -> Result<XmlRecordReader<'a, R>, StreamError> {
+    xml_record_reader(executor, graph, spec, reader, options)
+}
+
+impl<R: Read> XmlRecordReader<'_, R> {
+    fn has_queued(&self) -> bool {
+        self.state.borrow().delivery.has_queued()
+    }
+
+    fn pop_queued(&self) -> Option<HydratedDocument> {
+        let mut state = self.state.borrow_mut();
+        let document = state.delivery.pop_queued()?;
+        state.run.record_popped();
+        Some(document)
+    }
+
+    fn advance(&mut self) -> Result<Option<HydratedDocument>, StreamError> {
+        loop {
+            if let Err(error) = self.state.borrow().run.check_control() {
+                self.final_sent = true;
+                return Err(error);
+            }
+            if let Some(document) = self.pop_queued() {
+                return Ok(Some(document));
+            }
+            if let Some(error) = self.pending_error.take() {
+                self.final_sent = true;
+                return Err(error);
+            }
+            if self.final_sent {
+                return Ok(None);
+            }
+            let mut buffer = std::mem::take(&mut self.buffer);
+            let read = self.reader.read(&mut buffer);
+            let count = match read {
+                Ok(count) => count,
+                Err(error) => {
+                    self.buffer = buffer;
+                    self.final_sent = true;
+                    return Err(StreamError::Io {
+                        detail: error.to_string(),
+                    });
+                }
+            };
+            if let Err(error) = self.state.borrow_mut().run.add_input_bytes(count) {
+                self.buffer = buffer;
+                self.final_sent = true;
+                return Err(error);
+            }
+            let is_final = count == 0;
+            let fed = self.driver.feed(&buffer[..count], is_final);
+            self.buffer = buffer;
+            if is_final {
+                self.final_sent = true;
+            }
+            if let Err(error) = fed {
+                self.final_sent = true;
+                if self.has_queued() {
+                    self.pending_error = Some(error);
+                } else {
+                    return Err(error);
+                }
+            } else if is_final {
+                if let Err(error) = self.driver.finish_check() {
+                    self.final_sent = true;
+                    if self.has_queued() {
+                        self.pending_error = Some(error);
+                    } else {
+                        return Err(error);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Pull the next hydrated record; see [`RecordStream::next_record`].
+    pub fn next_record(&mut self) -> Option<Result<HydratedDocument, StreamError>> {
+        if self.done {
+            return None;
+        }
+        match self.advance() {
+            Ok(Some(document)) => Some(Ok(document)),
+            Ok(None) => {
+                self.done = true;
+                None
+            }
+            Err(error) => {
+                self.done = true;
+                Some(Err(error))
+            }
+        }
+    }
+
+    /// Counters accumulated so far; see [`RecordStream::stats`].
+    pub fn stats(&self) -> StreamStats {
+        self.state.borrow().run.stats()
+    }
+
+    /// Measurement snapshot for this record stream: SAX event/element counts,
+    /// records hydrated versus delivered, hydration time and elapsed time.
+    pub fn metrics(&self) -> XmlStreamMetrics {
+        let state = self.state.borrow();
+        let stats = state.run.stats();
+        XmlStreamMetrics {
+            events: state.events,
+            elements: state.elements,
+            records_hydrated: state.hydrated_records,
+            records_delivered: stats.records,
+            input_bytes: stats.input_bytes,
+            peak_record_bytes: stats.peak_record_bytes,
+            hydrate_nanos: state.hydrate_nanos,
+            elapsed_nanos: state.run.elapsed_nanos(),
         }
     }
 }
 
+impl<R: Read> RecordStream for XmlRecordReader<'_, R> {
+    fn next_record(&mut self) -> Option<Result<HydratedDocument, StreamError>> {
+        XmlRecordReader::next_record(self)
+    }
+
+    fn stats(&self) -> StreamStats {
+        XmlRecordReader::stats(self)
+    }
+}
+
+impl<R: Read> Iterator for XmlRecordReader<'_, R> {
+    type Item = Result<HydratedDocument, StreamError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.next_record()
+    }
+}
+
+// ---- Writer ---------------------------------------------------------------
+
+fn engine_emit_options(options: &XmlEmitOptions) -> Result<EngineSerializeOptions, StreamError> {
+    let indent = match options.indent {
+        None | Some(0) => 0,
+        Some(spaces) => i32::try_from(spaces).map_err(|_| StreamError::Config {
+            detail: format!("xml emit indent {spaces} exceeds the serializer range"),
+        })?,
+    };
+    if options.indent_unit.is_some() && indent == 0 {
+        return Err(StreamError::Config {
+            detail: "xml emit indent_unit requires a positive indent".into(),
+        });
+    }
+    Ok(EngineSerializeOptions {
+        indent,
+        xml_declaration: options.declaration,
+        encoding: options.encoding.clone(),
+        indent_unit: options.indent_unit.clone(),
+        expand_empty: options.expand_empty,
+    })
+}
+
 /// Incremental XML record writer: emits one hydrated record at a time as a
-/// standalone XML document through the leptris serializer.
+/// standalone XML document through the engine serializer.
 pub struct XmlRecordWriter<'a, W: Write> {
     executor: &'a Executor,
     graph: &'a PlanGraph,
     spec: &'a XmlStreamSpec,
     writer: W,
     state: RunState,
+    emit_options: EngineSerializeOptions,
     written: usize,
+    emit_nanos: u64,
+    serialize_nanos: u64,
+}
+
+fn build_writer<'a, W: Write>(
+    executor: &'a Executor,
+    graph: &'a PlanGraph,
+    spec: &'a XmlStreamSpec,
+    framing: XmlEmitFraming,
+    writer: W,
+    options: StreamOptions,
+    emit_options: XmlEmitOptions,
+) -> Result<XmlRecordWriter<'a, W>, StreamError> {
+    validate_spec(executor, graph, spec, crate::host::HostDirection::Write)?;
+    if let XmlEmitFraming::Wrapper(_) = framing {
+        return Err(StreamError::Refused {
+            clause: &capability::STREAM_XML_WRAPPER_EMIT,
+            detail: "wrapper-framed xml emission is not implemented by the streaming record writer; emit records standalone or use the batch lane".into(),
+        });
+    }
+    let emit_options = engine_emit_options(&emit_options)?;
+    Ok(XmlRecordWriter {
+        executor,
+        graph,
+        spec,
+        writer,
+        state: RunState::new(options),
+        emit_options,
+        written: 0,
+        emit_nanos: 0,
+        serialize_nanos: 0,
+    })
 }
 
 /// Open a bounded XML record writer. `framing` must be
@@ -566,21 +1167,37 @@ pub fn xml_record_writer<'a, W: Write>(
     writer: W,
     options: StreamOptions,
 ) -> Result<XmlRecordWriter<'a, W>, StreamError> {
-    validate_spec(executor, graph, spec)?;
-    if let XmlEmitFraming::Wrapper(_) = framing {
-        return Err(StreamError::Refused {
-            clause: &capability::STREAM_XML_WRAPPER_EMIT,
-            detail: "wrapper-framed xml emission requires whole-document assembly; the leptris serializer emits one complete tree at a time; emit records standalone or use the batch lane".into(),
-        });
-    }
-    Ok(XmlRecordWriter {
+    build_writer(
         executor,
         graph,
         spec,
+        framing,
         writer,
-        state: RunState::new(options),
-        written: 0,
-    })
+        options,
+        XmlEmitOptions::default(),
+    )
+}
+
+/// Open a bounded XML record writer with explicit document emit options
+/// (declaration, encoding, indentation, empty-element form).
+pub fn xml_record_writer_with_options<'a, W: Write>(
+    executor: &'a Executor,
+    graph: &'a PlanGraph,
+    spec: &'a XmlStreamSpec,
+    framing: XmlEmitFraming,
+    writer: W,
+    options: StreamOptions,
+    emit_options: XmlEmitOptions,
+) -> Result<XmlRecordWriter<'a, W>, StreamError> {
+    build_writer(
+        executor,
+        graph,
+        spec,
+        framing,
+        writer,
+        options,
+        emit_options,
+    )
 }
 
 impl<W: Write> XmlRecordWriter<'_, W> {
@@ -588,13 +1205,19 @@ impl<W: Write> XmlRecordWriter<'_, W> {
     /// checked against `max_record_bytes` before any byte is written.
     pub fn write_record(&mut self, document: &HydratedDocument) -> Result<(), StreamError> {
         self.state.check_record_start()?;
+        let emit_started = Instant::now();
         let neutral = self
             .executor
             .emit(self.graph, &self.spec.record_plan, document)
             .map_err(StreamError::Execution)?;
         let xml = XmlDocument::from_value(&neutral).map_err(StreamError::Execution)?;
-        let bytes =
-            crate::lanes::leptris_lane::serialize_document(&xml).map_err(StreamError::Execution)?;
+        self.emit_nanos = self.emit_nanos.saturating_add(nanos_since(emit_started));
+        let serialize_started = Instant::now();
+        let bytes = engine::serialize_document_with(&xml, &self.emit_options)
+            .map_err(StreamError::Execution)?;
+        self.serialize_nanos = self
+            .serialize_nanos
+            .saturating_add(nanos_since(serialize_started));
         if let Some(limit) = self.state.options().max_record_bytes {
             if bytes.len() > limit {
                 return Err(StreamError::RecordTooLarge {
@@ -624,6 +1247,23 @@ impl<W: Write> XmlRecordWriter<'_, W> {
     pub fn stats(&self) -> StreamStats {
         self.state.stats()
     }
+
+    /// Measurement snapshot for this writer: records, output bytes, model
+    /// emission time, engine serialization time and elapsed time.
+    pub fn metrics(&self) -> XmlWriteMetrics {
+        let stats = self.state.stats();
+        XmlWriteMetrics {
+            records: self.written,
+            output_bytes: stats.output_bytes,
+            emit_nanos: self.emit_nanos,
+            serialize_nanos: self.serialize_nanos,
+            elapsed_nanos: self.state.elapsed_nanos(),
+        }
+    }
+}
+
+fn nanos_since(started: Instant) -> u64 {
+    started.elapsed().as_nanos().min(u64::MAX as u128) as u64
 }
 
 /// Write a slice of hydrated records as standalone XML record documents.
@@ -653,8 +1293,609 @@ where
     out.finish()
 }
 
+/// Pipe an XML record stream into an XML record writer one record at a time.
+pub fn pump_xml<'a, W, S>(
+    executor: &'a Executor,
+    graph: &'a PlanGraph,
+    spec: &'a XmlStreamSpec,
+    writer: W,
+    stream: &mut S,
+    options: StreamOptions,
+) -> Result<StreamStats, StreamError>
+where
+    W: Write,
+    S: RecordStream,
+{
+    let mut out = xml_record_writer(
+        executor,
+        graph,
+        spec,
+        XmlEmitFraming::Records,
+        writer,
+        options,
+    )?;
+    while let Some(record) = stream.next_record() {
+        let document = record?;
+        out.write_record(&document)?;
+    }
+    out.finish()
+}
+
 fn write_error(error: std::io::Error) -> StreamError {
     StreamError::Io {
         detail: error.to_string(),
+    }
+}
+
+// ---- Generic XML event stream --------------------------------------------
+
+/// One SAX event in document order.
+///
+/// `StartElement` carries the wire element name, non-namespace attributes as
+/// `(qualified name, value)` pairs and the namespace declarations in scope on
+/// that element; text, CDATA, comments and processing instructions map to
+/// their own variants. Events are owned values so each can be dropped as soon
+/// as the consumer has handled it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum XmlEvent {
+    StartDocument,
+    EndDocument,
+    StartElement {
+        name: String,
+        attributes: Vec<(String, String)>,
+        namespaces: Vec<XmlNamespaceDecl>,
+    },
+    EndElement {
+        name: String,
+    },
+    Text(String),
+    CData(String),
+    Comment(String),
+    ProcessingInstruction {
+        target: String,
+        data: String,
+    },
+}
+
+/// Counters and timings for an XML event stream, serializable for host
+/// bindings and profiling reports.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XmlEventStats {
+    /// Events handed to the consumer.
+    pub events: usize,
+    pub start_elements: usize,
+    pub end_elements: usize,
+    pub text_events: usize,
+    pub cdata_events: usize,
+    pub comment_events: usize,
+    pub processing_instruction_events: usize,
+    pub input_bytes: usize,
+    pub chunks: usize,
+    pub max_depth: usize,
+    /// Largest single event payload observed (bytes of names, attributes,
+    /// namespace declarations, text or PI content).
+    pub peak_event_bytes: usize,
+    pub elapsed_ms: u64,
+    pub stopped: bool,
+}
+
+impl XmlEventStats {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).expect("xml event stats serialize")
+    }
+}
+
+trait EventDelivery {
+    fn deliver(&mut self, event: XmlEvent) -> Result<Flow, StreamError>;
+    fn pop_queued(&mut self) -> Option<XmlEvent> {
+        None
+    }
+    fn has_queued(&self) -> bool {
+        false
+    }
+    fn counts_on_emit(&self) -> bool {
+        true
+    }
+}
+
+struct EventSink<F>(F);
+
+impl<F> EventDelivery for EventSink<F>
+where
+    F: FnMut(XmlEvent) -> Result<Flow, StreamError>,
+{
+    fn deliver(&mut self, event: XmlEvent) -> Result<Flow, StreamError> {
+        (self.0)(event)
+    }
+}
+
+struct EventQueue {
+    queue: VecDeque<XmlEvent>,
+}
+
+impl EventQueue {
+    fn new() -> Self {
+        Self {
+            queue: VecDeque::new(),
+        }
+    }
+}
+
+impl EventDelivery for EventQueue {
+    fn deliver(&mut self, event: XmlEvent) -> Result<Flow, StreamError> {
+        self.queue.push_back(event);
+        Ok(Flow::Continue)
+    }
+
+    fn pop_queued(&mut self) -> Option<XmlEvent> {
+        self.queue.pop_front()
+    }
+
+    fn has_queued(&self) -> bool {
+        !self.queue.is_empty()
+    }
+
+    fn counts_on_emit(&self) -> bool {
+        false
+    }
+}
+
+struct EventState<D: EventDelivery> {
+    run: RunState,
+    delivery: D,
+    pending: Vec<XmlNamespaceDecl>,
+    depth: usize,
+    max_depth: usize,
+    root_seen: bool,
+    events_accepted: usize,
+    stats: XmlEventStats,
+    stop: bool,
+    stopped_by_sink: bool,
+    error: Option<StreamError>,
+}
+
+impl<D: EventDelivery> EventState<D> {
+    fn new(run: RunState, delivery: D) -> Self {
+        Self {
+            run,
+            delivery,
+            pending: Vec::new(),
+            depth: 0,
+            max_depth: 0,
+            root_seen: false,
+            events_accepted: 0,
+            stats: XmlEventStats::default(),
+            stop: false,
+            stopped_by_sink: false,
+            error: None,
+        }
+    }
+
+    fn fail(&mut self, error: StreamError) {
+        if self.error.is_none() {
+            self.error = Some(error);
+        }
+        self.stop = true;
+    }
+
+    fn note_chunk(&mut self) {
+        self.stats.chunks += 1;
+    }
+
+    fn count_delivered_event(&mut self, event: &XmlEvent) {
+        self.stats.events += 1;
+        match event {
+            XmlEvent::StartDocument | XmlEvent::EndDocument => {}
+            XmlEvent::StartElement { .. } => self.stats.start_elements += 1,
+            XmlEvent::EndElement { .. } => self.stats.end_elements += 1,
+            XmlEvent::Text(_) => self.stats.text_events += 1,
+            XmlEvent::CData(_) => self.stats.cdata_events += 1,
+            XmlEvent::Comment(_) => self.stats.comment_events += 1,
+            XmlEvent::ProcessingInstruction { .. } => self.stats.processing_instruction_events += 1,
+        }
+    }
+
+    fn emit(&mut self, event: XmlEvent, event_bytes: usize) {
+        if self.stop {
+            return;
+        }
+        if let Err(error) = self.run.check_control() {
+            self.fail(error);
+            return;
+        }
+        if let Some(limit) = self.run.options().max_records {
+            if self.events_accepted >= limit {
+                self.fail(StreamError::RecordLimit { limit });
+                return;
+            }
+        }
+        if let Some(limit) = self.run.options().max_record_bytes {
+            if event_bytes > limit {
+                self.fail(StreamError::RecordTooLarge {
+                    limit,
+                    observed: event_bytes,
+                });
+                return;
+            }
+        }
+        if event_bytes > self.stats.peak_event_bytes {
+            self.stats.peak_event_bytes = event_bytes;
+        }
+        self.events_accepted += 1;
+        if self.delivery.counts_on_emit() {
+            self.count_delivered_event(&event);
+        }
+        match self.delivery.deliver(event) {
+            Ok(Flow::Continue) => {}
+            Ok(Flow::Stop) => {
+                self.stopped_by_sink = true;
+                self.stop = true;
+            }
+            Err(error) => self.fail(error),
+        }
+    }
+
+    fn state_stats(&self) -> XmlEventStats {
+        let mut stats = self.stats.clone();
+        let run = self.run.stats();
+        stats.input_bytes = run.input_bytes;
+        stats.elapsed_ms = run.elapsed_ms;
+        stats.max_depth = self.max_depth;
+        stats.stopped = self.stopped_by_sink;
+        stats
+    }
+
+    fn on_start_document(&mut self) {
+        self.emit(XmlEvent::StartDocument, 0);
+    }
+
+    fn on_end_document(&mut self) {
+        self.emit(XmlEvent::EndDocument, 0);
+    }
+
+    fn on_start_element(&mut self, name: &str, attrs: &[(String, String)]) {
+        if self.stop {
+            return;
+        }
+        let mut namespaces = std::mem::take(&mut self.pending);
+        let mut attributes = Vec::with_capacity(attrs.len());
+        for (attr_name, value) in attrs {
+            if attr_name == "xmlns" {
+                if !namespaces.iter().any(|decl| decl.prefix.is_none()) {
+                    namespaces.push(XmlNamespaceDecl {
+                        prefix: None,
+                        uri: value.clone(),
+                    });
+                }
+            } else if let Some(prefix) = attr_name.strip_prefix("xmlns:") {
+                if !namespaces
+                    .iter()
+                    .any(|decl| decl.prefix.as_deref() == Some(prefix))
+                {
+                    namespaces.push(XmlNamespaceDecl {
+                        prefix: Some(prefix.to_owned()),
+                        uri: value.clone(),
+                    });
+                }
+            } else {
+                attributes.push((attr_name.clone(), value.clone()));
+            }
+        }
+        self.depth += 1;
+        if self.depth > self.max_depth {
+            self.max_depth = self.depth;
+        }
+        self.root_seen = true;
+        let event_bytes = name.len()
+            + attributes
+                .iter()
+                .map(|(key, value)| key.len() + value.len())
+                .sum::<usize>()
+            + namespaces
+                .iter()
+                .map(|decl| decl.prefix.as_ref().map_or(0, String::len) + decl.uri.len())
+                .sum::<usize>();
+        self.emit(
+            XmlEvent::StartElement {
+                name: name.to_owned(),
+                attributes,
+                namespaces,
+            },
+            event_bytes,
+        );
+    }
+
+    fn on_end_element(&mut self, name: &str) {
+        if self.stop {
+            return;
+        }
+        self.depth = self.depth.saturating_sub(1);
+        self.emit(
+            XmlEvent::EndElement {
+                name: name.to_owned(),
+            },
+            name.len(),
+        );
+    }
+
+    fn on_characters(&mut self, text: &str) {
+        self.emit(XmlEvent::Text(text.to_owned()), text.len());
+    }
+
+    fn on_cdata(&mut self, text: &str) {
+        self.emit(XmlEvent::CData(text.to_owned()), text.len());
+    }
+
+    fn on_comment(&mut self, text: &str) {
+        self.emit(XmlEvent::Comment(text.to_owned()), text.len());
+    }
+
+    fn on_processing_instruction(&mut self, target: &str, data: &str) {
+        self.emit(
+            XmlEvent::ProcessingInstruction {
+                target: target.to_owned(),
+                data: data.to_owned(),
+            },
+            target.len() + data.len(),
+        );
+    }
+
+    fn on_start_prefix_mapping(&mut self, prefix: &str, uri: &str) {
+        if self.stop {
+            return;
+        }
+        self.pending.push(XmlNamespaceDecl {
+            prefix: (!prefix.is_empty()).then(|| prefix.to_owned()),
+            uri: uri.to_owned(),
+        });
+    }
+}
+
+impl<D: EventDelivery> SaxEventHandler for EventState<D> {
+    fn start_document(&mut self) {
+        self.on_start_document();
+    }
+
+    fn end_document(&mut self) {
+        self.on_end_document();
+    }
+
+    fn start_element(&mut self, name: &str, attrs: &[(String, String)]) {
+        self.on_start_element(name, attrs);
+    }
+
+    fn end_element(&mut self, name: &str) {
+        self.on_end_element(name);
+    }
+
+    fn characters(&mut self, text: &str) {
+        self.on_characters(text);
+    }
+
+    fn cdata(&mut self, text: &str) {
+        self.on_cdata(text);
+    }
+
+    fn comment(&mut self, text: &str) {
+        self.on_comment(text);
+    }
+
+    fn processing_instruction(&mut self, target: &str, data: &str) {
+        self.on_processing_instruction(target, data);
+    }
+
+    fn start_prefix_mapping(&mut self, prefix: &str, uri: &str) {
+        self.on_start_prefix_mapping(prefix, uri);
+    }
+
+    fn take_error(&mut self) -> Option<StreamError> {
+        self.error.take()
+    }
+
+    fn has_root(&self) -> bool {
+        self.root_seen
+    }
+}
+
+/// Visit a generic XML document from any [`Read`] as a stream of
+/// [`XmlEvent`]s in document order without a plan or record shape.
+///
+/// This is the event-level hook for host layers such as Metanorma::Document
+/// and MXG: the consumer receives start/end elements (with attributes and
+/// namespace declarations), text, CDATA, comments, processing instructions and
+/// document boundaries, and controls the pace through [`Flow::Stop`] or an
+/// error. The same `StreamOptions` bounds, cancellation token and
+/// [`XmlEventStats`] counters (events, elements, text/CDATA/comment/PI counts,
+/// input bytes, chunks, maximum depth, peak event bytes, elapsed time) apply.
+/// `max_records` bounds delivered events and `max_record_bytes` bounds a single
+/// event payload. Memory stays bounded by the 16 KiB input chunk and the
+/// current event.
+pub fn visit_xml_events<R: Read, F>(
+    mut source: R,
+    options: StreamOptions,
+    sink: F,
+) -> Result<XmlEventStats, StreamError>
+where
+    F: FnMut(XmlEvent) -> Result<Flow, StreamError>,
+{
+    let state = Rc::new(RefCell::new(EventState::new(
+        RunState::new(options),
+        EventSink(sink),
+    )));
+    let mut driver = SaxDriver::new(Rc::clone(&state))?;
+    let mut buffer = vec![0u8; XML_CHUNK_BYTES];
+    loop {
+        if state.borrow().stop {
+            break;
+        }
+        state.borrow().run.check_control()?;
+        let read = source.read(&mut buffer).map_err(|error| StreamError::Io {
+            detail: error.to_string(),
+        })?;
+        {
+            let mut guard = state.borrow_mut();
+            guard.run.add_input_bytes(read)?;
+            if read > 0 {
+                guard.note_chunk();
+            }
+        }
+        let is_final = read == 0;
+        driver.feed(&buffer[..read], is_final)?;
+        if is_final {
+            break;
+        }
+    }
+    let stopped_by_sink = state.borrow().stopped_by_sink;
+    if !stopped_by_sink {
+        driver.finish_check()?;
+    }
+    let stats = state.borrow().state_stats();
+    Ok(stats)
+}
+
+/// Pull-based XML event reader over any [`Read`].
+///
+/// Yields [`XmlEvent`]s in document order one at a time with the same bounded
+/// chunk memory envelope as [`XmlRecordReader`], without requiring a plan.
+/// `next_event` returns `None` after a clean end (or after a terminal error was
+/// returned); `stats()` reports the [`XmlEventStats`] counters accumulated so
+/// far.
+pub struct XmlEventReader<R: Read> {
+    state: Rc<RefCell<EventState<EventQueue>>>,
+    driver: SaxDriver<'static, EventState<EventQueue>>,
+    reader: R,
+    buffer: Vec<u8>,
+    pending_error: Option<StreamError>,
+    final_sent: bool,
+    done: bool,
+}
+
+/// Open a bounded XML event stream over `reader`.
+pub fn xml_event_reader<R: Read>(
+    reader: R,
+    options: StreamOptions,
+) -> Result<XmlEventReader<R>, StreamError> {
+    let state = Rc::new(RefCell::new(EventState::new(
+        RunState::new(options),
+        EventQueue::new(),
+    )));
+    let driver = SaxDriver::new(Rc::clone(&state))?;
+    Ok(XmlEventReader {
+        state,
+        driver,
+        reader,
+        buffer: vec![0u8; XML_CHUNK_BYTES],
+        pending_error: None,
+        final_sent: false,
+        done: false,
+    })
+}
+
+impl<R: Read> XmlEventReader<R> {
+    fn has_queued(&self) -> bool {
+        self.state.borrow().delivery.has_queued()
+    }
+
+    fn pop_queued(&self) -> Option<XmlEvent> {
+        let mut state = self.state.borrow_mut();
+        let event = state.delivery.pop_queued()?;
+        state.count_delivered_event(&event);
+        Some(event)
+    }
+
+    fn advance(&mut self) -> Result<Option<XmlEvent>, StreamError> {
+        loop {
+            if let Err(error) = self.state.borrow().run.check_control() {
+                self.final_sent = true;
+                return Err(error);
+            }
+            if let Some(event) = self.pop_queued() {
+                return Ok(Some(event));
+            }
+            if let Some(error) = self.pending_error.take() {
+                self.final_sent = true;
+                return Err(error);
+            }
+            if self.final_sent {
+                return Ok(None);
+            }
+            let mut buffer = std::mem::take(&mut self.buffer);
+            let read = self.reader.read(&mut buffer);
+            let count = match read {
+                Ok(count) => count,
+                Err(error) => {
+                    self.buffer = buffer;
+                    self.final_sent = true;
+                    return Err(StreamError::Io {
+                        detail: error.to_string(),
+                    });
+                }
+            };
+            {
+                let mut state = self.state.borrow_mut();
+                if let Err(error) = state.run.add_input_bytes(count) {
+                    self.buffer = buffer;
+                    self.final_sent = true;
+                    return Err(error);
+                }
+                if count > 0 {
+                    state.note_chunk();
+                }
+            }
+            let is_final = count == 0;
+            let fed = self.driver.feed(&buffer[..count], is_final);
+            self.buffer = buffer;
+            if is_final {
+                self.final_sent = true;
+            }
+            if let Err(error) = fed {
+                self.final_sent = true;
+                if self.has_queued() {
+                    self.pending_error = Some(error);
+                } else {
+                    return Err(error);
+                }
+            } else if is_final {
+                if let Err(error) = self.driver.finish_check() {
+                    self.final_sent = true;
+                    if self.has_queued() {
+                        self.pending_error = Some(error);
+                    } else {
+                        return Err(error);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Pull the next event in document order.
+    pub fn next_event(&mut self) -> Option<Result<XmlEvent, StreamError>> {
+        if self.done {
+            return None;
+        }
+        match self.advance() {
+            Ok(Some(event)) => Some(Ok(event)),
+            Ok(None) => {
+                self.done = true;
+                None
+            }
+            Err(error) => {
+                self.done = true;
+                Some(Err(error))
+            }
+        }
+    }
+
+    /// Counters accumulated so far.
+    pub fn stats(&self) -> XmlEventStats {
+        self.state.borrow().state_stats()
+    }
+}
+
+impl<R: Read> Iterator for XmlEventReader<R> {
+    type Item = Result<XmlEvent, StreamError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.next_event()
     }
 }

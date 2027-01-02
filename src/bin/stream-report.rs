@@ -15,6 +15,12 @@
 //!   --max-total-bytes N    stream total-byte bound (default: fixture bytes)
 //!   --memory-cap-bytes N   peak live-allocation ceiling for streaming runs
 //!                          (default 4194304, 4 MiB)
+//!   --rss-cap-bytes N      peak process RSS ceiling for `--streaming-only`
+//!                          runs (default 67108864, 64 MiB)
+//!   --streaming-only       run only the streaming workloads (no batch
+//!                          materialization) and enforce the RSS ceiling
+//!   --xml-file FILE        profile one XML document through the incremental
+//!                          event stream (events, depth, bytes, memory, RSS)
 //!   --format table|json    output format (default table)
 //!   --out FILE             also write the JSON report to FILE
 //!   --formats LIST         comma list of jsonl,yamls,xml (default: every
@@ -26,10 +32,16 @@
 //! JSONL and YAMLS parity is full-output: the streaming bytes must equal the
 //! batch bytes. XML parity is per record: the streaming writer's bytes equal
 //! the batch lane's emission of the same record hydrated from its standalone
-//! document.
+//! document (or the standalone fixture record when the batch XML lane is not
+//! compiled in). `--streaming-only` skips the batch materialization, computes
+//! the reference digest one record at a time, and measures the process peak
+//! RSS against `--rss-cap-bytes`.
 
 #[path = "perf-ledger/alloc.rs"]
 mod alloc;
+
+#[path = "perf-ledger/rss.rs"]
+mod rss;
 
 use lutaml_rs::contracts::BuiltinType;
 use lutaml_rs::executor::Executor;
@@ -58,17 +70,28 @@ Options:
   --max-total-bytes N    stream total-byte bound (default: fixture bytes)
   --memory-cap-bytes N   peak live-allocation ceiling for streaming runs
                          (default 4194304 = 4 MiB)
+  --rss-cap-bytes N      peak process RSS ceiling for --streaming-only runs
+                         (default 67108864 = 64 MiB)
+  --streaming-only       run only streaming workloads and enforce the RSS cap
+  --xml-file FILE        profile one XML document through the event stream
   --format table|json    output format (default table)
   --out FILE             also write the JSON report to FILE
   --formats LIST         comma list of jsonl,yamls,xml (default: compiled lanes)
   --list                 list workloads and exit
   -h, --help             print this help
 
-Exit status is nonzero on a parity mismatch, a memory-cap breach, or a
-harness error.";
+Exit status is nonzero on a parity mismatch, a memory-cap breach, an RSS-cap
+breach, or a harness error.";
 
 const FNV_OFFSET: u64 = 0xcbf29ce484222325;
 const FNV_PRIME: u64 = 0x100000001b3;
+
+/// Whether the XML stream lane is compiled into this build (same condition as
+/// `lutaml_rs::stream::XML_STREAM_LANE_AVAILABLE`).
+const XML_STREAM_AVAILABLE: bool = cfg!(all(
+    not(target_arch = "wasm32"),
+    any(feature = "generator", feature = "runtime")
+));
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OutputFormat {
@@ -84,6 +107,9 @@ struct Options {
     max_records: Option<usize>,
     max_total_bytes: Option<usize>,
     memory_cap_bytes: usize,
+    rss_cap_bytes: usize,
+    streaming_only: bool,
+    xml_file: Option<String>,
     format: OutputFormat,
     out: Option<String>,
     formats: Option<Vec<String>>,
@@ -100,6 +126,9 @@ impl Default for Options {
             max_records: None,
             max_total_bytes: None,
             memory_cap_bytes: 4 * 1024 * 1024,
+            rss_cap_bytes: 64 * 1024 * 1024,
+            streaming_only: false,
+            xml_file: None,
             format: OutputFormat::Table,
             out: None,
             formats: None,
@@ -119,6 +148,8 @@ fn parse_args() -> Result<Option<Options>, String> {
                 return Ok(None);
             }
             "--list" => options.list = true,
+            "--streaming-only" => options.streaming_only = true,
+            "--xml-file" => options.xml_file = Some(value()?),
             "--target-mb" => {
                 options.target_mb = value()?
                     .parse()
@@ -161,6 +192,11 @@ fn parse_args() -> Result<Option<Options>, String> {
                 options.memory_cap_bytes = value()?
                     .parse()
                     .map_err(|_| "--memory-cap-bytes expects an integer".to_string())?
+            }
+            "--rss-cap-bytes" => {
+                options.rss_cap_bytes = value()?
+                    .parse()
+                    .map_err(|_| "--rss-cap-bytes expects an integer".to_string())?
             }
             "--format" => {
                 options.format = match value()?.as_str() {
@@ -498,12 +534,35 @@ fn jsonl_batch(
     })
 }
 
+fn jsonl_reference_digest(
+    executor: &Executor,
+    graph: &PlanGraph,
+    fixture: &Fixture,
+) -> Result<String, String> {
+    let mut digest = Digest::new();
+    for index in 0..fixture.records {
+        let line = jsonl_record(index, fixture.record_bytes);
+        let value = Value::parse_json(&line).map_err(|error| error.to_string())?;
+        let document = executor
+            .hydrate(graph, PLAN_ID, &value)
+            .map_err(|error| error.to_string())?;
+        let emitted = executor
+            .emit(graph, PLAN_ID, &document)
+            .map_err(|error| error.to_string())?;
+        if index > 0 {
+            digest.update(b"\n");
+        }
+        digest.update(emitted.to_json_string().as_bytes());
+    }
+    Ok(digest.label())
+}
+
 fn jsonl_streaming_run(
     executor: &Executor,
     graph: &PlanGraph,
     fixture: &Fixture,
     options: &Options,
-    batch: &WorkloadRecord,
+    expected_digest: &str,
 ) -> Result<WorkloadRecord, String> {
     let stream_options = fixture.stream_options(options, fixture.jsonl_bytes);
     let shared = std::rc::Rc::new(std::cell::RefCell::new(Digest::new()));
@@ -552,7 +611,7 @@ fn jsonl_streaming_run(
     let alloc_stats = alloc::stop();
     let (reader_stats, writer_stats) = result?;
     let digest = *shared.borrow();
-    let parity = digest.label() == batch.digest;
+    let parity = digest.label() == expected_digest;
     let cap_ok = alloc_stats.peak_live_bytes <= options.memory_cap_bytes as u64;
     Ok(WorkloadRecord {
         name: "stream.jsonl.streaming",
@@ -618,13 +677,36 @@ fn yamls_batch(
 }
 
 #[cfg(feature = "yaml")]
+fn yamls_reference_digest(
+    executor: &Executor,
+    graph: &PlanGraph,
+    fixture: &Fixture,
+) -> Result<String, String> {
+    let mut digest = Digest::new();
+    for index in 0..fixture.records {
+        let document_bytes = yaml_record(index, fixture.record_bytes).into_bytes();
+        let documents = executor
+            .hydrate_stream_lane(graph, PLAN_ID, &document_bytes)
+            .map_err(|error| error.to_string())?;
+        let emitted = executor
+            .emit_stream_lane(graph, PLAN_ID, &documents)
+            .map_err(|error| error.to_string())?;
+        if index > 0 {
+            digest.update(b"\n");
+        }
+        digest.update(&emitted);
+    }
+    Ok(digest.label())
+}
+
+#[cfg(feature = "yaml")]
 fn yamls_streaming(
     executor: &Executor,
     graph: &PlanGraph,
     fixture: &Fixture,
     input: &[u8],
     options: &Options,
-    batch: &WorkloadRecord,
+    expected_digest: &str,
 ) -> Result<WorkloadRecord, String> {
     let shared = std::rc::Rc::new(std::cell::RefCell::new(Digest::new()));
     struct SharedDigest(std::rc::Rc<std::cell::RefCell<Digest>>);
@@ -688,19 +770,22 @@ fn yamls_streaming(
                 .peak_record_bytes
                 .max(writer_stats.peak_record_bytes),
         ),
-        parity: Some(digest.label() == batch.digest),
+        parity: Some(digest.label() == expected_digest),
         memory_cap_ok: Some(alloc_stats.peak_live_bytes <= options.memory_cap_bytes as u64),
     })
 }
 
 // ---- XML workload ----------------------------------------------------------
 
-#[cfg(feature = "leptris")]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(feature = "generator", feature = "runtime")
+))]
 mod xml_workload {
     use super::*;
     use lutaml_rs::plan::{XmlRow, XmlRowKind};
     use lutaml_rs::stream::xml::{
-        hydrate_xml_records, xml_record_writer, XmlEmitFraming, XmlStreamSpec,
+        xml_record_reader, xml_record_writer, XmlEmitFraming, XmlStreamSpec,
     };
 
     const ROOT_PLAN_ID: &str = "root@default";
@@ -742,6 +827,66 @@ mod xml_workload {
         );
         graph.validate().unwrap();
         graph
+    }
+
+    /// A lazy XML byte source: the wrapper and one record at a time are
+    /// rendered on demand, so the streaming path never materializes the whole
+    /// fixture.
+    struct GeneratedXml {
+        next: usize,
+        records: usize,
+        record_bytes: usize,
+        current: Vec<u8>,
+        position: usize,
+        phase: u8,
+    }
+
+    impl GeneratedXml {
+        fn new(records: usize, record_bytes: usize) -> Self {
+            Self {
+                next: 0,
+                records,
+                record_bytes,
+                current: Vec::new(),
+                position: 0,
+                phase: 0,
+            }
+        }
+    }
+
+    impl Read for GeneratedXml {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let mut written = 0;
+            while written < buf.len() {
+                if self.position >= self.current.len() {
+                    self.current.clear();
+                    self.position = 0;
+                    match self.phase {
+                        0 => {
+                            self.current.extend_from_slice(b"<records>");
+                            self.phase = 1;
+                        }
+                        1 => {
+                            if self.next < self.records {
+                                let record = xml_record(self.next, self.record_bytes);
+                                self.current.extend_from_slice(record.as_bytes());
+                                self.next += 1;
+                            } else {
+                                self.current.extend_from_slice(b"</records>");
+                                self.phase = 2;
+                            }
+                        }
+                        _ => break,
+                    }
+                }
+                let take = (self.current.len() - self.position).min(buf.len() - written);
+                buf[written..written + take]
+                    .copy_from_slice(&self.current[self.position..self.position + take]);
+                self.position += take;
+                written += take;
+            }
+            Ok(written)
+        }
     }
 
     pub fn xml_input(fixture: &Fixture) -> Vec<u8> {
@@ -793,15 +938,46 @@ mod xml_workload {
         })
     }
 
+    /// Per-record reference digest matching the streaming writer's byte
+    /// layout: the batch lane's emission of each standalone record when the
+    /// `leptris` batch lane is compiled in, otherwise the canonical standalone
+    /// record bytes the fixture generated (the record plan emits the same
+    /// compact bytes).
+    pub fn xml_reference_digest(
+        executor: &Executor,
+        graph: &PlanGraph,
+        fixture: &Fixture,
+    ) -> Result<String, String> {
+        let mut digest = Digest::new();
+        for index in 0..fixture.records {
+            if index > 0 {
+                digest.update(b"\n");
+            }
+            let standalone = xml_record(index, fixture.record_bytes);
+            if cfg!(feature = "leptris") {
+                let document = executor
+                    .hydrate_lane(graph, PLAN_ID, standalone.as_bytes())
+                    .map_err(|error| error.to_string())?;
+                let bytes = executor
+                    .emit_lane(graph, PLAN_ID, &document)
+                    .map_err(|error| error.to_string())?;
+                digest.update(&bytes);
+            } else {
+                digest.update(standalone.as_bytes());
+            }
+        }
+        Ok(digest.label())
+    }
+
     pub fn xml_streaming(
         executor: &Executor,
         graph: &PlanGraph,
         fixture: &Fixture,
-        input: &[u8],
         options: &Options,
+        expected_digest: &str,
     ) -> Result<WorkloadRecord, String> {
-        let spec = XmlStreamSpec::new(PLAN_ID, "record");
-        let stream_options = fixture.stream_options(options, input.len());
+        let spec = XmlStreamSpec::from_plan(graph, PLAN_ID).map_err(|error| error.to_string())?;
+        let stream_options = fixture.stream_options(options, fixture.xml_bytes());
         let shared = std::rc::Rc::new(std::cell::RefCell::new(Digest::new()));
         struct SharedDigest(std::rc::Rc<std::cell::RefCell<Digest>>);
         impl Write for SharedDigest {
@@ -813,78 +989,54 @@ mod xml_workload {
                 Ok(())
             }
         }
-        let writer = std::rc::Rc::new(std::cell::RefCell::new(
-            xml_record_writer(
+        alloc::start();
+        let started = Instant::now();
+        let result = (|| -> Result<(StreamStats, StreamStats), String> {
+            let source = GeneratedXml::new(fixture.records, fixture.record_bytes);
+            let mut source =
+                xml_record_reader(executor, graph, &spec, source, stream_options.clone())
+                    .map_err(|error| error.to_string())?;
+            let mut writer = xml_record_writer(
                 executor,
                 graph,
                 &spec,
                 XmlEmitFraming::Records,
                 SharedDigest(std::rc::Rc::clone(&shared)),
-                stream_options.clone(),
+                stream_options,
             )
-            .map_err(|error| error.to_string())?,
-        ));
-        let mut batch_reference = Digest::new();
-        let mut reference_error: Option<String> = None;
-        let mut index = 0usize;
-        alloc::start();
-        let started = Instant::now();
-        let result =
-            hydrate_xml_records(executor, graph, &spec, input, stream_options, |document| {
-                // Batch-lane reference: hydrate the record's standalone XML
-                // through the batch lane and emit it; the streaming writer's
-                // bytes must match record for record.
-                let current = index;
-                index += 1;
-                let standalone = xml_record(current, fixture.record_bytes);
-                let bytes = match executor
-                    .hydrate_lane(graph, PLAN_ID, standalone.as_bytes())
-                    .and_then(|batch| executor.emit_lane(graph, PLAN_ID, &batch))
-                {
-                    Ok(bytes) => bytes,
-                    Err(error) => {
-                        reference_error = Some(error.to_string());
-                        return Err(lutaml_rs::stream::StreamError::Cancelled);
-                    }
-                };
-                if current > 0 {
-                    batch_reference.update(b"\n");
-                }
-                batch_reference.update(&bytes);
+            .map_err(|error| error.to_string())?;
+            while let Some(record) = source.next_record() {
+                let document = record.map_err(|error| error.to_string())?;
                 writer
-                    .borrow_mut()
                     .write_record(&document)
-                    .map(|()| lutaml_rs::stream::Flow::Continue)
-            });
+                    .map_err(|error| error.to_string())?;
+            }
+            let reader_stats = source.stats();
+            drop(source);
+            let writer_stats = writer.finish().map_err(|error| error.to_string())?;
+            Ok((reader_stats, writer_stats))
+        })();
         let wall_ms = started.elapsed().as_millis() as u64;
         let alloc_stats = alloc::stop();
-        let stats = match result {
-            Ok(stats) => stats,
-            Err(error) => {
-                if let Some(detail) = reference_error {
-                    return fail(format!("xml batch reference failed: {detail}"));
-                }
-                return fail(format!("xml streaming failed: {error}"));
-            }
-        };
-        let writer = std::rc::Rc::try_unwrap(writer)
-            .map_err(|_| "internal: xml writer still shared".to_string())?
-            .into_inner();
-        let writer_stats = writer.finish().map_err(|error| error.to_string())?;
+        let (reader_stats, writer_stats) = result?;
         let digest = *shared.borrow();
-        let parity = digest.label() == batch_reference.label();
+        let parity = digest.label() == expected_digest;
         Ok(WorkloadRecord {
             name: "stream.xml.streaming",
             format: "xml",
-            records: stats.records,
-            input_bytes: input.len(),
-            output_bytes: writer_stats.output_bytes,
+            records: writer_stats.records,
+            input_bytes: reader_stats.input_bytes,
+            output_bytes: digest.len,
             digest: digest.label(),
             wall_ms,
             alloc_count: alloc_stats.alloc_count,
             alloc_bytes: alloc_stats.alloc_bytes,
             peak_live_bytes: alloc_stats.peak_live_bytes,
-            peak_record_bytes: Some(writer_stats.peak_record_bytes),
+            peak_record_bytes: Some(
+                reader_stats
+                    .peak_record_bytes
+                    .max(writer_stats.peak_record_bytes),
+            ),
             parity: Some(parity),
             memory_cap_ok: Some(alloc_stats.peak_live_bytes <= options.memory_cap_bytes as u64),
         })
@@ -898,7 +1050,7 @@ fn compiled_formats() -> Vec<&'static str> {
     if cfg!(feature = "yaml") {
         formats.push("yamls");
     }
-    if cfg!(feature = "leptris") {
+    if XML_STREAM_AVAILABLE {
         formats.push("xml");
     }
     formats
@@ -917,9 +1069,9 @@ fn wanted_formats(options: &Options) -> Result<Vec<String>, String> {
                     "format yamls requires the `yaml` feature (cargo run --release --bin stream-report --features yaml)".into(),
                 )
             }
-            "xml" if !cfg!(feature = "leptris") => {
+            "xml" if !XML_STREAM_AVAILABLE => {
                 return fail(
-                    "format xml requires the `leptris` feature (cargo run --release --bin stream-report --features leptris)".into(),
+                    "format xml requires a native build with the moxml-backed XML engine".into(),
                 )
             }
             "yamls" | "xml" => {}
@@ -929,7 +1081,127 @@ fn wanted_formats(options: &Options) -> Result<Vec<String>, String> {
     Ok(formats)
 }
 
+fn run_xml_file(options: &Options, path: &str) -> Result<(), String> {
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        any(feature = "generator", feature = "runtime")
+    ))]
+    {
+        let file = std::fs::File::open(path)
+            .map_err(|error| format!("cannot open XML file {path}: {error}"))?;
+        let mut stream = StreamOptions::default();
+        if let Some(limit) = options.max_record_bytes {
+            stream = stream.with_max_record_bytes(limit);
+        }
+        if let Some(limit) = options.max_records {
+            stream = stream.with_max_records(limit);
+        }
+        if let Some(limit) = options.max_total_bytes {
+            stream = stream.with_max_total_bytes(limit);
+        }
+        alloc::start();
+        let started = Instant::now();
+        let result = (|| -> Result<lutaml_rs::stream::xml::XmlEventStats, String> {
+            let mut reader = lutaml_rs::stream::xml::xml_event_reader(
+                BufReader::with_capacity(64 * 1024, file),
+                stream,
+            )
+            .map_err(|error| error.to_string())?;
+            while let Some(event) = reader.next_event() {
+                event.map_err(|error| error.to_string())?;
+            }
+            Ok(reader.stats())
+        })();
+        let wall_ms = started.elapsed().as_millis() as u64;
+        let alloc_stats = alloc::stop();
+        let stats = result?;
+        let peak_rss_bytes = rss::peak_rss_bytes();
+        let memory_cap_ok = alloc_stats.peak_live_bytes <= options.memory_cap_bytes as u64;
+        let rss_cap_ok = peak_rss_bytes
+            .map(|bytes| bytes <= options.rss_cap_bytes as u64)
+            .unwrap_or(true);
+        let report = json!({
+            "schema": "lutaml-rs-stream-report-v1",
+            "mode": "xml-file-events",
+            "xml_file": path,
+            "event_stats": stats,
+            "wall_ms": wall_ms,
+            "alloc_count": alloc_stats.alloc_count,
+            "alloc_bytes": alloc_stats.alloc_bytes,
+            "peak_live_bytes": alloc_stats.peak_live_bytes,
+            "memory_cap_bytes": options.memory_cap_bytes,
+            "memory_cap_ok": memory_cap_ok,
+            "rss_cap_bytes": options.rss_cap_bytes,
+            "peak_rss_bytes": peak_rss_bytes,
+            "rss_cap_ok": rss_cap_ok,
+        });
+        let pretty = serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?;
+        if let Some(out) = &options.out {
+            std::fs::write(out, &pretty).map_err(|error| format!("cannot write {out}: {error}"))?;
+        }
+        match options.format {
+            OutputFormat::Json => println!("{pretty}"),
+            OutputFormat::Table => {
+                println!("xml file: {path}");
+                println!(
+                    "events: {} (start_elements {}, end_elements {}, text {}, cdata {}, comments {}, pi {})",
+                    stats.events,
+                    stats.start_elements,
+                    stats.end_elements,
+                    stats.text_events,
+                    stats.cdata_events,
+                    stats.comment_events,
+                    stats.processing_instruction_events
+                );
+                println!(
+                    "input_bytes: {} chunks: {} max_depth: {} peak_event_bytes: {} wall_ms: {}",
+                    stats.input_bytes,
+                    stats.chunks,
+                    stats.max_depth,
+                    stats.peak_event_bytes,
+                    wall_ms
+                );
+                println!(
+                    "memory cap: {} bytes ({}) — rss cap: {} bytes ({}) — peak rss: {}",
+                    options.memory_cap_bytes,
+                    if memory_cap_ok { "ok" } else { "BREACHED" },
+                    options.rss_cap_bytes,
+                    if rss_cap_ok { "ok" } else { "BREACHED" },
+                    peak_rss_bytes
+                        .map(|bytes| bytes.to_string())
+                        .unwrap_or_else(|| "unavailable".to_owned())
+                );
+            }
+        }
+        if !memory_cap_ok {
+            return fail(format!(
+                "streaming peak live bytes exceeded the memory cap of {} bytes",
+                options.memory_cap_bytes
+            ));
+        }
+        if !rss_cap_ok {
+            return fail(format!(
+                "process peak RSS {} exceeded the RSS cap of {} bytes",
+                peak_rss_bytes.unwrap_or_default(),
+                options.rss_cap_bytes
+            ));
+        }
+        Ok(())
+    }
+    #[cfg(not(all(
+        not(target_arch = "wasm32"),
+        any(feature = "generator", feature = "runtime")
+    )))]
+    {
+        let _ = (options, path);
+        fail("--xml-file requires the native XML stream lane".into())
+    }
+}
+
 fn run(options: &Options) -> Result<(), String> {
+    if let Some(path) = &options.xml_file {
+        return run_xml_file(options, path);
+    }
     let formats = wanted_formats(options)?;
     if options.list {
         println!("stream.jsonl.batch \tjsonl\tbatch executor hydrate/emit over the whole fixture");
@@ -942,7 +1214,11 @@ fn run(options: &Options) -> Result<(), String> {
             println!(
                 "stream.xml.batch \txml\tbatch hydrate_lane/emit_lane over the wrapper document"
             );
-            println!("stream.xml.streaming\txml\tSAX record stream -> XmlRecordWriter -> digest");
+        }
+        if XML_STREAM_AVAILABLE {
+            println!(
+                "stream.xml.streaming\txml\tGeneratedXml -> XmlRecordReader -> XmlRecordWriter -> digest"
+            );
         }
         return Ok(());
     }
@@ -956,11 +1232,18 @@ fn run(options: &Options) -> Result<(), String> {
         match format.as_str() {
             "jsonl" => {
                 let graph = kv_graph(PlanFormat::Jsonl);
-                let batch = jsonl_batch(&executor, &graph, &fixture)?;
-                let streaming = jsonl_streaming_run(&executor, &graph, &fixture, options, &batch)?;
+                let expected = if options.streaming_only {
+                    jsonl_reference_digest(&executor, &graph, &fixture)?
+                } else {
+                    let batch = jsonl_batch(&executor, &graph, &fixture)?;
+                    let digest = batch.digest.clone();
+                    workloads.push(batch);
+                    digest
+                };
+                let streaming =
+                    jsonl_streaming_run(&executor, &graph, &fixture, options, &expected)?;
                 parity &= streaming.parity.unwrap_or(false);
                 memory_cap_ok &= streaming.memory_cap_ok.unwrap_or(false);
-                workloads.push(batch);
                 workloads.push(streaming);
             }
             #[cfg(feature = "yaml")]
@@ -970,30 +1253,48 @@ fn run(options: &Options) -> Result<(), String> {
                 for index in 0..fixture.records {
                     input.extend_from_slice(yaml_record(index, fixture.record_bytes).as_bytes());
                 }
-                let batch = yamls_batch(&executor, &graph, &fixture, &input)?;
+                let expected = if options.streaming_only {
+                    yamls_reference_digest(&executor, &graph, &fixture)?
+                } else {
+                    let batch = yamls_batch(&executor, &graph, &fixture, &input)?;
+                    let digest = batch.digest.clone();
+                    workloads.push(batch);
+                    digest
+                };
                 let streaming =
-                    yamls_streaming(&executor, &graph, &fixture, &input, options, &batch)?;
+                    yamls_streaming(&executor, &graph, &fixture, &input, options, &expected)?;
                 parity &= streaming.parity.unwrap_or(false);
                 memory_cap_ok &= streaming.memory_cap_ok.unwrap_or(false);
-                workloads.push(batch);
                 workloads.push(streaming);
             }
-            #[cfg(feature = "leptris")]
+            #[cfg(all(
+                not(target_arch = "wasm32"),
+                any(feature = "generator", feature = "runtime")
+            ))]
             "xml" => {
                 let graph = xml_workload::xml_graph();
-                let input = xml_workload::xml_input(&fixture);
-                let batch = xml_workload::xml_batch(&executor, &graph, &fixture, &input)?;
+                let expected = xml_workload::xml_reference_digest(&executor, &graph, &fixture)?;
+                if !options.streaming_only && cfg!(feature = "leptris") {
+                    let input = xml_workload::xml_input(&fixture);
+                    let batch = xml_workload::xml_batch(&executor, &graph, &fixture, &input)?;
+                    workloads.push(batch);
+                }
                 let streaming =
-                    xml_workload::xml_streaming(&executor, &graph, &fixture, &input, options)?;
+                    xml_workload::xml_streaming(&executor, &graph, &fixture, options, &expected)?;
                 parity &= streaming.parity.unwrap_or(false);
                 memory_cap_ok &= streaming.memory_cap_ok.unwrap_or(false);
-                workloads.push(batch);
                 workloads.push(streaming);
             }
             other => return fail(format!("format {other} is not available in this build")),
         }
     }
 
+    let peak_rss_bytes = rss::peak_rss_bytes();
+    let rss_cap_ok = options.streaming_only.then(|| {
+        peak_rss_bytes
+            .map(|bytes| bytes <= options.rss_cap_bytes as u64)
+            .unwrap_or(true)
+    });
     let report = json!({
         "schema": "lutaml-rs-stream-report-v1",
         "fixture": {
@@ -1005,10 +1306,14 @@ fn run(options: &Options) -> Result<(), String> {
             "xml_bytes": fixture.xml_bytes(),
         },
         "memory_cap_bytes": options.memory_cap_bytes,
+        "rss_cap_bytes": options.rss_cap_bytes,
+        "peak_rss_bytes": peak_rss_bytes,
+        "rss_cap_ok": rss_cap_ok,
+        "streaming_only": options.streaming_only,
         "parity_scope": {
             "jsonl": "full-output",
             "yamls": "full-output",
-            "xml": "per-record-batch-lane",
+            "xml": if cfg!(feature = "leptris") { "per-record-batch-lane" } else { "per-record-standalone-record" },
         },
         "workloads": workloads.iter().map(WorkloadRecord::to_json).collect::<Vec<_>>(),
         "parity": parity,
@@ -1058,6 +1363,20 @@ fn run(options: &Options) -> Result<(), String> {
                 if memory_cap_ok { "ok" } else { "BREACHED" },
                 if parity { "ok" } else { "MISMATCH" }
             );
+            if options.streaming_only {
+                println!(
+                    "peak rss: {} bytes (cap {}, {})",
+                    peak_rss_bytes
+                        .map(|bytes| bytes.to_string())
+                        .unwrap_or_else(|| "unavailable".to_owned()),
+                    options.rss_cap_bytes,
+                    if rss_cap_ok.unwrap_or(false) {
+                        "ok"
+                    } else {
+                        "BREACHED"
+                    }
+                );
+            }
         }
     }
     if !parity {
@@ -1067,6 +1386,13 @@ fn run(options: &Options) -> Result<(), String> {
         let cap = options.memory_cap_bytes;
         return fail(format!(
             "streaming peak live bytes exceeded the memory cap of {cap} bytes"
+        ));
+    }
+    if options.streaming_only && rss_cap_ok == Some(false) {
+        return fail(format!(
+            "process peak RSS {} exceeded the RSS cap of {} bytes",
+            peak_rss_bytes.unwrap_or_default(),
+            options.rss_cap_bytes
         ));
     }
     Ok(())

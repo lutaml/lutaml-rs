@@ -38,12 +38,21 @@ dependencies require a newer compiler than the 1.85 baseline.
 record/byte/time bounds, cooperative cancellation, pull backpressure and
 per-record complement preservation: JSONL streams incrementally from any
 `BufRead`; YAMLS streams document-at-a-time over the yeptris stream iterator
-(feature `yaml`); XML streams repeated record elements over the leptris SAX
-parser (feature `leptris`). Single-document formats and wrapper-framed XML
-emission refuse with named clauses (`stream.full-tree-required`,
+(feature `yaml`); XML streams repeated record elements incrementally through
+the safe leptris-rs `SaxParser` chunk-feed API from any `Read` and emits
+standalone record documents through the safe `XmlWriter` streaming sink
+(native builds use `leptris` 1.10.41+; no separate `leptris` feature is
+required for streaming). Single-document formats, wrapper-framed XML emission
+(not implemented by the streaming record writer) and uncompiled lanes
+refuse with named clauses (`stream.full-tree-required`,
 `stream.lane-unavailable`, `stream.xml.unsupported-root-content`,
-`stream.xml.wrapper-emit`). The WASM surface exposes JSONL/YAMLS streaming and
-the same refusals. See
+`stream.xml.wrapper-emit`). A plan-free XML event stream (`XmlEventReader`,
+`visit_xml_events`, `XmlEventStats`) and per-run metrics (`XmlStreamMetrics`,
+`XmlWriteMetrics`) expose measurable hooks for host layers such as
+Metanorma::Document and MXG, and `stream-report --xml-file` profiles a real XML
+document (events, depth, peak event, wall time, RSS). The WASM surface exposes
+JSONL/YAMLS streaming and the same refusals (WebAssembly builds do not link
+the XML engine). See
 https://github.com/lutaml/lutaml-rs/blob/main/docs/streaming.adoc[`docs/streaming.adoc`]
 for the supported shapes, engine envelope, bounds semantics and the
 `cargo run --release --bin stream-report` benchmark/report command.
@@ -71,7 +80,10 @@ versions.
 
 The `xml` feature, the `generator` build and the shared runtime XML tree
 parser use the published `moxml` crate (locked at 0.1.19): `xml::tree::parse`
-converts the moxml document arena into the flat execution tree. The LML XML
+converts the moxml document arena into the flat execution tree. Native builds
+also link `leptris` 1.10.41+ (target-gated to non-wasm targets) for the safe
+chunk-feed `SaxParser` and `XmlWriter` streaming sink; earlier direct
+libleptris SAX FFI declarations were removed once 1.10.41 shipped. The LML XML
 transfer serializer keeps its direct writer — the moxml `Document::build` +
 `to_xml_with` path allocates 4.5x the transfer bytes, over the perf-ledger
 `lml.transfer_xml` budget — and the transfer reader keeps byte-offset source

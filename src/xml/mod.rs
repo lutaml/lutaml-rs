@@ -1,5 +1,13 @@
 //! XML projection lowering (09a), the moxml-rs binding and its generators (09c).
 pub mod contract;
+#[cfg(any(
+    feature = "leptris",
+    all(
+        not(target_arch = "wasm32"),
+        any(feature = "generator", feature = "runtime")
+    )
+))]
+pub(crate) mod engine;
 pub mod projection;
 pub mod tree;
 
