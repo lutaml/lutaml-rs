@@ -54,14 +54,14 @@ fn load_error(bundle: &Value) -> Box<lutaml_rs::contracts::ContractError> {
 
 #[test]
 fn inventory_records_the_requested_ruby_host_only_and_portable_classifications() {
-    // Ruby-host-only boundaries recorded for #139 and #142.
+    // Ruby-host-only boundaries tracked under the host bridge contract #228.
     for (id, clause, issue) in [
-        ("consolidation", "model.consolidation", "139"),
-        ("organization", "model.organization", "139"),
+        ("consolidation", "model.consolidation", "228"),
+        ("organization", "model.organization", "228"),
         (
             "imperative-element-order",
             "model.imperative-element-order",
-            "142",
+            "228",
         ),
     ] {
         let row = inventory_row(id);
@@ -94,7 +94,7 @@ fn inventory_records_the_requested_ruby_host_only_and_portable_classifications()
         .any(|path| path == "src/portable/liquid.rs"));
     assert_eq!(
         liquid["tracking_issue"],
-        "https://github.com/lutaml/lutaml-rs/issues/138"
+        "https://github.com/lutaml/lutaml-rs/issues/228"
     );
     let entry = lookup("model.liquid").unwrap();
     assert_eq!(entry.status, CapabilityStatus::Partial);
@@ -113,10 +113,10 @@ fn inventory_records_the_requested_ruby_host_only_and_portable_classifications()
     );
     for (id, issue) in [
         ("collections", "98"),
-        ("defaults", "143"),
-        ("value-policy", "143"),
-        ("render-nil", "143"),
-        ("render-empty", "143"),
+        ("defaults", "225"),
+        ("value-policy", "225"),
+        ("render-nil", "225"),
+        ("render-empty", "225"),
     ] {
         let row = inventory_row(id);
         assert_eq!(
