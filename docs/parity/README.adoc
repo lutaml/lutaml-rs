@@ -8,21 +8,25 @@ Do not rename an ID when its implementation or status changes.
 
 == Current inventory summary
 
-Refreshed 2026-12-31 against Ruby `lutaml` v0.12.73
-(`e8da9859c01dfe0634dd925493380293795aa9e3`, `origin/main`) and Rust
-`lutaml-rs` 0.1.10 (`80d2be65160c79274f6f166a4c799389e4e3ba1c`, `origin/main`).
-The source-coverage diff adds and removes no type file or top-level format
-directory: 40 type files and 19 format directories remain covered.
+Refreshed 2027-01-02 against Ruby `lutaml` v0.12.87
+(`0dd47e941f332fffa371a667a91b06236af93f09`, tag `v0.12.87`) and Rust
+`lutaml-rs` 0.1.11 (`ebc7700da0eb7d4be327bd0ec8939b798268764d`, `origin/main`).
+The source-coverage diff between the previous baseline
+(`e8da9859c01dfe0634dd925493380293795aa9e3`, `v0.12.73`) and this release adds
+the non-format `lib/lutaml/contract` directory (binding and CLI
+infrastructure), classified outside the format list, and removes no type file
+or format directory: 40 type files and 19 format directories remain covered.
 
 [cols="1,1,4",options="header"]
 |===
 |Status |Count |Rows
 
 |passing
-|55
+|56
 |`collections`, `collections.sorting`, `register`, `namespace`,
 `type-substitution`, `render-default`, `when-attribute`, `format.jsonld`,
-`format.rdf`, `format.turtle`, `format.yamlld`, `type.base64-binary`,
+`format.rdf`, `format.turtle`, `format.yaml`, `format.yamlld`,
+`type.base64-binary`,
 `type.hex-binary`, `type.uri`, `type.uri-reference`, `type.qname`, `type.uuid`,
 `type.id-refs`, `type.nm-tokens`, `type.token`, `type.email-address`,
 `type.hostname`, `type.ip-v4-address`, `type.ip-v6-address`,
@@ -40,10 +44,11 @@ directory: 40 type files and 19 format directories remain covered.
 `promotion_evidence` under the criteria below.
 
 |partial
-|44
-|Each names its open remainder and maps to a specific tracking issue in
-`tracking_issue`; builtin and restriction rows also link the open
-`builtin-follow-ups.adoc` card from `open_task`.
+|43
+|Each names its open remainder and maps to an open workstream issue
+(`#221`, `#222`, `#223`, `#225`, `#228` or `#232`) in `tracking_issue`;
+builtin and restriction rows also link the open `builtin-follow-ups.adoc` card
+from `open_task`.
 
 |missing
 |0
@@ -59,19 +64,23 @@ directory: 40 type files and 19 format directories remain covered.
 denominator; `transforms.ruby-proc` has no tracking issue.
 |===
 
-Total: 115 features. The 44 partial rows are mapped to the specific
-capability issues #124–#136 and #138–#160; #113–#115 were promoted with the
-temporal and duration rows, #116–#123 by the 2027-01-01 builtin type-helper
-reconciliation, `restriction.white-space`, `restriction.total-digits` and
-`restriction.fraction-digits` by the 2027-01-01 validation/restrictions
-reconciliation (each under #98), `format.jsonld`, `format.yamlld`,
-`format.rdf` and `format.turtle` by the 2027-01-01 RDF reconciliation,
-`xml.cdata`, `xml.mixed` and `xml.ordered` by the XML reconciliation, #217
-(`when-attribute`) is now passing under #98, and #124 and #126 by the native
-scalar reconciliation, while #125 retains its Ruby-host `type.reference` and
-host-boundary remainder; #106 is a consumer integration request (external
-`model_schema.json` lowering) and has no inventory row. See
-<<tracking-issue-map>> for the issue-to-feature mapping.
+Total: 115 features. The 43 partial rows and the sixteen `ruby-host-only`
+boundaries are mapped to the open workstream issues #221 (validation and
+restrictions), #222 (XML formats and options), #223 (key-value, streaming and
+adapter formats), #225 (mapping, compositors, defaults and serialization
+hooks), #228 (host-only bridge and library boundaries) and #232 (LML document
+parser and formatter); #98 remains the regression-tracking umbrella for every
+passing row. The 2027-01-02 refresh updated the baseline to Ruby `v0.12.87`
+(`0dd47e941f332fffa371a667a91b06236af93f09`) and Rust `origin/main`
+(`ebc7700da0eb7d4be327bd0ec8939b798268764d`, crate `0.1.11`), re-verified the
+passing rows' corpus and fixture evidence on those pins, restored the RDF rows'
+`ruby_directory` coverage entries, and promoted `format.yaml` after the
+Psych/YAML representation-option work landed (#253, #256, #262): its scope now
+covers the full option matrix and the recorded host-local timestamp and
+non-finite float boundaries with recorded `promotion_evidence` under #98.
+#106 is a consumer integration request (external `model_schema.json` lowering)
+and has no inventory row. See <<tracking-issue-map>> for the issue-to-feature
+mapping.
 
 `model-formats.adoc` carries the Rust engine's runtime capability matrices and
 stable named refusal clauses for lutaml-rs issues #72 and #73. It is a separate
@@ -110,33 +119,41 @@ below.
 
 == Baselines and evidence
 
-The `baseline` object pins the refreshed Ruby release and main line
-(`v0.12.73` at `e8da9859c01dfe0634dd925493380293795aa9e3`) and Rust `origin/main`
-(`80d2be65160c79274f6f166a4c799389e4e3ba1c`, crate `0.1.10`), recorded under
-`ruby_commit`, `ruby_release`, `rust_main_commit`, `rust_crate_version` and
-`refreshed`. The historical `rust_pr8_*` scalars preserve the
+The `baseline` object pins the refreshed Ruby release
+(`v0.12.87` at `0dd47e941f332fffa371a667a91b06236af93f09`, tag `v0.12.87`) and
+Rust `origin/main` (`ebc7700da0eb7d4be327bd0ec8939b798268764d`, crate
+`0.1.11`), recorded under `ruby_commit`, `ruby_release`, `rust_main_commit`,
+`rust_crate_version` and `refreshed`. The historical `rust_pr8_*` scalars
+preserve the
 https://github.com/lutaml/lutaml-rs/pull/8[PR #8] provenance referenced by the
 original inventory; the JSON and XML codecs, serialization hooks and
 model-choice validation from PR #8 are already credited on main. Sources were
-read with `git show REF:path`; no branch checkout was needed. Refreshing the
-Ruby baseline from the previous pin left the 40 type files and 19 format
-directories unchanged, so no source-coverage row was added or removed.
+read with `git show REF:path`; no branch checkout was needed. The 2027-01-02
+refresh re-ran the Rust corpus replay and the inventory/capability tests on
+these pins and updated every passing row's `promotion_evidence.baselines` and
+`verified` date. Fixture-level Ruby provenance (`ruby_fixture` and the
+`ruby_commit`/`source_revision`/`corpus_revision` metadata inside generated
+fixtures) retains the commit that generated each fixture rather than being
+rewritten by the baseline refresh. The Ruby release adds the non-format
+`lib/lutaml/contract` directory; the 40 type files and 19 format directories
+remain unchanged, so no source-coverage row was added or removed.
 
 `ruby_sources` paths refer to the pinned Ruby repository, not this checkout.
 `rust_evidence` paths refer to the pinned Rust trees; they identify implementation
 and existing tests, not fresh test results. `scope` records supported subsets and
-remaining gaps. Each entry links the open parity umbrella task; replace it with a
-more specific open task when one is assigned. A passing entry can retain the
-umbrella reference for regression tracking.
+remaining gaps. Each unfinished or Ruby-host-only entry maps to an open parity
+workstream task in `tracking_issue`; a passing entry retains the umbrella
+reference for regression tracking.
 
 Every file under `lib/lutaml/model/type/` has its own entry, including the Value
 extension base and Ruby allocation guard. Format entries have `ruby_directory`
 for coverage checks. Top-level library directories under `lib/lutaml/` that are
 not serialization formats (`path`, `store`, `native`, `vcard`, `vformat`,
 `vobject`) are tracked as `library.*` rows with their own `ruby_directory`. `hash_format` is the Ruby directory for the Hash format;
-`key_value` is shared format infrastructure; `lml` is also included. `model` is
-model infrastructure, not a format directory. This is a model/format inventory,
-not a catalog of every UML, diagram, CLI or schema-generation API in Ruby.
+`key_value` is shared format infrastructure; `lml` is also included. `model` and
+`contract` are infrastructure directories, not format directories. This is a
+model/format inventory, not a catalog of every UML, diagram, CLI or
+schema-generation API in Ruby.
 
 == Status values
 
@@ -210,12 +227,16 @@ vectors, recorded Ruby-host boundaries and multi-format JSON/YAML/TOML/XML/LML
 model cases replayed through the `scalar-parity` supplemental package in
 `tests/parity.rs` and `tests/scalar_parity.rs`) together with the existing
 `builtin-parity` cases and trusted-binding tests; the Ruby-host parts of those
-scopes are named by capability refusal clauses. Every other row remains
-`partial` or `missing` because its scope names an open remainder. In
-particular, schema YAML input is not a generated YAML model codec, and neutral
-Hash storage is not proof of Ruby Hash-format parity. Unimplemented formats'
-scopes include their mapping, parse, emission and option behavior; JSON
-generator options and XML document/content options are tracked separately.
+scopes are named by capability refusal clauses. The 2027-01-02 refresh promotes
+`format.yaml` with the Ruby-generated `yaml_emit_options`, `format_parity`,
+`format_options` and `derived_mappings` fixtures and the `parity/sample-yaml`
+and `parity/sample-defaults` corpus cases. Rows not promoted remain `partial`
+or `ruby-host-only` with their scope naming the open remainder and a workstream
+issue in `tracking_issue`; there are no `missing` rows. In particular, schema
+YAML input is not a generated YAML model codec, and neutral Hash storage is not
+proof of Ruby Hash-format parity. Unimplemented formats' scopes include their
+mapping, parse, emission and option behavior; JSON generator options and XML
+document/content options are tracked separately.
 
 The 2027-01-01 XML reconciliation promotes `xml.cdata` (preservation
 `cdata-bytes`, the Ruby cdata oracle and xml_parity option cases), `xml.mixed`
@@ -298,6 +319,9 @@ Rust evidence paths and exhaustive type/format coverage without running a suite.
 Set `LUTAML_RUBY` to the Ruby checkout. The format directory list deliberately
 includes shared key/value infrastructure and LML; a newly added top-level
 non-format directory needs human classification rather than silent exclusion.
+`lib/lutaml/contract` (binding and CLI infrastructure, added in `v0.12.87`) is
+classified as non-format infrastructure; `lib/lutaml/model` is model
+infrastructure.
 
 [source,sh]
 ----
@@ -339,7 +363,7 @@ raise 'unknown Ruby source' unless (sources - files).empty?
 types = files.grep(%r{\Alib/lutaml/model/type/})
 raise "missing types: #{types - sources}" unless (types - sources).empty?
 dirs = files.grep(%r{\Alib/lutaml/[^/]+/}).map { |p| p.split('/')[0, 3].join('/') }.uniq
-formats = dirs - ['lib/lutaml/model']
+formats = dirs - ['lib/lutaml/model', 'lib/lutaml/contract']
 covered = rows.filter_map { |r| r['ruby_directory'] }
 raise "format mismatch: #{formats - covered}, #{covered - formats}" unless formats.sort == covered.sort
 puts "OK: #{rows.size} features, #{types.size} type files, #{formats.size} format directories"
@@ -399,29 +423,20 @@ inspect generated field presence and applied-default provenance.
 [[tracking-issue-map]]
 == Tracking issue map
 
-Every unfinished row has one `tracking_issue` in `inventory.yaml`. Several
-capability matrices in `docs/parity/` cover additional named refusals that are
-not separate inventory rows; those are noted rather than duplicated.
+Every unfinished row has one `tracking_issue` in `inventory.yaml`. Pending rows
+map to the open parity workstream issues; passing rows retain umbrella #98 for
+regression tracking. Several capability matrices in `docs/parity/` cover
+additional named refusals that are not separate inventory rows; those are noted
+rather than duplicated.
 
 [cols="1,3,2",options="header"]
 |===
 |Issue |Inventory features |Other record
 
 |#98
-|Passing rows (`collections`, `collections.sorting`, `register`, `namespace`,
-`type-substitution`, `render-default`, `type.base64-binary`, `type.hex-binary`,
-`type.uri`, `type.uri-reference`, `type.qname`, `type.uuid`, `type.id-refs`,
-`type.nm-tokens`, `type.token`, `type.email-address`, `type.hostname`,
-`type.ip-v4-address`, `type.ip-v6-address`, `type.metaschema-pattern`, the
-temporal/duration rows `type.date`, `type.date-time`,
-`type.date-time-with-timezone`, `type.date-with-timezone`, `type.time`,
-`type.time-without-date`, `type.duration`, `type.day-time-duration`,
-`type.year-month-duration`, `type.g-day`, `type.g-month`, `type.g-month-day`,
-`type.g-year`, `type.g-year-month`), `restriction.white-space`,
-`restriction.total-digits`, `restriction.fraction-digits`, `format.jsonld`,
-`format.yamlld`, `format.rdf`, `format.turtle`, and the XML content rows
-`xml.cdata`, `xml.mixed`, `xml.ordered`) for regression tracking;
-`type.uninitialized-class-guard`, `library.native-bridge`
+|All 56 `passing` rows (listed in <<_current_inventory_summary>>);
+`transforms.ruby-proc` is the only row with a permanent exclusion and no
+tracking issue.
 |Umbrella for the full parity program.
 
 |#106
@@ -429,207 +444,55 @@ temporal/duration rows `type.date`, `type.date-time`,
 |External `model_schema.json` lowering for ceradoc-rs; consumer integration,
 not a parity-inventory feature.
 
-|#113
-|—
-|Promoted to passing under #98 (`builtin-follow-ups.adoc#calendar`)
-
-|#114
-|—
-|Promoted to passing under #98 (`builtin-follow-ups.adoc#partial-calendar`)
-
-|#115
-|—
-|Promoted to passing under #98 (`builtin-follow-ups.adoc#durations`)
-
-|#116
-|—
-|Promoted to passing under #98 (`builtin-follow-ups.adoc#binary`)
-
-|#117
-|—
-|Promoted to passing under #98 (`builtin-follow-ups.adoc#uri`)
-
-|#118
-|—
-|Promoted to passing under #98 (`builtin-follow-ups.adoc#qname`)
-
-|#119
-|—
-|Promoted to passing under #98 (`builtin-follow-ups.adoc#email`)
-
-|#120
-|—
-|Promoted to passing under #98 (`builtin-follow-ups.adoc#ip`)
-
-|#121
-|—
-|Promoted to passing under #98 (`builtin-follow-ups.adoc#uuid`)
-
-|#122
-|—
-|Promoted to passing under #98 (`builtin-follow-ups.adoc#identifier-lists`)
-
-|#123
-|—
-|Promoted to passing under #98 (`builtin-follow-ups.adoc#tokens`)
-
-|#124
-|`type.integer`, `type.positive-integer`, `type.non-negative-integer`,
-`type.decimal`, `type.float`
-|`builtin-follow-ups.adoc#numeric`
-
-|#125
-|`type.boolean`, `type.hash`, `type.string`, `type.symbol`, `type.reference`
-(`type.hostname` promoted to passing under #98)
-|`builtin-follow-ups.adoc#scalar`
-
-|#126
-|`type.value`
-|`builtin-follow-ups.adoc#custom-values`
-
-|#127
-|`restriction.pattern`, `restriction.length`, `restriction.min-length`,
-`restriction.max-length`, `restriction.white-space`
-|`builtin-follow-ups.adoc#string-facets`
-
-|#128
-|`restriction.min-inclusive`, `restriction.max-inclusive`,
+|#221
+|`validation`, `validation-framework`, `restriction.length`,
+`restriction.min-length`, `restriction.max-length`, `restriction.pattern`,
+`restriction.min-inclusive`, `restriction.max-inclusive`,
 `restriction.min-exclusive`, `restriction.max-exclusive`
-|`builtin-follow-ups.adoc#ordered-facets`
+|`model-formats.adoc` and the open `builtin-follow-ups.adoc` cards
+`#string-facets` and `#ordered-facets`.
 
-|#129
-|`restriction.total-digits`, `restriction.fraction-digits`
-|`builtin-follow-ups.adoc#digit-facets`
-
-|#130
-|`polymorphism`, `union`, `choice`, `sequence`
-|`model-formats.adoc`
-
-|#131
-|`when-attribute`
-|`when_attribute` per-rule LML spelling, ordered XML interleaving, keyed
-child/root mappings, polymorphic-axis composition, plan executors and
-generated codecs (`passing`), `model-formats.adoc`.
-
-|#132
-|`value-map`, `transforms`
-|`model-formats.adoc`
-
-|#133
-|`serialization-hooks`
-|`model-formats.adoc`
-
-|#134
-|`executable-default`, `custom-method`, `delegate`, `derived-attribute`
-|Executable/host-backed model constructs, `model-formats.adoc`.
-
-|#135
-|`inheritance-merge`, `evolution`, `evolution-executable`
-|Inheritance merge and model evolution, `model-formats.adoc`.
-
-|#136
-|`validation`, `validation-framework`
-|`model-formats.adoc`
-
-|#138
-|`liquid`
-|`libraries.adoc` and `model-formats.adoc`
-
-|#139
-|`consolidation`, `organization`
-|Consolidation and organization, `model-formats.adoc`.
-
-|#140
-|`register`, `register.runtime`, `namespace`, `namespace.ruby-binding`,
-`type-substitution`
-|`model-formats.adoc`
-
-|#141
-|`collections`, `collections.sorting`, `custom-collections`
-|`model-formats.adoc`
-
-|#142
-|`imperative-element-order`
-|Imperative element order, `model-formats.adoc`.
-
-|#143
-|`defaults`, `value-policy`, `render-nil`, `render-empty`, `render-default`
-|`model-formats.adoc`
-
-|#144
-|—
-|KV plan remaining refusals, `xml-kv.adoc` and `model-formats.adoc`.
-
-|#145
-|`format.yaml`
-|`model-formats.adoc`
-
-|#146
-|`format.toml`
-|`model-formats.adoc`
-
-|#147
-|`format.hash`, `format.key-value`
-|`model-formats.adoc`
-
-|#148
-|`format.jsonl`
-|`model-formats.adoc`
-
-|#149
-|`format.yamls`
-|`model-formats.adoc`
-
-|#150
-|—
-|Promoted to passing under #98 (`rdf.adoc`)
-
-|#151
-|—
-|Promoted to passing under #98 (`rdf.adoc`)
-
-|#152
-|`library.vformat`, `library.vcard`, `library.vobject`
-|`libraries.adoc` and `model-formats.adoc`
-
-|#153
-|`custom-adapters`, `adapters.engine-selection`
-|`model-formats.adoc`
-
-|#154
-|`format.serialization-profile`
-|Serialization profiles, `model-formats.adoc`.
-
-|#155
-|`format.json`, `json.generator-options`
-|`model-formats.adoc`
-
-|#156
+|#222
 |`format.xml`, `xml.namespaces`, `xml.processing-instructions`,
 `xml.document-options`
-|`model-formats.adoc`
+|`model-formats.adoc`, `xml-kv.adoc`.
 
-|#157
+|#223
+|`format.json`, `format.hash`, `format.jsonl`, `format.yamls`, `format.toml`,
+`format.key-value`, `json.generator-options`, `format.serialization-profile`,
+`custom-adapters`, `adapters.engine-selection`
+|`model-formats.adoc`, `xml-kv.adoc`.
+
+|#225
+|`polymorphism`, `union`, `choice`, `sequence`, `defaults`, `value-policy`,
+`render-nil`, `render-empty`, `value-map`, `inheritance-merge`, `evolution`,
+`serialization-hooks`
+|`model-formats.adoc`.
+
+|#228
+|`type.uninitialized-class-guard`, `type.reference`, `custom-collections`,
+`transforms`, `consolidation`, `organization`, `imperative-element-order`,
+`executable-default`, `custom-method`, `delegate`, `derived-attribute`,
+`evolution-executable`, `register.runtime`, `namespace.ruby-binding`,
+`library.native-bridge`, plus the library rows `liquid`, `library.path`,
+`library.store`, `library.vformat`, `library.vcard`, `library.vobject`
+|`host-bridge.adoc`, `libraries.adoc`, `editing.adoc`, `store.adoc`.
+
+|#232
 |`format.lml`
-|`model-formats.adoc`
+|`lml-tooling.adoc`, `model-formats.adoc`.
 
-|#158
-|`library.path`
-|`editing.adoc` and `libraries.adoc`
-
-|#159
+|#229
 |—
-|Binding and CLI tooling parity, `lml-tooling.adoc`.
-
-|#160
-|`library.store`
-|`store.adoc` and `libraries.adoc`
-
-|#226
-|`library.path`, `library.store`, `library.vformat`, `library.vcard`,
-`library.vobject`, `liquid`
-|`libraries.adoc` (library capability matrix and named boundaries)
+|Umbrella program issue linking the parity and native-acceleration
+workstreams; no direct inventory row.
 |===
+
+The closed granular issues #124–#136 and #138–#160 tracked the 2026-12-31
+inventory; their promoted rows now retain #98 and their remaining work is
+tracked by the open workstream issues above. Issues #217–#220, #224 and #226
+closed when their rows were promoted. Issues #231, #247 and #249 are engine
+and native-acceleration workstreams without separate inventory rows.
 
 == Corpus provenance and refresh
 
@@ -661,6 +524,15 @@ supplemental package (a Ruby-generated fixture under
 `tests/fixtures/scalar_parity_corpus.json`) and promoted the ten scalar rows
 whose declared scopes were complete; existing feature IDs, vendored corpus
 bytes and the other rows' statuses are unchanged.
+The 2027-01-02 baseline refresh moved the inventory pin to Ruby `v0.12.87`
+(`0dd47e94`) and Rust `origin/main` (`ebc7700`), updated every passing row's
+evidence baseline and verification date, restored `ruby_directory` on the four
+RDF rows (`format.jsonld`, `format.yamlld`, `format.rdf`, `format.turtle`) for
+source-coverage validation, mapped unfinished rows to open workstream issues,
+and promoted `format.yaml` with the existing `yaml_emit_options`,
+`format_parity`, `format_options` and `derived_mappings` fixtures plus the
+`parity/sample-yaml` and `parity/sample-defaults` corpus cases; vendor corpus
+bytes, feature IDs and fixture-level Ruby provenance were not changed.
 The older core/preservation packages have no tags, so `tests/support/parity.rs`
 contains explicit case-to-inventory associations. Unknown new cases or tags fail
 validation; this association table is not a replacement inventory.

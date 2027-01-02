@@ -59,12 +59,12 @@ fn inventory_rows_map_to_existing_tracking_issues() {
     let baseline = &inventory["baseline"];
     assert_eq!(
         baseline["ruby_release"].as_str(),
-        Some("v0.12.73"),
+        Some("v0.12.87"),
         "Ruby baseline must name the current release"
     );
     assert_eq!(
         baseline["rust_crate_version"].as_str(),
-        Some("0.1.11"),
+        Some(env!("CARGO_PKG_VERSION")),
         "Rust baseline must name the current crate version"
     );
     for key in ["ruby_commit", "rust_main_commit"] {
@@ -94,23 +94,27 @@ fn inventory_rows_map_to_existing_tracking_issues() {
             .parse()
             .unwrap_or_else(|_| panic!("{id}: unexpected tracking issue {tracking}"));
         assert!(
-            number == 98
-                || number == 106
-                || number == 217
-                || (113..=136).contains(&number)
-                || (138..=160).contains(&number),
+            number == 98 || number == 106 || (217..=232).contains(&number),
             "{id}: tracking issue #{number} is not one of the parity issues"
         );
+        // Open parity workstreams at the 2027-01-02 refresh: #221 validation,
+        // #222 XML, #223 key-value/streaming/adapters, #225 mapping/defaults/
+        // hooks, #228 host bridge and library boundaries, #229 umbrella,
+        // #231/#232 LML, and #247/#249 native engine acceleration.
+        const OPEN_PARITY_ISSUES: [u32; 10] = [221, 222, 223, 225, 228, 229, 231, 232, 247, 249];
         match status {
             "passing" => assert_eq!(
                 number, 98,
                 "{id}: passing rows retain the umbrella issue for regression tracking"
             ),
-            "partial" | "missing" => assert_ne!(
-                number, 98,
-                "{id}: unfinished capability must map to a specific tracking issue"
+            "partial" | "missing" => assert!(
+                OPEN_PARITY_ISSUES.contains(&number),
+                "{id}: unfinished capability must map to an open parity workstream issue, found #{number}"
             ),
-            "ruby-host-only" => {}
+            "ruby-host-only" => assert!(
+                OPEN_PARITY_ISSUES.contains(&number),
+                "{id}: host-only boundary must map to an open parity workstream issue, found #{number}"
+            ),
             other => panic!("{id}: invalid status {other}"),
         }
     }
