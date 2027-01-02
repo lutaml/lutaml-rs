@@ -131,7 +131,11 @@ fn lml_attribute_string(attribute: &LmlAttribute) -> String {
 }
 
 fn literal_string(literal: &super::document::LmlLiteral) -> String {
-    match literal.as_value() {
+    json_value_string(literal.as_value())
+}
+
+fn json_value_string(value: &serde_json::Value) -> String {
+    match value {
         serde_json::Value::String(text) => text.clone(),
         serde_json::Value::Bool(flag) => flag.to_string(),
         serde_json::Value::Number(number) => number.to_string(),
@@ -145,7 +149,8 @@ fn resolve_target_class(attributes: &[LmlAttribute]) -> Option<String> {
     attribute_value(attributes, "map_to").filter(|name| !name.is_empty())
 }
 
-/// Flatten `columns { ... }` nested attribute blocks into top-level mappings.
+/// Flatten `columns { ... }` blocks and its map-literal form into top-level
+/// column mappings.
 fn import_mappings(attributes: &[LmlAttribute]) -> Vec<(String, String)> {
     let mut mappings = Vec::new();
     for attribute in attributes {
@@ -158,6 +163,17 @@ fn import_mappings(attributes: &[LmlAttribute]) -> Vec<(String, String)> {
                 let key = property.name_str();
                 if !key.is_empty() {
                     mappings.push((key.to_string(), lml_attribute_string(property)));
+                }
+            }
+            if let Some(value) = attribute
+                .value
+                .as_ref()
+                .and_then(|literal| literal.as_value().as_object())
+            {
+                for (key, entry) in value {
+                    if !key.is_empty() {
+                        mappings.push((key.clone(), json_value_string(entry)));
+                    }
                 }
             }
         } else if !name.is_empty() {
