@@ -111,7 +111,7 @@ moxml = { version = "0.1.19", optional = true }
 teptris = { version = "0.4.13", optional = true, default-features = false }
 yeptris = { version = "0.6.132", optional = true }
 parsanol = { version = "1.8.30", optional = true, default-features = false }
-canon-rs = { version = "=0.1.13", optional = true }
+canon-rs = { version = "=0.1.16", optional = true }
 
 # Native XML engine bindings: SaxParser chunk-feed and XmlWriter streaming
 # sink landed in leptris 1.10.41. Target-gated so wasm32 builds (which link no
