@@ -263,14 +263,14 @@ fn ruby_resolution_fixtures_resolve_as_ruby_does() {
         one_xml.namespace,
         lutaml_rs::contracts::Namespace::Uri {
             uri: "urn:one".into(),
-            prefix: Some("a".into())
+            prefix: Some("a".into()),
         }
     );
     assert_eq!(
         two_xml.namespace,
         lutaml_rs::contracts::Namespace::Uri {
             uri: "urn:two".into(),
-            prefix: Some("b".into())
+            prefix: Some("b".into()),
         }
     );
 }

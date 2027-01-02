@@ -508,12 +508,21 @@ impl MaterializedModel {
             Namespace::Uri { uri, prefix } => (Some(uri.clone()), prefix.clone()),
             _ => (None, None),
         };
+        let metadata = mapping.namespace_metadata();
+        let attr_default = metadata.and_then(|metadata| metadata.attribute_form_default);
+        let elem_default = metadata.and_then(|metadata| metadata.element_form_default);
         let declared = rule.namespace.clone();
         let (uri, prefix) = match &declared {
             Namespace::Uri { uri, prefix } => (Some(uri.clone()), prefix.clone()),
             Namespace::Unqualified => (None, None),
             Namespace::Inherit => {
                 if rule.kind == XmlRuleKind::Attribute {
+                    if attr_default == Some(crate::contracts::XmlFormDefault::Qualified) {
+                        (owner_uri, owner_prefix)
+                    } else {
+                        (None, None)
+                    }
+                } else if elem_default == Some(crate::contracts::XmlFormDefault::Unqualified) {
                     (None, None)
                 } else {
                     (owner_uri, owner_prefix)

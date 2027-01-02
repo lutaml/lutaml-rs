@@ -205,14 +205,14 @@ fn effective_xml_namespaces_match_the_serialized_namespaces() {
         mode("typedElement"),
         Namespace::Uri {
             uri: "urn:lml:other".into(),
-            prefix: Some("o".into())
+            prefix: Some("o".into()),
         }
     );
     assert_eq!(
         mode("typedAttribute"),
         Namespace::Uri {
             uri: "urn:lml:other".into(),
-            prefix: Some("o".into())
+            prefix: Some("o".into()),
         }
     );
     assert_eq!(

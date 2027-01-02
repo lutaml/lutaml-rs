@@ -259,7 +259,9 @@ fn apply_profile_mapping(
         (PlanFormat::Hash, ProfileMapping::Key(key)) => {
             model.mappings.hash = Some(Box::new(key.clone()))
         }
-        (PlanFormat::Xml, ProfileMapping::Xml(xml)) => model.mappings.xml = Some(xml.clone()),
+        (PlanFormat::Xml, ProfileMapping::Xml(xml)) => {
+            model.mappings.xml = Some(Box::new(xml.clone()))
+        }
         (format, _) => {
             return Err(ProfileError::InvalidMapping {
                 format,

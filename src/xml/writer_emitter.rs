@@ -2,6 +2,7 @@
 //! code; `rt::assemble` places them (attributes first, then ordered tokens or
 //! mapping order) and never regroups or silently drops a mapped value.
 use super::reader_emitter::{ns_lit, q, Child, Plan, Pol, UnionKind};
+use crate::contracts::XmlRawMode;
 use std::fmt::Write;
 
 const EL: &str = "rt::moxml::document::ElementSpec";
@@ -45,40 +46,41 @@ pub(super) fn emit_writer(out: &mut String, p: &Plan) {
     } else {
         format!("Some({})", q(&p.writer_refusals.join("; ")))
     };
-    let attrs: String = attrs_w
-        .iter()
-        .map(|a| {
-            format!(
-                "rt::WAttr {{ to: {}, name: {}, ns: {}, nil: {}, empty: {} }}, ",
-                q(&a.member),
-                q(&a.names[0]),
-                ns_lit(&a.out),
-                a.nil.path(),
-                a.empty.path()
-            )
-        })
-        .collect();
-    let elems: String = elems_w
-        .iter()
-        .map(|e| {
-            let when = e
-                .when
-                .iter()
-                .map(|(name, value)| format!("({}, {})", q(name), q(value)))
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!(
-                "rt::WElem {{ to: {}, name: {}, ns: {}, collection: {}, cdata: {}, nil: {}, empty: {}, when: &[{when}] }}, ",
-                q(&e.member),
-                q(&e.names[0]),
-                ns_lit(&e.out),
-                e.collection,
-                e.cdata,
-                e.nil.path(),
-                e.empty.path()
-            )
-        })
-        .collect();
+    let mut attrs = String::new();
+    for a in &attrs_w {
+        attrs.push_str(&format!(
+            "rt::WAttr {{ to: {}, name: {}, ns: {}, nil: {}, empty: {} }}, ",
+            q(&a.member),
+            q(&a.names[0]),
+            ns_lit(&a.out),
+            a.nil.path(),
+            a.empty.path()
+        ));
+    }
+    let mut elems = String::new();
+    for e in &elems_w {
+        let when = e
+            .when
+            .iter()
+            .map(|(name, value)| format!("({}, {})", q(name), q(value)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let raw = match &e.child {
+            Child::Raw(XmlRawMode::Element) => "Some(rt::XmlRawMode::Element)",
+            Child::Raw(XmlRawMode::Content) => "Some(rt::XmlRawMode::Content)",
+            _ => "None",
+        };
+        elems.push_str(&format!(
+            "rt::WElem {{ to: {}, name: {}, ns: {}, collection: {}, cdata: {}, raw: {raw}, nil: {}, empty: {}, when: &[{when}] }}, ",
+            q(&e.member),
+            q(&e.names[0]),
+            ns_lit(&e.out),
+            e.collection,
+            e.cdata,
+            e.nil.path(),
+            e.empty.path()
+        ));
+    }
     let content = content_w.map_or("None".into(), |c| {
         format!(
             "Some(rt::WContent {{ to: {}, collection: {}, cdata: {} }})",
@@ -89,8 +91,9 @@ pub(super) fn emit_writer(out: &mut String, p: &Plan) {
     });
     writeln!(
         out,
-        "const WS_{name}: rt::WSpec = rt::WSpec {{ id: {id}, ordered: {}, refusal: {refusal}, attrs: &[{attrs}], elems: &[{elems}], content: {content} }};",
-        p.tokens
+        "const WS_{name}: rt::WSpec = rt::WSpec {{ id: {id}, ordered: {}, refusal: {refusal}, namespace: {}, attrs: &[{attrs}], elems: &[{elems}], content: {content} }};",
+        p.tokens,
+        ns_lit(&p.own)
     )
     .unwrap();
 
@@ -131,6 +134,8 @@ pub(super) fn emit_writer(out: &mut String, p: &Plan) {
         let ns = format!("WS_{name}.elems[{i}].ns.as_ref()");
         let one = match &e.child {
             Child::Scalar(k) => format!("rt::Item::Text({})", k.encode(&id, &q(&e.member))),
+            Child::Raw(XmlRawMode::Element) => "rt::Item::RawElement(x.clone())".to_string(),
+            Child::Raw(XmlRawMode::Content) => "rt::Item::RawContent(x.clone())".to_string(),
             Child::Hash => format!(
                 "rt::Item::Child(rt::hash_element(&WS_{name}.elems[{i}], &x.pairs().iter().map(|(k, v)| (k.clone(), v.ruby_to_s())).collect::<Vec<_>>()))"
             ),
@@ -223,6 +228,14 @@ pub(super) fn emit_writer(out: &mut String, p: &Plan) {
         )
         .unwrap();
     }
+    if let Some(raw) = &p.raw {
+        let ident = &raw.ident;
+        writeln!(
+            out,
+            " if let Presence::Value(x) = &v.{ident} {{ if !x.is_empty() {{ values.raw_all = Some(x.clone()); }} }}"
+        )
+        .unwrap();
+    }
     if p.hooked && has_write_hooks(p) {
         // Declared positions let `assemble` keep ordinary and handwritten output in rule order.
         let pos: Vec<String> = elems_w.iter().map(|e| e.hooks.pos.to_string()).collect();
@@ -262,21 +275,44 @@ pub(super) fn emit_writer(out: &mut String, p: &Plan) {
     } else {
         ""
     };
+    let schema_metadata = p
+        .schema_location
+        .as_deref()
+        .map_or("None".to_string(), |value| format!("Some({})", q(value)));
+    let mut pi_lines = String::new();
+    for pi in &p.pis {
+        let target = q(&pi.target);
+        let ident = &pi.ident;
+        if pi.collection {
+            pi_lines += &format!(
+                " if let Presence::Value(list) = &v.{ident} {{ for item in list {{ pis.push(({target}.to_string(), item.clone())); }} }}\n"
+            );
+        } else {
+            pi_lines += &format!(
+                " if let Presence::Value(settings) = &v.{ident} {{ for (key, value) in settings.pairs() {{ if !matches!(value, Neutral::Null) {{ pis.push(({target}.to_string(), format!(\"{{}}=\\\"{{}}\\\"\", key, value.ruby_to_s()))); }} }} }}\n"
+            );
+        }
+    }
+    let pis_decl = if p.pis.is_empty() {
+        "let pis: Vec<(String, String)> = Vec::new();"
+    } else {
+        "let mut pis: Vec<(String, String)> = Vec::new();"
+    };
     writeln!(
         out,
-        "fn write_{name}_root{g}(v: &{name}, order: Option<&[super::contracts::ContentToken]>{cp}, options: &rt::XmlSerializeOptions) -> ContractResult<String> {{\n v.validate_shape().map_err(|e| rt::fail(ErrorReason::NotSerializable, e.model_id, (!e.attribute.is_empty()).then_some(e.attribute), None, \"/output\", e.reason))?;\n {sort}let el = {{ {root} }}?;\n rt::to_xml_with_options({id}, el, options)\n}}"
+        "fn write_{name}_root{g}(v: &{name}, order: Option<&[super::contracts::ContentToken]>{cp}, options: &rt::XmlSerializeOptions) -> ContractResult<String> {{\n v.validate_shape().map_err(|e| rt::fail(ErrorReason::NotSerializable, e.model_id, (!e.attribute.is_empty()).then_some(e.attribute), None, \"/output\", e.reason))?;\n {sort}let mut el = {{ {root} }}?;\n {pis_decl}\n{pi_lines} rt::apply_root_schema_location(&mut el, options.document.as_ref().and_then(|document| document.schema_location.as_ref()), {schema_metadata});\n rt::to_xml_document_with_options({id}, el, &pis, options)\n}}"
     )
     .unwrap();
     if p.hooked {
         writeln!(
             out,
-            "pub fn write_{name}_xml(v: &{name}) -> ContractResult<String> {{\n write_{name}_xml_with(v, &NoXmlHooks, &mut ())\n}}\npub fn write_{name}_xml_with<S, H: XmlHooks<S>>(v: &{name}, hooks: &H, state: &mut S) -> ContractResult<String> {{\n write_{name}_root(v, None, &mut XmlCx {{ hooks, state }}, &rt::XmlSerializeOptions::default())\n}}\npub fn write_{name}_xml_with_options<S, H: XmlHooks<S>>(v: &{name}, hooks: &H, state: &mut S, options: &rt::XmlSerializeOptions) -> ContractResult<String> {{\n write_{name}_root(v, None, &mut XmlCx {{ hooks, state }}, options)\n}}"
+            "pub fn write_{name}_xml(v: &{name}) -> ContractResult<String> {{\n write_{name}_xml_with(v, &NoXmlHooks, &mut ())\n}}\npub fn write_{name}_xml_with<S, H: XmlHooks<S>>(v: &{name}, hooks: &H, state: &mut S) -> ContractResult<String> {{\n write_{name}_root(v, None, &mut XmlCx {{ hooks, state }}, &rt::XmlSerializeOptions::default())\n}}\npub fn write_{name}_xml_with_options<S, H: XmlHooks<S>>(v: &{name}, hooks: &H, state: &mut S, options: &rt::XmlSerializeOptions) -> ContractResult<String> {{\n write_{name}_root(v, None, &mut XmlCx {{ hooks, state }}, options)\n}}\npub fn write_{name}_xml_with_document(v: &{name}, document: &rt::XmlDocumentState) -> ContractResult<String> {{\n write_{name}_xml_with_document_using(v, &NoXmlHooks, &mut (), document)\n}}\npub fn write_{name}_xml_with_document_using<S, H: XmlHooks<S>>(v: &{name}, hooks: &H, state: &mut S, document: &rt::XmlDocumentState) -> ContractResult<String> {{\n let options = rt::XmlSerializeOptions::default().with_document(document.clone());\n write_{name}_root(v, None, &mut XmlCx {{ hooks, state }}, &options)\n}}"
         )
         .unwrap();
     } else {
         writeln!(
             out,
-            "pub fn write_{name}_xml(v: &{name}) -> ContractResult<String> {{\n write_{name}_root(v, None, &rt::XmlSerializeOptions::default())\n}}\npub fn write_{name}_xml_with_options(v: &{name}, options: &rt::XmlSerializeOptions) -> ContractResult<String> {{\n write_{name}_root(v, None, options)\n}}"
+            "pub fn write_{name}_xml(v: &{name}) -> ContractResult<String> {{\n write_{name}_root(v, None, &rt::XmlSerializeOptions::default())\n}}\npub fn write_{name}_xml_with_options(v: &{name}, options: &rt::XmlSerializeOptions) -> ContractResult<String> {{\n write_{name}_root(v, None, options)\n}}\npub fn write_{name}_xml_with_document(v: &{name}, document: &rt::XmlDocumentState) -> ContractResult<String> {{\n let options = rt::XmlSerializeOptions::default().with_document(document.clone());\n write_{name}_root(v, None, &options)\n}}"
         )
         .unwrap();
     }

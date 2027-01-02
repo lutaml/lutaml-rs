@@ -60,7 +60,12 @@ fn xml_name(id: &str, name: &str, location: &str) -> ContractResult<()> {
     }
 }
 
-fn namespace(id: &str, ns: &Namespace, location: &str) -> ContractResult<()> {
+fn namespace(
+    id: &str,
+    ns: &Namespace,
+    metadata: Option<&XmlNamespaceMetadata>,
+    location: &str,
+) -> ContractResult<()> {
     if let Namespace::Uri { uri, prefix } = ns {
         if let Some(prefix) = prefix {
             if !prefix.is_empty() {
@@ -79,8 +84,56 @@ fn namespace(id: &str, ns: &Namespace, location: &str) -> ContractResult<()> {
                 "namespace",
             ));
         }
+        if metadata.and_then(|metadata| metadata.schema_location.as_deref()) == Some("") {
+            return Err(error(
+                id,
+                ErrorReason::UnsupportedMapping,
+                &format!("{location}/schema_location"),
+                "schema_location must not be empty",
+            ));
+        }
+    } else if metadata.is_some() {
+        return Err(error(
+            id,
+            ErrorReason::UnsupportedMapping,
+            location,
+            "namespace metadata requires a uri namespace",
+        ));
     }
     Ok(())
+}
+
+/// Ruby namespace-class form defaults resolve inherited rules at lowering
+/// time: `attribute_form_default: qualified` puts inherited attributes in the
+/// mapping namespace, and `element_form_default: unqualified` leaves inherited
+/// element rules unqualified.
+fn rule_namespace(
+    kind: &XmlRuleKind,
+    declared: &Namespace,
+    own: &Namespace,
+    metadata: Option<&XmlNamespaceMetadata>,
+) -> Namespace {
+    if !matches!(declared, Namespace::Inherit) {
+        return declared.clone();
+    }
+    if let Some(metadata) = metadata {
+        if *kind == XmlRuleKind::Attribute
+            && metadata.attribute_form_default == Some(XmlFormDefault::Qualified)
+        {
+            if let Namespace::Uri { uri, prefix } = own {
+                return Namespace::Uri {
+                    uri: uri.clone(),
+                    prefix: prefix.clone(),
+                };
+            }
+        }
+        if *kind == XmlRuleKind::Element
+            && metadata.element_form_default == Some(XmlFormDefault::Unqualified)
+        {
+            return Namespace::Unqualified;
+        }
+    }
+    declared.clone()
 }
 
 fn discriminator(
@@ -288,7 +341,12 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
         .xml
         .as_ref()
         .ok_or_else(|| error(id, ErrorReason::UnsupportedFormat, &path, "xml"))?;
-    namespace(id, &mapping.namespace, &format!("{path}/namespace"))?;
+    namespace(
+        id,
+        &mapping.namespace,
+        mapping.namespace_metadata(),
+        &format!("{path}/namespace"),
+    )?;
     if mapping.root_mappings.is_some() || mapping.child_mappings.is_some() {
         return Err(error(
             id,
@@ -399,6 +457,57 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
         }
 
         let location = format!("{path}/rules/{index}");
+        if let Some(raw) = rule.raw {
+            let _ = raw;
+            if rule.kind != XmlRuleKind::Element {
+                return Err(error(
+                    id,
+                    ErrorReason::UnsupportedMapping,
+                    &format!("{location}/raw"),
+                    "raw applies to XML element rules only",
+                ));
+            }
+            if rule.custom.is_some() {
+                return Err(error(
+                    id,
+                    ErrorReason::UnsupportedMapping,
+                    &format!("{location}/raw"),
+                    "raw cannot be combined with custom hooks",
+                ));
+            }
+            if rule.discriminator.is_some() {
+                return Err(error(
+                    id,
+                    ErrorReason::UnsupportedMapping,
+                    &format!("{location}/raw"),
+                    "raw cannot be combined with a discriminator",
+                ));
+            }
+            if rule.cdata == Some(true) {
+                return Err(error(
+                    id,
+                    ErrorReason::UnsupportedMapping,
+                    &format!("{location}/raw"),
+                    "raw cannot be combined with cdata",
+                ));
+            }
+            let raw_attribute = attributes.get(rule.to.as_str());
+            if raw_attribute.is_some_and(|attribute| {
+                !matches!(
+                    attribute.value_type,
+                    TypeRef::Builtin {
+                        name: BuiltinType::String
+                    }
+                )
+            }) {
+                return Err(error(
+                    id,
+                    ErrorReason::UnsupportedMapping,
+                    &format!("{location}/raw"),
+                    "raw rules require a string attribute",
+                ));
+            }
+        }
         if rule.kind == XmlRuleKind::AnyAttribute {
             let refuse = || {
                 error(
@@ -436,6 +545,7 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
                 aliases: Vec::new(),
                 namespace: Namespace::Inherit,
                 prefix: None,
+                raw: None,
                 cdata: false,
                 render: None,
                 discriminator: None,
@@ -489,7 +599,7 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
                 "polymorphic scalar members have no XML form",
             ));
         }
-        namespace(id, &rule.namespace, &format!("{location}/namespace"))?;
+        namespace(id, &rule.namespace, None, &format!("{location}/namespace"))?;
         let aliases = rule.name.clone().unwrap_or_default();
         if (rule.kind == XmlRuleKind::Content && rule.name.is_some())
             || (rule.kind != XmlRuleKind::Content
@@ -584,8 +694,14 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
             value_type: attribute.value_type.clone(),
             kind: rule.kind.clone(),
             aliases,
-            namespace: rule.namespace.clone(),
+            namespace: rule_namespace(
+                &rule.kind,
+                &rule.namespace,
+                &mapping.namespace,
+                mapping.namespace_metadata(),
+            ),
             prefix: rule.prefix.clone(),
+            raw: rule.raw,
             cdata: rule.cdata.unwrap_or(false),
             render: rule.render.clone(),
             discriminator: selected.cloned(),
@@ -602,6 +718,97 @@ pub fn compile_projection(bundle: &Bundle, id: &str) -> ContractResult<Projectio
             Compositor::Sequence { .. } => Operation::Sequence(lowered),
             Compositor::Choice { .. } => Operation::Choice(lowered),
         });
+    }
+    for (index, pi) in mapping.processing_instructions().iter().enumerate() {
+        let location = format!("{path}/processing_instructions/{index}");
+        if !is_ncname(&pi.target) || pi.target.eq_ignore_ascii_case("xml") {
+            return Err(error(
+                id,
+                ErrorReason::UnsupportedMapping,
+                &format!("{location}/target"),
+                &format!("invalid processing instruction target {:?}", pi.target),
+            ));
+        }
+        let attribute = attributes.get(pi.to.as_str()).ok_or_else(|| {
+            error(
+                id,
+                ErrorReason::DanglingReference,
+                &format!("{location}/to"),
+                &pi.to,
+            )
+        })?;
+        let hash = matches!(
+            attribute.value_type,
+            TypeRef::Builtin {
+                name: BuiltinType::Hash
+            }
+        ) && matches!(attribute.collection, Collection::Scalar(_));
+        let string_list = matches!(
+            attribute.value_type,
+            TypeRef::Builtin {
+                name: BuiltinType::String
+            }
+        ) && matches!(attribute.collection, Collection::Bounded { .. });
+        if !hash && !string_list {
+            return Err(error(
+                id,
+                ErrorReason::UnsupportedMapping,
+                &format!("{location}/to"),
+                "processing instruction target must be a hash attribute or a string collection",
+            ));
+        }
+        if mapped.contains(pi.to.as_str()) {
+            return Err(error(
+                id,
+                ErrorReason::UnsupportedMapping,
+                &format!("{location}/to"),
+                "duplicate member mapping",
+            ));
+        }
+    }
+    if let Some(raw) = mapping.raw_mapping() {
+        let location = format!("{path}/raw");
+        let attribute = attributes.get(raw.to.as_str()).ok_or_else(|| {
+            error(
+                id,
+                ErrorReason::DanglingReference,
+                &format!("{location}/to"),
+                &raw.to,
+            )
+        })?;
+        let string = matches!(
+            attribute.value_type,
+            TypeRef::Builtin {
+                name: BuiltinType::String
+            }
+        ) && matches!(attribute.collection, Collection::Scalar(_));
+        if !string {
+            return Err(error(
+                id,
+                ErrorReason::UnsupportedMapping,
+                &format!("{location}/to"),
+                "raw mapping target must be a scalar string attribute",
+            ));
+        }
+        if mapped.contains(raw.to.as_str()) {
+            return Err(error(
+                id,
+                ErrorReason::UnsupportedMapping,
+                &format!("{location}/to"),
+                "duplicate member mapping",
+            ));
+        }
+        if operations
+            .iter()
+            .any(|op| matches!(op, Operation::Field(field) if field.kind == XmlRuleKind::Content))
+        {
+            return Err(error(
+                id,
+                ErrorReason::UnsupportedMapping,
+                &location,
+                "raw mapping cannot be combined with a content rule",
+            ));
+        }
     }
     if let Some(order) = &model.ordered_content {
         if attributes.contains_key("__lml_content") {

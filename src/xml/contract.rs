@@ -1,7 +1,7 @@
 //! Target-local XML adapter boundary. No upstream DOM or parser API is assumed.
 use crate::contracts::{
     Attribute, Compositor, ContentToken, ContractResult, CustomSerialization, Discriminator,
-    Namespace, RenderPolicy, TypeRef, UnmatchedPolicy, XmlRuleKind,
+    Namespace, RenderPolicy, TypeRef, UnmatchedPolicy, XmlRawMode, XmlRuleKind,
 };
 use std::collections::BTreeMap;
 
@@ -17,6 +17,7 @@ pub struct Field {
     pub aliases: Vec<String>,
     pub namespace: Namespace,
     pub prefix: Option<String>,
+    pub raw: Option<XmlRawMode>,
     pub cdata: bool,
     /// None retains the Ruby default; adapters must resolve it explicitly.
     pub render: Option<RenderPolicy>,

@@ -18,6 +18,9 @@ mod parity_validation;
 #[path = "support/parity_when_attribute.rs"]
 mod parity_when_attribute;
 #[cfg(feature = "xml")]
+#[path = "support/parity_xml.rs"]
+mod parity_xml;
+#[cfg(feature = "xml")]
 #[allow(dead_code)]
 mod support;
 
@@ -376,6 +379,21 @@ fn xml_comparison_resolves_names_and_preserves_text_order_and_whitespace() {
 
 // Default features do not include XML. Re-enter only this integration target with XML enabled;
 // generated consumers still use the shared rust-lml helper and its pinned dependencies.
+#[test]
+#[cfg(feature = "xml")]
+fn xml_supplemental_corpus_cases_pass() {
+    let rows = parity_xml::cases();
+    assert!(
+        rows.len() >= 180,
+        "expected the XML fixture cases, got {}",
+        rows.len()
+    );
+    for row in &rows {
+        assert_eq!(row["status"], "passing", "XML corpus case failed: {row}");
+        assert_eq!(row["executed"], true, "XML corpus case skipped: {row}");
+    }
+}
+
 #[test]
 #[cfg(feature = "xml")]
 fn rdf_supplemental_corpus_cases_pass() {
@@ -846,6 +864,7 @@ fn replay_corpus() {
         &feature_inventory(),
     ));
     results.extend(parity_rdf::cases());
+    results.extend(parity_xml::cases());
     let revision = std::process::Command::new("git")
         .current_dir(root())
         .args(["rev-parse", "HEAD"])

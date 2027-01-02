@@ -357,22 +357,35 @@ fn xml_namespace_form(
     mapping: &XmlMapping,
     attribute: bool,
 ) -> Option<XmlNamespaceForm> {
+    let metadata = mapping.namespace_metadata();
+    let attr_default = metadata.and_then(|metadata| metadata.attribute_form_default);
+    let elem_default = metadata.and_then(|metadata| metadata.element_form_default);
     match &rule.namespace {
         Namespace::Unqualified => Some(XmlNamespaceForm::None),
-        Namespace::Inherit => {
-            if attribute {
-                None
-            } else {
-                match &mapping.namespace {
-                    Namespace::Uri { uri, prefix } => Some(XmlNamespaceForm::Exact {
+        Namespace::Inherit => match &mapping.namespace {
+            Namespace::Uri { uri, prefix } if attribute => {
+                if attr_default == Some(crate::contracts::XmlFormDefault::Qualified) {
+                    Some(XmlNamespaceForm::Exact {
                         uri: uri.clone(),
                         prefix: prefix.clone(),
-                    }),
-                    Namespace::Unqualified => Some(XmlNamespaceForm::None),
-                    Namespace::Inherit => None,
+                    })
+                } else {
+                    None
                 }
             }
-        }
+            Namespace::Uri { uri, prefix } => {
+                if elem_default == Some(crate::contracts::XmlFormDefault::Unqualified) {
+                    Some(XmlNamespaceForm::None)
+                } else {
+                    Some(XmlNamespaceForm::Exact {
+                        uri: uri.clone(),
+                        prefix: prefix.clone(),
+                    })
+                }
+            }
+            Namespace::Unqualified => Some(XmlNamespaceForm::None),
+            Namespace::Inherit => None,
+        },
         Namespace::Uri { uri, prefix } => Some(XmlNamespaceForm::Exact {
             uri: uri.clone(),
             prefix: prefix.clone(),
@@ -406,6 +419,14 @@ fn when_attribute_refusal(
         location,
         crate::capability::clause_detail(&crate::capability::MODEL_WHEN_ATTRIBUTE, detail),
     )
+}
+
+fn rule_has_raw(rule: &XmlRule) -> bool {
+    rule.raw.is_some()
+        || rule
+            .members
+            .as_deref()
+            .is_some_and(|members| members.iter().any(rule_has_raw))
 }
 
 fn rule_declares_when_attribute(rule: &XmlRule) -> bool {
@@ -757,6 +778,28 @@ fn compile_xml_model(id: &str, model: &ModelDocument) -> ContractResult<Plan> {
         )
         .with_root(model.model.clone()));
     };
+    let schema_location = mapping
+        .namespace_metadata()
+        .and_then(|metadata| metadata.schema_location.as_deref())
+        .is_some_and(|location| !location.is_empty());
+    let has_raw = mapping.raw_mapping().is_some()
+        || mapping.rules.iter().any(rule_has_raw)
+        || mapping
+            .sequence
+            .as_deref()
+            .is_some_and(|groups| groups.iter().any(rule_has_raw));
+    if schema_location || has_raw || !mapping.processing_instructions().is_empty() {
+        return Err(failure(
+            ErrorReason::UnsupportedMapping,
+            Some(id),
+            None,
+            "/mappings/xml",
+            crate::capability::clause_detail(
+                &crate::capability::XML_PLAN_LANE,
+                "the neutral XML plan lane cannot represent this XML mapping metadata",
+            ),
+        ));
+    }
     let mut rows = Vec::new();
     let mut order_names = Vec::new();
     if mapping.sequence.as_deref().is_some_and(|groups| {

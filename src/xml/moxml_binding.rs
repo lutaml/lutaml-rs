@@ -9,14 +9,15 @@
 //! Faces used: `Document::parse_with` (policy), `element_rows`, `ElementSpec`,
 //! `Document::build`, `to_xml`. The reference engine is pure Rust; the binding
 //! is engine-agnostic because it only touches `moxml::document`.
+pub use crate::contracts::XmlRawMode;
 use crate::contracts::{ContentToken, ContractError, ContractResult, ErrorReason, TextSource};
 pub use moxml;
 use moxml::document::{
-    Attribute, ContentRow, ContentSpec, Document, ElementRow, ElementSpec, ParserPolicy, QName,
-    SerializeOptions,
+    Attribute, ContentRow, ContentSpec, Document, ElementRow, ElementSpec, NamespaceDecl, NodeId,
+    NodeKind, ParserPolicy, QName, SerializeOptions,
 };
 use serde::de::DeserializeOwned;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -80,15 +81,108 @@ pub enum HashNode {
     Complex,
 }
 
-/// A parsed document as batch rows (document order, root = ordinal 0).
-pub struct Doc {
-    rows: Vec<ElementRow>,
+/// Parsed XML declaration state (`<?xml version=? encoding=? standalone=?>`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XmlDeclarationState {
+    pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoding: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standalone: Option<String>,
 }
 
-/// Parses under the safe default policy: DOCTYPE is refused, external entities
-/// are never resolved, nesting is bounded.
+/// Parsed DOCTYPE state (`<!DOCTYPE name [PUBLIC id system | SYSTEM system]>`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XmlDoctypeState {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_id: Option<String>,
+}
+
+/// A document-level comment or processing instruction outside the root element.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum XmlResidue {
+    Comment { text: String },
+    ProcessingInstruction { target: String, data: String },
+}
+
+/// Parsed root `xsi:schemaLocation` attribute (Ruby `raw_schema_location`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XmlSchemaLocationState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
+    pub value: String,
+}
+
+/// Document state carried beside a generated model: the Ruby instance state
+/// that is not a model attribute (`xml_declaration`, `doctype`, prolog/epilog
+/// residue and `raw_schema_location`). It is a portable JSON contract and the
+/// argument to the generated document-state codec functions.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XmlDocumentState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declaration: Option<XmlDeclarationState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doctype: Option<XmlDoctypeState>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prolog: Vec<XmlResidue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub epilog: Vec<XmlResidue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema_location: Option<XmlSchemaLocationState>,
+}
+
+/// A parsed document as batch rows (document order, root = ordinal 0), plus
+/// the moxml document for subtree serialization and document-level state.
+pub struct Doc {
+    rows: Vec<ElementRow>,
+    document: Document,
+}
+
+/// Raw capture/serialization options: Ruby's `moxml_node.to_xml(declaration:
+/// false, expand_empty: false, indent: 0)`.
+fn raw_serialize_options() -> SerializeOptions {
+    SerializeOptions {
+        xml_declaration: false,
+        preserve_declaration: false,
+        indent: None,
+        expand_empty: false,
+        include_prolog: false,
+        include_epilog: false,
+        include_doctype: false,
+        ..SerializeOptions::default()
+    }
+}
+
+/// Ruby's map_element raw / raw content capture uses the source's own
+/// `to_xml` with compact layout; the pinned engine serializes a subtree with a
+/// fresh namespace scope (declarations inherited only from ancestors are
+/// emitted on the captured root; see `xml.raw-ancestor-prefix`).
+fn serialize_error(id: &str, ord: usize, error: moxml::document::Error) -> Box<ContractError> {
+    fail(
+        ErrorReason::InvalidDocument,
+        id,
+        None,
+        None,
+        &format!("/{}", ord),
+        format!("raw capture failed: {error}"),
+    )
+}
+
+/// Parses under the safe document policy: DOCTYPE is accepted (internal
+/// subsets only; external subsets and external entities remain refused by the
+/// engine and are never resolved), nesting is bounded.
 pub fn parse(id: &str, input: &[u8]) -> ContractResult<Doc> {
-    parse_with(id, input, &ParserPolicy::default())
+    let policy = ParserPolicy {
+        allow_doctype: true,
+        ..ParserPolicy::default()
+    };
+    parse_with(id, input, &policy)
 }
 
 pub fn parse_with(id: &str, input: &[u8], policy: &ParserPolicy) -> ContractResult<Doc> {
@@ -103,17 +197,27 @@ pub fn parse_with(id: &str, input: &[u8], policy: &ParserPolicy) -> ContractResu
         ));
     }
     let doc = Document::parse_with(input, policy).map_err(|e| {
+        let detail = match e {
+            moxml::document::Error::ExternalEntity => crate::capability::clause_detail(
+                &crate::capability::XML_EXTERNAL_DOCTYPE_STATE,
+                format!(
+                    "DOCTYPE external subset or external entity is refused by the pinned moxml-rs engine (moxml/moxml-rs#124): {e}"
+                ),
+            ),
+            other => other.to_string(),
+        };
         fail(
             ErrorReason::InvalidDocument,
             id,
             None,
             None,
             "/input",
-            e.to_string(),
+            detail,
         )
     })?;
     Ok(Doc {
         rows: doc.element_rows(),
+        document: doc,
     })
 }
 
@@ -126,6 +230,193 @@ fn accepts(ns: &[&str], actual: &str) -> bool {
 }
 
 impl Doc {
+    /// Resolve the pre-order element node for a row ordinal on demand. The
+    /// common parse path does not pay for this walk; only raw capture and
+    /// document-state readers request node handles.
+    fn node_of(&self, id: &str, ord: usize) -> ContractResult<NodeId> {
+        if ord < self.rows.len() {
+            if ord == 0 {
+                return Ok(self.document.root());
+            }
+            let mut stack = vec![self.document.root()];
+            let mut index = 0usize;
+            while let Some(node) = stack.pop() {
+                if index == ord {
+                    return Ok(node);
+                }
+                index += 1;
+                let mut children = self
+                    .document
+                    .child_elements(node)
+                    .map_err(|error| serialize_error(id, ord, error))?;
+                children.reverse();
+                stack.extend(children);
+            }
+        }
+        Err(fail(
+            ErrorReason::InvalidDocument,
+            id,
+            None,
+            None,
+            "/",
+            format!("element ordinal {ord} out of range"),
+        ))
+    }
+
+    /// The element's outer XML, compact and re-serialized (`raw: :element`).
+    pub fn raw_outer(&self, id: &str, ord: usize) -> ContractResult<String> {
+        let node = self.node_of(id, ord)?;
+        self.document
+            .to_xml_node_with(node, &raw_serialize_options())
+            .map_err(|error| serialize_error(id, ord, error))
+    }
+
+    /// The element's inner XML, compact and re-serialized (`raw: :content`).
+    pub fn raw_inner(&self, id: &str, ord: usize) -> ContractResult<String> {
+        let node = self.node_of(id, ord)?;
+        let children = self
+            .document
+            .child_ids(node)
+            .map_err(|error| serialize_error(id, ord, error))?;
+        self.document
+            .to_xml_nodes_with(&children, &raw_serialize_options())
+            .map_err(|error| serialize_error(id, ord, error))
+    }
+
+    /// Ruby `scoped_raw_inner_xml`: with element rules present the raw
+    /// remainder is every unclaimed element child serialized whole and
+    /// concatenated; without element rules it is the whole inner XML.
+    pub fn raw_scoped_inner(
+        &self,
+        id: &str,
+        ord: usize,
+        claimed: &[&str],
+    ) -> ContractResult<String> {
+        if claimed.is_empty() {
+            return self.raw_inner(id, ord);
+        }
+        let node = self.node_of(id, ord)?;
+        let children = self
+            .document
+            .child_ids(node)
+            .map_err(|error| serialize_error(id, ord, error))?;
+        let mut out = String::new();
+        for child in children {
+            // Ruby's scoped capture keeps elements and comments in document
+            // order, skipping element children claimed by element rules and
+            // dropping text/CDATA/processing-instruction children.
+            match self
+                .document
+                .node_kind(child)
+                .map_err(|error| serialize_error(id, ord, error))?
+            {
+                NodeKind::Element => {
+                    let name = self
+                        .document
+                        .name(child)
+                        .map_err(|error| serialize_error(id, ord, error))?;
+                    if claimed.contains(&name.local.as_str())
+                        || claimed.contains(&name.qualified().as_str())
+                    {
+                        continue;
+                    }
+                }
+                NodeKind::Comment => {}
+                _ => continue,
+            }
+            out.push_str(
+                &self
+                    .document
+                    .to_xml_node_with(child, &raw_serialize_options())
+                    .map_err(|error| serialize_error(id, ord, error))?,
+            );
+        }
+        Ok(out)
+    }
+
+    /// Document-level processing instructions before the root element: the
+    /// Ruby `extract_document_processing_instructions` shape, target and
+    /// stripped data in source order.
+    pub fn document_pis(&self) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for node in self.document.prolog() {
+            if self.document.node_kind(*node).ok() != Some(NodeKind::ProcessingInstruction) {
+                continue;
+            }
+            let Ok(target) = self.document.node_name(*node) else {
+                continue;
+            };
+            if target.eq_ignore_ascii_case("xml") {
+                continue;
+            }
+            let data = self.document.content(*node).unwrap_or_default();
+            out.push((target, data.trim().to_string()));
+        }
+        out
+    }
+
+    /// Parsed document state: declaration, DOCTYPE (Ruby's extractor ignores a
+    /// DOCTYPE with an internal subset), prolog/epilog residue in source
+    /// order and the root `xsi:schemaLocation` attribute.
+    pub fn document_state(&self) -> XmlDocumentState {
+        let declaration = self.document.declaration().map(|decl| XmlDeclarationState {
+            version: decl.version.clone(),
+            encoding: decl.encoding.clone(),
+            standalone: decl.standalone.clone(),
+        });
+        let doctype = self
+            .document
+            .doctype()
+            .filter(|doctype| !doctype.raw.contains('['))
+            .map(|doctype| XmlDoctypeState {
+                name: doctype.name.clone(),
+                public_id: doctype.external_id.clone(),
+                system_id: doctype.system_id.clone(),
+            });
+        let residue = |nodes: &[NodeId]| -> Vec<XmlResidue> {
+            let mut out = Vec::new();
+            for node in nodes {
+                match self.document.node_kind(*node) {
+                    Ok(NodeKind::Comment) => out.push(XmlResidue::Comment {
+                        text: self.document.content(*node).unwrap_or_default(),
+                    }),
+                    Ok(NodeKind::ProcessingInstruction) => {
+                        let target = self.document.node_name(*node).unwrap_or_default();
+                        if target.eq_ignore_ascii_case("xml") {
+                            continue;
+                        }
+                        out.push(XmlResidue::ProcessingInstruction {
+                            target,
+                            data: self.document.content(*node).unwrap_or_default(),
+                        });
+                    }
+                    _ => (),
+                }
+            }
+            out
+        };
+        let schema_location = self.rows.first().and_then(|row| {
+            row.attributes
+                .iter()
+                .find(|attribute| {
+                    attribute.name.local == "schemaLocation"
+                        && attribute.name.namespace.as_deref() == Some(XSI)
+                })
+                .map(|attribute| XmlSchemaLocationState {
+                    prefix: attribute.name.prefix.clone(),
+                    namespace: attribute.name.namespace.as_deref().map(str::to_string),
+                    value: attribute.value.clone(),
+                })
+        });
+        XmlDocumentState {
+            declaration,
+            doctype,
+            prolog: residue(self.document.prolog()),
+            epilog: residue(self.document.epilog()),
+            schema_location,
+        }
+    }
+
     pub fn root_local(&self) -> &str {
         &self.rows[0].name.local
     }
@@ -332,12 +623,27 @@ pub struct ElemRule {
     pub scalar: bool,
     /// The rule is `cdata: true`.
     pub cdata: bool,
+    /// Ruby `raw: :element`: the rule matches by local name regardless of the
+    /// source element's namespace prefix.
+    pub any_ns: bool,
+    /// Ruby's lenient unprefixed match for an unqualified rule: an unprefixed
+    /// source child is accepted even when a default namespace puts it in the
+    /// owning model's namespace URI.
+    pub unprefixed_ns: &'static [&'static str],
     /// `when_attribute` discriminator pairs: the rule claims only occurrences
     /// whose sibling attribute carries every expected value.
     pub when: &'static [(&'static str, &'static str)],
     /// `unmatched: :raise`: an occurrence of the shared name that no rule
     /// claims is an `UnknownDiscriminator` error.
     pub raise: bool,
+}
+
+/// Ruby `map_all to: :member`: read the raw remainder of the element's
+/// children not claimed by element rules (or the whole inner XML when no
+/// element rules exist).
+pub struct RawRule {
+    pub to: &'static str,
+    pub claimed: &'static [&'static str],
 }
 
 pub struct ContentRule {
@@ -361,6 +667,15 @@ pub struct ModelSpec {
     /// The model declares an XML sequence: the scan records every child
     /// element's local name in document order for positional validation.
     pub sequence: bool,
+    /// The model declares a `map_all` raw remainder mapping.
+    pub raw: Option<RawRule>,
+}
+
+fn rule_matches(rule: &ElemRule, row: &ElementRow) -> bool {
+    rule.names.contains(&row.name.local.as_str())
+        && (rule.any_ns
+            || accepts(rule.ns, ns_of(row))
+            || (row.name.prefix.is_none() && accepts(rule.unprefixed_ns, ns_of(row))))
 }
 
 pub struct ElemHit {
@@ -388,6 +703,8 @@ pub struct Scan {
     /// Child element local names in document order; empty unless the model
     /// declares a sequence (`ModelSpec::sequence`).
     pub order: Vec<String>,
+    /// The raw remainder inner XML for a `map_all` rule.
+    pub raw: Option<String>,
 }
 
 /// CDATA groups of an element in document order: adjacent sections are one group (one source node); any other
@@ -514,9 +831,7 @@ pub fn scan(doc: &Doc, ord: usize, spec: &ModelSpec, loc: &str) -> ContractResul
             let mapped = row.content.iter().any(|kid| match kid {
                 ContentRow::Element(child) => {
                     let crow = &doc.rows[*child];
-                    spec.elems.iter().any(|r| {
-                        r.names.contains(&crow.name.local.as_str()) && accepts(r.ns, ns_of(crow))
-                    })
+                    spec.elems.iter().any(|r| rule_matches(r, crow))
                 }
                 _ => false,
             });
@@ -583,6 +898,10 @@ pub fn scan(doc: &Doc, ord: usize, spec: &ModelSpec, loc: &str) -> ContractResul
             Vec::new()
         },
         order: Vec::new(),
+        raw: match &spec.raw {
+            Some(rule) => Some(doc.raw_scoped_inner(spec.id, ord, rule.claimed)?),
+            None => None,
+        },
     };
     let mut texts: Vec<String> = Vec::new();
     let mut text_index = 0u64;
@@ -600,9 +919,7 @@ pub fn scan(doc: &Doc, ord: usize, spec: &ModelSpec, loc: &str) -> ContractResul
                     .elems
                     .iter()
                     .enumerate()
-                    .filter(|(_, r)| {
-                        r.names.contains(&crow.name.local.as_str()) && accepts(r.ns, ns_of(crow))
-                    })
+                    .filter(|(_, r)| rule_matches(r, crow))
                     .map(|(index, _)| index)
                     .collect();
                 if candidates.is_empty() {
@@ -1274,6 +1591,7 @@ pub struct WElem {
     pub ns: Option<NsOut>,
     pub collection: bool,
     pub cdata: bool,
+    pub raw: Option<XmlRawMode>,
     pub nil: Policy,
     pub empty: Policy,
     /// `when_attribute` discriminator pairs re-emitted on each element this
@@ -1293,6 +1611,8 @@ pub struct WSpec {
     pub ordered: bool,
     /// A reason the writer refuses this mapping by name (`unsupported_mapping`).
     pub refusal: Option<&'static str>,
+    /// The model's mapping namespace (for raw fragment in-scope prefixes).
+    pub namespace: Option<NsOut>,
     pub attrs: &'static [WAttr],
     pub elems: &'static [WElem],
     pub content: Option<WContent>,
@@ -1301,6 +1621,10 @@ pub struct WSpec {
 pub enum Item {
     Text(String),
     Child(ElementSpec),
+    /// `raw: :element`: a complete XML fragment injected into the parent.
+    RawElement(String),
+    /// `raw: :content`: inner XML injected inside the rule's element wrapper.
+    RawContent(String),
 }
 
 /// Typed values already encoded by generated code, parallel to the `WSpec`.
@@ -1321,6 +1645,8 @@ pub struct Values {
     /// Output of handwritten WRITE hooks by declared rule position: attributes and namespace declarations go
     /// into the start tag, content is placed in rule order among the ordinary output.
     pub hooks: Vec<(usize, ElementSpec)>,
+    /// `map_all` raw remainder written as the element's tail content.
+    pub raw_all: Option<String>,
 }
 
 fn named(name: &str, ns: Option<&NsOut>) -> QName {
@@ -1394,7 +1720,148 @@ fn apply_when_attribute(element: &mut ElementSpec, rule: &WElem) {
     }
 }
 
-fn write_elem(el: &mut ElementSpec, rule: &WElem, item: Item) {
+/// Failure modes of raw fragment parsing (Ruby `add_xml_fragment`).
+pub enum RawFragmentError {
+    /// A prefix the pinned moxml-rs engine will not accept without a binding.
+    UnboundPrefix(String),
+    /// Malformed markup: Ruby falls back to escaping it as text.
+    Malformed(String),
+}
+
+fn escape_wrapper_attr(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+}
+
+fn push_context(out: &mut Vec<(Option<String>, String)>, prefix: Option<&str>, uri: &str) {
+    let prefix = prefix.map(String::from);
+    if let Some(entry) = out.iter_mut().find(|(existing, _)| *existing == prefix) {
+        entry.1 = uri.to_string();
+    } else {
+        out.push((prefix, uri.to_string()));
+    }
+}
+
+/// Namespace declarations in scope at an element, for parsing a raw fragment
+/// inside it (Ruby `fragment_document` declares the target's in-scope prefixes
+/// on the wrapper so fragments relying on ancestor declarations parse).
+fn element_context(el: &ElementSpec, spec: &WSpec) -> Vec<(Option<String>, String)> {
+    let mut out = Vec::new();
+    if let Some(namespace) = &spec.namespace {
+        push_context(&mut out, namespace.prefix, namespace.uri);
+    }
+    if let Some(uri) = el.name.namespace.as_deref() {
+        push_context(&mut out, el.name.prefix.as_deref(), uri);
+    }
+    out
+}
+
+/// Parses raw markup through moxml into content specs (compact, never
+/// escaping valid markup). The wrapper only supplies a root and namespace
+/// declarations; its own tag is discarded.
+pub fn parse_raw_fragment(
+    markup: &str,
+    context: &[(Option<String>, String)],
+) -> Result<Vec<ContentSpec>, RawFragmentError> {
+    let mut wrapper = String::from("<lml-fragment");
+    for (prefix, uri) in context {
+        match prefix.as_deref() {
+            Some(prefix)
+                if prefix.eq_ignore_ascii_case("xml") || prefix.eq_ignore_ascii_case("xmlns") =>
+            {
+                continue
+            }
+            Some(prefix) => {
+                wrapper.push_str(&format!(" xmlns:{prefix}=\"{}\"", escape_wrapper_attr(uri)))
+            }
+            None => {
+                if uri.is_empty() {
+                    continue;
+                }
+                wrapper.push_str(&format!(" xmlns=\"{}\"", escape_wrapper_attr(uri)));
+            }
+        }
+    }
+    wrapper.push('>');
+    wrapper.push_str(markup);
+    wrapper.push_str("</lml-fragment>");
+    let doc = match Document::parse(wrapper.as_bytes()) {
+        Ok(doc) => doc,
+        Err(moxml::document::Error::UnboundPrefix(prefix)) => {
+            return Err(RawFragmentError::UnboundPrefix(prefix))
+        }
+        Err(error) => return Err(RawFragmentError::Malformed(error.to_string())),
+    };
+    let rows = doc.element_rows();
+    let Some(root) = rows.first() else {
+        return Ok(Vec::new());
+    };
+    Ok(fragment_content(&rows, &root.content))
+}
+
+fn raw_fragment_content(
+    spec: &WSpec,
+    rule: &WElem,
+    markup: &str,
+    context: &[(Option<String>, String)],
+) -> ContractResult<Vec<ContentSpec>> {
+    match parse_raw_fragment(markup, context) {
+        Ok(content) => Ok(content),
+        Err(RawFragmentError::UnboundPrefix(prefix)) => Err(fail(
+            ErrorReason::NotSerializable,
+            spec.id,
+            Some(rule.to),
+            None,
+            "/output",
+            crate::capability::clause_detail(
+                &crate::capability::XML_RAW_UNBOUND_PREFIX,
+                format!(
+                    "raw fragment uses namespace prefix {prefix:?} that is not declared in the fragment or an enclosing model namespace"
+                ),
+            ),
+        )),
+        Err(RawFragmentError::Malformed(_)) => Ok(vec![ContentSpec::Text(markup.to_string())]),
+    }
+}
+
+fn append_raw_all(
+    spec: &WSpec,
+    el: &mut ElementSpec,
+    raw_all: Option<String>,
+) -> ContractResult<()> {
+    let Some(markup) = raw_all else {
+        return Ok(());
+    };
+    if markup.is_empty() {
+        return Ok(());
+    }
+    let context = element_context(el, spec);
+    let content = match parse_raw_fragment(&markup, &context) {
+        Ok(content) => content,
+        Err(RawFragmentError::UnboundPrefix(prefix)) => {
+            return Err(fail(
+                ErrorReason::NotSerializable,
+                spec.id,
+                None,
+                None,
+                "/output",
+                crate::capability::clause_detail(
+                    &crate::capability::XML_RAW_UNBOUND_PREFIX,
+                    format!(
+                        "raw mapping content uses namespace prefix {prefix:?} that is not declared in the fragment or an enclosing model namespace"
+                    ),
+                ),
+            ))
+        }
+        Err(RawFragmentError::Malformed(_)) => vec![ContentSpec::Text(markup)],
+    };
+    el.content.extend(content);
+    Ok(())
+}
+
+fn write_elem(spec: &WSpec, el: &mut ElementSpec, rule: &WElem, item: Item) -> ContractResult<()> {
     match item {
         Item::Child(mut child) => {
             apply_when_attribute(&mut child, rule);
@@ -1402,7 +1869,7 @@ fn write_elem(el: &mut ElementSpec, rule: &WElem, item: Item) {
         }
         Item::Text(text) => {
             if text.is_empty() && rule.empty == Policy::Omit {
-                return;
+                return Ok(());
             }
             let mut leaf = leaf(rule, &text);
             if text.is_empty() && rule.empty == Policy::AsNil {
@@ -1411,7 +1878,31 @@ fn write_elem(el: &mut ElementSpec, rule: &WElem, item: Item) {
             apply_when_attribute(&mut leaf, rule);
             el.content.push(ContentSpec::Element(leaf));
         }
+        Item::RawElement(markup) => {
+            if markup.is_empty() && rule.empty == Policy::Omit {
+                return Ok(());
+            }
+            let context = element_context(el, spec);
+            el.content
+                .extend(raw_fragment_content(spec, rule, &markup, &context)?);
+        }
+        Item::RawContent(markup) => {
+            if markup.is_empty() && rule.empty == Policy::Omit {
+                return Ok(());
+            }
+            let mut wrapper = ElementSpec::new(named(rule.name, rule.ns.as_ref()));
+            apply_when_attribute(&mut wrapper, rule);
+            let mut context = element_context(el, spec);
+            if let Some(namespace) = &rule.ns {
+                push_context(&mut context, namespace.prefix, namespace.uri);
+            }
+            wrapper
+                .content
+                .extend(raw_fragment_content(spec, rule, &markup, &context)?);
+            el.content.push(ContentSpec::Element(wrapper));
+        }
     }
+    Ok(())
 }
 
 fn write_nil(el: &mut ElementSpec, rule: &WElem, policy: Policy) {
@@ -1462,8 +1953,9 @@ pub fn assemble(
     spec: &WSpec,
     name: &str,
     ns: Option<&NsOut>,
-    values: Values,
+    mut values: Values,
 ) -> ContractResult<ElementSpec> {
+    let raw_all = values.raw_all.take();
     let refuse = |reason, detail: &str| fail(reason, spec.id, None, None, "", detail);
     if let Some(reason) = spec.refusal {
         return Err(refuse(
@@ -1570,7 +2062,7 @@ pub fn assemble(
                         .ok()
                         .and_then(|i| elems[rule].as_mut()?.get_mut(i)?.take())
                         .ok_or_else(|| bad("element token references no remaining value"))?;
-                    write_elem(&mut el, &spec.elems[rule], item);
+                    write_elem(spec, &mut el, &spec.elems[rule], item)?;
                 }
             }
         }
@@ -1586,6 +2078,7 @@ pub fn assemble(
                 "a mapped value is not referenced by the token list",
             ));
         }
+        append_raw_all(spec, &mut el, raw_all)?;
         return Ok(el);
     }
     // Rule order: element rules, the content rule and handwritten hook output are merged by declared
@@ -1600,7 +2093,7 @@ pub fn assemble(
             }
             Some(items) => {
                 for item in items {
-                    write_elem(&mut group, rule, item);
+                    write_elem(spec, &mut group, rule, item)?;
                 }
             }
         }
@@ -1627,6 +2120,7 @@ pub fn assemble(
     for (_, content) in parts {
         el.content.extend(content);
     }
+    append_raw_all(spec, &mut el, raw_all)?;
     Ok(el)
 }
 
@@ -1775,7 +2269,49 @@ pub struct XmlDoctypeOptions {
     pub system_id: Option<String>,
 }
 
+/// Ruby `to_xml(prefix: ...)` selector. Only `true` (the portable wire's
+/// explicit prefix mode) is accepted; the default-namespace and custom-prefix
+/// override heuristics refuse with clause `xml.prefix-override`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum XmlPrefixOption {
+    True,
+    False,
+    Default,
+    Text(String),
+}
+
+impl Serialize for XmlPrefixOption {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::True => serializer.serialize_bool(true),
+            Self::False => serializer.serialize_bool(false),
+            Self::Default => serializer.serialize_str("default"),
+            Self::Text(text) => serializer.serialize_str(text),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for XmlPrefixOption {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            Bool(bool),
+            Text(String),
+        }
+        Ok(match Wire::deserialize(deserializer)? {
+            Wire::Bool(true) => Self::True,
+            Wire::Bool(false) => Self::False,
+            Wire::Text(text) if text == "default" => Self::Default,
+            Wire::Text(text) => Self::Text(text),
+        })
+    }
+}
+
 /// Ruby XML document serialization options (`to_xml` keyword arguments).
+/// `document` carries parsed document state (declaration, DOCTYPE, prolog and
+/// epilog residue, root schemaLocation) so a parsed model can round-trip the
+/// state it was read from unless an option overrides it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct XmlSerializeOptions {
@@ -1789,36 +2325,37 @@ pub struct XmlSerializeOptions {
     pub indent: Option<usize>,
     /// Default `"\n"`; `"\r\n"` applies CRLF across the whole document.
     pub line_ending: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document: Option<XmlDocumentState>,
+    /// Ruby `prefix:` option; only `true` is ported (refusal clause
+    /// `xml.prefix-override` for other values).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<XmlPrefixOption>,
+    /// Ruby `use_prefix:` alias; `Some(false)` refuses with
+    /// `xml.prefix-override`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub use_prefix: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ResolvedDeclaration {
+    version: String,
+    encoding: Option<String>,
+    standalone: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ResolvedDoctype {
+    name: String,
+    public_id: Option<String>,
+    system_id: Option<String>,
 }
 
 impl XmlSerializeOptions {
-    fn include_declaration(&self) -> bool {
-        match &self.declaration {
-            Some(XmlDeclarationOption::True | XmlDeclarationOption::Version(_)) => true,
-            // Ruby's `elsif options[:encoding]` forces a declaration even
-            // when an explicit `declaration: false` or `:preserve` was given.
-            _ => self.encoding.is_some(),
-        }
-    }
-
-    fn declaration_version(&self) -> String {
-        match &self.declaration {
-            Some(XmlDeclarationOption::Version(version)) => version.clone(),
-            _ => "1.0".to_owned(),
-        }
-    }
-
-    fn declaration_encoding(&self) -> Option<String> {
-        Some(self.encoding.clone().unwrap_or_else(|| "UTF-8".to_owned()))
-    }
-
-    fn standalone_value(&self) -> Option<String> {
-        match &self.standalone {
-            Some(XmlStandaloneOption::Yes) => Some("yes".to_owned()),
-            Some(XmlStandaloneOption::No) => Some("no".to_owned()),
-            Some(XmlStandaloneOption::Text(text)) => Some(text.clone()),
-            Some(XmlStandaloneOption::Preserve) | None => None,
-        }
+    /// Attaches parsed document state to these options.
+    pub fn with_document(mut self, document: XmlDocumentState) -> Self {
+        self.document = Some(document);
+        self
     }
 
     fn indent_level(&self) -> Option<usize> {
@@ -1832,6 +2369,231 @@ impl XmlSerializeOptions {
     fn line_ending_text(&self) -> &str {
         self.line_ending.as_deref().unwrap_or("\n")
     }
+
+    /// Ruby's declaration selection, including parsed state:
+    ///
+    /// - `declaration: true` forces version `1.0` while keeping a parsed
+    ///   encoding/standalone; a parsed version is kept by `:preserve`/default
+    ///   and by a String version option.
+    /// - `declaration: false` omits the declaration unless `encoding:` forces
+    ///   one (`version 1.0`, the given encoding, no standalone).
+    /// - a parsed declaration is preserved by default; a fresh model emits
+    ///   none unless requested.
+    fn resolve_declaration(
+        &self,
+        parsed: Option<&XmlDeclarationState>,
+    ) -> Option<ResolvedDeclaration> {
+        let parsed_path = match &self.declaration {
+            Some(XmlDeclarationOption::False) => false,
+            Some(XmlDeclarationOption::True | XmlDeclarationOption::Version(_)) => true,
+            Some(XmlDeclarationOption::Preserve) | None => parsed.is_some(),
+        };
+        let forced = !parsed_path && self.encoding.is_some();
+        if !parsed_path && !forced {
+            return None;
+        }
+        if forced {
+            return Some(ResolvedDeclaration {
+                version: "1.0".to_owned(),
+                encoding: self.encoding.clone(),
+                standalone: None,
+            });
+        }
+        let version = match &self.declaration {
+            Some(XmlDeclarationOption::Version(version)) => version.clone(),
+            Some(XmlDeclarationOption::True) => "1.0".to_owned(),
+            _ => parsed
+                .map(|declaration| declaration.version.clone())
+                .unwrap_or_else(|| "1.0".to_owned()),
+        };
+        let encoding = match &self.encoding {
+            Some(encoding) => Some(encoding.clone()),
+            None => match parsed {
+                Some(declaration) => declaration.encoding.clone(),
+                None => Some("UTF-8".to_owned()),
+            },
+        };
+        let standalone = match &self.standalone {
+            Some(XmlStandaloneOption::Yes) => Some("yes".to_owned()),
+            Some(XmlStandaloneOption::No) => Some("no".to_owned()),
+            Some(XmlStandaloneOption::Text(text)) => Some(text.clone()),
+            Some(XmlStandaloneOption::Preserve) | None => {
+                parsed.and_then(|declaration| declaration.standalone.clone())
+            }
+        };
+        Some(ResolvedDeclaration {
+            version,
+            encoding,
+            standalone,
+        })
+    }
+
+    /// Ruby's DOCTYPE selection: `omit_doctype` wins; a parsed DOCTYPE is
+    /// preserved (Ruby's instance state overrides the `doctype:` option);
+    /// otherwise the explicit option is emitted.
+    fn resolve_doctype(&self, parsed: Option<&XmlDoctypeState>) -> Option<ResolvedDoctype> {
+        if self.omit_doctype {
+            return None;
+        }
+        if let Some(doctype) = parsed {
+            return Some(ResolvedDoctype {
+                name: doctype.name.clone(),
+                public_id: doctype.public_id.clone(),
+                system_id: doctype.system_id.clone(),
+            });
+        }
+        self.doctype.as_ref().map(|doctype| ResolvedDoctype {
+            name: doctype.name.clone(),
+            public_id: doctype.public_id.clone(),
+            system_id: doctype.system_id.clone(),
+        })
+    }
+}
+
+/// Ruby `XmlProcessingInstruction.parse_pseudo_attributes`: split on
+/// `=['"]([^'"]*)['"]` and pair the chunks as `key.strip => value`; a repeated
+/// key keeps its first position and takes the later value.
+pub fn parse_pseudo_attributes(content: &str) -> Vec<(String, String)> {
+    fn find_delimiter(input: &str) -> Option<(usize, usize, String)> {
+        let bytes = input.as_bytes();
+        let mut index = 0usize;
+        while index + 1 < bytes.len() {
+            if bytes[index] == b'=' && matches!(bytes[index + 1], b'\'' | b'"') {
+                let mut end = index + 2;
+                while end < bytes.len() && !matches!(bytes[end], b'\'' | b'"') {
+                    end += 1;
+                }
+                if end < bytes.len() {
+                    return Some((index, end, input[index + 2..end].to_string()));
+                }
+                return None;
+            }
+            index += 1;
+        }
+        None
+    }
+    let mut chunks: Vec<String> = Vec::new();
+    let mut rest = content;
+    while let Some((start, end, value)) = find_delimiter(rest) {
+        chunks.push(rest[..start].to_string());
+        chunks.push(value);
+        rest = &rest[end + 1..];
+    }
+    if !rest.is_empty() {
+        chunks.push(rest.to_string());
+    }
+    let mut out: Vec<(String, String)> = Vec::new();
+    for pair in chunks.chunks(2) {
+        let [key, value] = pair else {
+            continue;
+        };
+        let key = key.trim();
+        match out.iter_mut().find(|(existing, _)| existing == key) {
+            Some(entry) => entry.1 = value.clone(),
+            None => out.push((key.to_string(), value.clone())),
+        }
+    }
+    out
+}
+
+/// Adds the root `xsi:schemaLocation` attribute and its `xmlns:xsi`
+/// declaration. `state` (a parsed `raw_schema_location`) wins over the
+/// namespace-class `metadata` value (`"<uri> <schema_location>"`). An element
+/// that already carries a schemaLocation attribute is left alone.
+pub fn apply_root_schema_location(
+    el: &mut ElementSpec,
+    state: Option<&XmlSchemaLocationState>,
+    metadata: Option<&str>,
+) {
+    if el
+        .attributes
+        .iter()
+        .any(|attribute| attribute.name.local == "schemaLocation")
+    {
+        return;
+    }
+    let from_state = state.is_some();
+    let (prefix, namespace, value) = match state {
+        Some(state) => (
+            state.prefix.clone().or_else(|| Some("xsi".to_owned())),
+            state.namespace.clone().or_else(|| Some(XSI.to_owned())),
+            state.value.as_str(),
+        ),
+        None => match metadata {
+            Some(value) => (Some("xsi".to_owned()), Some(XSI.to_owned()), value),
+            None => return,
+        },
+    };
+    if let Some(uri) = el.name.namespace.as_deref() {
+        let root_prefix = el.name.prefix.clone();
+        if !el
+            .namespaces
+            .iter()
+            .any(|declaration| declaration.prefix == root_prefix)
+        {
+            el.namespaces.insert(
+                0,
+                NamespaceDecl {
+                    prefix: root_prefix,
+                    uri: uri.to_owned(),
+                },
+            );
+        }
+    }
+    if let (Some(prefix), Some(uri)) = (&prefix, &namespace) {
+        if !el
+            .namespaces
+            .iter()
+            .any(|declaration| declaration.prefix.as_deref() == Some(prefix.as_str()))
+        {
+            el.namespaces.push(NamespaceDecl {
+                prefix: Some(prefix.clone()),
+                uri: uri.clone(),
+            });
+        }
+    }
+    let qname = match (&prefix, &namespace) {
+        (Some(prefix), Some(uri)) => QName::ns(Some(prefix.as_str()), "schemaLocation", uri),
+        (None, Some(uri)) => QName::ns(None, "schemaLocation", uri),
+        _ => QName::local("schemaLocation"),
+    };
+    // Ruby emits a parsed raw schemaLocation before the mapped attributes and
+    // a namespace-class metadata schemaLocation after them.
+    if from_state {
+        el.attributes.insert(0, Attribute::new(qname, value));
+    } else {
+        el.attributes.push(Attribute::new(qname, value));
+    }
+}
+
+fn push_residue_prolog(
+    document: &mut Document,
+    entry: &XmlResidue,
+) -> Result<(), moxml::document::Error> {
+    match entry {
+        XmlResidue::Comment { text } => {
+            document.add_prolog_comment(text)?;
+        }
+        XmlResidue::ProcessingInstruction { target, data } => {
+            document.add_prolog_pi(target, data)?;
+        }
+    }
+    Ok(())
+}
+
+fn push_residue_epilog(
+    document: &mut Document,
+    entry: &XmlResidue,
+) -> Result<(), moxml::document::Error> {
+    match entry {
+        XmlResidue::Comment { text } => {
+            document.add_epilog_comment(text)?;
+        }
+        XmlResidue::ProcessingInstruction { target, data } => {
+            document.add_epilog_pi(target, data)?;
+        }
+    }
+    Ok(())
 }
 
 /// Serializes a built element as a document, pretty-printing element-only
@@ -1848,6 +2610,18 @@ pub fn to_xml_with_options(
     root: ElementSpec,
     options: &XmlSerializeOptions,
 ) -> ContractResult<String> {
+    to_xml_document_with_options(id, root, &[], options)
+}
+
+/// Serializes a built element with document options, parsed document state and
+/// generated processing-instruction expansions (`pis`: target/data pairs
+/// placed before the root after any parsed prolog residue).
+pub fn to_xml_document_with_options(
+    id: &str,
+    root: ElementSpec,
+    pis: &[(String, String)],
+    options: &XmlSerializeOptions,
+) -> ContractResult<String> {
     let bad = |e: moxml::document::Error| {
         fail(
             ErrorReason::NotSerializable,
@@ -1858,44 +2632,82 @@ pub fn to_xml_with_options(
             e.to_string(),
         )
     };
-    let include_declaration = options.include_declaration();
+    let prefix_refused = options
+        .prefix
+        .as_ref()
+        .is_some_and(|prefix| !matches!(prefix, XmlPrefixOption::True))
+        || options.use_prefix == Some(false);
+    if prefix_refused {
+        return Err(fail(
+            ErrorReason::UnsupportedMapping,
+            id,
+            None,
+            None,
+            "/output",
+            crate::capability::clause_detail(
+                &crate::capability::XML_PREFIX_OVERRIDE,
+                "Ruby prefix/use_prefix default-namespace and custom-prefix override heuristics are not ported",
+            ),
+        ));
+    }
+    let state = options.document.as_ref();
+    let declaration = options.resolve_declaration(state.and_then(|s| s.declaration.as_ref()));
+    let doctype = options.resolve_doctype(state.and_then(|s| s.doctype.as_ref()));
     let mut document = Document::build(root).map_err(bad)?;
-    if include_declaration {
+    if let Some(declaration) = &declaration {
         document
             .create_declaration(
-                &options.declaration_version(),
-                options.declaration_encoding().as_deref(),
-                options.standalone_value().as_deref(),
+                &declaration.version,
+                declaration.encoding.as_deref(),
+                declaration.standalone.as_deref(),
             )
             .map_err(bad)?;
     }
-    let mut include_doctype = false;
-    if !options.omit_doctype {
-        if let Some(doctype) = &options.doctype {
-            document
-                .create_doctype(
-                    &doctype.name,
-                    doctype.public_id.as_deref(),
-                    doctype.system_id.as_deref(),
-                )
-                .map_err(bad)?;
-            include_doctype = true;
+    if let Some(doctype) = &doctype {
+        document
+            .create_doctype(
+                &doctype.name,
+                doctype.public_id.as_deref(),
+                doctype.system_id.as_deref(),
+            )
+            .map_err(bad)?;
+    }
+    if let Some(state) = state {
+        for entry in &state.prolog {
+            push_residue_prolog(&mut document, entry).map_err(bad)?;
+        }
+    }
+    for (target, data) in pis {
+        document.add_prolog_pi(target, data).map_err(bad)?;
+    }
+    if let Some(state) = state {
+        // Ruby's builder inserts each after-root node immediately after the
+        // root (`add_next_sibling`), so multiple epilog nodes emit reversed.
+        for entry in state.epilog.iter().rev() {
+            push_residue_epilog(&mut document, entry).map_err(bad)?;
         }
     }
     let serialized = document
         .to_xml_with(&SerializeOptions {
-            xml_declaration: include_declaration,
+            xml_declaration: declaration.is_some(),
             preserve_declaration: false,
             expand_empty: false,
             indent: options.indent_level(),
-            include_doctype,
+            include_doctype: doctype.is_some(),
+            include_prolog: true,
+            include_epilog: true,
             ..SerializeOptions::default()
         })
         .map_err(bad)?;
     let mut output = serialized;
-    // Ruby applies `line_ending` only on the declaration/doctype document
-    // path; a plain element-only render keeps LF.
-    if include_declaration || include_doctype {
+    let document_nodes = declaration.is_some()
+        || doctype.is_some()
+        || !pis.is_empty()
+        || state.is_some_and(|state| !state.prolog.is_empty() || !state.epilog.is_empty());
+    // Ruby applies `line_ending` only on the document path (declaration,
+    // doctype or document-level residue/PIs); a plain element-only render
+    // keeps LF.
+    if document_nodes {
         output.push('\n');
         let line_ending = options.line_ending_text();
         if line_ending != "\n" {

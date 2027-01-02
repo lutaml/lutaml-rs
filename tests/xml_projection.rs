@@ -79,7 +79,7 @@ fn compile_preserves_static_batch_and_all_field_metadata() {
             element: Some("node".into()),
             namespace: Namespace::Uri {
                 uri: "urn:node".into(),
-                prefix: Some("n".into())
+                prefix: Some("n".into()),
             }
         }
     );
