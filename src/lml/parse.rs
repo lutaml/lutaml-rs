@@ -296,6 +296,111 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// A declaration keyword in the grammar always carries a trailing
+    /// space (`kw_class_sp` and friends), so `class:` or `value-` is an
+    /// attribute/member name, not a declaration.
+    fn peek_keyword_sp(&self, kw: &str) -> bool {
+        if !self.peek_keyword(kw) {
+            return false;
+        }
+        matches!(
+            self.rest()[kw.len()..].chars().next(),
+            Some(' ' | '\t' | '\n' | '\r')
+        )
+    }
+
+    /// Whether the next token is a `definition` construct at body level
+    /// (`definition { ... }` or `definition "..."`), not an attribute
+    /// named `definition`.
+    fn definition_keyword_ahead(&self) -> bool {
+        if !self.peek_keyword("definition") {
+            return false;
+        }
+        let mut probe = self.clone();
+        probe.consume_keyword_now("definition");
+        probe.skip_inline();
+        matches!(probe.peek_char(), Some('{' | '"' | '\''))
+    }
+
+    /// Read a declaration name, allowing the grammar's `class_name`
+    /// multi-run form (`data_type Banking Information {`) and optional
+    /// parenthesized suffix. Quoted names keep their quoted content.
+    fn read_class_name(&mut self) -> LmlResult<String> {
+        self.skip_trivia()?;
+        if matches!(self.peek_char(), Some('"' | '\'')) {
+            return self.read_quoted_raw();
+        }
+        let mut name = self.read_word()?;
+        loop {
+            let save = self.pos;
+            while matches!(self.peek_char(), Some(' ' | '\t')) {
+                self.bump();
+            }
+            if self.pos == save {
+                break;
+            }
+            let Some(next) = self.peek_char() else {
+                self.pos = save;
+                break;
+            };
+            let starts_run =
+                next.is_ascii_alphanumeric() || matches!(next, '_' | '-' | ':' | '.');
+            if !starts_run {
+                self.pos = save;
+                break;
+            }
+            let run_start = self.pos;
+            while let Some(ch) = self.peek_char() {
+                if ch.is_whitespace()
+                    || matches!(
+                        ch,
+                        '{' | '}'
+                            | '['
+                            | ']'
+                            | '('
+                            | ')'
+                            | ','
+                            | ';'
+                            | '='
+                            | '"'
+                            | '\''
+                            | '#'
+                            | '<'
+                            | '>'
+                    )
+                {
+                    break;
+                }
+                if ch == ':' && !self.rest().starts_with("::") {
+                    break;
+                }
+                self.bump();
+            }
+            if self.pos == run_start {
+                self.pos = save;
+                break;
+            }
+            name.push(' ');
+            name.push_str(&self.src[run_start..self.pos]);
+        }
+        if self.peek_char() == Some('(') {
+            let paren_start = self.pos;
+            let mut depth = 0usize;
+            while let Some(ch) = self.bump() {
+                if ch == '(' {
+                    depth += 1;
+                } else if ch == ')' {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+            }
+            name.push_str(&self.src[paren_start..self.pos]);
+        }
+        Ok(name)
+    }
+
     /// Read a bare word: name, type, model name, qualified name, numeric-ish
     /// cardinality token. Stops at whitespace, delimiters, single `:`, quotes.
     fn read_word(&mut self) -> LmlResult<String> {
@@ -331,9 +436,8 @@ impl<'a> Parser<'a> {
                 }
                 break;
             }
-            if ch == '+' || ch == '-' {
-                break;
-            }
+            // Name and type runs include `+` and `-` (Ruby `namechar`
+            // and `type_run`); only whitespace and delimiters end a word.
             out.push(ch);
             self.pos += ch.len_utf8();
         }
@@ -404,7 +508,6 @@ impl<'a> Parser<'a> {
     fn consume_comment(&mut self, target: &mut Vec<String>) -> LmlResult<bool> {
         if self.rest().starts_with("**") {
             self.pos += 2;
-            self.skip_inline();
             let start = self.pos;
             while let Some(ch) = self.peek_char() {
                 if ch == '\n' || ch == '\r' {
@@ -412,7 +515,7 @@ impl<'a> Parser<'a> {
                 }
                 self.bump();
             }
-            target.push(self.src[start..self.pos].trim_end().to_string());
+            target.push(self.src[start..self.pos].trim().to_string());
             return Ok(true);
         }
         if self.rest().starts_with("*|") {
@@ -420,7 +523,9 @@ impl<'a> Parser<'a> {
             let Some(end) = self.rest().find("|*") else {
                 return Err(self.error("unterminated block comment"));
             };
-            target.push(self.rest()[..end].to_string());
+            // Ruby `Transform#strip_block_layout` strips the capture, so
+            // the block's leading/trailing layout is not comment text.
+            target.push(self.rest()[..end].trim().to_string());
             self.pos += end + 2;
             return Ok(true);
         }
@@ -972,7 +1077,7 @@ impl<'a> Parser<'a> {
         }
         self.skip_trivia()?;
         let name_start = self.pos;
-        let name = self.read_scalar()?;
+        let name = self.read_class_name()?;
         let name_length = Some(self.pos.saturating_sub(name_start));
         let mut parent_class = None;
         let mut stereotypes = Vec::new();
@@ -1038,7 +1143,7 @@ impl<'a> Parser<'a> {
         self.consume_keyword_now("enum");
         self.skip_trivia()?;
         let name_start = self.pos;
-        let name = self.read_scalar()?;
+        let name = self.read_class_name()?;
         let name_length = Some(self.pos.saturating_sub(name_start));
         let stereotypes = self.parse_stickers()?;
         self.expect_char('{')?;
@@ -1066,7 +1171,7 @@ impl<'a> Parser<'a> {
         self.consume_keyword_now("data_type");
         self.skip_trivia()?;
         let name_start = self.pos;
-        let name = self.read_scalar()?;
+        let name = self.read_class_name()?;
         let name_length = Some(self.pos.saturating_sub(name_start));
         let stereotypes = self.parse_stickers()?;
         self.expect_char('{')?;
@@ -1104,7 +1209,7 @@ impl<'a> Parser<'a> {
         self.consume_keyword_now("primitive");
         self.skip_trivia()?;
         let name_start = self.pos;
-        let name = self.read_scalar()?;
+        let name = self.read_class_name()?;
         let name_length = Some(self.pos.saturating_sub(name_start));
         let stereotypes = self.parse_stickers()?;
         let mut primitive = LmlPrimitiveType {
@@ -1164,7 +1269,7 @@ impl<'a> Parser<'a> {
         self.consume_keyword_now("package");
         self.skip_trivia()?;
         let name_start = self.pos;
-        let name = self.read_scalar()?;
+        let name = self.read_class_name()?;
         let name_length = Some(self.pos.saturating_sub(name_start));
         let stereotypes = self.parse_stickers()?;
         self.expect_char('{')?;
@@ -1238,7 +1343,7 @@ impl<'a> Parser<'a> {
 
     fn parse_diagram_node(&mut self) -> LmlResult<LmlDiagram> {
         let start = self.pos;
-        let name = self.read_scalar()?;
+        let name = self.read_class_name()?;
         let mut diagram = LmlDiagram {
             name: Some(name),
             position: Some(self.location(start)),
@@ -1294,12 +1399,12 @@ impl<'a> Parser<'a> {
             if self.consume_comment(&mut body.comments)? {
                 continue;
             }
-            if self.peek_keyword("definition") {
+            if self.definition_keyword_ahead() {
                 self.consume_keyword_now("definition");
                 body.definition = Some(self.read_definition_text()?);
                 continue;
             }
-            if self.peek_keyword("abstract") {
+            if self.peek_keyword_sp("abstract") {
                 self.consume_keyword_now("abstract");
                 self.skip_inline();
                 if matches!(self.peek_char(), Some('t' | 'f')) && self.rest().starts_with("true") {
@@ -1310,28 +1415,28 @@ impl<'a> Parser<'a> {
                 }
                 continue;
             }
-            if self.peek_keyword("modifier") {
+            if self.peek_keyword_sp("modifier") {
                 self.consume_keyword_now("modifier");
                 body.modifier = Some(self.read_scalar()?);
                 continue;
             }
-            if self.peek_keyword("visibility") {
+            if self.peek_keyword_sp("visibility") {
                 self.consume_keyword_now("visibility");
                 let _ = self.read_scalar()?;
                 continue;
             }
-            if self.peek_keyword("namespace") {
+            if self.peek_keyword_sp("namespace") {
                 self.consume_keyword_now("namespace");
                 let namespace = self.parse_namespace_declaration()?;
                 body.xml_namespace = Some(namespace);
                 continue;
             }
-            if self.peek_keyword("attribute") {
+            if self.peek_keyword_sp("attribute") {
                 self.consume_keyword_now("attribute");
                 body.attributes.push(self.parse_attribute_keyword()?);
                 continue;
             }
-            if self.peek_keyword("mapping") {
+            if self.peek_keyword_sp("mapping") {
                 self.consume_keyword_now("mapping");
                 match self.parse_mapping_block()? {
                     ParsedMapping::Wire(entries) => body.wire_mappings.extend(entries),
@@ -1341,7 +1446,7 @@ impl<'a> Parser<'a> {
                 }
                 continue;
             }
-            if self.peek_keyword("derive") {
+            if self.peek_keyword_sp("derive") {
                 self.consume_keyword_now("derive");
                 let name = self.read_scalar()?;
                 self.skip_trivia()?;
@@ -1353,12 +1458,12 @@ impl<'a> Parser<'a> {
                 });
                 continue;
             }
-            if self.peek_keyword("string_format") {
+            if self.peek_keyword_sp("string_format") {
                 self.consume_keyword_now("string_format");
                 body.string_formats.push(self.parse_string_format()?);
                 continue;
             }
-            if self.peek_keyword("member_fields") && kind == BodyKind::Enum {
+            if self.peek_keyword_sp("member_fields") && kind == BodyKind::Enum {
                 self.consume_keyword_now("member_fields");
                 self.expect_char('{')?;
                 loop {
@@ -1381,7 +1486,7 @@ impl<'a> Parser<'a> {
                 }
                 continue;
             }
-            if self.peek_keyword("from_table") && kind == BodyKind::Enum {
+            if self.peek_keyword_sp("from_table") && kind == BodyKind::Enum {
                 self.consume_keyword_now("from_table");
                 body.from_table_name = Some(self.read_scalar()?);
                 self.skip_trivia()?;
@@ -1403,14 +1508,22 @@ impl<'a> Parser<'a> {
                 }
                 continue;
             }
-            if self.peek_keyword("value") && kind == BodyKind::Enum {
+            if self.peek_keyword_sp("value")
+                && kind == BodyKind::Enum
+                && {
+                    let mut probe = self.clone();
+                    probe.consume_keyword_now("value");
+                    probe.skip_inline();
+                    !matches!(probe.peek_char(), Some('{' | '}'))
+                }
+            {
                 self.consume_keyword_now("value");
                 let name = self.read_scalar()?;
-                let member = self.parse_enum_value_member(name)?;
+                let member = self.parse_enum_value_member(name, false)?;
                 body.attributes.push(member);
                 continue;
             }
-            if self.peek_keyword("values") && kind == BodyKind::Enum {
+            if self.peek_keyword_sp("values") && kind == BodyKind::Enum {
                 self.consume_keyword_now("values");
                 self.expect_char('{')?;
                 loop {
@@ -1429,28 +1542,28 @@ impl<'a> Parser<'a> {
                 }
                 continue;
             }
-            if self.peek_keyword("constraint") {
+            if self.peek_keyword_sp("constraint") {
                 self.consume_keyword_now("constraint");
                 body.constraints.push(self.parse_constraint()?);
                 continue;
             }
-            if self.peek_keyword("association") {
+            if self.peek_keyword_sp("association") {
                 self.consume_keyword_now("association");
                 body.associations.push(self.parse_association()?);
                 continue;
             }
-            if self.peek_keyword("data_type") {
+            if self.peek_keyword_sp("data_type") {
                 let nested = self.parse_data_type("public".into(), false)?;
                 body.data_types.push(nested);
                 continue;
             }
-            if self.peek_keyword("class") || self.peek_keyword("interface") {
+            if self.peek_keyword_sp("class") || self.peek_keyword_sp("interface") {
                 let nested = self.parse_class("public".into(), false)?;
                 body.nested_classifier
                     .push(nested.name.clone().unwrap_or_default());
                 continue;
             }
-            if self.peek_keyword("enum") {
+            if self.peek_keyword_sp("enum") {
                 // Nested enum in a class: preserve as a data_type-like entity
                 // is not in the schema; keep member names as nested classifiers.
                 let nested = self.parse_enum("public".into(), false)?;
@@ -1509,7 +1622,7 @@ impl<'a> Parser<'a> {
                 continue;
             }
             if kind == BodyKind::Enum && self.peek_char() == Some('{') {
-                let member = self.parse_enum_value_member(name)?;
+                let member = self.parse_enum_value_member(name, true)?;
                 body.attributes.push(member);
                 continue;
             }
@@ -1724,9 +1837,34 @@ impl<'a> Parser<'a> {
         self.skip_inline();
         if self.peek_char() == Some(':') {
             self.bump();
+            let stickers = self.parse_stickers()?;
+            if !stickers.is_empty() {
+                attribute.stereotype = stickers;
+            }
             let (kind, literal) = self.read_type_token()?;
             attribute.r#type = Some(kind);
             attribute.literal = literal;
+        } else if self.rest().starts_with("<<") {
+            let stickers = self.parse_stickers()?;
+            if !stickers.is_empty() {
+                attribute.stereotype = stickers;
+            }
+            if self.consume_char(':') {
+                let more = self.parse_stickers()?;
+                if !more.is_empty() {
+                    attribute.stereotype.extend(more);
+                }
+            }
+            if !attribute.stereotype.is_empty()
+                && !matches!(
+                    self.peek_char(),
+                    None | Some('\n' | '\r' | '{' | '}' | '[' | ';')
+                )
+            {
+                let (kind, literal) = self.read_type_token()?;
+                attribute.r#type = Some(kind);
+                attribute.literal = literal;
+            }
         } else if self.peek_char() == Some('[') {
             attribute.cardinality = Some(self.parse_cardinality_bracket()?);
         } else if self.peek_char() != Some('{')
@@ -1868,7 +2006,11 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_enum_value_member(&mut self, name: String) -> LmlResult<LmlAttribute> {
+    fn parse_enum_value_member(
+        &mut self,
+        name: String,
+        direct_definition: bool,
+    ) -> LmlResult<LmlAttribute> {
         let start = self.pos;
         let mut member = LmlAttribute {
             name: Some(name),
@@ -1896,12 +2038,23 @@ impl<'a> Parser<'a> {
             if self.peek_keyword("definition") {
                 self.consume_keyword_now("definition");
                 let text = self.read_definition_text()?;
-                member.attributes.push(LmlAttribute {
-                    name: Some("description".into()),
-                    visibility: "public".into(),
-                    r#type: Some(text),
-                    ..Default::default()
-                });
+                if direct_definition {
+                    // A bare member with a body is attribute-shaped in the
+                    // Ruby grammar (`enum_member_with_payload`): its
+                    // definition belongs to the member itself, so the
+                    // canonical form renders it as a bare attribute.
+                    member.definition = Some(text);
+                } else {
+                    // The `value` construct routes the block's definition to
+                    // a `description` payload entry and keeps the `value`
+                    // header.
+                    member.attributes.push(LmlAttribute {
+                        name: Some("description".into()),
+                        visibility: "public".into(),
+                        r#type: Some(text),
+                        ..Default::default()
+                    });
+                }
                 continue;
             }
             if self.peek_keyword("instance") {
@@ -1924,6 +2077,7 @@ impl<'a> Parser<'a> {
 
     fn parse_constraint(&mut self) -> LmlResult<LmlConstraint> {
         let start = self.pos - "constraint".len();
+        self.skip_inline();
         let name = if matches!(self.peek_char(), Some('{')) {
             None
         } else {
@@ -1982,6 +2136,7 @@ impl<'a> Parser<'a> {
 
     fn parse_association(&mut self) -> LmlResult<LmlAssociation> {
         let start = self.pos - "association".len();
+        self.skip_inline();
         let name = if matches!(self.peek_char(), Some('{')) {
             None
         } else {
@@ -3037,13 +3192,11 @@ impl<'a> Parser<'a> {
             let name = self.read_scalar()?;
             self.skip_inline();
             if self.peek_char() == Some('{') {
-                let nested = self.parse_import_attribute_block()?;
-                attributes.push(LmlAttribute {
-                    name: Some(name),
-                    visibility: "public".into(),
-                    properties: nested,
-                    ..Default::default()
-                });
+                // `columns { id = "component_id" ... }` is the grammar's
+                // `key_value_map` value form: the block is the value, not a
+                // nested attribute declaration.
+                let literal = self.parse_map_literal()?;
+                attributes.push(property_from_literal(name, literal));
                 continue;
             }
             if matches!(self.peek_char(), Some('=') | Some(':')) {

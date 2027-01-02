@@ -31,12 +31,16 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
+use parsanol::batch::{
+    BatchError, BatchGrammar, FlatDecodeError, FlatEvent, FlatTree,
+};
+use parsanol::portable::ParseError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::grammar::artifact::{ArtifactCache, ArtifactError, GrammarArtifact};
 
-use super::bounds::{BoundError, LmlSecurityBounds};
+use super::bounds::{BoundError, BoundKind, LmlSecurityBounds};
 
 /// The entry point of the sealed LML grammar artifact.
 pub const LML_ENTRY: &str = "diagram";
@@ -386,18 +390,34 @@ pub struct LmlParser {
     artifact: Arc<GrammarArtifact>,
     entry: String,
     bounds: LmlSecurityBounds,
+    /// The compiled batch grammar for the sealed entry, built once from
+    /// the artifact so every compact parse reuses the decoded grammar and
+    /// its precomputed analyses (parsanol-rs#1263 / lutaml-rs#231).
+    batch: Result<Arc<BatchGrammar>, String>,
 }
 
 impl LmlParser {
+    fn compile_batch(
+        artifact: &GrammarArtifact,
+        entry: &str,
+    ) -> Result<Arc<BatchGrammar>, String> {
+        BatchGrammar::from_artifact(artifact.parsanol(), entry)
+            .map(Arc::new)
+            .map_err(|error| error.to_string())
+    }
+
     /// Build a parser over a verified artifact (entry defaults to the
     /// sealed LML artifact's `diagram` entry).
     pub fn from_artifact(artifact: impl Into<Arc<GrammarArtifact>>) -> Self {
         let artifact = artifact.into();
         let bounds = artifact.security_bounds();
+        let entry = LML_ENTRY.to_string();
+        let batch = Self::compile_batch(&artifact, &entry);
         Self {
             artifact,
-            entry: LML_ENTRY.to_string(),
+            entry,
             bounds,
+            batch,
         }
     }
 
@@ -405,10 +425,13 @@ impl LmlParser {
     pub fn with_entry(artifact: impl Into<Arc<GrammarArtifact>>, entry: impl Into<String>) -> Self {
         let artifact = artifact.into();
         let bounds = artifact.security_bounds();
+        let entry = entry.into();
+        let batch = Self::compile_batch(&artifact, &entry);
         Self {
             artifact,
-            entry: entry.into(),
+            entry,
             bounds,
+            batch,
         }
     }
 
@@ -492,6 +515,121 @@ impl LmlParser {
         }
     }
 
+    /// Parse an LML source string through the compact batch lane and return
+    /// the parslet-compatible flat tree (parsanol's tagged-u64 wire): capture
+    /// keys plus zero-copy slices of `input`, without the per-leaf 5-key
+    /// shape objects.
+    pub fn parse_flat(&self, input: &str) -> Result<FlatTree, Diagnostic> {
+        self.parse_flat_file(input, None::<&str>)
+    }
+
+    /// [`Self::parse_flat`] with a source file name attached to any
+    /// diagnostic.
+    pub fn parse_flat_file(
+        &self,
+        input: &str,
+        file: Option<impl Into<String>>,
+    ) -> Result<FlatTree, Diagnostic> {
+        let mut tree = FlatTree::default();
+        self.parse_flat_into_file(input, &mut tree, file)?;
+        Ok(tree)
+    }
+
+    /// Parse through the compact batch lane into a caller-owned tree,
+    /// reusing its cell allocation across calls.
+    pub fn parse_flat_into(&self, input: &str, tree: &mut FlatTree) -> Result<(), Diagnostic> {
+        self.parse_flat_into_file(input, tree, None::<&str>)
+    }
+
+    /// [`Self::parse_flat_into`] with a source file name attached to any
+    /// diagnostic.
+    pub fn parse_flat_into_file(
+        &self,
+        input: &str,
+        tree: &mut FlatTree,
+        file: Option<impl Into<String>>,
+    ) -> Result<(), Diagnostic> {
+        let file = file.map(Into::into);
+        if let Err(bound) = self.bounds.check_input(input) {
+            return Err(Diagnostic::from_bound(&bound, file));
+        }
+        validate_block_comments(input, file.as_deref())?;
+        let grammar = match &self.batch {
+            Ok(grammar) => grammar,
+            Err(error) => {
+                return Err(Diagnostic::build(
+                    "parse/LML-001",
+                    format!("batch grammar unavailable: {error}"),
+                )
+                .with_file(file));
+            }
+        };
+        if let Err(error) = grammar.parse_into(input, tree) {
+            return Err(flat_parse_diagnostic(input, file, error));
+        }
+        match check_flat_bounds(&self.bounds, input, tree) {
+            Ok(()) => Ok(()),
+            Err(FlatCheckError::Bound(bound)) => Err(Diagnostic::from_bound(&bound, file)),
+            Err(FlatCheckError::Decode(error)) => Err(Diagnostic::build(
+                "parse/LML-001",
+                format!("invalid flat parse wire: {error}"),
+            )
+            .with_file(file)),
+        }
+    }
+
+    /// Parse many inputs through the compact batch lane, one fresh tree per
+    /// input.
+    pub fn parse_batch<'a, I>(&self, inputs: I) -> Vec<Result<FlatTree, Diagnostic>>
+    where
+        I: IntoIterator<Item = &'a str>,
+    {
+        inputs
+            .into_iter()
+            .map(|input| self.parse_flat(input))
+            .collect()
+    }
+
+    /// Parse many inputs through one reusable tree buffer; `visit` is called
+    /// with each input and its result, and the allocation is kept to the
+    /// largest input seen.
+    pub fn parse_batch_each<'a, I, F>(&self, inputs: I, mut visit: F)
+    where
+        I: IntoIterator<Item = &'a str>,
+        F: FnMut(usize, &'a str, Result<&FlatTree, Diagnostic>),
+    {
+        let mut tree = FlatTree::default();
+        for (index, input) in inputs.into_iter().enumerate() {
+            match self.parse_flat_into(input, &mut tree) {
+                Ok(()) => visit(index, input, Ok(&tree)),
+                Err(error) => visit(index, input, Err(error)),
+            }
+        }
+    }
+
+    /// Read and parse an LML file through the compact batch lane.
+    pub fn parse_flat_path(&self, path: impl AsRef<Path>) -> Result<FlatTree, Diagnostic> {
+        let path = path.as_ref();
+        let file_name = path.display().to_string();
+        if let Ok(metadata) = std::fs::metadata(path) {
+            let length = usize::try_from(metadata.len()).unwrap_or(usize::MAX);
+            if let Err(bound) = self.bounds.check_input_bytes(length) {
+                return Err(Diagnostic::from_bound(&bound, Some(file_name)));
+            }
+        }
+        let text = std::fs::read_to_string(path).map_err(|error| {
+            Diagnostic::build("parse/LML-001", format!("cannot read {file_name}: {error}"))
+                .with_file(Some(file_name.clone()))
+        })?;
+        self.parse_flat_file(&text, Some(file_name))
+    }
+
+    /// The compiled batch grammar when the sealed entry compiled at
+    /// construction; it is shared by every compact parse call.
+    pub fn batch_grammar(&self) -> Option<&BatchGrammar> {
+        self.batch.as_ref().ok().map(Arc::as_ref)
+    }
+
     /// Read and parse an LML file, attaching the path to diagnostics.
     pub fn parse_path(&self, path: impl AsRef<Path>) -> Result<Value, Diagnostic> {
         let path = path.as_ref();
@@ -513,4 +651,125 @@ impl LmlParser {
         })?;
         self.parse_file(&text, Some(path.display().to_string()))
     }
+}
+
+/// Map a batch parse failure to the `parse/LML-001` diagnostic record,
+/// reporting the source location carried by the portable parser error.
+fn flat_parse_diagnostic(input: &str, file: Option<String>, error: BatchError) -> Diagnostic {
+    let (message, position) = match &error {
+        BatchError::Parse(ParseError::Failed { position }) => {
+            (format!("parse failed: {error}"), Some(*position))
+        }
+        BatchError::Parse(ParseError::Incomplete { actual, .. }) => {
+            (format!("parse failed: {error}"), Some(*actual))
+        }
+        other => (other.to_string(), None),
+    };
+    let diagnostic = Diagnostic::build("parse/LML-001", message).with_file(file);
+    match position {
+        Some(offset) => {
+            let (line, column) = line_column(input, offset);
+            diagnostic.with_location(Some(line), Some(column), None)
+        }
+        None => diagnostic,
+    }
+}
+
+/// One-based line and character column of a byte offset in `input`.
+fn line_column(input: &str, offset: usize) -> (usize, usize) {
+    let mut offset = offset.min(input.len());
+    while offset > 0 && !input.is_char_boundary(offset) {
+        offset -= 1;
+    }
+    let prefix = &input[..offset];
+    let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
+    let column = prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+    (line, column)
+}
+
+enum FlatCheckError {
+    Bound(BoundError),
+    Decode(FlatDecodeError),
+}
+
+struct FlatFrame {
+    is_array: bool,
+    count: usize,
+}
+
+/// Enforce the security bounds on a flat parse tree with the same metrics
+/// as [`LmlSecurityBounds::check_json_tree`] and
+/// [`LmlSecurityBounds::check_json_walker`]: node count, container depth,
+/// stack-walker recursion depth, and array lengths. Hash keys are labels,
+/// not nodes, matching the JSON shape representation.
+fn check_flat_bounds(
+    bounds: &LmlSecurityBounds,
+    input: &str,
+    tree: &FlatTree,
+) -> Result<(), FlatCheckError> {
+    let mut frames: Vec<FlatFrame> = Vec::new();
+    let mut nodes = 0usize;
+    let mut bound_error: Option<BoundError> = None;
+    let visited = tree.visit(input, |event| {
+        if bound_error.is_some() {
+            return;
+        }
+        match event {
+            FlatEvent::Key(_) => {}
+            FlatEvent::ArrayStart | FlatEvent::HashStart => {
+                let is_array = matches!(event, FlatEvent::ArrayStart);
+                nodes += 1;
+                if let Err(error) = bounds.check_node_count(nodes) {
+                    bound_error = Some(error);
+                    return;
+                }
+                if let Some(parent) = frames.last_mut() {
+                    if parent.is_array {
+                        parent.count += 1;
+                    }
+                }
+                let depth = frames.len() + 1;
+                if let Err(error) = bounds
+                    .check_tree_depth(depth)
+                    .and_then(|()| bounds.check_recursion_depth(depth))
+                {
+                    bound_error = Some(error);
+                    return;
+                }
+                frames.push(FlatFrame { is_array, count: 0 });
+            }
+            FlatEvent::ArrayEnd => {
+                if let Some(frame) = frames.pop() {
+                    if let Err(error) = bounds.check_collection_length(frame.count) {
+                        bound_error = Some(error);
+                    }
+                }
+            }
+            FlatEvent::HashEnd => {
+                frames.pop();
+            }
+            FlatEvent::Nil
+            | FlatEvent::Bool(_)
+            | FlatEvent::Int(_)
+            | FlatEvent::Float(_)
+            | FlatEvent::Str(_)
+            | FlatEvent::Inline(_)
+            | FlatEvent::Symbol(_) => {
+                nodes += 1;
+                if let Err(error) = bounds.check_node_count(nodes) {
+                    bound_error = Some(error);
+                    return;
+                }
+                if let Some(parent) = frames.last_mut() {
+                    if parent.is_array {
+                        parent.count += 1;
+                    }
+                }
+            }
+        }
+    });
+    if let Some(error) = bound_error {
+        return Err(FlatCheckError::Bound(error));
+    }
+    visited.map_err(FlatCheckError::Decode)
 }

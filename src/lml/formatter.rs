@@ -30,6 +30,29 @@ pub fn is_bare_word(scalar: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// Ruby `Canonical#bare_name?`: attribute names allow the grammar's
+/// `namechar` set (`/` and `+` included), unlike the scalar `word` rule.
+fn is_bare_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '/' | '+'))
+}
+
+/// Ruby `Canonical#include_path`: bare when the grammar's `path_run`
+/// accepts it (no whitespace, quotes or braces), otherwise quoted.
+fn include_path(path: &str) -> String {
+    let bare = !path.is_empty()
+        && !path
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '{' | '}'));
+    if bare {
+        path.to_string()
+    } else {
+        quote_always(path)
+    }
+}
+
 /// Ruby `Quoting.number_scalar`: `Float#to_s` may use exponent notation,
 /// which LML has no literal for; expand it to a plain decimal.
 pub fn number_scalar(number: &str, is_float: bool) -> String {
@@ -180,6 +203,12 @@ impl<'a> CanonicalFormatter<'a> {
             self.line(format!("require {}", quote_always(path)));
         }
         if !doc.requires.is_empty() {
+            self.blank_line();
+        }
+        for path in &doc.include_paths {
+            self.line(format!("include {}", include_path(path)));
+        }
+        if !doc.include_paths.is_empty() {
             self.blank_line();
         }
         for comment in &doc.comments {
@@ -1074,7 +1103,7 @@ fn attribute_block_options(attribute: &LmlAttribute) -> bool {
 
 fn terse_attribute(attribute: &LmlAttribute) -> bool {
     public_visibility(&attribute.visibility)
-        && is_bare_word(attribute.name_str())
+        && is_bare_name(attribute.name_str())
         && !attribute.type_str().is_empty()
         && attribute_cardinality(attribute).is_none()
         && attribute.value_set.is_empty()
@@ -1103,7 +1132,7 @@ fn naked_attribute(attribute: &LmlAttribute) -> bool {
 
 fn bare_attribute(attribute: &LmlAttribute) -> bool {
     !public_visibility(&attribute.visibility)
-        || !is_bare_word(attribute.name_str())
+        || !is_bare_name(attribute.name_str())
         || !attribute.stereotype.is_empty()
         || attribute.literal
         || attribute.xml_role.is_some()
@@ -1111,7 +1140,7 @@ fn bare_attribute(attribute: &LmlAttribute) -> bool {
 }
 
 fn attribute_name_text(name: &str) -> String {
-    if is_bare_word(name) {
+    if is_bare_name(name) {
         name.to_string()
     } else {
         quote_always(name)
